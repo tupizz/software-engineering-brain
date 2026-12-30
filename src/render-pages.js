@@ -438,7 +438,10 @@ export function renderBookPage(brain, entry, lang) {
           </div>
           <div style="padding:10px 14px;font-size:13px;color:var(--ink-muted);border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center">
             <span>${esc(t(chEpisode.summary))}</span>
-            <a class="btn btn-ghost btn-sm" href="${escAttr(chEpisode.video)}" download="${escAttr(chEpisode.id)}-pt.mp4">${ICONS.download} MP4</a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              ${chEpisode.youtubeUrl ? `<a class="btn btn-secondary btn-sm" href="${escAttr(chEpisode.youtubeUrl)}" target="_blank" rel="noopener">▶ YouTube (${esc(chEpisode.youtubeTimestamp)}) ↗</a>` : ''}
+              <a class="btn btn-ghost btn-sm" href="${escAttr(chEpisode.video)}" download="${escAttr(chEpisode.id)}-pt.mp4">${ICONS.download} MP4</a>
+            </div>
           </div>
         </div>
       ` : ''}
@@ -619,19 +622,35 @@ export function renderBookPage(brain, entry, lang) {
 
         <p style="font-size:16px;color:var(--ink-2)">${fmtInline(t(b.thesis))}</p>
 
-        ${(brain.episodesByBook?.[b.id]?.length) ? `
+        ${(brain.episodesByBook?.[b.id]?.length) ? (() => {
+          const fullVid = brain.fullVideoByBook?.[b.id];
+          return `
           <div class="diagram-stage" style="margin:20px 0">
             <div class="stage-bar">
-              <span class="stage-bar-title">${tr(`Hand-Drawn Chapter Video Series (${brain.episodesByBook[b.id].length} ready · PT-BR Audio)`, `Série de Vídeos Desenhados por Capítulo (${brain.episodesByBook[b.id].length} prontos · Áudio PT-BR)`)}</span>
-              <span class="tag tag-accent" style="font-size:10.5px">Nano Banana · HyperFrames · ElevenLabs v4</span>
+              <span class="stage-bar-title">${tr(`Hand-Drawn Chapter Video Series (${brain.episodesByBook[b.id].length}/${entry.chapters.length} ready · PT-BR Audio)`, `Série de Vídeos Desenhados por Capítulo (${brain.episodesByBook[b.id].length}/${entry.chapters.length} prontos · Áudio PT-BR)`)}</span>
+              <span class="tag tag-accent" style="font-size:10.5px">Nano Banana 3 · HyperFrames · ElevenLabs v4</span>
             </div>
+            ${fullVid ? `
+              <div style="position:relative;width:100%;aspect-ratio:16/9;background:#faf9f4;border-bottom:1px solid var(--rule);overflow:hidden">
+                <a href="${escAttr(fullVid.youtubeUrl)}" target="_blank" rel="noopener" aria-label="${escAttr(t(fullVid.title))}" style="display:block;position:relative;width:100%;height:100%;text-decoration:none">
+                  <img src="${escAttr(fullVid.thumbnail)}" alt="${escAttr(t(fullVid.title))}" style="width:100%;height:100%;object-fit:cover;display:block" />
+                  <span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,0.16)">
+                    <span style="display:inline-flex;align-items:center;gap:10px;padding:12px 22px;border-radius:999px;background:#0f172a;color:#fff;font-weight:700;font-size:15px;box-shadow:0 12px 32px rgba(15,23,42,0.38)">▶ ${tr(`Watch Full Book on YouTube (${fullVid.durationLabel})`, `Assistir Livro Completo no YouTube (${fullVid.durationLabel})`)} ↗</span>
+                  </span>
+                </a>
+              </div>
+              <div style="padding:10px 14px;font-size:13px;color:var(--ink-muted);border-bottom:1px solid var(--rule);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center">
+                <span>${esc(t(fullVid.summary))}</span>
+                <a class="btn btn-primary btn-sm" href="${escAttr(fullVid.youtubeUrl)}" target="_blank" rel="noopener">▶ ${tr('Open on YouTube', 'Abrir no YouTube')} ↗</a>
+              </div>
+            ` : ''}
             <div style="padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px">
               ${brain.episodesByBook[b.id].map(ep => `
                 <a class="btn btn-secondary btn-sm" href="#${escAttr(ep.chapterId)}">▶ ${tr('Ch.', 'Cap.')} ${String(ep.chapterNum).padStart(2, '0')} (${esc(ep.durationLabel)})</a>
               `).join('')}
             </div>
-          </div>
-        ` : ''}
+          </div>`;
+        })() : ''}
 
         ${entry.explainer ? `
           <div class="diagram-stage" style="margin:22px 0">

@@ -254,14 +254,20 @@ export function loadBrain() {
 
   // Load narrated chapter drawing episodes (knowledge/episodes.json)
   const episodesPath = path.join(ROOT, 'knowledge', 'episodes.json');
-  const episodes = fs.existsSync(episodesPath)
-    ? (JSON.parse(fs.readFileSync(episodesPath, 'utf8')).episodes || [])
-    : [];
+  const episodesDoc = fs.existsSync(episodesPath)
+    ? JSON.parse(fs.readFileSync(episodesPath, 'utf8'))
+    : {};
+  const episodes = episodesDoc.episodes || [];
+  const fullVideos = episodesDoc.fullVideos || [];
   const episodesByChapter = {};
   const episodesByBook = {};
+  const fullVideoByBook = {};
   for (const ep of episodes) {
     episodesByChapter[`${ep.bookId}:${ep.chapterId}`] = ep;
     (episodesByBook[ep.bookId] ||= []).push(ep);
+  }
+  for (const fv of fullVideos) {
+    fullVideoByBook[fv.bookId] = fv;
   }
 
   // Exact verified metrics across entire brain
@@ -327,5 +333,6 @@ export function loadBrain() {
     episodes,
     episodesByChapter,
     episodesByBook,
+    fullVideoByBook,
   };
 }
