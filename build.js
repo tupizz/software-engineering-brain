@@ -54,10 +54,31 @@ for (const lang of ['en', 'pt']) {
   }
 }
 
-// Clean Vercel cleanUrls configuration
+// Clean Vercel static configuration (matches tecnicas-visuais-jogos pattern)
 fs.writeFileSync(
   path.join(ROOT, 'vercel.json'),
-  JSON.stringify({ cleanUrls: true, trailingSlash: false }, null, 2) + '\n',
+  JSON.stringify(
+    {
+      framework: null,
+      installCommand: '',
+      buildCommand: 'node build.js',
+      outputDirectory: 'public',
+      cleanUrls: true,
+      trailingSlash: false,
+      headers: [
+        {
+          source: '/(.*)\\.md',
+          headers: [{ key: 'Content-Type', value: 'text/markdown; charset=utf-8' }],
+        },
+        {
+          source: '/skills/(.*)/SKILL.md',
+          headers: [{ key: 'Content-Type', value: 'text/markdown; charset=utf-8' }],
+        },
+      ],
+    },
+    null,
+    2
+  ) + '\n',
   'utf8'
 );
 
