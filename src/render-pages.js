@@ -583,7 +583,7 @@ export function renderBookPage(brain, entry, lang) {
         </nav>
 
         <div class="book-header-row">
-          <div style="min-width:0;flex:1">
+          <div style="flex:1 1 320px;min-width:0">
             <div class="book-meta" style="margin-bottom:10px">
               <span class="tag tag-accent">${b.code}</span>
               <span class="tag">${esc(PILLARS[b.pillar]?.[lang] || b.pillar)}</span>
