@@ -252,6 +252,18 @@ export function loadBrain() {
     }
   }
 
+  // Load narrated chapter drawing episodes (knowledge/episodes.json)
+  const episodesPath = path.join(ROOT, 'knowledge', 'episodes.json');
+  const episodes = fs.existsSync(episodesPath)
+    ? (JSON.parse(fs.readFileSync(episodesPath, 'utf8')).episodes || [])
+    : [];
+  const episodesByChapter = {};
+  const episodesByBook = {};
+  for (const ep of episodes) {
+    episodesByChapter[`${ep.bookId}:${ep.chapterId}`] = ep;
+    (episodesByBook[ep.bookId] ||= []).push(ep);
+  }
+
   // Exact verified metrics across entire brain
   const stats = {
     books: books.length,
@@ -264,6 +276,7 @@ export function loadBrain() {
     principles: allConcepts.length,
     skills: allSkills.length,
     explainers: EXPLAINERS.length,
+    episodes: episodes.length,
   };
 
   // Curated 1-command skill packs by engineering role
@@ -311,5 +324,8 @@ export function loadBrain() {
     presets,
     tracks: PROBLEM_TRACKS,
     explainers: EXPLAINERS,
+    episodes,
+    episodesByChapter,
+    episodesByBook,
   };
 }

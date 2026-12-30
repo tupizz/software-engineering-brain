@@ -407,6 +407,7 @@ export function renderBookPage(brain, entry, lang) {
   const chaptersHtml = entry.chapters.map(ch => {
     const part = b.parts.find(p => p.id === ch.partId);
     const chSkills = brain.skillsByChapter[`${b.id}:${ch.id}`] || [];
+    const chEpisode = brain.episodesByChapter?.[`${b.id}:${ch.id}`];
     const searchBlob = [
       ch.num, ch.title.en, ch.title.pt, ch.coreIdea.en, ch.coreIdea.pt,
       ch.focus.en, ch.focus.pt, ch.searchTerms,
@@ -421,9 +422,26 @@ export function renderBookPage(brain, entry, lang) {
         <span class="marker-sep">·</span>
         <span>${esc(ch.pages)}</span>
         ${part ? `<span class="marker-sep">·</span><span>${esc(part.num)}</span>` : ''}
+        ${chEpisode ? `<span class="marker-sep">·</span><span class="tag tag-accent" style="font-size:10.5px">${tr('Video', 'Vídeo')} ${esc(chEpisode.durationLabel)}</span>` : ''}
       </div>
       <h2>${esc(t(ch.title))}</h2>
       <div class="chapter-core">${fmtInline(t(ch.coreIdea))}</div>
+
+      ${chEpisode ? `
+        <div class="diagram-stage episode-stage" style="margin:18px 0 22px">
+          <div class="stage-bar">
+            <span class="stage-bar-title">${tr('Hand-Drawn Animated Video Lesson (PT-BR Audio)', 'Aula em Vídeo Desenhado (Áudio PT-BR)')} · ${esc(t(chEpisode.title))}</span>
+            <span class="tag tag-ok" style="font-size:10.5px">${esc(chEpisode.durationLabel)} · ${esc(chEpisode.voice)}</span>
+          </div>
+          <div class="video-frame" style="border:0;border-radius:0;background:#faf9f4">
+            <video controls playsinline preload="metadata" poster="${escAttr(chEpisode.poster)}" src="${escAttr(chEpisode.video)}"></video>
+          </div>
+          <div style="padding:10px 14px;font-size:13px;color:var(--ink-muted);border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center">
+            <span>${esc(t(chEpisode.summary))}</span>
+            <a class="btn btn-ghost btn-sm" href="${escAttr(chEpisode.video)}" download="${escAttr(chEpisode.id)}-pt.mp4">${ICONS.download} MP4</a>
+          </div>
+        </div>
+      ` : ''}
 
       ${chSkills.map(sk => `
         <div class="skill-strip">
@@ -600,6 +618,20 @@ export function renderBookPage(brain, entry, lang) {
         </div>
 
         <p style="font-size:16px;color:var(--ink-2)">${fmtInline(t(b.thesis))}</p>
+
+        ${(brain.episodesByBook?.[b.id]?.length) ? `
+          <div class="diagram-stage" style="margin:20px 0">
+            <div class="stage-bar">
+              <span class="stage-bar-title">${tr(`Hand-Drawn Chapter Video Series (${brain.episodesByBook[b.id].length} ready · PT-BR Audio)`, `Série de Vídeos Desenhados por Capítulo (${brain.episodesByBook[b.id].length} prontos · Áudio PT-BR)`)}</span>
+              <span class="tag tag-accent" style="font-size:10.5px">Nano Banana · HyperFrames · ElevenLabs v4</span>
+            </div>
+            <div style="padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px">
+              ${brain.episodesByBook[b.id].map(ep => `
+                <a class="btn btn-secondary btn-sm" href="#${escAttr(ep.chapterId)}">▶ ${tr('Ch.', 'Cap.')} ${String(ep.chapterNum).padStart(2, '0')} (${esc(ep.durationLabel)})</a>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         ${entry.explainer ? `
           <div class="diagram-stage" style="margin:22px 0">
