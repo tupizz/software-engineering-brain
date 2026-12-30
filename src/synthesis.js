@@ -1,0 +1,315 @@
+// Loads all validated book extractions from knowledge/books/*.json and builds
+// cross-book synthesis: problem tracks, HyperFrames explainer catalog,
+// unified principles/concepts graph, and curated Agent Skill role presets.
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
+export const SITE_URL = process.env.SITE_URL || 'https://software-engineering-brain.vercel.app';
+
+export const BOOK_ORDER = [
+  'fundamentos-arq',
+  'arch-hard-parts',
+  'ai-engineering',
+  'philosophy-design',
+  'pragmatic-programmer',
+  'legacy-code',
+];
+
+export const PILLARS = {
+  architecture: { en: 'Architecture & Distributed Systems', pt: 'Arquitetura e Sistemas Distribuídos' },
+  'ai-engineering': { en: 'AI Engineering & Foundation Models', pt: 'Engenharia de IA e Modelos de Fundação' },
+  'design-craft': { en: 'Software Design & Pragmatic Craft', pt: 'Design de Software e Maestria Pragmática' },
+  'legacy-evolution': { en: 'Legacy Evolution & Safe Refactoring', pt: 'Evolução de Legado e Refatoração Segura' },
+};
+
+export const SKILL_DOMAINS = {
+  'architecture-foundations': { en: 'Architecture Foundations', pt: 'Fundamentos de Arquitetura' },
+  'distributed-systems': { en: 'Distributed Systems', pt: 'Sistemas Distribuídos' },
+  'ai-engineering': { en: 'AI Engineering', pt: 'Engenharia de IA' },
+  'software-design': { en: 'Software Design', pt: 'Design de Software' },
+  'pragmatic-craft': { en: 'Pragmatic Craft', pt: 'Ofício Pragmático' },
+  'legacy-evolution': { en: 'Legacy Evolution', pt: 'Evolução de Legado' },
+};
+
+export const EXPLAINERS = [
+  {
+    slug: 'architecture-styles',
+    bookId: 'fundamentos-arq',
+    code: 'FSA2',
+    title: { en: 'Architecture Styles, Partitioning & Fitness Functions', pt: 'Estilos de Arquitetura, Particionamento e Fitness Functions' },
+    desc: {
+      en: 'Compare Technical Layers, Modular Monolith, Event-Driven, and Microservices across simplicity, scalability, and governance.',
+      pt: 'Compare Camadas Técnicas, Monólito Modular, Orientada a Eventos e Microsserviços em simplicidade, escalabilidade e governança.',
+    },
+    video: '/media/explainers/architecture-styles.mp4',
+    poster: '/media/explainers/architecture-styles.png',
+  },
+  {
+    slug: 'architecture-quanta',
+    bookId: 'arch-hard-parts',
+    code: 'SAHP',
+    title: { en: 'Architecture Quanta & Distributed Sagas', pt: 'Architecture Quanta e Sagas Distribuídas' },
+    desc: {
+      en: 'Watch a coupled monolith decompose into independent Architecture Quanta connected by asynchronous Sagas and compensating rollbacks.',
+      pt: 'Veja um monólito acoplado se decompor em Architecture Quanta independentes conectados por Sagas assíncronas e compensações.',
+    },
+    video: '/media/explainers/architecture-quanta.mp4',
+    poster: '/media/explainers/architecture-quanta.png',
+  },
+  {
+    slug: 'ai-engineering-stack',
+    bookId: 'ai-engineering',
+    code: 'AIE',
+    title: { en: 'Progressive Production AI Architecture & Eval Loop', pt: 'Arquitetura Progressiva de IA em Produção e Loop de Evals' },
+    desc: {
+      en: 'Trace a query through Hybrid RAG, Input Guardrails, Model Router, Semantic Cache, LLM Tools, Output Verification, and Continuous Evals.',
+      pt: 'Acompanhe uma requisição por RAG Híbrido, Guardrails de Entrada, Roteador, Cache Semântico, LLM com Ferramentas, Validação e Evals Contínuos.',
+    },
+    video: '/media/explainers/ai-engineering-stack.mp4',
+    poster: '/media/explainers/ai-engineering-stack.png',
+  },
+  {
+    slug: 'deep-modules',
+    bookId: 'philosophy-design',
+    code: 'APOSD',
+    title: { en: 'Deep Modules & Strategic Investment', pt: 'Módulos Profundos e Investimento Estratégico' },
+    desc: {
+      en: 'Contrast wide shallow pass-through interfaces against deep high-leverage modules and see the Tactical vs. Strategic crossover curve.',
+      pt: 'Contraste interfaces rasas e largas contra módulos profundos de alta alavancagem e veja a curva de cruzamento Tático vs. Estratégico.',
+    },
+    video: '/media/explainers/deep-modules.mp4',
+    poster: '/media/explainers/deep-modules.png',
+  },
+  {
+    slug: 'pragmatic-pipelines',
+    bookId: 'pragmatic-programmer',
+    code: 'PRAG',
+    title: { en: 'Tracer Bullets, Orthogonality & Transforming Pipelines', pt: 'Balas Traçantes, Ortogonalidade e Pipelines de Transformação' },
+    desc: {
+      en: 'See how Tracer Bullets pierce every layer end-to-end on Day 1 and how Transforming Programming eliminates shared mutable state.',
+      pt: 'Veja como Balas Traçantes atravessam todas as camadas no Dia 1 e como a Programação por Transformação elimina estado mutável compartilhado.',
+    },
+    video: '/media/explainers/pragmatic-pipelines.mp4',
+    poster: '/media/explainers/pragmatic-pipelines.png',
+  },
+  {
+    slug: 'legacy-seams',
+    bookId: 'legacy-code',
+    code: 'WELC',
+    title: { en: 'The Seam Model & Legacy Code Change Algorithm', pt: 'Modelo de Seams e Algoritmo de Mudança em Legado' },
+    desc: {
+      en: 'Break hard production dependencies at an Object Seam, plug in a Fake collaborator, lock behavior with Characterization Tests, then refactor safely.',
+      pt: 'Quebre dependências rígidas em um Object Seam, plugue um Fake, trave o comportamento com Testes de Caracterização e refatore com segurança.',
+    },
+    video: '/media/explainers/legacy-seams.mp4',
+    poster: '/media/explainers/legacy-seams.png',
+  },
+];
+
+export const PROBLEM_TRACKS = [
+  {
+    id: 'monolith-decomposition',
+    pillar: 'architecture',
+    title: { en: 'Monolith too coupled to deploy or scale cleanly?', pt: 'Monólito acoplado demais para implantar ou escalar?' },
+    summary: {
+      en: 'Assess decomposability with coupling metrics, start with a Modular Monolith, then pull apart components and operational data only where quanta diverge.',
+      pt: 'Avalie a decomponibilidade com métricas de acoplamento, comece por um Monólito Modular e só separe componentes e dados onde os quanta realmente divergem.',
+    },
+    books: ['fundamentos-arq', 'arch-hard-parts', 'legacy-code'],
+    keywords: ['modular monolith', 'decomposition', 'quantum', 'data domain', 'coupling'],
+  },
+  {
+    id: 'distributed-data-sagas',
+    pillar: 'architecture',
+    title: { en: 'Distributed transactions, data ownership & brittle contracts?', pt: 'Transações distribuídas, posse de dados e contratos frágeis?' },
+    summary: {
+      en: 'Resolve joint table ownership, pick between Orchestration and Choreography, choose the right Saga pattern, and avoid stamp coupling with consumer-driven contracts.',
+      pt: 'Resolva posse conjunta de tabelas, escolha entre Orquestração e Coreografia, selecione o padrão de Saga adequado e evite stamp coupling com contratos guiados pelo consumidor.',
+    },
+    books: ['arch-hard-parts', 'fundamentos-arq'],
+    keywords: ['saga', 'eventual consistency', 'orchestration', 'choreography', 'contracts', 'data mesh'],
+  },
+  {
+    id: 'production-ai-reliability',
+    pillar: 'ai-engineering',
+    title: { en: 'LLM app hallucinating, slow, or failing in production?', pt: 'App de IA alucinando, lento ou falhando em produção?' },
+    summary: {
+      en: 'Build a component-level evaluation pipeline first, add Hybrid RAG + reranking, layer Input/Output Guardrails, and optimize TTFT/cost with routing and semantic caches.',
+      pt: 'Construa primeiro um pipeline de avaliação por componente, adicione RAG Híbrido + reranking, aplique Guardrails de entrada/saída e otimize TTFT/custo com roteamento e cache semântico.',
+    },
+    books: ['ai-engineering', 'arch-hard-parts', 'pragmatic-programmer'],
+    keywords: ['rag', 'evaluation', 'guardrails', 'hallucination', 'inference', 'prompt'],
+  },
+  {
+    id: 'rag-vs-finetuning',
+    pillar: 'ai-engineering',
+    title: { en: 'Should you prompt, build RAG, or finetune with LoRA?', pt: 'Usar prompt, construir RAG ou fazer finetuning com LoRA?' },
+    summary: {
+      en: 'Use prompts and RAG for changing factual knowledge; reserve PEFT/LoRA and curated synthetic datasets for strict behavioral style, format adherence, or latency distillation.',
+      pt: 'Use prompts e RAG para conhecimento factual mutável; reserve PEFT/LoRA e datasets sintéticos curados para estilo rígido, formato ou destilação de latência.',
+    },
+    books: ['ai-engineering'],
+    keywords: ['finetuning', 'lora', 'qlora', 'dataset', 'rag', 'distillation'],
+  },
+  {
+    id: 'taming-complexity',
+    pillar: 'design-craft',
+    title: { en: 'Every small feature triggers change amplification across 12 files?', pt: 'Cada mudança pequena exige editar 12 arquivos diferentes?' },
+    summary: {
+      en: 'Hunt information leakage and shallow pass-through wrappers, pull complexity downwards into deep modules, define errors out of existence, and apply ETC + Orthogonality.',
+      pt: 'Elimine vazamento de informação e camadas pass-through rasas, puxe a complexidade para módulos profundos, defina erros fora de existência e aplique ETC + Ortogonalidade.',
+    },
+    books: ['philosophy-design', 'pragmatic-programmer', 'fundamentos-arq'],
+    keywords: ['deep modules', 'information hiding', 'complexity', 'orthogonality', 'etc', 'dry'],
+  },
+  {
+    id: 'legacy-rescue',
+    pillar: 'legacy-evolution',
+    title: { en: 'Need to modify a giant untested legacy class safely today?', pt: 'Precisa alterar uma classe legada gigante sem testes hoje?' },
+    summary: {
+      en: 'Stop Edit-and-Pray: apply Sprout/Wrap tactics under time pressure, locate Seams, break dependencies to run in a harness, lock behavior with Characterization Tests, then refactor.',
+      pt: 'Pare de Editar-e-Rezar: use Sprout/Wrap sob pressão de prazo, localize Seams, quebre dependências para entrar no harness, trave o comportamento com Testes de Caracterização e refatore.',
+    },
+    books: ['legacy-code', 'philosophy-design', 'pragmatic-programmer'],
+    keywords: ['seam', 'characterization test', 'sprout', 'wrap', 'monster method', 'dependency'],
+  },
+  {
+    id: 'architecture-governance',
+    pillar: 'architecture',
+    title: { en: 'Architecture drifting silently as teams and AI agents ship code?', pt: 'Arquitetura degradando silenciosamente enquanto times e agentes de IA codam?' },
+    summary: {
+      en: 'Codify non-functional requirements as automated Fitness Functions in CI, capture the "why" in lightweight ADRs, run collaborative Risk Storming, and enforce module boundaries.',
+      pt: 'Codifique requisitos não-funcionais como Fitness Functions automatizadas no CI, registre o "porquê" em ADRs enxutos, faça Risk Storming e blinde fronteiras de módulos.',
+    },
+    books: ['fundamentos-arq', 'arch-hard-parts', 'pragmatic-programmer'],
+    keywords: ['fitness function', 'adr', 'risk storming', 'connascence', 'governance'],
+  },
+  {
+    id: 'concurrency-pipelines',
+    pillar: 'design-craft',
+    title: { en: 'Race conditions, shared mutable state, and brittle workflows?', pt: 'Race conditions, estado mutável compartilhado e fluxos frágeis?' },
+    summary: {
+      en: 'Break temporal coupling, move from shared mutable state to Transforming Programming pipelines and Actors, and align async messaging with Event-Driven architectures.',
+      pt: 'Quebre acoplamento temporal, migre de estado mutável compartilhado para pipelines de Transformação e Atores, e alinhe mensageria assíncrona com arquiteturas orientadas a eventos.',
+    },
+    books: ['pragmatic-programmer', 'fundamentos-arq', 'arch-hard-parts'],
+    keywords: ['concurrency', 'pipeline', 'actors', 'temporal coupling', 'event-driven', 'shared state'],
+  },
+];
+
+export function loadBrain() {
+  const booksDir = path.join(ROOT, 'knowledge', 'books');
+  const books = [];
+  const bookMap = {};
+
+  for (const slug of BOOK_ORDER) {
+    const fp = path.join(booksDir, `${slug}.json`);
+    if (!fs.existsSync(fp)) {
+      throw new Error(`Missing extracted book JSON: ${fp}`);
+    }
+    const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
+    raw.explainer = EXPLAINERS.find(e => e.bookId === slug) || null;
+    books.push(raw);
+    bookMap[slug] = raw;
+  }
+
+  // Aggregate skills with book metadata
+  const allSkills = [];
+  const skillsByChapter = {};
+  for (const entry of books) {
+    const bId = entry.book.id;
+    for (const sk of entry.skills || []) {
+      const enriched = {
+        ...sk,
+        bookId: bId,
+        bookCode: entry.book.code,
+        bookTitle: entry.book.title,
+      };
+      allSkills.push(enriched);
+      for (const cid of sk.chapterIds || []) {
+        (skillsByChapter[`${bId}:${cid}`] ||= []).push(enriched);
+      }
+    }
+  }
+
+  // Aggregate enduring concepts & core principles across all 6 books
+  const allConcepts = [];
+  for (const entry of books) {
+    const b = entry.book;
+    for (const cp of b.corePrinciples || []) {
+      allConcepts.push({
+        id: `${b.id}-${cp.id}`,
+        shortId: cp.id,
+        bookId: b.id,
+        bookCode: b.code,
+        bookTitle: b.title,
+        pillar: b.pillar,
+        name: cp.name,
+        statement: cp.statement,
+        chapterIds: cp.chapterIds || [],
+      });
+    }
+  }
+
+  // Exact verified metrics across entire brain
+  const stats = {
+    books: books.length,
+    pages: books.reduce((acc, b) => acc + Number(b.book.totalPages || 0), 0),
+    chapters: books.reduce((acc, b) => acc + b.chapters.length, 0),
+    sections: books.reduce((acc, b) => acc + b.chapters.reduce((s, c) => s + (c.sections?.length || 0), 0), 0),
+    diagrams: books.reduce((acc, b) => acc + b.chapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0), 0),
+    examples: books.reduce((acc, b) => acc + b.chapters.reduce((s, c) => s + (c.practicalExamples?.length || 0), 0), 0),
+    tables: books.reduce((acc, b) => acc + b.chapters.filter(c => c.comparisonTable).length, 0),
+    principles: allConcepts.length,
+    skills: allSkills.length,
+    explainers: EXPLAINERS.length,
+  };
+
+  // Curated 1-command skill packs by engineering role
+  const byDomain = dom => allSkills.filter(s => s.domain === dom).map(s => s.name);
+  const presets = [
+    {
+      id: 'architect',
+      label: { en: 'System Architect Pack', pt: 'Pack Arquiteto de Sistemas' },
+      skills: [...byDomain('architecture-foundations').slice(0, 5), ...byDomain('distributed-systems').slice(0, 4)],
+    },
+    {
+      id: 'distributed',
+      label: { en: 'Distributed Systems & Data', pt: 'Sistemas Distribuídos e Dados' },
+      skills: byDomain('distributed-systems'),
+    },
+    {
+      id: 'ai-eng',
+      label: { en: 'Production AI Engineer', pt: 'Engenheiro de IA em Produção' },
+      skills: byDomain('ai-engineering'),
+    },
+    {
+      id: 'design-craft',
+      label: { en: 'Deep Design & Pragmatic Craft', pt: 'Design Profundo e Ofício Pragmático' },
+      skills: [...byDomain('software-design').slice(0, 5), ...byDomain('pragmatic-craft').slice(0, 4)],
+    },
+    {
+      id: 'legacy-rescue',
+      label: { en: 'Legacy Code Rescue Squad', pt: 'Resgate de Código Legado' },
+      skills: byDomain('legacy-evolution'),
+    },
+    {
+      id: 'full-brain',
+      label: { en: 'All Brain Skills', pt: 'Todas as Skills do Cérebro' },
+      skills: allSkills.map(s => s.name),
+    },
+  ];
+
+  return {
+    books,
+    bookMap,
+    allSkills,
+    skillsByChapter,
+    allConcepts,
+    stats,
+    presets,
+    tracks: PROBLEM_TRACKS,
+    explainers: EXPLAINERS,
+  };
+}
