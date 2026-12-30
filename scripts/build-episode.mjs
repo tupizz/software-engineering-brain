@@ -65,7 +65,7 @@ function renderSceneHtml(sceneCfg, slot, isFirst, isLast) {
     const cardTweens = cards
       .map(
         (c, i) =>
-          `      tl.fromTo(q("#${p}-d${i + 1}"), { opacity: 0, y: 24, scale: 0.9 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "back.out(1.5)" }, ${c.at});`
+          `      tl.fromTo(q("#${p}-d${i + 1}"), { opacity: ${i === 0 ? 0.35 : 0.14}, y: 20, scale: 0.93 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "back.out(1.5)" }, ${i === 0 ? Math.min(c.at, 0.55) : c.at});`
       )
       .join("\n");
 
@@ -133,7 +133,7 @@ ${cardTweens}
   }
 
   // General layered drawing scene: layers[] + pills[] + cards[] + camera[]
-  const artRect = sceneCfg.artRect || { left: 110, top: 94, width: 1700, height: 956 };
+  const artRect = sceneCfg.artRect || { left: 205, top: 68, width: 1510, height: 850 };
   const layersHtml = (sceneCfg.layers || [])
     .map(
       (l, i) =>
@@ -396,5 +396,5 @@ episode.scenes.forEach((scCfg, idx) => {
 });
 
 // 4. Generate synchronized captions
-execFileSync("node", [path.join(ROOT, "scripts", "build-captions.mjs"), EPISODE_DIR], { stdio: "inherit" });
+execFileSync("node", [path.join(ROOT, "scripts", "build-captions.mjs"), path.relative(ROOT, EPISODE_DIR)], { stdio: "inherit" });
 console.log(`Built modular HyperFrames project for ${manifest.episodeId} (${episode.scenes.length} scenes, ${manifest.totalDurationSec}s).`);
