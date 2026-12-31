@@ -5581,3 +5581,1475 @@ epoch_accuracy (smoothing 0.6)
 ```
 
 ---
+
+# DLWP3 Chapter 8: Image classification
+
+- **Book:** Deep Learning with Python, 3rd Edition (François Chollet, Matthew Watson)
+- **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
+- **Pages:** pp. 282–331 (PDF 287–336)
+- **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch08-image-classification
+- **Ledger Coverage:** 60 extracted, 11 merged, 0 skipped (71/71 accounted; pending Step 4 blind exam)
+
+> **Plain-language summary:** Convnets achieve dramatic data efficiency on visual tasks because local shared kernels exploit translation invariance and spatial hierarchies; on realistic small datasets (2,000 images), you progress from a scratch baseline (78.6%) through CPU-parallel data augmentation + Dropout (83.9%) to pretrained ImageNet feature extraction (98.1%–98.4%) and low-LR fine-tuning (98.6%) while keeping BatchNormalization layers frozen.
+
+## §8.1 · Convnets, Local Translation-Invariant Convolutions, Padding, Strides & Max-Pooling (pp. 282–295)
+
+> **Plain idea:** Dense layers learn global patterns across every pixel, so a digit shifted a few pixels looks brand new. Convolutional layers slide small shared 3×3 kernels across the image to learn local, translation-invariant patterns that stack—thanks to MaxPooling2D downsampling—into spatial hierarchies from edges to parts to whole objects.
+
+Historical Context & First Convnet Benchmark (pp. 282–285, Listings 8.1–8.4): Computer vision sparked deep learning's rise between 2011 and 2015—starting with Dan Ciresan winning ICDAR 2011 (Chinese characters) and IJCNN 2011 (German traffic signs), followed by Hinton's group winning ImageNet in Fall 2012, before overcoming community skepticism to become dominant by 2016. On MNIST (`(28, 28, 1)`), a tiny Functional convnet (`Conv2D(64, 3) -> MaxPooling2D(2) -> Conv2D(128, 3) -> MaxPooling2D(2) -> Conv2D(256, 3) -> GlobalAveragePooling2D -> Dense(10, softmax)`, `372,234` params = `1.42 MB`, `adam`, `sparse_categorical_crossentropy`, 5 epochs, batch size 64) reaches `99.1%` test accuracy vs. Ch. 2's dense model (`97.8%`)—a `~60%` relative error-rate reduction!
+
+Sec. 8.1.1 — The Convolution Operation, Feature Maps, Padding & Strides (pp. 285–292, Figs. 8.1–8.7): Unlike `Dense` layers (global patterns), `Conv2D` extracts small 2D windows (`3×3` or `5×5`, Fig. 8.1), giving two decisive properties: (1) translation invariance (a pattern learned in one corner is recognized anywhere, making convnets dramatically more data-efficient) and (2) spatial hierarchies (Layer 1 learns edges/textures, Layer 2 learns parts like eyes/ears, deeper layers learn 'cat', Fig. 8.2). Convolutions operate on rank-3 feature maps `(height, width, channels)` where each output slice `output[:, :, n]` is a 2D response map for filter `n` (Fig. 8.3). At every valid spatial location, a `(window_h, window_w, input_depth)` patch is dot-multiplied by a shared learned kernel into a 1D vector `(output_depth,)` and spatially reassembled (Fig. 8.4). Spatial size shrinks for two reasons: (a) border effects (`padding='valid'` default shrinks a `5×5` map to `3×3` or `28×28` to `26×26`, Fig. 8.5; `padding='same'` pads +1 row/col per side for `3×3` or +2 for `5×5` to preserve size, Fig. 8.6), and (b) `strides > 1` (stride 2 downsamples width/height by 2×, Fig. 8.7).
+
+Sec. 8.1.2 — Why Max-Pooling Beats No-Pooling, Strides, and Average-Pooling (pp. 292–295, Listing 8.5): `MaxPooling2D(pool_size=2)` halves spatial dimensions using a hardcoded `max` over `2×2` windows with stride 2. Removing max-pooling (Listing 8.5: `28×28 -> 26×26 -> 24×24 -> 22×22`, same `372,234` params!) fails for TWO reasons: (1) the third `Conv2D`'s `3×3` windows only see a tiny `7×7` receptive field in the original `28×28` digit—unable to form a global spatial hierarchy; and (2) averaging an overly huge `22×22` feature map inside `GlobalAveragePooling2D` destroys spatial information compared to averaging a condensed `3×3` map. Max-pooling outperforms strided convs and average-pooling in classification because feature maps encode pattern presence: computing dense unstrided features first and keeping the maximal activation avoids missing or diluting sparse visual patterns.
+
+### Principle: Induce Spatial Hierarchies via Local Kernels + Aggressive Downsampling
+- **Rule:** Alternate unstrided `Conv2D(3×3)` blocks with `MaxPooling2D(2)` so spatial dimensions shrink toward small grids (`3×3`–`7×7`) while channel depth grows (`64 -> 128 -> 256`), then bridge to the classifier with `GlobalAveragePooling2D()`.
+- **Rationale:** Progressive downsampling expands each deeper filter's receptive field to cover the whole image while converting spatially distributed pixels into compact semantic channel vectors before global pooling.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet traces convnets' 2011–2016 rise (Ciresan 2011, Hinton ImageNet 2012, mainstream 2016), builds the 99.1%-accurate MNIST convnet (`372,234` params, Listings 8.1–8.4), explains local patterns, translation invariance, spatial hierarchies, feature/response maps, border effects (`valid` vs. `same`), strides, and max-pooling vs. no-pooling (Listing 8.5, `7×7` receptive field & `22×22` pooling loss, pp. 282–295).
+
+**What we infer:**
+- MEAP V03 errata verified on PDF pp. 293 & 295: (1) p. 288 prose states 'The example started with a depth of 32 and ended with a depth of 64' (leftover from 2nd edition; 3rd edition Listing 8.1 uses `64 -> 128 -> 256` and `GlobalAveragePooling2D` instead of 2e's `Flatten`). (2) Fig. 8.3's printed caption on p. 288 contains a raw HTML artifact `HTML: class="small-image"`. (3) Notice that in Python slice notation on p. 289, `input[i-1:i+1, ...]` is a 2-element slice in Python (exclusive stop)—true 3×3 indexing is `input[i-1:i+2, j-1:j+2, :]`.
+
+*Worked example follows Listings 8.1–8.4 directly (verified from PDF pp. 288–290).*
+
+### Worked Example (Created): Small Functional Convnet Achieving 99.1% on MNIST (Listings 8.1–8.4)
+- **Scenario:** Replacing Chapter 2's flat dense MNIST classifier (97.8%) with a 3-stage convolutional hierarchy that respects 2D image geometry.
+- **Implementation:** Keep inputs as 3D `(28, 28, 1)` tensors, alternate `Conv2D(3×3)` with `MaxPooling2D(2)`, collapse `(3, 3, 256)` via `GlobalAveragePooling2D()`, and train 5 epochs with `adam`.
+
+```text
+import keras
+from keras import layers
+from keras.datasets import mnist
+
+inputs = keras.Input(shape=(28, 28, 1))
+x = layers.Conv2D(filters=64, kernel_size=3, activation="relu")(inputs)   # (26, 26, 64) · 640 params
+x = layers.MaxPooling2D(pool_size=2)(x)                                   # (13, 13, 64)
+x = layers.Conv2D(filters=128, kernel_size=3, activation="relu")(x)       # (11, 11, 128) · 73,856 params
+x = layers.MaxPooling2D(pool_size=2)(x)                                   # (5, 5, 128)
+x = layers.Conv2D(filters=256, kernel_size=3, activation="relu")(x)       # (3, 3, 256) · 295,168 params
+x = layers.GlobalAveragePooling2D()(x)                                    # (256,)
+outputs = layers.Dense(10, activation="softmax")(x)                       # (10,) · 2,570 params
+model = keras.Model(inputs=inputs, outputs=outputs)                       # Total: 372,234 params (1.42 MB)
+
+(train_images, train_labels), (test_images, test_labels) = mnist.load_data()
+train_images = train_images.reshape((60000, 28, 28, 1)).astype("float32") / 255
+test_images = test_images.reshape((10000, 28, 28, 1)).astype("float32") / 255
+
+model.compile(optimizer="adam", loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+model.fit(train_images, train_labels, epochs=5, batch_size=64)
+test_loss, test_acc = model.evaluate(test_images, test_labels)            # ~0.991
+```
+
+- **Outcome:** Test accuracy climbs from `97.8%` (Ch. 2 Dense) to `99.1%`—cutting classification errors by roughly `60%` relative.
+
+### How to Apply
+1. Preserve spatial axes `(H, W, C)` instead of flattening images into 1D vectors.
+2. Stack `Conv2D(filters, kernel_size=3, activation='relu')` followed by `MaxPooling2D(pool_size=2)`.
+3. Double channel depth as spatial size halves (`64 -> 128 -> 256`) until the final feature map reaches `~3×3` to `~7×7`.
+4. Use `padding='same'` when preserving spatial dimensions across layers matters (especially with residual connections in Ch. 9).
+5. Finish with `GlobalAveragePooling2D()` + task-appropriate `Dense` head.
+- **Where to use:** Any 2D grid-structured perceptual signal where local patterns repeat across space: natural images, medical scans, spectrograms, satellite imagery, and OCR.
+- **When NOT to use:** Tabular data with unordered columns (adjacent columns have no spatial meaning—use Gradient Boosted Trees or MLPs instead).
+- **Verification:** Inspect `model.summary()` to verify spatial dimensions shrink smoothly (`28 -> 13 -> 5 -> 3`) and final feature maps are compact (`<= 7×7`) before `GlobalAveragePooling2D()`.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Omitting downsampling layers (Listing 8.5), leaving a tiny `7×7` receptive field and destroying spatial signal inside `GlobalAveragePooling2D` over a `22×22` map.
+- [Anti-pattern] Feeding flattened `(784,)` vectors to `Conv2D` or forgetting the trailing channel axis (`(28, 28, 1)` for grayscale).
+- [Anti-pattern] Stacking too many `MaxPooling2D(2)` layers on small inputs until spatial size hits `0` and crashes at build time.
+
+### Links
+- [extends] **deep-learning-python-3e/ch02**: Replaces Chapter 2's flat dense MNIST classifier (97.8%) with a spatial convnet (99.1%), illustrating how inductive bias cuts error by 60%.
+- [prerequisite] **deep-learning-python-3e/ch09**: Establishes Conv2D, padding, strides, and MaxPooling fundamentals that Chapter 9 upgrades with residual connections, BatchNorm, and SeparableConv2D.
+
+- **Search terms:** convnet, Conv2D, MaxPooling2D, GlobalAveragePooling2D, translation invariance, spatial hierarchy, feature map, response map, border effects, padding valid same, strides, receptive field, MNIST 99.1%
+
+---
+
+## §8.2–8.3 · Small-Data Computer Vision Toolbox, Dogs vs. Cats Setup & 5-Stage Scratch Convnet (pp. 295–302)
+
+> **Plain idea:** In industry, most vision teams have a few thousand images—not millions. Chollet maps out a three-rung ladder for small image datasets (scratch convnet + augmentation -> pretrained feature extraction -> fine-tuning) and builds a balanced 5,000-image Dogs vs. Cats benchmark with a 5-stage convnet starting with `layers.Rescaling(1./255)`.
+
+Sec. 8.2–8.2.1 — Small-Data Relevance & The Three-Rung Toolbox (pp. 295–296): 'Enough samples' is relative to model size and task complexity—thanks to local translation-invariant filters, a small well-regularized convnet can train from scratch on a few hundred to a few thousand images without hand-engineered features. Even more importantly, deep visual features are highly repurposable (transfer learning). Chollet lays out the chapter's progression on `2,000` training images (`1,000` val, `2,000` test): (1) naive scratch convnet (`~78.6%` test), (2) scratch + data augmentation + dropout (`~83.9%` test), (3) pretrained Xception feature extraction (`98.1%`–`98.4%` test), and (4) fine-tuning (`98.6%` test).
+
+Sec. 8.2.2 — Downloading & Subsampling Dogs vs. Cats (pp. 296–299, Fig. 8.8, Listing 8.6): From Kaggle's 2013 Dogs vs. Cats competition (`25,000` variable-size color JPEGs, `12,500` per class, `543 MB` compressed; original 2013 winners hit `~95%` using all data), download programmatically in Colab via `kagglehub.login()` + `kagglehub.competition_download('dogs-vs-cats')` and `zipfile`. Copy deterministic disjoint subsets via `shutil.copyfile` (Listing 8.6) into `dogs_vs_cats_small/{train,validation,test}/{cat,dog}`: `0..999` for train (`2,000` total), `1000..1499` for validation (`1,000` total), and `1500..2499` for test (`2,000` total). Because all splits are 50/50 balanced, accuracy is an appropriate metric.
+
+Sec. 8.3 — Scaling the Convnet to 180×180 RGB Images (pp. 299–302, Listings 8.7–8.8): Larger inputs `(180, 180, 3)` require two extra `Conv2D + MaxPooling2D` stages so feature maps shrink cleanly down to `(7, 7, 512)` before `GlobalAveragePooling2D()`—avoiding an oversized spatial map while progressively deepening channels (`32 -> 64 -> 128 -> 256 -> 512`). The model starts with `layers.Rescaling(1./255)` inside the graph (normalizing `[0, 255]` JPEGs to `[0, 1]`) and ends with `Dense(1, activation='sigmoid')`, totaling `1,569,089` trainable params (`5.99 MB`), compiled with `loss='binary_crossentropy'`, `optimizer='adam'`, `metrics=['accuracy']`.
+
+### Principle: Shrink Space, Grow Channels, Embed Rescaling
+- **Rule:** Match convnet depth to input resolution so final feature maps reach `~7×7` before global pooling, progressively doubling filter depth (`32 -> 512`), and put `layers.Rescaling(1./255)` inside the model so inference never forgets pixel scaling.
+- **Rationale:** Embedding `Rescaling(1./255)` eliminates training/serving preprocessing skew; matching downsampling stages to image resolution ensures the top convolutional layer has a full-image receptive field.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet outlines the 3 small-data strategies (scratch, feature extraction, fine-tuning), walks through `kagglehub` + `shutil.copyfile` directory splitting (Listing 8.6, Fig. 8.8), and defines the 5-stage `180×180×3` binary convnet (`1,569,089` params, `5.99 MB`, Listings 8.7–8.8, pp. 295–302).
+
+**What we infer:**
+- MEAP V03 errata verified on PDF pp. 305–307: (1) The NOTE on p. 300 says feature map depth increases 'from 32 to 256' (leftover from 2e), whereas 3e Listing 8.7 and its `model.summary()` on p. 301 go `32 -> 64 -> 128 -> 256 -> 512` (`1,569,089` params). (2) Prose on p. 301 says 'you'll go with the RMSprop optimizer', while Listing 8.8 on p. 302 compiles with `optimizer='adam'`! (3) Prose on p. 299 says 'before we reach the Flatten layer' even though Listing 8.7 uses `GlobalAveragePooling2D()`.
+
+*Worked example follows Listings 8.7–8.8 directly (verified from PDF pp. 305–307).*
+
+### Worked Example (Created): 5-Stage Dogs vs. Cats Scratch Convnet with In-Model `Rescaling` (Listings 8.7–8.8)
+- **Scenario:** Building a clean binary image classifier for `180×180` RGB JPEGs trained from scratch on only 2,000 samples.
+- **Implementation:** Start with `Rescaling(1./255)`, stack 5 `Conv2D(3×3)` layers (`32..512`) separated by 4 `MaxPooling2D(2)` layers, pool spatially with `GlobalAveragePooling2D()`, and finish with 1 sigmoid unit.
+
+```text
+import keras
+from keras import layers
+
+inputs = keras.Input(shape=(180, 180, 3))
+x = layers.Rescaling(1.0 / 255)(inputs)
+for filters in (32, 64, 128, 256):
+    x = layers.Conv2D(filters=filters, kernel_size=3, activation="relu")(x)
+    x = layers.MaxPooling2D(pool_size=2)(x)
+x = layers.Conv2D(filters=512, kernel_size=3, activation="relu")(x)   # (None, 7, 7, 512)
+x = layers.GlobalAveragePooling2D()(x)                               # (None, 512)
+outputs = layers.Dense(1, activation="sigmoid")(x)                   # 1,569,089 params (5.99 MB)
+model = keras.Model(inputs=inputs, outputs=outputs)
+
+model.compile(loss="binary_crossentropy", optimizer="adam", metrics=["accuracy"])
+```
+
+- **Outcome:** Produces the exact `1,569,089`-parameter (`5.99 MB`) architecture whose spatial maps descend `180 -> 89 -> 43 -> 20 -> 9 -> 7` before global pooling.
+
+### How to Apply
+1. Split raw images on disk into strictly disjoint `train/`, `validation/`, and `test/` class subdirectories before building any pipeline.
+2. Pick a uniform input resolution (e.g., `180×180`) balancing detail against GPU memory.
+3. Place `layers.Rescaling(1./255)` right after `keras.Input` when training from scratch on `[0, 255]` images.
+4. Add enough `Conv2D + MaxPooling2D(2)` stages that the final conv output is around `5×5`–`9×9` before `GlobalAveragePooling2D()`.
+- **Where to use:** Establishing a fast scratch baseline on small/medium image datasets (or domain-specific imagery like X-rays/microscopy where ImageNet pretraining may not align directly).
+- **When NOT to use:** Whenever a strong pretrained vision backbone matches your domain and you need maximum accuracy immediately—jump to transfer learning (Sec. 8.6–8.8) after logging the scratch baseline.
+- **Verification:** Confirm disjoint filenames across `train/`, `validation/`, and `test/` (zero overlap!) and confirm `model.summary()` reaches `(None, 7, 7, 512)` with `1,569,089` params.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Forgetting `Rescaling(1./255)` and feeding raw `[0, 255]` floats into ReLU convnets (causes unstable large activations and slow/broken convergence).
+- [Anti-pattern] Using `Flatten()` on `(7, 7, 512)` with only 2,000 training images, creating an unnecessarily huge parameter bottleneck right before the classifier.
+- [Anti-pattern] Allowing duplicate or near-duplicate images to leak across `train/`, `validation/`, and `test/` folders.
+
+### Links
+- [related] **deep-learning-python-3e/ch06**: Applies Chapter 6's p. 220 loss/activation table (`sigmoid` + `binary_crossentropy`) and balanced-split accuracy rule directly to Dogs vs. Cats.
+- [related] **ai-engineering/ch08**: Echoes Chip Huyen's dataset hygiene principle: deterministic, leak-free split construction comes before any model architecture tuning.
+
+- **Search terms:** small dataset convnet, Dogs vs Cats, kagglehub, dogs_vs_cats_small, Rescaling 1/255, 180x180, GlobalAveragePooling2D vs Flatten, 1569089 params
+
+---
+
+## §8.4 · Image Pipelines with `image_dataset_from_directory`, `tf.data.Dataset` & Baseline Overfitting (pp. 302–308)
+
+> **Plain idea:** Raw JPEGs on disk must be read, decoded to RGB, cast to float32, resized to a uniform grid, and batched asynchronously so the GPU never starves. `image_dataset_from_directory` returns a backend-agnostic `tf.data.Dataset` (usable with TF, PyTorch, or JAX!) with parallel `.map()` and `.prefetch()`—and pairing `fit()` with `ModelCheckpoint(save_best_only=True)` lets you reload the pre-overfitting peak (`78.6%` test accuracy) without retraining.
+
+Sec. 8.4 — Automated Disk-to-Tensor Pipeline (pp. 302–303, Listing 8.9): Getting JPEGs into a convnet requires 5 steps: read files -> decode JPEG to RGB grids -> convert to floating-point tensors -> resize to shared size (`180×180`) -> pack into batches. `keras.utils.image_dataset_from_directory(dir, image_size=(180, 180), batch_size=batch_size)` automates all five by inferring class labels alphabetically from subdirectory names (`cat/`, `dog/`) and returning a ready-to-fit `tf.data.Dataset`.
+
+Sec. 8.4.1 — Backend-Agnostic `tf.data.Dataset` Pipelines (pp. 303–305, Listings 8.10–8.14): Crucially, `tf.data.Dataset` works identically as a data loader across ALL Keras 3 backends—TensorFlow, PyTorch, and JAX! It provides multi-core CPU parallelization and asynchronous GPU prefetching via a functional API: `tf.data.Dataset.from_tensor_slices(array)` (Listing 8.10), iteration (Listing 8.11), `.batch(32)` (Listing 8.12), `.shuffle(buffer_size)`, `.prefetch(buffer_size)`, and `.map(fn, num_parallel_calls=8)` (Listing 8.13).
+
+Fitting the Baseline & Diagnosing Overfitting (pp. 305–308, Listings 8.15–8.17, Fig. 8.9): Training the 5-stage scratch convnet for 50 epochs with `ModelCheckpoint(filepath='convnet_from_scratch.keras', save_best_only=True, monitor='val_loss')` shows textbook small-data overfitting (Fig. 8.9): training accuracy climbs linearly to `~100%` (loss `-> 0.003`), while validation accuracy plateaus around `80%–82%` and validation loss bottoms out (`~0.50` around epochs 10–22) before spiking up to `1.28`. Reloading the saved best checkpoint (`keras.models.load_model('convnet_from_scratch.keras')`, Listing 8.17) achieves `78.6%` test accuracy (±1 pt across random seeds) without having to manually retrain for fewer epochs.
+
+### Principle: Stream & Prefetch Asynchronously; Checkpoint the Validation Minimum
+- **Rule:** Build disk-to-tensor pipelines with `image_dataset_from_directory` + `tf.data` `.map(num_parallel_calls=...)` / `.prefetch()`, and always pair long runs with `ModelCheckpoint(save_best_only=True, monitor='val_loss')` so you evaluate the pre-overfitting peak.
+- **Rationale:** Streaming decodes images on CPU cores while the GPU computes gradients, preventing I/O bottlenecks, and `save_best_only=True` captures the optimal stopping epoch automatically even when you deliberately train past overfitting to inspect the curves.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet details the 5 JPEG-to-tensor preprocessing steps, `image_dataset_from_directory` (Listing 8.9), backend-agnostic `tf.data.Dataset` methods (`from_tensor_slices`, `.batch`, `.shuffle`, `.prefetch`, `.map(..., num_parallel_calls=8)`, Listings 8.10–8.14), 50-epoch training with `ModelCheckpoint(save_best_only=True)` (Listings 8.15–8.16, Fig. 8.9), and best-checkpoint test evaluation (`78.6%`, Listing 8.17, pp. 302–308).
+
+**What we infer:**
+- MEAP V03 errata verified on PDF pp. 307–313: (1) Listing 8.9 (p. 303) sets `batch_size = 64`, whereas prose on p. 302 & p. 305 and Listing 8.14's printed output `(32, 180, 180, 3)` still show `32` (leftover from 2e). (2) On p. 308 prose says validation loss reaches its minimum 'after only ten epochs', while the actual Fig. 8.9 loss plot on p. 308 (PDF p. 313) hits its lowest value (`~0.50`) around epochs `20–22` before spiking to `1.28` at epoch 37.
+
+*Worked example follows Listings 8.9 and 8.15–8.17 directly (verified from PDF pp. 308–313).*
+
+### Worked Example (Created): Directory Image Pipeline + Best-Checkpoint Baseline Training (Listings 8.9, 8.15, 8.17)
+- **Scenario:** Loading 5,000 Dogs vs. Cats JPEGs from disk into `tf.data.Dataset` batches, training 50 epochs, and evaluating the best `val_loss` checkpoint.
+- **Implementation:** Call `image_dataset_from_directory` for each split, fit with `ModelCheckpoint(save_best_only=True, monitor='val_loss')`, and reload before calling `.evaluate(test_dataset)`.
+
+```text
+import keras
+from keras.utils import image_dataset_from_directory
+
+batch_size, image_size = 64, (180, 180)
+train_ds = image_dataset_from_directory(new_base_dir / "train", image_size=image_size, batch_size=batch_size)
+val_ds   = image_dataset_from_directory(new_base_dir / "validation", image_size=image_size, batch_size=batch_size)
+test_ds  = image_dataset_from_directory(new_base_dir / "test", image_size=image_size, batch_size=batch_size)
+
+callbacks = [
+    keras.callbacks.ModelCheckpoint(
+        filepath="convnet_from_scratch.keras", save_best_only=True, monitor="val_loss"
+    )
+]
+history = model.fit(train_ds, epochs=50, validation_data=val_ds, callbacks=callbacks)
+
+# Reload the pre-overfitting peak checkpoint for test evaluation
+best_model = keras.models.load_model("convnet_from_scratch.keras")
+test_loss, test_acc = best_model.evaluate(test_ds)  # ~0.786
+```
+
+- **Outcome:** Establishes a clean `78.6%` scratch baseline while proving via Fig. 8.9 that overfitting—not underfitting—is the primary bottleneck.
+
+### How to Apply
+1. Organize images into `split/class_name/*.jpg` folders so `image_dataset_from_directory` infers labels cleanly.
+2. Inspect one yielded batch (`for x, y in train_ds.take(1): print(x.shape, y.shape)`) before calling `fit()`.
+3. Attach `ModelCheckpoint(save_best_only=True, monitor='val_loss')` to every run so overfitting in later epochs never ruins your saved model.
+4. Plot both accuracy and loss curves (`train` vs. `val`) to see exactly when generalization peaks.
+- **Where to use:** Any image classification dataset stored on disk—from 500 local JPEGs up to multi-million-image cloud datasets—across TensorFlow, PyTorch, and JAX backends.
+- **When NOT to use:** Tiny datasets that already fit comfortably in RAM as a single NumPy array (like MNIST 60k `28×28`) where in-memory arrays are simpler.
+- **Verification:** Verify `train_ds.class_names` matches expected classes, confirm batch shape is `(batch_size, 180, 180, 3)`, and confirm `best_model.evaluate(test_ds)` beats the 50% random baseline cleanly.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Evaluating `model` at epoch 50 (heavily overfit!) instead of reloading `convnet_from_scratch.keras` saved by `ModelCheckpoint(save_best_only=True)`.
+- [Anti-pattern] Passing `shuffle=True` on `test_dataset` when you later want to align predictions one-to-one with filenames or confusion-matrix labels (note: `image_dataset_from_directory` defaults to `shuffle=True`!).
+- [Anti-pattern] Forgetting `num_parallel_calls` in `.map()` and starving the GPU waiting on single-threaded JPEG decoding.
+
+### Links
+- [related] **deep-learning-python-3e/ch07**: Applies Chapter 7's `ModelCheckpoint(save_best_only=True)` callback in practice to rescue the pre-overfitting peak automatically.
+- [related] **deep-learning-python-3e/ch05**: Fig. 8.9 is a live computer-vision demonstration of Chapter 5's optimization-vs-generalization divergence on small data.
+
+- **Search terms:** image_dataset_from_directory, tf.data.Dataset, from_tensor_slices, num_parallel_calls, prefetch, ModelCheckpoint save_best_only, convnet_from_scratch.keras, 78.6%, Fig 8.9 overfitting
+
+---
+
+## §8.5 · Image Data Augmentation in `tf.data.map()` + `Dropout(0.25)` to Delay Overfitting (pp. 309–314)
+
+> **Plain idea:** Data augmentation fights small-dataset overfitting by applying random label-preserving transformations (`RandomFlip`, `RandomRotation`, `RandomZoom`) so the model never sees the exact same image twice. Putting augmentation inside `tf.data.map()` runs it asynchronously on multi-core CPU while the GPU trains—and because augmented copies remain intercorrelated, pairing it with `Dropout(0.25)` and training 2× longer (`100` epochs) lifts test accuracy from `78.6%` to `83.9%`.
+
+Where to Place Augmentation Layers — Inside Model (GPU) vs. Inside `tf.data` Pipeline (CPU) (p. 309, Listing 8.18): Keras augmentation layers (`RandomFlip('horizontal')` = 50% horizontal mirror, `RandomRotation(0.1)` = random rotation in `[-10%, +10%]` of a full circle i.e. `[-36°, +36°]`, `RandomZoom(0.2)` = `[-20%, +20%]` zoom) can live either inside the model (running synchronously on GPU before `Rescaling`) or inside `train_dataset.map(data_augmentation, num_parallel_calls=8).prefetch(tf.data.AUTOTUNE)`. Chollet recommends the `tf.data` pipeline option in most cases because it parallelizes across CPU cores asynchronously while the GPU computes gradients! (Note: remember to apply augmentation ONLY to `train_dataset`, never to `validation_dataset` or `test_dataset`.)
+
+Visual Sanity Check (p. 310–311, Listing 8.19, Fig. 8.10): Always render a 3×3 grid of augmented versions of a single training image (`train_dataset.take(1)`) before training so you verify the transformations produce believable images that preserve class semantics (e.g., never apply vertical flip to upright cats/dogs or 180° rotation to digits `6`/`9`!).
+
+Intercorrelation Ceiling + `Dropout(0.25)` + Longer Training (pp. 311–314, Listings 8.20–8.22, Fig. 8.11): Data augmentation cannot invent brand-new information—it only remixes existing samples, leaving training inputs heavily intercorrelated. Chollet therefore adds `layers.Dropout(0.25)` right before the final `Dense(1, activation='sigmoid')` and doubles training duration from `50` to `100` epochs (`convnet_from_scratch_with_augmentation.keras`, which is also reused in Ch. 9/10!). Result: overfitting is delayed from epoch `~10–20` out to epochs `60–70`, validation accuracy peaks `>85%`, and reloaded test accuracy improves by `+5.3` points from `78.6%` to `83.9%`. Further scratch tuning might approach `~90%`, but breaking past that ceiling with only 2,000 images requires a pretrained model.
+
+### Principle: Augment on CPU Pipeline, Verify Visually, Pair with Dropout, Train Longer
+- **Rule:** Apply domain-valid random augmentations asynchronously in `train_dataset.map(..., num_parallel_calls=...)` + `.prefetch(AUTOTUNE)`, inspect a 3×3 visual sample first, pair with `Dropout`, and increase epoch budget because regularized models converge more slowly.
+- **Rationale:** CPU-side parallel augmentation keeps the GPU saturated; visual inspection catches label-destroying distortions before wasting compute; combining input-space remixing (augmentation) with representation-space noise (Dropout) delays memorization by 3×–6×.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet compares GPU-inside-model vs. CPU-`tf.data.map()` augmentation (Listing 8.18), explains `RandomFlip('horizontal')`, `RandomRotation(0.1)` (`±36°`), and `RandomZoom(0.2)` (`±20%`), visualizes 9 variations (Listing 8.19, Fig. 8.10), explains the intercorrelation limit, adds `Dropout(0.25)` and trains 100 epochs (Listings 8.20–8.22, Fig. 8.11) lifting test accuracy from `78.6%` to `83.9%` (pp. 309–314).
+
+**What we infer:**
+- Inferred trade-off vs. 2nd Edition: Notice Chollet changed his recommendation from DLWP 2e (where augmentation lived inside a `Sequential` block inside the model) to 3e (where pipeline-side `tf.data.map(..., num_parallel_calls=8).prefetch(tf.data.AUTOTUNE)` is preferred for CPU/GPU overlap, and `Dropout` was tuned from `0.5` down to `0.25` alongside `GlobalAveragePooling2D`). Note also that `val_loss` in Fig. 8.11 exhibits periodic high spikes (up to `~0.89`) even as the underlying envelope trends down to `~0.36`—making `ModelCheckpoint(save_best_only=True)` essential!
+
+*Worked example follows Listings 8.18–8.21 directly (verified from PDF pp. 314–317).*
+
+### Worked Example (Created): CPU-Parallel Data Augmentation Pipeline + `Dropout(0.25)` Regularized Convnet (Listings 8.18, 8.20–8.21)
+- **Scenario:** Mitigating overfitting on 2,000 Dogs vs. Cats training images without starving the GPU.
+- **Implementation:** Map `RandomFlip`, `RandomRotation(0.1)`, and `RandomZoom(0.2)` onto `train_dataset` with `num_parallel_calls=8` + `.prefetch(AUTOTUNE)`, add `Dropout(0.25)` before `Dense(1)`, and train 100 epochs.
+
+```text
+import tensorflow as tf
+from keras import layers
+
+data_augmentation_layers = [
+    layers.RandomFlip("horizontal"),   # 50% horizontal mirror
+    layers.RandomRotation(0.1),        # [-36 deg, +36 deg]
+    layers.RandomZoom(0.2),            # [-20%, +20%]
+]
+
+def data_augmentation(images, targets):
+    for layer in data_augmentation_layers:
+        images = layer(images)
+    return images, targets
+
+augmented_train_ds = (
+    train_ds
+    .map(data_augmentation, num_parallel_calls=8)
+    .prefetch(tf.data.AUTOTUNE)
+)
+
+# Same 5-stage convnet + Dropout(0.25) before Dense(1, activation="sigmoid")
+# Train for 100 epochs on augmented_train_ds, validating on CLEAN validation_dataset
+# -> Overfitting delayed to epochs 60-70; best checkpoint test acc: 83.9%
+```
+
+- **Outcome:** Delays overfitting from epoch `~10–20` to epochs `60–70` and improves test accuracy from `78.6%` to `83.9%` (`+5.3` percentage points).
+
+### How to Apply
+1. Choose ONLY label-preserving augmentations for your domain (e.g., horizontal flip is safe for cats/dogs, NOT for asymmetric text/OCR or road-sign arrows!).
+2. Map augmentation onto `train_dataset` ONLY with `num_parallel_calls` and `.prefetch(tf.data.AUTOTUNE)`.
+3. Display a 3×3 sample grid of augmented images (Listing 8.19) to inspect crop/border/rotation realism.
+4. Add `Dropout(0.25)` before the dense head and double the epoch budget (`50 -> 100`).
+5. Keep `validation_dataset` and `test_dataset` strictly unaugmented.
+- **Where to use:** Almost every computer vision training pipeline on small or medium datasets—and even large datasets to improve robustness to camera angle, framing, and lighting.
+- **When NOT to use:** Never apply augmentations that change the true label (flipping `'b'` into `'d'`, flipping left/right medical anatomy when laterality is the label, or extreme zoom that crops out small target objects).
+- **Verification:** Visual 3×3 grid shows realistic believable photos; training loss declines steadily while validation accuracy peaks noticeably higher (`>85%` vs. `~80%`) and later (`ep 60–70` vs. `ep 10–20`).
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Accidentally applying data augmentation to `validation_dataset` or `test_dataset`, adding artificial noise to your evaluation metric.
+- [Anti-pattern] Stopping after only 30–50 epochs with strong augmentation and mistakenly concluding augmentation hurt accuracy (it simply needs more epochs to converge!).
+- [Anti-pattern] Assuming augmentation creates truly independent data and skipping Dropout or transfer learning.
+
+### Links
+- [extends] **deep-learning-python-3e/ch05**: Data augmentation expands Chapter 5's regularization toolkit with domain-specific geometric priors tailored to visual manifolds.
+- [related] **deep-learning-python-3e/ch09**: The saved `convnet_from_scratch_with_augmentation.keras` checkpoint becomes the direct baseline and visualization target in Chapters 9 and 10.
+
+- **Search terms:** data augmentation, RandomFlip, RandomRotation 0.1 36 degrees, RandomZoom 0.2, tf.data.map, prefetch AUTOTUNE, Dropout 0.25, intercorrelated inputs, 83.9%, Fig 8.10, Fig 8.11
+
+---
+
+## §8.6–8.7 · Transfer Learning via Pretrained Xception: Fast Feature Extraction vs. Frozen End-to-End Augmentation (pp. 315–326)
+
+> **Plain idea:** Instead of learning edges and shapes from 2,000 photos, reuse the convolutional base of a model pretrained on ImageNet's 1.4 million images (`keras.applications.Xception(weights='imagenet', include_top=False)`). Freeze the base (`conv_base.trainable = False`) and swap in a new binary head—choosing either fast one-pass NumPy feature extraction (CPU-friendly, `98.1%`, no augmentation) or slower end-to-end frozen training with data augmentation (GPU-required, `98.4%`).
+
+Sec. 8.6–8.6.1 — Why Reuse ONLY the Convolutional Base? (pp. 315–318, Fig. 8.12, Listing 8.23): Pretrained models in `keras.applications` (`Xception`, `ResNet`, `ConvNeXt`, `MobileNet`, `EfficientNet`) trained on ImageNet (`1.4M` images, `1,000` classes) learn a generic spatial hierarchy of the visual world. Always set `include_top=False` to discard the original dense classifier for two reasons: (1) dense classifier representations are locked to the original 1,000 classes, whereas conv feature maps encode generic reusable visual concepts; and (2) dense layers discard spatial object-location information that conv feature maps preserve. Furthermore, earlier conv layers are more generic (edges/colors/textures) while higher conv layers are more specialized ('cat ear'/'dog eye')—so if your target domain diverges sharply from ImageNet, extract features from earlier layers rather than the full base!
+
+Method 1 — Fast Feature Extraction Without Augmentation (pp. 318–322, Listings 8.24–8.26, Fig. 8.13): Always run the model's exact matching preprocessor (`keras.applications.xception.preprocess_input`, which scales pixel ranges as Xception expects—not `Rescaling(1./255)`!). Pass `train/val/test` through `conv_base.predict()` ONCE to save `(2000, 6, 6, 2048)` NumPy arrays (Listing 8.24), then train a lightweight head (`GlobalAveragePooling2D -> Dense(256, relu) -> Dropout(0.25) -> Dense(1, sigmoid)`) for 10 epochs (`<1 second/epoch` even on CPU!, Listing 8.25). Result: test accuracy leaps to `98.1%` (caveat: ImageNet already contains many dog/cat breeds). However, Fig. 8.13 shows immediate overfitting from epoch 1 because precomputed features cannot be augmented.
+
+Method 2 — End-to-End Frozen Feature Extraction WITH Data Augmentation (pp. 323–326, Listings 8.27–8.29, Fig. 8.14): To combine pretrained features with data augmentation, chain `Input -> preprocess_input -> conv_base -> GlobalAveragePooling2D -> Dense(256) -> Dropout(0.25) -> Dense(1, sigmoid)` after setting `conv_base.trainable = False` (Listing 8.27–8.28). Freezing is MANDATORY before training a randomly initialized head: otherwise huge initial error gradients backpropagate into `conv_base` and destroy its pretrained representations! Critical Keras rule: ALWAYS call `model.compile()` AFTER modifying `.trainable`, or the freeze/unfreeze change is ignored. Because every augmented image traverses `conv_base` each epoch, this requires a GPU (intractable on CPU). Over 30 epochs, Fig. 8.14 shows overfitting tightly controlled, reaching `98.4%` test accuracy (Listing 8.29)—only a slight gain over `98.1%`, suggesting our augmentation config slightly mismatches test distribution.
+
+### Principle: Freeze Before Attaching Random Heads; Match Preprocessor Exactly
+- **Rule:** Always instantiate pretrained backbones with `include_top=False`, apply that exact model's `preprocess_input`, set `conv_base.trainable = False` BEFORE `compile()`, and choose one-pass extraction on CPU or end-to-end augmented extraction on GPU.
+- **Rationale:** Training an unfrozen pretrained base underneath randomly initialized Dense weights injects huge destructive gradient updates; mismatched input scaling (e.g., `[0,1]` instead of Xception's `[-1,1]`) silently degrades pretrained filters.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet explains ImageNet transfer learning, why to keep only the convolutional base (`include_top=False`, Fig. 8.12), `keras.applications` model zoo (`Xception`, `ResNet`, `ConvNeXt`, `MobileNet`, `EfficientNet`), mandatory `preprocess_input`, fast one-pass feature extraction (`98.1%`, Listings 8.23–8.26, Fig. 8.13), and GPU end-to-end frozen feature extraction with augmentation (`conv_base.trainable = False`, recompile rule, `98.4%`, Listings 8.27–8.29, Fig. 8.14, pp. 315–326).
+
+**What we infer:**
+- MEAP V03 errata verified on PDF pp. 322–331: (1) Prose on p. 317 and p. 319 says the final feature map has shape `(5, 5, 512)` (leftover from 2nd-edition VGG16!), while the real printed code output on p. 319 is `(2000, 6, 6, 2048)` (true Xception output for `180×180×3`) and Listing 8.25 correctly uses `keras.Input(shape=(6, 6, 2048))`. (2) Listing 8.28 (p. 323) prints `len(conv_base.trainable_weights) -> 26` (2e VGG16's 13 conv layers × 2; Xception actually has `154` trainable weights!). (3) The unnumbered end-to-end snippet on p. 324 writes `layers.Dense(256)(x)` omitting `activation='relu'` (likely unintentional vs. Listing 8.25). (4) Prose on p. 324 says `98.2%` while p. 326 says `98.4%`.
+
+*Worked example follows Listings 8.23, 8.27, and p. 324 end-to-end frozen architecture (with `activation='relu'` noted).*
+
+### Worked Example (Created): Frozen Xception Feature Extraction with Data Augmentation (Listings 8.27–8.29)
+- **Scenario:** Attaching a new binary Dogs vs. Cats classifier onto frozen ImageNet Xception so augmented images flow end-to-end without corrupting pretrained weights.
+- **Implementation:** Load `Xception(weights='imagenet', include_top=False)`, freeze `conv_base.trainable = False`, wrap `preprocess_input` inside the Functional graph, compile AFTER freezing, and fit on `augmented_train_ds`.
+
+```text
+import keras
+from keras import layers
+from keras.applications.xception import preprocess_input
+
+conv_base = keras.applications.Xception(weights="imagenet", include_top=False)
+conv_base.trainable = False  # Must happen BEFORE compile()!
+
+inputs = keras.Input(shape=(180, 180, 3))
+x = preprocess_input(inputs)          # Scales [0, 255] -> [-1, 1] for Xception
+x = conv_base(x, training=False)      # Keeps BatchNorm in inference mode too!
+x = layers.GlobalAveragePooling2D()(x)
+x = layers.Dense(256, activation="relu")(x)
+x = layers.Dropout(0.25)(x)
+outputs = layers.Dense(1, activation="sigmoid")(x)
+model = keras.Model(inputs, outputs)
+
+model.compile(loss="binary_crossentropy", optimizer="adam", metrics=["accuracy"])
+# Fit 30 epochs on GPU with augmented_train_ds + ModelCheckpoint -> ~98.4% test accuracy
+```
+
+- **Outcome:** Jumps test accuracy from `83.9%` (scratch + augmentation) to `98.1%` (fast CPU one-pass) and `98.4%` (GPU frozen end-to-end with augmentation) using only 2,000 training images.
+
+### How to Apply
+1. Pick a pretrained backbone from `keras.applications` (`Xception`, `ConvNeXt`, `EfficientNet`, `MobileNet`, `ResNet`) with `weights='imagenet', include_top=False`.
+2. Always pair the backbone with its matching `preprocess_input` function.
+3. On CPU or tight compute budget: precompute features once with `conv_base.predict()` (Method 1).
+4. On GPU when augmentation matters: freeze `conv_base.trainable = False`, attach the classifier head, compile AFTER freezing, and train on augmented images (Method 2).
+5. If your target images differ heavily from ImageNet (e.g. microscopy/radar), extract from an earlier intermediate layer instead of the final block.
+- **Where to use:** Almost any real-world small- or medium-data image classification task—transfer learning is the single highest-ROI technique in practical computer vision.
+- **When NOT to use:** Do not run Method 2 (end-to-end frozen augmentation) on a CPU—it is orders of magnitude slower than Method 1 without GPU acceleration.
+- **Verification:** Verify `len(conv_base.trainable_weights) == 0` before compiling, confirm only the 4 head weight tensors (`2 Dense kernels + 2 biases`) appear as trainable in `model.summary()`, and confirm validation accuracy clears `>97%` by epoch 1–2.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Modifying `conv_base.trainable = False` AFTER calling `model.compile()` without recompiling (the freeze is silently ignored!).
+- [Anti-pattern] Using `Rescaling(1./255)` instead of `keras.applications.xception.preprocess_input` (Xception expects `[-1, 1]`, not `[0, 1]`).
+- [Anti-pattern] Forgetting `conv_base.trainable = False` on the first phase and destroying ImageNet weights with random-head gradients.
+- [Anti-pattern] Unfairly claiming '98% accuracy on 2,000 samples' without disclosing that ImageNet pretraining already exposed the backbone to cats and dogs.
+
+### Links
+- [related] **deep-learning-python-3e/ch07**: Builds on Chapter 7's Functional API model composition by nesting a frozen `keras.applications` Model directly inside a new Functional graph.
+- [related] **ai-engineering/ch07**: Mirrors Chip Huyen's transfer-learning principle in foundation models: exhaust cheap frozen-backbone adaptation before paying to update base weights.
+
+- **Search terms:** transfer learning, pretrained model, ImageNet, Xception, include_top=False, preprocess_input, conv_base.trainable=False, fast feature extraction, 6x6x2048, 98.1%, 98.4%, Fig 8.12, Fig 8.13, Fig 8.14
+
+---
+
+## §8.8–8.9 · 5-Step Fine-Tuning Protocol, Partial Unfreezing, Low LR (`1e-5`) & BatchNorm Guardrail (pp. 326–331)
+
+> **Plain idea:** Once your custom classifier head is already trained on top of a frozen convolutional base, fine-tuning unfreezes the top layers (or whole base, keeping `BatchNormalization` frozen!) and trains jointly at a tiny learning rate (`1e-5`) so abstract representations gently adapt to your specific task—pushing Dogs vs. Cats to `98.6%` test accuracy using only 10% of the original Kaggle data.
+
+Sec. 8.8 — The Strict 5-Step Fine-Tuning Sequence (pp. 326–327): Fine-tuning is ONLY safe AFTER the top classifier has already converged; unfreezing while the head is still random sends massive error gradients that erase pretrained knowledge. Follow the 5 exact steps: (1) Add custom network on top of pretrained base; (2) Freeze the base network; (3) Train the newly added head; (4) Unfreeze the base (or its top layers)—CRITICAL GUARDRAIL: NEVER unfreeze `BatchNormalization` layers (explained in Ch. 9, as updating their moving mean/variance destroys fine-tuning stability!); and (5) Recompile with a very low learning rate (`keras.optimizers.Adam(learning_rate=1e-5)`) and jointly train.
+
+Partial Fine-Tuning — Why Unfreeze Only the Top 3–4 Layers on Small Datasets? (p. 327): When fine-tuning large backbones on small datasets, unfreezing only the top layers (`conv_base.trainable = True; for layer in conv_base.layers[:-4]: layer.trainable = False`) is often safer for two reasons: (1) earlier layers encode generic, universally reusable features (edges/textures) with fast-diminishing returns from fine-tuning, whereas top layers encode specialized concepts that actually need repurposing; and (2) unfreezing millions of parameters on only 2,000 samples raises overfitting risk steeply.
+
+Fine-Tuning Result & Ch. 8 Summary (pp. 328–331, Listing 8.30, Fig. 8.15, Sec. 8.9): Recompiling with `Adam(learning_rate=1e-5)` and training 30 epochs on `augmented_train_dataset` produces smooth validation loss decline (`0.052 -> 0.043`) and validation accuracy climbing to `0.987` (Fig. 8.15), yielding a final test accuracy of `98.6%`—matching top entries of the 2013 Kaggle competition with only 10% of the training data (`2,000` vs. `20,000`, aided by ImageNet priors). Chapter 8 Summary (Sec. 8.9): convnets learn modular spatial hierarchies; small-data overfitting is fought first with data augmentation + dropout, then with pretrained feature extraction, and finally refined via low-LR fine-tuning.
+
+### Principle: Train Head First, Keep BatchNorm Frozen, Fine-Tune Gently (`1e-5`)
+- **Rule:** Never fine-tune before converging the new head; when unfreezing the top layers of `conv_base`, explicitly keep every `BatchNormalization` layer frozen (`trainable = False`), recompile with `lr=1e-5`, and monitor `val_loss` with `ModelCheckpoint`.
+- **Rationale:** A trained head produces small, well-directed gradients; keeping `lr=1e-5` and freezing `BatchNormalization` ensures pretrained abstract filters adapt gently to the target domain instead of catastrophically forgetting ImageNet features.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet specifies the 5-step fine-tuning sequence, warns explicitly not to unfreeze `BatchNormalization` layers, explains partial fine-tuning of top 3–4 layers (`conv_base.layers[:-4]`), trains 30 epochs with `Adam(learning_rate=1e-5)` reaching `98.6%` test accuracy (Listing 8.30, Fig. 8.15), and summarizes Chapter 8 in Sec. 8.9 (pp. 326–331).
+
+**What we infer:**
+- MEAP V03 errata verified on PDF pp. 332–333: (1) On p. 327 Chollet says 'The convolutional base has 15 million parameters' (leftover from 2e VGG16's ~14.7M; Xception's conv base has ~20.8M parameters) and says 'we chose to unfreeze and fine-tune all of the Xception convolutional base' while on p. 328 saying 'the three layers you're fine-tuning'—and Listing 8.30 omits the explicit unfreezing loop that keeps `BatchNormalization` layers frozen! In production code, always write `if not isinstance(layer, layers.BatchNormalization): layer.trainable = True` before recompiling.
+
+*Worked example combines Sec. 8.8's partial-unfreeze pattern, BatchNorm guardrail, and Listing 8.30's `Adam(1e-5)` training.*
+
+### Worked Example (Created): Safe Partial Fine-Tuning Keeping `BatchNormalization` Frozen (Sec. 8.8 & Listing 8.30)
+- **Scenario:** Unfreezing the top layers of a pretrained Xception backbone after Phase 1 feature extraction without breaking BatchNorm statistics.
+- **Implementation:** Enable `conv_base.trainable = True`, re-freeze lower layers and EVERY `BatchNormalization` layer, recompile with `Adam(learning_rate=1e-5)`, and fine-tune with `ModelCheckpoint`.
+
+```text
+import keras
+from keras import layers
+
+# Step 4: Unfreeze ONLY top layers, keeping ALL BatchNormalization layers frozen!
+conv_base.trainable = True
+for layer in conv_base.layers[:-10]:
+    layer.trainable = False
+for layer in conv_base.layers:
+    if isinstance(layer, layers.BatchNormalization):
+        layer.trainable = False
+
+# Step 5: Recompile with VERY LOW learning rate (1e-5) so pretrained features adapt gently
+model.compile(
+    loss="binary_crossentropy",
+    optimizer=keras.optimizers.Adam(learning_rate=1e-5),
+    metrics=["accuracy"],
+)
+callbacks = [
+    keras.callbacks.ModelCheckpoint(
+        filepath="fine_tuning.keras", save_best_only=True, monitor="val_loss"
+    )
+]
+history = model.fit(
+    augmented_train_ds, epochs=30, validation_data=val_ds, callbacks=callbacks
+)
+best_ft = keras.models.load_model("fine_tuning.keras")
+test_loss, test_acc = best_ft.evaluate(test_ds)  # ~0.986
+```
+
+- **Outcome:** Validation loss descends smoothly (`0.052 -> 0.043`) and test accuracy reaches `98.6%`—a `+20` point total jump over the `78.6%` scratch baseline.
+
+### How to Apply
+1. Complete frozen feature extraction first and confirm validation accuracy has stabilized.
+2. Unfreeze the top block(s) of `conv_base` while keeping lower generic layers frozen on small datasets.
+3. Explicitly freeze every `layers.BatchNormalization` layer (`layer.trainable = False`).
+4. Recompile with a learning rate `10×–100×` smaller than Phase 1 (e.g., `1e-5`).
+5. Train with data augmentation and `ModelCheckpoint(save_best_only=True, monitor='val_loss')`, then evaluate the saved checkpoint.
+- **Where to use:** Pushing pretrained vision accuracy past frozen feature extraction—especially when your target classes differ noticeably from ImageNet's 1,000 categories.
+- **When NOT to use:** Tiny datasets (<200 images) where even unfreezing a few top blocks causes immediate overfitting—stay with frozen feature extraction.
+- **Verification:** Confirm `val_loss` drops smoothly below Phase 1's best `val_loss` without violent spikes (which indicate either LR too high or unfrozen BatchNorm!).
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Fine-tuning with the default Adam learning rate (`1e-3`) instead of `1e-5`, immediately erasing pretrained weights.
+- [Anti-pattern] Unfreezing `BatchNormalization` layers during fine-tuning (corrupts moving statistics and causes validation loss to explode!).
+- [Anti-pattern] Forgetting to call `model.compile()` after flipping `.trainable = True` (nothing actually unfreezes!).
+- [Anti-pattern] Skipping Phase 1 (frozen head warmup) and fine-tuning jointly from random head weights.
+
+### Links
+- [prerequisite] **deep-learning-python-3e/ch09**: Directly sets up Chapter 9's deep dive into why `BatchNormalization` must remain frozen during fine-tuning and how Xception's internal blocks work.
+- [related] **ai-engineering/ch07**: Parallels Chip Huyen's LLM fine-tuning guidance: small learning rates and selective layer/adapter updates prevent catastrophic forgetting of pretrained capabilities.
+
+- **Search terms:** fine-tuning, 5-step fine-tuning, partial fine-tuning, BatchNormalization frozen, learning_rate 1e-5, conv_base.layers[:-4], 98.6%, Fig 8.15, catastrophic forgetting
+
+---
+
+## All 15 Inspected Figures (Original Redraws)
+
+### Fig. 8.1 (p. 286, PDF 291) — Convnets Break Images into Local Patterns
+- **What it shows:** A handwritten digit decomposed into local 3×3 patches (diagonal stroke, horizontal junction, vertical stem) rather than global pixel correlations.
+- **How to read:** Trace each colored 3×3 window on the input pixel grid to its zoomed local patch card on the right.
+- **Key insight:** Learning local 2D patches makes convnets translation-invariant and far more data-efficient than Dense layers.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-01.svg
+
+```text
+[Input 28x28x1] --(3x3 windows)--> [Diagonal stroke] / [Horizontal junction] / [Vertical stem]
+```
+
+### Fig. 8.2 (p. 287, PDF 292) — Spatial Hierarchy of Visual Modules ('cat')
+- **What it shows:** Bottom-up visual hierarchy: raw image pixels -> Layer 1 elementary edges/curves -> mid-level parts (eye, nose, ear) -> high-level concept 'cat'.
+- **How to read:** Read bottom-to-top from raw pixels through successive layers of increasingly abstract visual composition.
+- **Key insight:** Convnets succeed because the visual world itself is fundamentally translation-invariant and spatially hierarchical.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-02.svg
+
+```text
+Raw Pixels -> [Edges / Curves] -> [Eye | Nose | Ear] -> ['cat']
+```
+
+### Fig. 8.3 (p. 288, PDF 293) — Concept of a Filter Response Map
+- **What it shows:** Sliding a single 3×3 diagonal filter across an input digit '0' produces a 2D response map whose bright cells mark where that pattern matches strongly.
+- **How to read:** Read left-to-right: Original Input * Single 3×3 Filter -> 2D Response Map (one channel slice output[:, :, n]).
+- **Key insight:** Every channel in a convnet feature map is a 2D spatial detector map for one learned filter pattern.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-03.svg
+
+```text
+[Input '0'] * [3x3 Diagonal Filter] -> [2D Response Map (bright where diagonal matches)]
+```
+
+### Fig. 8.4 (p. 290, PDF 295) — How 2D Convolution Works End-to-End
+- **What it shows:** Four-stage tensor flow: rank-3 input feature map (H, W, C_in) -> extracted 3×3×C_in patches -> dot product with shared kernel into 1D vectors (C_out,) -> reassembled output feature map (H', W', C_out).
+- **How to read:** Follow steps 1 to 4 left-to-right; note that the exact same kernel weights transform every spatial patch.
+- **Key insight:** Weight sharing across every spatial patch keeps parameter counts compact while preserving spatial correspondence.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-04.svg
+
+```text
+(H, W, C_in) -> [3x3xC_in patches] -> (* shared kernel) -> [(C_out,) vectors] -> (H', W', C_out)
+```
+
+### Fig. 8.5 (p. 291, PDF 296) — Border Effects: Valid 3×3 Locations in a 5×5 Input
+- **What it shows:** Without padding (padding='valid'), only the 9 inner tiles of a 5×5 input can center a 3×3 window, shrinking output to 3×3 (28×28 -> 26×26).
+- **How to read:** Blue dotted tiles on the left mark the 9 valid window centers corresponding to the 9 extracted 3×3 patches on the right.
+- **Key insight:** Default 'valid' convolutions shrink spatial dimensions by (kernel_size - 1) on every layer.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-05.svg
+
+```text
+[5x5 input: 9 inner centers] --(valid 3x3)--> [3x3 output]
+```
+
+### Fig. 8.6 (p. 291, PDF 296) — Zero-Padding (padding='same') Preserves Spatial Size
+- **What it shows:** Adding a 1-tile border of zero-pad cells around a 5×5 input creates a 7×7 grid so all 25 original tiles serve as valid 3×3 centers -> 5×5 output.
+- **How to read:** Yellow X tiles represent added padding (+1 each side for 3×3; +2 each side for 5×5), enabling the 5×5 green output on the right.
+- **Key insight:** Use padding='same' whenever you want convolution layers to preserve exact width and height (essential for skip connections).
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-06.svg
+
+```text
+[7x7 padded (5x5 + 1-tile X border)] --(same 3x3)--> [5x5 output (25 centers)]
+```
+
+### Fig. 8.7 (p. 292, PDF 297) — Strided Convolutions: 3×3 Patches with 2×2 Strides
+- **What it shows:** With strides=2 over a 5×5 valid input, only 4 numbered centers (1, 2, 3, 4) spaced 2 tiles apart are sampled, downsampling directly to 2×2.
+- **How to read:** Compare the 4 amber centers on the left 5×5 map (skipping row/col 2) to the 4 extracted patches forming a 2×2 output.
+- **Key insight:** Strided convolutions downsample by 2×, though classification convnets usually prefer unstrided Conv2D + MaxPooling2D(2) to avoid skipping locations.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-07.svg
+
+```text
+[5x5 input: centers 1,2,3,4 at stride 2] --> [2x2 output]
+```
+
+### Fig. 8.8 (p. 297, PDF 302) — Dogs vs. Cats Small-Data Benchmark Setup
+- **What it shows:** Variable-resolution Kaggle JPEGs (25,000 total) preprocessed via image_dataset_from_directory (180×180 RGB, Rescaling 1./255) into balanced train (2,000), validation (1,000), and test (2,000) splits.
+- **How to read:** Read left-to-right from heterogeneous raw JPEGs through the preprocessing pipeline to the three disjoint balanced splits.
+- **Key insight:** Training on only 2,000 balanced samples mirrors realistic industry vision datasets where overfitting is the central challenge.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-08.svg
+
+```text
+[25k raw JPEGs] -> [Decode/Resize 180x180/Rescale] -> [Train 2k | Val 1k | Test 2k]
+```
+
+### Fig. 8.9 (p. 307, PDF 312) — Scratch Convnet Without Augmentation: Classic Overfitting
+- **What it shows:** 50-epoch training vs. validation accuracy (left) and loss (right) for the unregularized scratch convnet: train hits 100% while val peaks ~82% and val loss bottoms ~0.50 around ep 20 before spiking to 1.28.
+- **How to read:** Red dashed = training, blue solid = validation. Note the widening gap after epoch ~15–20 and best-checkpoint test accuracy of 78.6%.
+- **Key insight:** With only 2,000 unaugmented images, a 1.57M-parameter convnet quickly memorizes training samples instead of generalizing.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-09.svg
+
+```text
+Acc: train -> 1.00, val -> ~0.82 (test 78.6%) | Loss: train -> 0.00, val min ~0.50 then spikes to 1.28
+```
+
+### Fig. 8.10 (p. 311, PDF 316) — Random Data Augmentation: 9 Variations of One Image
+- **What it shows:** 3×3 grid of random geometric transforms (RandomFlip horizontal 50%, RandomRotation 0.1 / ±36°, RandomZoom 0.2 / ±20%) applied asynchronously in tf.data.map().
+- **How to read:** Inspect the 9 tiles on the left showing distinct orientation/zoom/mirror variations alongside the CPU pipeline rules on the right.
+- **Key insight:** Augmentation guarantees the model never sees the exact same image twice, though inputs remain intercorrelated—requiring Dropout too.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-10.svg
+
+```text
+[1 original image] --(Flip 50% + Rot ±36° + Zoom ±20%)--> [9 distinct training views]
+```
+
+### Fig. 8.11 (p. 313, PDF 318) — Scratch Convnet + Data Augmentation + Dropout(0.25)
+- **What it shows:** 100-epoch accuracy and loss curves with CPU-pipeline augmentation and Dropout(0.25): overfitting delayed to epochs 60–70, val accuracy >85%, test accuracy 83.9%.
+- **How to read:** Compare against Fig. 8.9: the train-val curves stay tightly coupled through epoch ~50 and reach a lower val loss floor (~0.36).
+- **Key insight:** Augmentation + Dropout delays overfitting 3×–6× and adds +5.3 points of test accuracy, though breaking past ~90% on 2,000 photos requires transfer learning.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-11.svg
+
+```text
+Acc: train -> 0.95, val -> 0.86 (test 83.9%) | Loss: best val ~0.36 around ep 72
+```
+
+### Fig. 8.12 (p. 316, PDF 321) — Transfer Learning: Swapping Classifiers on a Pretrained Base
+- **What it shows:** Three-step visual flow: take ImageNet-pretrained Xception -> remove its 1,000-class Dense classifier (include_top=False) -> attach a new randomly initialized 2-class head atop the frozen conv base.
+- **How to read:** Read left-to-right across the three stacks from bottom Input up through the convolutional base and top classifier.
+- **Key insight:** Convolutional bases encode generic, spatially grounded visual features worth reusing; top Dense classifiers are locked to the original task's classes.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-12.svg
+
+```text
+[Conv Base + 1k Head] -> [Drop 1k Head] -> [Frozen Conv Base + New 2-Class Head]
+```
+
+### Fig. 8.13 (p. 321, PDF 326) — Fast Xception Feature Extraction (No Augmentation)
+- **What it shows:** 10-epoch accuracy and loss curves training a lightweight head on precomputed (6, 6, 2048) Xception features: test accuracy leaps to 98.1%, but val loss diverges from epoch 1.
+- **How to read:** Notice the narrow Y-axis scale (accuracy 0.96–1.00, loss 0.00–0.14): train hits 1.00 while val stays near 0.985 / 0.08–0.13.
+- **Key insight:** One-pass feature extraction delivers huge transfer-learning gains in seconds on CPU, at the price of zero data augmentation.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-13.svg
+
+```text
+Acc: train -> 1.00, val -> 0.985 (test 98.1%) | Loss: train -> 0.00, val ~0.08-0.13
+```
+
+### Fig. 8.14 (p. 325, PDF 330) — End-to-End Frozen Xception + Data Augmentation
+- **What it shows:** 30-epoch GPU run chaining data augmentation with frozen Xception: train and validation accuracy track tightly (~0.98–0.989) and val loss stays steady (~0.047–0.058), yielding 98.4% test accuracy.
+- **How to read:** Compare against Fig. 8.13: overfitting is suppressed across all 30 epochs because every epoch sees fresh augmented images.
+- **Key insight:** End-to-end frozen extraction trades GPU compute for regularized, augmentation-backed training that smoothly sets up Phase 2 fine-tuning.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-14.svg
+
+```text
+Acc: train & val tightly coupled ~0.98-0.989 (test 98.4%) | Loss: val steady ~0.047-0.058
+```
+
+### Fig. 8.15 (p. 329, PDF 334) — Fine-Tuning Xception with Low Learning Rate (1e-5)
+- **What it shows:** 30-epoch fine-tuning curves with Adam(1e-5): val accuracy climbs smoothly from 0.982 to 0.987 and val loss decreases steadily from 0.052 to 0.043, reaching 98.6% test accuracy.
+- **How to read:** Notice the ultra-fine Y-axis (loss 0.014–0.054): the smooth downward validation loss confirms the 1e-5 learning rate gently adapted features without destructive updates.
+- **Key insight:** Gentle low-LR fine-tuning extracts the final accuracy margin, reaching 98.6% on only 10% of Kaggle's original dataset.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-8-15.svg
+
+```text
+Acc: val 0.982 -> 0.987 (test 98.6%) | Loss: smooth val decline 0.052 -> 0.043
+```
+
+---
+
+# DLWP3 Chapter 9: Modern convnet architecture patterns
+
+- **Book:** Deep Learning with Python, 3rd Edition (François Chollet, Matthew Watson)
+- **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
+- **Pages:** pp. 332–353 (PDF 337–358)
+- **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch09-modern-convnet-patterns
+- **Ledger Coverage:** 20 extracted, 4 merged, 0 skipped (24/24 accounted; pending Step 4 blind exam)
+
+> **Plain-language summary:** Good vision architectures shrink gradient descent's search space using the Modularity-Hierarchy-Reuse (MHR) formula and three core patterns—residual connections (defeating vanishing gradients), batch normalization (stabilizing deep gradients; keep frozen in fine-tuning), and depthwise separable convolutions (~8x fewer params after an RGB Conv2D stem)—lifting Dogs vs. Cats scratch accuracy to 90.8% with half the weights, while convnets remain preferable to Vision Transformers below ImageNet scale.
+
+## §9.1 · The MHR Formula (Modularity-Hierarchy-Reuse), Feature Pyramids & Ablation Studies (pp. 332–336)
+
+> **Plain idea:** Model architecture defines the hypothesis space that gradient descent searches over—a good architecture shrinks that search space using domain priors so 'pretty stupid' gradient descent converges with far less data. Across cathedrals, biology, software, and modern convnets, complexity is conquered by the MHR formula (Modularity, Hierarchy, Reuse), validated scientifically through ablation studies.
+
+Architecture as Hypothesis Space (pp. 332–333): Every choice of layer type, hyperparameter, and wiring encodes prior assumptions about the solution. Bad architecture choices trap a model at suboptimal accuracy regardless of how much data you throw at it; good architectures simplify optimization and boost data efficiency. Because model architecture is still more engineering craft and intuition than exact deductive science, mastering proven architectural patterns gives immediate leverage.
+
+Sec. 9.1 — Modularity, Hierarchy, and Reuse (MHR) (pp. 333–335, Figs. 9.1–9.2): Complex systems everywhere—cathedrals, the human body (4 limbs from one blueprint, 20 digits), the US Navy, well-factored software, and deep neural networks—follow the MHR formula: factor complexity into distinct modules (repeated layer blocks), organize modules into a hierarchy (feature pyramid where spatial size shrinks while channel depth grows, e.g., Xception's entry flow `299×299×3 -> 149×149×32 -> 74×74×128 -> 37×37×256 -> 19×19×728`, Fig. 9.2), and reuse modules extensively (shared spatial kernels and repeated blocks). Deeper stacks of narrow layers outperform shallow stacks of wide layers because depth encourages hierarchical feature reuse—until vanishing gradients hit a wall.
+
+On the Importance of Ablation Studies (p. 336): Deep learning architectures are often evolved rather than derived from first principles, and peer-review incentives push researchers to add gratuitous complexity (using math 'like an expensive suit on a salesman'). To establish true causality, run ablation studies: systematically remove components from `X + Y + Z` and test `X`, `Y`, `Z`, `X+Y`, `X+Z`, `Y+Z` to prove which pieces actually earn their keep.
+
+### Principle: Design with MHR; Prove Every Addition by Ablation
+- **Rule:** Structure neural networks as deep, narrow pyramids of repeated modular blocks, and run systematic ablation studies removing one block or trick at a time before keeping any added complexity.
+- **Rationale:** MHR concentrates model capacity along reusable hierarchical abstractions while ablation studies prevent superstitious architectural bloat.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet defines architecture as the model's hypothesis space (pp. 332–333), formulates the universal MHR recipe (Fig. 9.1), illustrates Xception's entry-flow feature pyramid `299×299×3 -> 19×19×728` (Fig. 9.2), states deep-and-narrow beats broad-and-shallow, and urges ablation studies over peer-review bloat (p. 336).
+
+**What we infer:**
+- MEAP V03 errata verified on PDF pp. 339–340: (1) Prose on p. 334 refers to 'the popular VGG16 architecture we used in the previous chapter' (leftover from 2e; 3e Ch. 8 uses Xception) and cites 'figure 9.8' on pp. 334–335 when the printed figure is `Figure 9.2`!
+
+*Created example demonstrates a structured 2^3 ablation matrix for validating Residual + BatchNorm + SeparableConv2D choices.*
+
+### Worked Example (Created): Structured Ablation Matrix for Convnet Architecture Changes (Sec. 9.1)
+- **Scenario:** Validating whether each new architectural ingredient (Residual, BatchNorm, SeparableConv2D) genuinely improves validation accuracy on a fixed split and seed.
+- **Implementation:** Start from the full candidate (`X + Y + Z`) and systematically knock out each component one by one while logging params, epoch time, and validation loss.
+
+```text
+# Systematic ablation study harness (Sec. 9.1 causality check)
+ablation_configs = [
+    {"name": "full_mhr_block",  "residual": True,  "bn": True,  "separable": True},
+    {"name": "no_residual",     "residual": False, "bn": True,  "separable": True},
+    {"name": "no_batchnorm",    "residual": True,  "bn": False, "separable": True},
+    {"name": "regular_conv2d",  "residual": True,  "bn": True,  "separable": False},
+    {"name": "naive_baseline",  "residual": False, "bn": False, "separable": False},
+]
+# Keep a component ONLY if removing it measurably degrades val_loss / val_acc!
+```
+
+- **Outcome:** Turns architectural guesswork into causal evidence—identifying dead weight immediately before shipping.
+
+### How to Apply
+1. Factor repeated layer sequences into a single helper function (e.g., `residual_block(x, filters, pooling)`).
+2. Arrange blocks in a feature pyramid where width/height halve while filter count doubles (`32 -> 64 -> 128 -> 256 -> 512`).
+3. Prefer adding depth (more narrow blocks) over making one layer enormously wide.
+4. After assembling a winning multi-feature model (`X + Y + Z`), ablate each feature individually to verify every piece contributes.
+- **Where to use:** Every time you design a custom neural architecture or adopt a novel trick from a research paper.
+- **When NOT to use:** Do not run combinatorial ablations on huge multi-GPU pretraining runs without first testing hypotheses on a cheap, fast proxy scale.
+- **Verification:** Every non-standard architectural component in your codebase has a logged ablation run proving removal hurts validation metrics.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Stacking five research tricks simultaneously without ablating them—shipping complexity that actually adds zero gain or hurts latency.
+- [Anti-pattern] Copy-pasting ad-hoc layer sequences instead of parameterizing reusable block helpers.
+- [Anti-pattern] Assuming fancy paper mathematics implies empirical necessity.
+
+### Links
+- [related] **philosophy-design/ch04**: Chollet's MHR formula is the deep-learning twin of Ousterhout's modular software architecture: decompose complexity into clean, reusable hierarchical abstractions.
+- [related] **fundamentos-arq/ch03**: Ablation studies play the same scientific role in ML architecture that controlled architectural experiments and fitness checks play in software architecture.
+
+- **Search terms:** MHR formula, Modularity Hierarchy Reuse, hypothesis space, feature pyramid, Xception entry flow, deep and narrow vs broad and shallow, ablation studies, causality, Fig 9.1, Fig 9.2
+
+---
+
+## §9.2 · Residual Connections (Skip Connections): Defeating Vanishing Gradients & Matching Shapes (pp. 336–342)
+
+> **Plain idea:** Backpropagating through a deep chain of layers is like the game of Telephone—each noisy layer degrades the gradient until early layers stop learning (vanishing gradients). Adding a block's original input back to its output (`x = layers.add([x, residual])`) creates a noiseless information highway through arbitrary depth—using a linear `1×1 Conv2D` (with `strides=2` when pooling) whenever channel count or spatial size changes.
+
+The Telephone Game & Vanishing Gradients (pp. 336–337, Fig. 9.3): In a deep sequential chain `y = f4(f3(f2(f1(x))))`, adjusting `f1` requires error signals to pass backward through `f4`, `f3`, and `f2`. Every destructive or noisy transformation (like ReLU zeroing negatives or Dropout) corrupts the signal until gradients vanish and training stalls. Introduced by He et al. (ResNet, Microsoft, 2015), a residual connection forces every block to be non-destructive by adding a copy of the original input directly to the block's output (`residual = x; x = block(x); x = layers.add([x, residual])`, Listing 9.1), providing a clean gradient highway all the way to the earliest layers.
+
+Shape Matching via `padding='same'` and Linear `1×1 Conv2D` Projections (pp. 338–339, Listings 9.2–9.3): Element-wise `layers.add([x, residual])` requires identical shapes. When a block changes filter depth (e.g. `32 -> 64`, Listing 9.2), use `padding='same'` inside the block's `Conv2D` so spatial size doesn't shrink, and linearly project the shortcut with `residual = layers.Conv2D(64, 1)(residual)` (note: NO activation—keep the highway linear!). When the block also halves spatial resolution with `MaxPooling2D(2, padding='same')` (Listing 9.3), match the spatial halving on the shortcut via `residual = layers.Conv2D(64, 1, strides=2)(residual)`!
+
+Full Reusable `residual_block` Architecture (pp. 340–342): Chollet wraps this into `residual_block(x, filters, pooling=False)` (two `3×3` `padding='same'` convs + optional `MaxPooling2D(2, padding='same')` + automatic `1×1` projection whenever `pooling` is True or `filters != residual.shape[-1]`), stacking `32 (pool) -> 64 (pool) -> 128 (no pool) -> GlobalAveragePooling2D -> Dense(1, sigmoid)` (`Total params: 297,697`, `1.14 MB`). With residual connections, you can train networks of arbitrary depth without vanishing gradients.
+
+### Principle: Keep the Gradient Highway Linear and Shape-Matched
+- **Rule:** Wrap every multi-layer conv block in a residual `layers.add([x, residual])` connection using `padding='same'` inside the block and a linear (no-activation) `1×1 Conv2D` projection—with `strides=2` whenever pooling downsamples the block.
+- **Rationale:** Adding the identity (or linear projection) ensures `d(block(x) + x)/dx = d(block(x))/dx + 1`, so gradients never decay exponentially to zero regardless of network depth.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet introduces vanishing gradients via the Telephone game metaphor, presents He et al. (2015) ResNet residual connections (Fig. 9.3, Listing 9.1), demonstrates `1×1 Conv2D` linear channel projection (Listing 9.2) and `strides=2` spatial projection with `MaxPooling2D(2, padding='same')` (Listing 9.3), and builds the `297,697`-param `residual_block` convnet (pp. 336–342).
+
+**What we infer:**
+- MEAP V03 note: Prose on p. 337 says '(see figure 9.9)' while the printed figure right below is `Figure 9.3`. Also note: in Listing 9.3 and `residual_block()`, `padding='same'` on `MaxPooling2D(2, padding='same')` AND `padding='same'` on the strided `1×1` shortcut (as done on p. 350!) guarantees shapes still match even when input height/width is odd (e.g., `179 -> 90` on both branches!).
+
+*Worked example follows the exact `residual_block()` model from pp. 340–341 (verified from PDF pp. 345–346).*
+
+### Worked Example (Created): Reusable `residual_block()` Convnet Handling Both Filter Changes & Max-Pooling (pp. 340–341)
+- **Scenario:** Building a clean residual convnet in the Functional API that automatically projects shortcuts whenever pooling or filter depth changes.
+- **Implementation:** Implement `residual_block(x, filters, pooling=False)` using `padding='same'`, linear `Conv2D(filters, 1, strides=2)` for pooled blocks, and `Conv2D(filters, 1)` when only channel depth changes.
+
+```text
+import keras
+from keras import layers
+
+def residual_block(x, filters, pooling=False):
+    residual = x
+    x = layers.Conv2D(filters, 3, activation="relu", padding="same")(x)
+    x = layers.Conv2D(filters, 3, activation="relu", padding="same")(x)
+    if pooling:
+        x = layers.MaxPooling2D(2, padding="same")(x)
+        residual = layers.Conv2D(filters, 1, strides=2, padding="same")(residual)  # linear projection
+    elif filters != residual.shape[-1]:
+        residual = layers.Conv2D(filters, 1)(residual)                            # linear projection
+    return layers.add([x, residual])
+
+inputs = keras.Input(shape=(32, 32, 3))
+x = layers.Rescaling(1.0 / 255)(inputs)
+x = residual_block(x, filters=32, pooling=True)    # (None, 16, 16, 32)
+x = residual_block(x, filters=64, pooling=True)    # (None, 8, 8, 64)
+x = residual_block(x, filters=128, pooling=False)  # (None, 8, 8, 128)
+x = layers.GlobalAveragePooling2D()(x)
+outputs = layers.Dense(1, activation="sigmoid")(x)
+model = keras.Model(inputs, outputs)               # 297,697 params (1.14 MB)
+```
+
+- **Outcome:** Builds a `297,697`-parameter residual convnet where every block preserves a clean, linear gradient pathway back to the input.
+
+### How to Apply
+1. Build residual models with the Functional API (impossible in `Sequential` because of the parallel skip branch!).
+2. Save `residual = x` before entering the block.
+3. Use `padding='same'` on all spatial layers inside the block.
+4. If the block downsamples (`MaxPooling2D(2, padding='same')`), project `residual` with `Conv2D(filters, 1, strides=2, padding='same')` and NO activation.
+5. Else if `filters != residual.shape[-1]`, project with `Conv2D(filters, 1)` and NO activation.
+6. Merge with `layers.add([x, residual])`.
+- **Where to use:** Any neural network deeper than ~6–8 layers—standard in ResNets, Xception, ConvNeXt, U-Nets, and Transformers alike.
+- **When NOT to use:** Tiny 2–3 layer toy MLPs/convnets where gradients already flow effortlessly and skip wiring adds needless clutter.
+- **Verification:** Run `model.summary()` or `plot_model()` and verify every `Add` layer receives two tensors of identical `(H, W, C)` shapes and zero `activation='relu'` exists on the `1×1` shortcut.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Putting `activation='relu'` on the `1×1` shortcut projection—turning the noiseless highway back into a destructive ReLU bottleneck!
+- [Anti-pattern] Forgetting `padding='same'` inside the main block, causing `ValueError: Operands could not be broadcast together` at `layers.add([x, residual])`.
+- [Anti-pattern] Forgetting `strides=2` on the residual projection when the main branch includes `MaxPooling2D(2)`.
+
+### Links
+- [prerequisite] **deep-learning-python-3e/ch07**: Residual skip connections rely directly on Chapter 7's Functional API non-linear DAG wiring (`layers.add([x, residual])`).
+- [extends] **deep-learning-python-3e/ch08**: Reuses Chapter 8's strided `Conv2D` and `padding='same'` mechanics for exact shortcut shape alignment.
+
+- **Search terms:** residual connections, skip connections, ResNet, He et al 2015, vanishing gradients, Telephone game, 1x1 Conv2D projection, layers.add, strides=2, padding=same, Fig 9.3
+
+---
+
+## §9.3 · Batch Normalization: Adaptive Internal Scaling, `use_bias=False`, Activation Ordering & Fine-Tuning Quirk (pp. 342–344)
+
+> **Plain idea:** `BatchNormalization` (Ioffe & Szegedy, 2015) adaptively centers and scales intermediate activations—using current batch mean/variance during training and an exponential moving average during inference—stabilizing gradient propagation in very deep convnets. Always pass `use_bias=False` to the preceding `Conv2D`, place `Activation('relu')` AFTER `BatchNormalization()`, and keep BN layers FROZEN during fine-tuning.
+
+How `BatchNormalization` Works & Epistemic Honesty (pp. 342–343): Even if network inputs have zero mean and unit variance, intermediate activations drift arbitrarily after each layer. `BatchNormalization` normalizes intermediate feature maps dynamically during training using each mini-batch's mean and variance, while updating non-trainable exponential moving averages (`moving_mean`, `moving_variance`—the ONLY built-in Keras layer with `non_trainable_weights`, as noted in Ch. 7!) used at inference time. Chollet explicitly notes a healthy scientific caveat: despite the 2015 paper's 'reducing internal covariate shift' narrative, nobody knows with certainty *why* BN helps—deep learning is an empirically derived engineering discipline where we often know the *how* better than the *why*. Practically, BN dramatically aids gradient propagation, enabling very deep networks (`ResNet50`, `EfficientNet`, `Xception`).
+
+`use_bias=False` & Placing Activation AFTER `BatchNormalization` (pp. 343–344, Listings 9.4–9.5): Because `BatchNormalization` centers layer outputs around zero (and adds its own learnable shift parameter `beta`), the preceding `Conv2D`/`Dense` layer's bias vector is redundant—disable it with `use_bias=False` for a leaner layer. Furthermore, place `layers.Activation('relu')` AFTER `BatchNormalization()` (Listing 9.5) instead of before (Listing 9.4): centering inputs on zero right before ReLU—whose pivot is zero—maximizes ReLU utilization (though Chollet notes `Conv -> ReLU -> BN` still trains acceptably if encountered in legacy code).
+
+Critical Fine-Tuning Quirk (p. 344): When fine-tuning a pretrained convnet containing `BatchNormalization` layers, ALWAYS leave all `BatchNormalization` layers frozen (`layer.trainable = False`). Otherwise, BN keeps updating its internal moving mean and variance on the small fine-tuning batches, disrupting the delicate small weight updates applied to surrounding `Conv2D` layers.
+
+### Principle: Normalize Before ReLU, Drop Redundant Bias, Freeze BN During Fine-Tuning
+- **Rule:** Write `Conv2D(..., use_bias=False) -> BatchNormalization() -> Activation('relu')` during training from scratch, and explicitly keep every `BatchNormalization` layer frozen (`trainable = False`) during fine-tuning.
+- **Rationale:** Dropping redundant bias saves parameters, centering right before zero-pivoted ReLU maximizes active channels, and freezing BN during fine-tuning prevents moving-average drift from destabilizing tiny `1e-5` updates.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet explains Ioffe & Szegedy (2015) batch vs. moving-average inference normalization, questions the 'internal covariate shift' narrative honestly, prescribes `use_bias=False` and `Conv2D -> BatchNormalization -> Activation('relu')` (Listings 9.4–9.5), and explains why BN must stay frozen during fine-tuning (pp. 342–344).
+
+**What we infer:**
+- Inferred operational nuance (connecting Ch. 7 + Ch. 8 + Ch. 9): In Keras 3, setting `bn_layer.trainable = False` ALSO forces `BatchNormalization` to run in inference mode (using frozen moving stats rather than batch stats) even when `model.fit()` passes `training=True`—which is why freezing BN layers works cleanly during fine-tuning! Also note: if batch size is tiny (`1–4`, e.g. large 3D medical images or object detectors), batch statistics become noisy—modern pipelines switch to `GroupNormalization` or `LayerNormalization` there.
+
+*Worked example follows Listings 9.4–9.5 directly (verified from PDF pp. 348–349).*
+
+### Worked Example (Created): Canonical `Conv2D(use_bias=False) -> BatchNormalization -> Activation('relu')` Pattern (Listings 9.4–9.5)
+- **Scenario:** Placing batch normalization properly inside a conv block and protecting it during downstream transfer-learning fine-tuning.
+- **Implementation:** Omit `activation` and set `use_bias=False` on `Conv2D`, apply `BatchNormalization()`, then apply `Activation('relu')`.
+
+```text
+from keras import layers
+
+# Listing 9.4 (AVOID): ReLU before BN + redundant Conv2D bias
+# x = layers.Conv2D(32, 3, activation="relu")(x)
+# x = layers.BatchNormalization()(x)
+
+# Listing 9.5 (RECOMMENDED): Lean bias-free Conv2D -> BN -> ReLU
+x = layers.Conv2D(32, 3, padding="same", use_bias=False)(x)
+x = layers.BatchNormalization()(x)
+x = layers.Activation("relu")(x)
+
+# Sec. 9.3 Fine-tuning safeguard:
+for layer in conv_base.layers:
+    if isinstance(layer, layers.BatchNormalization):
+        layer.trainable = False
+```
+
+- **Outcome:** Eliminates redundant biases, centers pre-ReLU distributions on zero, and prevents fine-tuning collapse.
+
+### How to Apply
+1. Pass `use_bias=False` and omit `activation=` on any `Conv2D` or `SeparableConv2D` immediately followed by `BatchNormalization()`.
+2. Follow `BatchNormalization()` with `layers.Activation('relu')` (or use pre-activation `BN -> ReLU -> SeparableConv2D` inside residual blocks as in Sec. 9.5!).
+3. Use sufficiently large batch sizes (`>= 16–32`) so per-batch mean/variance estimates remain stable.
+4. During fine-tuning of any pretrained model, freeze every `BatchNormalization` layer before calling `compile()`.
+- **Where to use:** Deep convnets (`>= 5–6` blocks) trained with standard mini-batches (`16–256`) on classification, segmentation, and detection.
+- **When NOT to use:** Micro-batch regimes (`batch_size <= 4`), RNNs, or Transformers—prefer `LayerNormalization` or `GroupNormalization` when cross-batch statistics are unreliable.
+- **Verification:** Verify `model.non_trainable_weights` contains BN moving mean/variance (2 per BN layer), confirm `use_bias=False` removes redundant conv biases, and note that early validation accuracy may stay flat for ~10–15 epochs while BN moving averages warm up (see Fig. 9.5!).
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Unfreezing `BatchNormalization` layers when fine-tuning pretrained convnets.
+- [Anti-pattern] Using `BatchNormalization` with `batch_size=1` or `2` (degenerate zero/noisy batch variance!).
+- [Anti-pattern] Forgetting `training=False` during inference in custom training loops (Ch. 7 Sec. 7.4.1), causing BN to normalize test images with single-batch stats instead of moving averages.
+
+### Links
+- [related] **deep-learning-python-3e/ch07**: Explains the exact mechanics behind Chapter 7's note that `BatchNormalization` is the only built-in Keras layer with `non_trainable_weights`.
+- [related] **deep-learning-python-3e/ch08**: Supplies the technical reason behind Chapter 8 Sec. 8.8's rule to keep `BatchNormalization` frozen during fine-tuning.
+
+- **Search terms:** BatchNormalization, batch normalization, Ioffe Szegedy 2015, internal covariate shift, use_bias=False, Activation after BatchNormalization, moving_mean, moving_variance, fine-tuning freeze BN
+
+---
+
+## §9.4 · Depthwise Separable Convolutions (`SeparableConv2D`), 8× Parameter Reduction & The Hardware Lottery (pp. 344–347)
+
+> **Plain idea:** `SeparableConv2D` splits regular 2D convolution into two lean steps: an independent `3×3` spatial convolution per channel (depthwise) followed by a `1×1` channel-mixing convolution (pointwise). That prior cuts a `3×3, 64->64` layer from `36,864` parameters to `4,672` (~8× fewer!)—delivering less overfitting and faster convergence even though NVIDIA's cuDNN micro-optimization keeps GPU wall-clock speed roughly similar to regular `Conv2D`.
+
+How `SeparableConv2D` Works & Its Inductive Prior (pp. 344–345, Fig. 9.4): Regular `Conv2D` learns joint spatial-and-channel correlations simultaneously. Depthwise separable convolution (`SeparableConv2D` in Keras; foundation of Chollet's 2017 `Xception` paper) decouples them into (1) depthwise convolution—applying one independent `3×3` spatial filter to each input channel—and (2) pointwise convolution—applying a `1×1` convolution across channels to project into `output_depth`. Its prior assumption: spatial locations in intermediate feature maps are strongly correlated, while different channels are largely independent. CRITICAL EXCEPTION (Sec. 9.5 p. 350 comment #2): That assumption is FALSE for raw RGB pixels (R, G, B are highly correlated!), so ALWAYS keep the very first layer as a regular `Conv2D` and switch to `SeparableConv2D` from Layer 2 onward!
+
+Exact Parameter & FLOP Math (p. 346): For a `3×3` conv mapping `64` input channels to `64` output channels: regular `Conv2D` requires `3 × 3 × 64 × 64 = 36,864` trainable parameters; `SeparableConv2D` requires only `3 × 3 × 64 + 64 × 64 = 576 + 4,096 = 4,672` parameters—nearly an 8× reduction in weights and FLOPs (and the gap widens further with larger kernels or wider channels!). Fewer parameters mean smaller models, faster convergence, and noticeably less overfitting on limited data.
+
+Co-Evolution of Hardware, Software, and Algorithms (pp. 346–347): Why isn't `SeparableConv2D` 8× faster on GPUs despite ~8× fewer FLOPs? On CPUs (parallelized C), you DO get a real speedup; on NVIDIA GPUs, however, standard `Conv2D` runs on extraordinarily hand-tuned cuDNN kernels optimized down to machine instructions, while `SeparableConv2D` never received equivalent silicon/kernel optimization—so wall-clock GPU speed is roughly tied. Chollet broadens this into a profound systems insight: modern deep learning is locked into a co-evolutionary feedback loop between NVIDIA hardware, CUDA/cuDNN software, and backprop convnets, imposing a massive wall against radical alternatives (like spiking networks or gradient-free optimization) even if algorithmically clever. Still, `SeparableConv2D` wins on generalization, convergence speed, and model size!
+
+### Principle: Factorize Spatial & Channel Learning After the RGB Stem
+- **Rule:** Keep the first layer as a regular `Conv2D` (because raw R, G, B channels are strongly correlated), then replace subsequent `Conv2D` layers with `SeparableConv2D(..., padding='same', use_bias=False)` for ~8× fewer parameters and stronger generalization.
+- **Rationale:** Separating spatial filtering from channel mixing matches the statistical structure of intermediate feature maps, yielding better accuracy per parameter on CPU, mobile/edge, and small-data GPU runs alike.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet explains depthwise + pointwise factorization (`SeparableConv2D`, Fig. 9.4), its spatial-correlation vs. channel-independence prior, cites his 2017 Xception paper, derives `36,864` vs. `4,672` params for `3×3, 64->64`, and analyzes the hardware-software-algorithm co-evolution / cuDNN micro-optimization gap (pp. 344–347).
+
+**What we infer:**
+- MEAP V03 note: Prose on p. 344 refers to 'figure 9.10' when the printed figure on p. 345 is `Figure 9.4`. Note also that Chollet's hardware/software/algorithm co-evolution essay (pp. 346–347) directly echoes Sara Hooker's famous 2020 'The Hardware Lottery' concept.
+
+*Created example computes exact parameter ratios and contrasts Layer-1 `Conv2D` with Layer-2+ `SeparableConv2D`.*
+
+### Worked Example (Created): Parameter Comparison & Drop-In Replacement (`Conv2D` vs. `SeparableConv2D`, p. 346)
+- **Scenario:** Quantifying the exact parameter savings of `SeparableConv2D` on a 64->64 feature map while keeping Layer 1 as standard `Conv2D` for RGB inputs.
+- **Implementation:** Compare parameter counts explicitly (`3*3*64*64 = 36,864` vs. `3*3*64 + 64*64 = 4,672`) and show the canonical Layer-1 -> Layer-2+ transition.
+
+```text
+from keras import layers
+
+# Exact parameter math (3x3 kernel, 64 in -> 64 out, use_bias=False):
+regular_params   = 3 * 3 * 64 * 64             # 36,864 params
+separable_params = (3 * 3 * 64) + (64 * 64)    #    576 + 4,096 = 4,672 params (~7.89x fewer!)
+
+# Canonical usage:
+x = layers.Conv2D(32, 5, use_bias=False)(rescaled_rgb)  # Layer 1: regular Conv2D (RGB channels ARE correlated!)
+# Layer 2+ inside residual blocks:
+x = layers.BatchNormalization()(x)
+x = layers.Activation("relu")(x)
+x = layers.SeparableConv2D(64, 3, padding="same", use_bias=False)(x)
+```
+
+- **Outcome:** Cuts layer parameters by `~7.9×` (`36,864 -> 4,672`) while respecting RGB color correlation in the input stem.
+
+### How to Apply
+1. Keep Layer 1 on raw RGB images as a standard `Conv2D` (e.g. `kernel_size=3` or `5`, `use_bias=False`).
+2. Replace internal `Conv2D(filters, 3)` layers with `SeparableConv2D(filters, 3, padding='same', use_bias=False)`.
+3. Benchmark wall-clock speed on your actual target device (big win on CPU/mobile; similar speed + better accuracy on NVIDIA GPUs).
+- **Where to use:** Small-data scratch convnets, mobile/edge vision models (MobileNet/EfficientNet/Xception), and any model where parameter efficiency and overfitting control matter.
+- **When NOT to use:** First layer operating directly on raw RGB channels (use standard `Conv2D` there!), or ultra-high-throughput GPU workloads where you explicitly profile and verify standard `Conv2D` has better cuDNN throughput.
+- **Verification:** Check `model.summary()` to verify Layer 1 is `Conv2D` and total trainable parameters drop sharply vs. an equivalent standard convnet (`721,857` vs. `1,569,089` in Sec. 9.5).
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Using `SeparableConv2D` directly on the raw 3-channel RGB input image (violates channel-independence prior!).
+- [Anti-pattern] Assuming ~8× fewer FLOPs automatically means 8× faster training on an NVIDIA GPU without profiling.
+
+### Links
+- [related] **deep-learning-python-3e/ch08**: Reveals the internal depthwise-separable building block powering the pretrained `Xception` backbone used throughout Chapter 8.
+- [related] **arch-hard-parts/ch01**: Chollet's hardware-software-algorithm co-evolution essay illustrates a real-world trade-off where ecosystem optimization overrides theoretical FLOP counts.
+
+- **Search terms:** SeparableConv2D, depthwise separable convolution, depthwise, pointwise 1x1, Xception 2017, 36864 vs 4672, cuDNN, co-evolution hardware software algorithms, Hardware Lottery, Fig 9.4
+
+---
+
+## §9.5–9.7 · Putting It All Together: Mini-Xception (`90.8%` from Scratch!) & Vision Transformers (ViTs) vs. Convnets (pp. 347–353)
+
+> **Plain idea:** Combining all six convnet best practices (repeated blocks, pyramid sizing, deep & narrow, residual connections, batch normalization, and depthwise separable convolutions) in a `721,857`-parameter mini-Xception pushes scratch Dogs vs. Cats accuracy from `83.9%` up to `90.8%`—with FEWER than half the parameters of Ch. 8's naive convnet! Meanwhile, Vision Transformers (ViTs) challenge convnets at massive ImageNet-plus scale via global patch-sequence attention, but convnets remain superior for small datasets.
+
+Sec. 9.5 — The 6 Convnet Design Principles & Mini-Xception Architecture (pp. 347–352, Fig. 9.5): Chollet synthesizes the six rules—(1) repeated multi-conv + pooling blocks, (2) filter depth grows as spatial size shrinks, (3) deep & narrow beats broad & shallow, (4) residual shortcuts around blocks, (5) `BatchNormalization`, and (6) `SeparableConv2D`—into a clean mini-Xception on Dogs vs. Cats (`2,000` train images + Ch. 8 CPU augmentation): `Rescaling(1./255) -> Conv2D(32, kernel_size=5, use_bias=False)` (regular Conv2D on correlated RGB!) -> 5 residual blocks (`size in [32, 64, 128, 256, 512]`) each executing `BN -> ReLU -> SeparableConv2D(size, 3, same, no bias) -> BN -> ReLU -> SeparableConv2D(size, 3, same, no bias) -> MaxPooling2D(3, strides=2, padding='same')` summed with `Conv2D(size, 1, strides=2, padding='same', use_bias=False)(residual)` -> `GlobalAveragePooling2D() -> Dropout(0.5) -> Dense(1, sigmoid)`. Trainable params: only `721,857`! After 100 epochs with `adam`, test accuracy jumps to `90.8%` (vs. `83.5%`/`83.9%` naive scratch in Ch. 8—a `~+7` point leap from architecture alone, before any hyperparameter tuning!).
+
+Sec. 9.6 — Beyond Convolution: Vision Transformers (ViTs) vs. Convnets (pp. 352–353): Vision Transformers adapt the sequence-processing Transformer architecture (covered in NLP chapters) to vision by slicing an image into a 1D sequence of patches, flattening each patch into a vector, and processing the sequence with attention—capturing long-range global relationships that local conv kernels struggle with. However, Chollet explains two clear reasons why ViTs underperform convnets on small datasets: (1) ViTs lack convnets' 2D local spatial inductive bias (making them far less data-efficient), and (2) ViTs must be very large to shine (unwieldy below ImageNet scale). Verdict: use ViTs at massive scale or in generative image models; keep convnets as your default for small- and medium-scale image classification.
+
+Sec. 9.7 — Chapter Summary (p. 353): Model architecture encodes inductive priors; MHR underpins complex systems including deep networks; residual connections, batch normalization, and depthwise separable convolutions form the modern convnet core; Vision Transformers are the emerging large-scale alternative.
+
+### Principle: Compose Modern Convnet Blocks for Small Data; Reserve ViTs for Massive Scale
+- **Rule:** Build scratch vision models from a regular-Conv2D stem followed by repeated pre-activation residual `BN -> ReLU -> SeparableConv2D` blocks + `GlobalAveragePooling2D` + `Dropout(0.5)`, and reach for Vision Transformers only when training on ImageNet-scale+ data (or fine-tuning a large pretrained ViT).
+- **Rationale:** Combining MHR, residual highways, BN, and separable convs injects strong 2D spatial priors that unlock `+7` accuracy points with half the parameters, whereas ViTs trade spatial priors for global flexibility that only pays off at massive data scale.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet reviews all 6 convnet principles, presents the full `721,857`-parameter mini-Xception hitting `90.8%` test accuracy on Dogs vs. Cats from scratch (pp. 347–352, Fig. 9.5), and compares Vision Transformers (ViTs) vs. convnets on spatial priors and data scale (Sec. 9.6, pp. 352–353), closing with Sec. 9.7 summary.
+
+**What we infer:**
+- MEAP V03 errata verified on PDF pp. 352–357: (1) p. 347 says 'chapter 9, section using data augmentation' (meant Ch. 8!); (2) p. 350 comment #4 says 'In the original model, we used a Flatten layer' (leftover from 2e; 3e Ch. 8 already used `GlobalAveragePooling2D`); (3) p. 351 says '991,041 trainable parameters of the original model' (2e count; 3e Ch. 8 scratch model had `1,569,089` params!) and p. 352 says '83.5%' vs. Ch. 8 p. 314's `83.9%`. (4) Notice also on p. 351 that `model.fit()` omits `ModelCheckpoint` in the snippet—add `ModelCheckpoint(save_best_only=True, monitor='val_loss')` in practice because Fig. 9.5 shows sharp BN validation spikes (up to `1.13`) around the `0.31` minimum!
+
+*Worked example follows the exact mini-Xception architecture from p. 350 (verified from PDF p. 355).*
+
+### Worked Example (Created): Full Mini-Xception Architecture (`721,857` Params -> `90.8%` Scratch Accuracy, p. 350)
+- **Scenario:** Synthesizing MHR, residual connections, BatchNormalization, and SeparableConv2D into a compact high-performing scratch classifier for `180×180` Dogs vs. Cats.
+- **Implementation:** Use `Rescaling -> Conv2D(32, 5, use_bias=False)`, loop 5 residual blocks `[32, 64, 128, 256, 512]` with pre-activation `BN -> ReLU -> SeparableConv2D` + `MaxPooling2D(3, strides=2, same)` + `1×1` strided shortcut, and finish with `GlobalAveragePooling2D -> Dropout(0.5) -> Dense(1, sigmoid)`.
+
+```text
+import keras
+from keras import layers
+
+inputs = keras.Input(shape=(180, 180, 3))
+x = layers.Rescaling(1.0 / 255)(inputs)
+x = layers.Conv2D(filters=32, kernel_size=5, use_bias=False)(x)  # Regular Conv2D on correlated RGB!
+
+for size in [32, 64, 128, 256, 512]:
+    residual = x
+    x = layers.BatchNormalization()(x)
+    x = layers.Activation("relu")(x)
+    x = layers.SeparableConv2D(size, 3, padding="same", use_bias=False)(x)
+    x = layers.BatchNormalization()(x)
+    x = layers.Activation("relu")(x)
+    x = layers.SeparableConv2D(size, 3, padding="same", use_bias=False)(x)
+    x = layers.MaxPooling2D(3, strides=2, padding="same")(x)
+
+    residual = layers.Conv2D(size, 1, strides=2, padding="same", use_bias=False)(residual)
+    x = layers.add([x, residual])
+
+x = layers.GlobalAveragePooling2D()(x)
+x = layers.Dropout(0.5)(x)
+outputs = layers.Dense(1, activation="sigmoid")(x)
+model = keras.Model(inputs=inputs, outputs=outputs)  # 721,857 trainable params -> 90.8% test acc!
+```
+
+- **Outcome:** Delivers `90.8%` test accuracy from scratch on 2,000 images—beating Ch. 8's naive scratch model (`83.9%`) by `+6.9` percentage points using less than half the parameters (`721,857` vs. `1,569,089`).
+
+### How to Apply
+1. Start with `Rescaling(1./255)` + regular `Conv2D(32, 5, use_bias=False)` for raw RGB pixels.
+2. Loop residual stages doubling filters `[32, 64, 128, 256, 512]` using `BN -> ReLU -> SeparableConv2D` pairs.
+3. Downsample with `MaxPooling2D(3, strides=2, padding='same')` matched by `Conv2D(size, 1, strides=2, padding='same', use_bias=False)`.
+4. Bridge to the output head via `GlobalAveragePooling2D()` + `Dropout(0.5)` and ALWAYS save checkpoints via `ModelCheckpoint(save_best_only=True, monitor='val_loss')`.
+- **Where to use:** Training high-accuracy custom vision models from scratch on small/medium datasets or domain-specific imagery (medical, industrial, satellite) where ImageNet transfer isn't available.
+- **When NOT to use:** Training a Vision Transformer (ViT) from scratch on `< 100k` images (lacks spatial prior and underperforms convnets severely)—use mini-Xception or a pretrained backbone instead.
+- **Verification:** Confirm trainable parameters are `~721,857`, ignore flat ~50% validation accuracy during the first ~10–15 BN warmup epochs, and verify best-checkpoint test accuracy clears `~90%`.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Killing mini-Xception training at epoch 10 because validation accuracy looks stuck at `50%` (BN moving statistics simply take ~13–15 epochs to stabilize on small augmented datasets—see Fig. 9.5!).
+- [Anti-pattern] Reaching for a scratch Vision Transformer on a 2,000-image dataset purely because Transformers are trendy.
+- [Anti-pattern] Evaluating the final epoch of a BN convnet without `ModelCheckpoint(save_best_only=True)` when validation loss spikes noisily between epochs.
+
+### Links
+- [extends] **deep-learning-python-3e/ch08**: Directly upgrades Chapter 8's 83.9% scratch convnet on the exact same Dogs vs. Cats split to 90.8% using less than half the parameters.
+- [prerequisite] **deep-learning-python-3e/ch10**: Provides the modern Xception building blocks whose intermediate activations, filters, and Grad-CAM heatmaps Chapter 10 visualizes.
+
+- **Search terms:** mini Xception, 721857 params, 90.8%, pre-activation BN ReLU SeparableConv2D, Vision Transformers, ViT vs convnet, patch sequence, long-range relationships, Fig 9.5
+
+---
+
+## All 5 Inspected Figures (Original Redraws)
+
+### Fig. 9.1 (p. 334, PDF 339) — The MHR Formula: Modularity, Hierarchy, and Reuse
+- **What it shows:** Three pillars of system architecture—Modularity, Hierarchy, and Reuse—illustrated across cathedrals, human anatomy (4 limbs, 20 digits), software, and deep learning.
+- **How to read:** Read the three cards side by side to see how repeated modular blocks organize complexity across every domain.
+- **Key insight:** Deep learning applies MHR directly to continuous gradient descent by structuring the hypothesis space into deep, reusable hierarchies.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-9-01.svg
+
+```text
+[1. Modularity] + [2. Hierarchy] + [3. Reuse] = Scalable Complex Architecture
+```
+
+### Fig. 9.2 (p. 335, PDF 340) — Xception Entry Flow: Repeated Residual Blocks & Feature Pyramid
+- **What it shows:** Xception entry flow stacking stem convs and three repeated residual SeparableConv2D blocks (128, 256, 728 filters) with 1×1 stride-2 shortcuts alongside the shrinking/deepening feature pyramid (299×299×3 -> 19×19×728).
+- **How to read:** Trace the left residual stack top-to-bottom while watching the right feature-map slabs narrow spatially and grow taller in channel depth.
+- **Key insight:** Modern convnets unify all three MHR principles: repeated modular blocks forming a spatial-to-semantic feature pyramid.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-9-02.svg
+
+```text
+299x299x3 -> 149x149x32 -> [Block 128 + 1x1 res] 74x74x128 -> [Block 256 + 1x1 res] 37x37x256 -> [Block 728 + 1x1 res] 19x19x728
+```
+
+### Fig. 9.3 (p. 337, PDF 342) — Residual Connection (Skip Connection) Around a Processing Block
+- **What it shows:** Input tensor x splits into a processing block and a parallel residual shortcut that recombine via element-wise addition (output = block(x) + residual), alongside the 3 shape-matching rules.
+- **How to read:** Trace the amber residual bypass around the blue Processing Block into the green '+' merge node.
+- **Key insight:** Adding the input back creates a noiseless gradient highway that eliminates vanishing gradients at arbitrary network depth.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-9-03.svg
+
+```text
+x --+--> [Processing Block] --> (+) --> output
+    +---- residual shortcut -----^
+```
+
+### Fig. 9.4 (p. 345, PDF 350) — Depthwise Separable Convolution (SeparableConv2D)
+- **What it shows:** Two-stage factorization: split channels -> independent 3×3 depthwise spatial conv per channel -> concatenate -> 1×1 pointwise conv mixing channels, alongside the 36,864 vs. 4,672 parameter calculation.
+- **How to read:** Read the left diagram bottom-to-top from Split Channels through per-channel 3×3 filters up to 1×1 Pointwise Conv; compare parameter counts on the right.
+- **Key insight:** Decoupling spatial filtering from channel mixing cuts parameters ~8× and reduces overfitting on intermediate feature maps.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-9-04.svg
+
+```text
+Input -> [Split C_in] -> [3x3 per ch] -> [Concat] -> [1x1 Pointwise Conv]  (4,672 vs 36,864 params)
+```
+
+### Fig. 9.5 (p. 351, PDF 356) — Mini Xception-Like Convnet on Dogs vs. Cats (Scratch)
+- **What it shows:** 100-epoch accuracy and loss curves for the 721,857-param mini-Xception: val accuracy warms up flat at 0.50 for ~13 epochs then climbs to ~0.89–0.91 (90.8% test), while val loss reaches ~0.31 despite noisy BN spikes.
+- **How to read:** Note the early ~13-epoch flat warmup period in blue validation accuracy (normal for BN) and sharp transient loss spikes requiring ModelCheckpoint.
+- **Key insight:** Applying MHR + Residual + BN + SeparableConv2D adds +7 accuracy points from scratch with less than half the parameters.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-9-05.svg
+
+```text
+Acc: train -> 0.97, val flat ep 1-13 then -> ~0.89 (test 90.8%) | Loss: val dips to ~0.31
+```
+
+---
+
+# DLWP3 Chapter 10: Interpreting what convnets learn
+
+- **Book:** Deep Learning with Python, 3rd Edition (François Chollet, Matthew Watson)
+- **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
+- **Pages:** pp. 354–386 (PDF 359–391)
+- **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch10-interpreting-convnets
+- **Ledger Coverage:** 42 extracted, 2 merged, 0 skipped (44/44 accounted; pending Step 4 blind exam)
+
+> **Plain-language summary:** Convnets are visually transparent, not black boxes: intermediate activation grids reveal an information-distillation pipeline with rising sparsity; input-space gradient ascent across TF, PyTorch, and JAX exposes a Fourier-like filter bank from edges to natural motifs; and Grad-CAM weights the final conv feature maps by top-class gradients to answer both why a prediction fired and where the object sits.
+
+## §10.1 · Opening the 'Black Box': Visualizing Intermediate Activations, Rising Sparsity & Information Distillation (pp. 354–363)
+
+> **Plain idea:** Convnets are NOT inscrutable black boxes—because their internal feature maps represent visual concepts, you can plot every channel of every intermediate layer for a test image. Watching those grids across depth reveals that a convnet is an information distillation pipeline: early layers act as edge detectors retaining raw appearance, while deeper layers grow increasingly abstract, class-focused, and sparse—just like human visual memory.
+
+Why Interpretability Matters & Three Core Techniques (pp. 354–355): Knowing *why* a classifier called a truck a 'fridge' is essential in debugging and high-stakes human-in-the-loop domains like medical imaging. Convnets expose three accessible visualization tools: (1) Intermediate activations (how layers decompose a given input), (2) Filter visualization via input-space gradient ascent (what pattern each filter looks for), and (3) Class Activation Heatmaps / Grad-CAM (which spatial regions drove a specific class prediction).
+
+Multi-Output Activation Extractor on an Unseen Cat Image (pp. 355–361, Listings 10.1–10.6, Figs. 10.1–10.3): Load Ch. 8's `convnet_from_scratch_with_augmentation.keras`, load an unseen test cat photo (`load_img(..., target_size=(180, 180))` -> `img_to_array` -> `np.expand_dims(..., axis=0)` giving `(1, 180, 180, 3)`, Listings 10.1–10.2), and build a multi-output Functional model `activation_model = keras.Model(inputs=model.input, outputs=layer_outputs)` returning all 9 `Conv2D` and `MaxPooling2D` tensors at once (Listings 10.3–10.4). Plotting a single channel (`first_layer_activation[0, :, :, 5]`, 6th channel of `(1, 178, 178, 32)`, Listing 10.5, Fig. 10.2) reveals a diagonal edge detector (note: exact channel indices are non-deterministic across training runs!). Plotting every channel of all 9 layers in a standardized grid (`images_per_row=16`, zero channels kept zero, Listing 10.6, Fig. 10.3) reveals three universal laws:
+
+Three Universal Properties & The Bicycle-from-Memory Analogy (pp. 361–363, Fig. 10.4): (1) Layer 1 acts as a bank of edge detectors retaining almost all original visual detail; (2) Deeper layers become progressively more abstract and less visually recognizable—dropping appearance details while magnifying class-relevant concepts ('cat ear', 'cat eye'); and (3) Sparsity increases sharply with depth—almost all Layer-1 filters fire, while many deep channels stay completely blank (meaning that specific learned pattern is absent from this input). Thus a convnet is an information distillation pipeline analogous to human perception—which is why humans can identify a bicycle instantly yet struggle to draw one accurately from memory (Fig. 10.4).
+
+### Principle: Inspect Multi-Output Feature Maps to Audit Information Distillation
+- **Rule:** Wrap any Functional convnet in a multi-output `activation_model` tapping every `Conv2D`/`MaxPooling2D` layer and inspect its channel grids to verify healthy edge-to-part progression and detect dead (all-zero) layers.
+- **Rationale:** Intermediate activation grids expose dying ReLUs, broken input scaling, and spatial collapse long before aggregate accuracy tells you *where* inside the stack the representation failed.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet introduces convnet interpretability, builds the 9-output `activation_model` over Ch. 8's augmented convnet (Listings 10.1–10.6, Figs. 10.1–10.3), documents the 3 laws of intermediate activations (early edges, rising abstraction, rising sparsity), defines deep networks as information distillation pipelines, and connects them to human bicycle-memory drawings (Fig. 10.4, pp. 354–363).
+
+**What we infer:**
+- MEAP V03 errata verified on PDF pp. 359–368: (1) p. 354 says 'we'll cover four of the most accessible and useful ones' and then lists 3! (2) p. 355 prints a placeholder `TODO` under `model.summary(line_length=80)`. (3) Listing 10.5 is titled 'Visualizing the fifth channel' while indexing `[:, :, :, 5]` (which Fig. 10.2 correctly calls the 'Sixth channel', 0-indexed!). (4) Prose figure numbers (`10.12`, `9.13`, `10.14`, `9.15`) are 2e remnants corresponding to `Figs. 10.1–10.4`. (5) In Listing 10.6, dividing by `channel_image.std()` can divide by zero if a constant non-zero map occurs—add `+ 1e-5` in production!
+
+*Worked example follows Listings 10.1, 10.3–10.5 directly (verified from PDF pp. 361–363).*
+
+### Worked Example (Created): 9-Output Functional Activation Extractor & Channel Visualization (Listings 10.1, 10.3–10.5)
+- **Scenario:** Inspecting how every `Conv2D` and `MaxPooling2D` layer inside a trained Dogs vs. Cats convnet decomposes an unseen cat image.
+- **Implementation:** Preprocess the image into `(1, 180, 180, 3)`, wrap `model.input -> [layer.output ...]` in `activation_model`, call `.predict(img_tensor)`, and inspect channel 5 of layer 0.
+
+```text
+import keras, numpy as np, matplotlib.pyplot as plt
+from keras import layers
+
+# Listing 10.1: Single-image batch tensor (1, 180, 180, 3)
+def get_img_array(img_path, target_size=(180, 180)):
+    img = keras.utils.load_img(img_path, target_size=target_size)
+    return np.expand_dims(keras.utils.img_to_array(img), axis=0)
+
+# Listing 10.3-10.4: 1-input -> 9-output activation extractor
+layer_outputs = [l.output for l in model.layers if isinstance(l, (layers.Conv2D, layers.MaxPooling2D))]
+layer_names   = [l.name   for l in model.layers if isinstance(l, (layers.Conv2D, layers.MaxPooling2D))]
+activation_model = keras.Model(inputs=model.input, outputs=layer_outputs)
+
+activations = activation_model.predict(get_img_array(img_path))  # list of 9 NumPy arrays
+first_layer_activation = activations[0]                          # (1, 178, 178, 32)
+plt.matshow(first_layer_activation[0, :, :, 5], cmap="viridis")  # 6th channel edge detector
+```
+
+- **Outcome:** Returns all 9 intermediate feature maps in one forward pass, visualizing exact edge detectors in Layer 1 and rising sparsity up through `conv2d_4 (7×7×512)`.
+
+### How to Apply
+1. Build your model with the Functional API so `layer.output` nodes are directly accessible (Ch. 7 Sec. 7.2.2).
+2. Preprocess a single unseen test image into a rank-4 batch `(1, H, W, C)` matching training preprocessing.
+3. Construct `activation_model = keras.Model(inputs=model.input, outputs=layer_outputs)` and call `.predict()`.
+4. Normalize non-zero channels (`(x - mean) / (std + 1e-5) * 64 + 128`, clipped `[0, 255]`) and display layer grids with `cmap='viridis'`.
+- **Where to use:** Debugging newly trained scratch convnets, diagnosing dead ReLU layers (all channels blank), and teaching/auditing how visual hierarchy develops across depth.
+- **When NOT to use:** Explaining *why* a specific class probability won (use Grad-CAM in Sec. 10.7 for class-attributable spatial localization!).
+- **Verification:** Layer 1 shows crisp edge/color maps across nearly all channels; middle/deep layers show increasingly sparse, localized hotspots rather than 100% blank dead layers.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Forgetting `np.expand_dims(array, axis=0)` and crashing on missing batch axis `(180, 180, 3)` vs. `(1, 180, 180, 3)`.
+- [Anti-pattern] Expecting channel index `5` to be the exact same diagonal edge detector after retraining from a new random seed.
+- [Anti-pattern] Dividing by zero (`std == 0`) when normalizing constant or all-zero channels without guarding `channel_image.sum() != 0` and `+ 1e-5`.
+
+### Links
+- [prerequisite] **deep-learning-python-3e/ch07**: Depends directly on Chapter 7's Functional API multi-output graph introspection (`layer.output`) to tap all 9 intermediate tensors.
+- [related] **deep-learning-python-3e/ch08**: Visually inspects the exact `convnet_from_scratch_with_augmentation.keras` model trained in Chapter 8 Sec. 8.5.
+
+- **Search terms:** intermediate activations, activation_model, multi-output model, viridis, diagonal edge detector, sparsity increases with depth, information distillation pipeline, bicycle from memory, Fig 10.1, Fig 10.2, Fig 10.3, Fig 10.4
+
+---
+
+## §10.2–10.5 · Input-Space Gradient Ascent Across TF, PyTorch & JAX + `model.predict(x)` vs. `model(x)` (pp. 363–369)
+
+> **Plain idea:** To see the exact visual pattern a convnet filter responds to maximally, freeze the weights and run stochastic gradient ASCENT on the input image pixels themselves! Because differentiating w.r.t. the input requires backend autograd, you MUST call `feature_extractor(image)` (differentiable!) rather than `.predict(image)`, crop 2 border pixels to avoid edge artifacts, and L2-normalize gradients (`ops.normalize(grads)`) in TensorFlow, PyTorch, or JAX.
+
+Sec. 10.2 — Feature Extractor & Border-Safe Loss Function (pp. 363–366, Listings 10.7–10.10): Load pretrained `Xception(weights='imagenet', include_top=False)` (Listing 10.7), inspect its `Conv2D`/`SeparableConv2D` layer names (`block3_sepconv1`, `block6_sepconv1`, etc., Listing 10.8), and tap any target layer via `feature_extractor = keras.Model(inputs=model.input, outputs=model.get_layer(layer_name).output)` (Listing 10.9). Define `compute_loss(image, filter_index)` taking `ops.mean(activation[:, 2:-2, 2:-2, filter_index])`—explicitly excluding the outer 2 border pixels to prevent border artifacts. Normalize gradients via `grads = ops.normalize(grads)` (dividing by L2 norm) so step magnitudes stay smooth and consistent across layers!
+
+Critical Distinction — `model.predict(x)` vs. `model(x)` (p. 365): Both evaluate a model on `x`, but they serve opposite jobs: `model.predict(x)` loops over batches and converts outputs to NumPy (scales to massive arrays, **NOT differentiable**!); `model(x)` runs in-memory on backend tensors (does not auto-batch large arrays, **IS differentiable**!). Rule: always use `predict()` for inference, EXCEPT inside gradient loops (TensorFlow, PyTorch, JAX) where you MUST call `model(x)`.
+
+Sec. 10.3–10.5 — Input-Space Gradient Ascent Across All 3 Backends (pp. 366–369, Listing 10.11):
+• TensorFlow (Sec. 10.3, Listing 10.11): Decorate with `@tf.function`, open `with tf.GradientTape() as tape:`, call `tape.watch(image)` (MANDATORY because `image` is a plain Tensor, not a `tf.Variable`!), compute `grads = ops.normalize(tape.gradient(loss, image))`, and update `image += learning_rate * grads`.
+• PyTorch (Sec. 10.4): Recreate a differentiable leaf tensor `image = image.clone().detach().requires_grad_(True)`, run `loss = compute_loss(...)`, `loss.backward()`, `grads = ops.normalize(image.grad)`, and `image = image + learning_rate * grads` (no `zero_grad()` needed because `image` is freshly detached each step!).
+• JAX (Sec. 10.5): Build `grad_fn = jax.grad(compute_loss)` (differentiates arg 0 = `image`), decorate with `@jax.jit`, compute `grads = ops.normalize(grad_fn(image, filter_index))`, and return `image + learning_rate * grads`.
+
+### Principle: Call `model(x)` for Gradients; Normalize Input Gradients by L2 Norm
+- **Rule:** Whenever differentiating with respect to an input image (filter visualization, DeepDream, style transfer, adversarial checks), invoke `model(image)` directly, exclude border pixels from the loss, watch/detach the input tensor per backend, and normalize gradients with `ops.normalize(grads)`.
+- **Rationale:** `predict()` breaks autodiff tapes by detaching to NumPy, border pixels suffer padding artifacts, and unnormalized input gradients vary wildly across layers—causing either frozen noise or blown-out saturation.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet builds the Xception `feature_extractor` (Listings 10.7–10.10), defines border-cropped `compute_loss`, explains `model.predict(x)` vs. `model(x)` (p. 365) and L2 gradient normalization (`ops.normalize`), and implements input-space gradient ascent across TensorFlow (Listing 10.11), PyTorch (Sec. 10.4), and JAX (Sec. 10.5, pp. 363–369).
+
+**What we infer:**
+- MEAP V03 erratum verified on PDF p. 372 (printed p. 367): Section 10.4 ('Gradient ascent in PyTorch') accidentally prints `keras.config.set_backend("tensorflow")` instead of `"torch"` (and calls `set_backend` before `import keras`; in real Python scripts set `os.environ['KERAS_BACKEND'] = 'torch'` before importing `keras`).
+
+*Worked example aligns TF, PyTorch, and JAX input-space gradient ascent side by side (verified from PDF pp. 372–374).*
+
+### Worked Example (Created): Multi-Backend Input-Space Gradient Ascent Step (TF, PyTorch, JAX — Secs. 10.3–10.5)
+- **Scenario:** Maximizing the mean interior activation of a target Xception filter with respect to the input image tensor across all three Keras 3 backends.
+- **Implementation:** Share one backend-agnostic `compute_loss` via `keras.ops`, and write the thin backend-specific gradient step (`tape.watch` / `requires_grad_(True)` / `jax.grad`).
+
+```text
+from keras import ops
+
+def compute_loss(image, filter_index):
+    activation = feature_extractor(image)                           # model(x), NOT .predict(x)!
+    filter_activation = activation[:, 2:-2, 2:-2, filter_index]     # avoid border artifacts
+    return ops.mean(filter_activation)
+
+# --- TensorFlow (Listing 10.11) ---
+@tf.function
+def tf_ascent_step(image, filter_index, lr):
+    with tf.GradientTape() as tape:
+        tape.watch(image)                                           # required for non-Variable tensor!
+        loss = compute_loss(image, filter_index)
+    grads = ops.normalize(tape.gradient(loss, image))
+    return image + lr * grads
+
+# --- PyTorch (Sec. 10.4) ---
+def torch_ascent_step(image, filter_index, lr):
+    image = image.clone().detach().requires_grad_(True)
+    loss = compute_loss(image, filter_index)
+    loss.backward()
+    grads = ops.normalize(image.grad)
+    return image + lr * grads
+
+# --- JAX (Sec. 10.5) ---
+grad_fn = jax.grad(compute_loss)
+@jax.jit
+def jax_ascent_step(image, filter_index, lr):
+    grads = ops.normalize(grad_fn(image, filter_index))
+    return image + lr * grads
+```
+
+- **Outcome:** All three backends compute identical L2-normalized input gradients to synthesize maximal-response filter patterns.
+
+### How to Apply
+1. Tap the target layer via `keras.Model(inputs=model.input, outputs=model.get_layer(name).output)`.
+2. Call `feature_extractor(image)` directly—never `.predict(image)`—inside the loss function.
+3. Crop 2 border pixels (`activation[:, 2:-2, 2:-2, filter_index]`) before averaging.
+4. In TF remember `tape.watch(image)`; in PyTorch remember `.clone().detach().requires_grad_(True)`; in JAX pass `image` as arg 0 to `jax.grad`.
+5. Normalize gradients with `ops.normalize(grads)` before adding `learning_rate * grads`.
+- **Where to use:** Filter visualization, DeepDream, neural style transfer, saliency maps, and adversarial input probing—any workflow differentiating w.r.t. inputs instead of weights.
+- **When NOT to use:** Never use `model(x)` on an unbatched 50,000-image inference array—that causes OOM; use `model.predict(x, batch_size=...)` whenever gradients aren't needed.
+- **Verification:** Confirm `grads` is non-None and non-zero (`float(ops.max(ops.abs(grads))) > 0`) on step 1, and that `compute_loss` increases monotonically over 30 ascent steps.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Forgetting `tape.watch(image)` in TensorFlow (`tape.gradient` silently returns `None` because plain Tensors aren't auto-watched!).
+- [Anti-pattern] Calling `feature_extractor.predict(image)` inside `compute_loss` and breaking backpropagation.
+- [Anti-pattern] Subtracting gradients (`image -= lr * grads`, gradient DESCENT) instead of adding (`image += lr * grads`, gradient ASCENT) when maximizing filter activation.
+
+### Links
+- [prerequisite] **deep-learning-python-3e/ch03**: Reuses Chapter 3's three-backend autodiff primitives (`GradientTape`, PyTorch `.backward()`, `jax.grad`)—now differentiating inputs instead of layer weights.
+- [related] **deep-learning-python-3e/ch07**: Complements Chapter 7 Sec. 7.4's multi-backend custom loops by applying the same TF/PyTorch/JAX idioms to model interpretability.
+
+- **Search terms:** gradient ascent in input space, model.predict vs model(x), differentiable, tape.watch, requires_grad_, jax.grad, ops.normalize, L2 norm, border artifacts, block3_sepconv1
+
+---
+
+## §10.6 · Synthesizing Filter Grids, Deprocessing & The Fourier Filter-Bank Hierarchy (`block2` → `block8`) (pp. 369–373)
+
+> **Plain idea:** Running 30 normalized gradient ascent steps (`lr=10.0`) from uniform gray noise (`[0.4, 0.6]`), then standardizing and center-cropping away 25 border pixels (`200×200 -> 150×150`), turns raw filter weights into vivid visual patterns. Stitching 64 filters across `block2_sepconv1`, `block4_sepconv1`, and `block8_sepconv1` shows convnets work like a hierarchical Fourier transform: directional edges/colors -> compound textures -> feathers, eyes, and leaves.
+
+Filter Synthesis & Deprocessing Pipeline (pp. 369–371, Listings 10.12–10.13, Fig. 10.5): `generate_filter_pattern(filter_index)` initializes a `(1, 200, 200, 3)` image with `keras.random.uniform(minval=0.4, maxval=0.6)` and runs `iterations = 30` ascent steps with `learning_rate = 10.`. Because the resulting float array falls outside `[0, 255]`, `deprocess_image(image)` normalizes it to mean `0` / std `1`, scales `* 64 + 128`, clips to `[0, 255]`, center-crops `image[25:-25, 25:-25, :]` (`150×150`) to eliminate edge artifacts, and casts to `uint8`. Visualizing `block3_sepconv1` reveals crisp horizontal water/fur-like lines (Fig. 10.5).
+
+Stitching 64-Filter Layer Grids & The Fourier Filter-Bank Analogy (pp. 371–373, Listing 10.14, Fig. 10.6): Running `generate_filter_pattern` over the first `64` filters and tiling them into an `8×8` canvas (`margin=5`, saved via `keras.utils.save_img(...)`) across `block2_sepconv1`, `block4_sepconv1`, and `block8_sepconv1` reveals how a convnet 'sees'. Just as a Fourier transform decomposes a 1D signal onto a bank of cosine waves, each convnet layer decomposes its visual input onto a learned bank of spatial filters whose complexity grows with depth: (1) early layers (`block2`) encode directional edges, stripes, and colors; (2) middle layers (`block4`) encode compound textures, grids, and scales; (3) deep layers (`block8`) resemble natural object textures—feathers, eyes, leaves.
+
+### Principle: Inspect Filter Banks Across Depth to Verify Learned Visual Vocabulary
+- **Rule:** Synthesize filter patterns from mid-gray noise with L2-normalized ascent and 25-pixel center cropping across early, middle, and deep layers to audit whether your convnet learned rich multi-scale features instead of noisy dead filters.
+- **Rationale:** Healthy convnets always exhibit a clean Fourier-like progression from oriented edges -> textures -> natural motifs; muddy or blank filter grids diagnose poor initialization, collapsed training, or domain mismatch.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet implements `generate_filter_pattern` (30 iterations, `lr=10.`, `[0.4, 0.6]` uniform init, Listing 10.12), `deprocess_image` (standardize + 25px center crop, Listing 10.13, Fig. 10.5), the 8×8 64-filter grid generator (Listing 10.14), and explains the Fourier filter-bank hierarchy across `block2_sepconv1`, `block4_sepconv1`, and `block8_sepconv1` (Fig. 10.6, pp. 369–373).
+
+**What we infer:**
+- MEAP V03 errata verified on PDF pp. 374–376: (1) Listing 10.12 comment #3 says Xception expects `[0, 1]` so it picks `[0.4, 0.6]`—note that `xception.preprocess_input` actually scales to `[-1, 1]` (`0.4..0.6` still works smoothly as a mid-positive noise init, though `[-0.1, 0.1]` is true mid-gray in Xception space). (2) On p. 370 code calls `filter_index=2`, Fig. 10.5 caption says '2nd channel', and prose on p. 371 says 'filter 0' (inconsistent index copy-editing!). (3) Prose on p. 370 says 'figure 10.16' instead of `Figure 10.5`.
+
+*Worked example follows Listings 10.12–10.13 directly (verified from PDF pp. 374–375).*
+
+### Worked Example (Created): Filter Pattern Synthesis & Border-Free Deprocessing (Listings 10.12–10.13)
+- **Scenario:** Generating a crisp `150×150` visual pattern showing what Xception's `block3_sepconv1` filter maximally responds to.
+- **Implementation:** Initialize `(1, 200, 200, 3)` uniform noise, run 30 ascent steps at `lr=10.0`, standardize to `[0, 255]`, and crop 25 pixels off every side.
+
+```text
+import keras
+from keras import ops
+
+def generate_filter_pattern(filter_index, img_size=200, iterations=30, learning_rate=10.0):
+    image = keras.random.uniform(minval=0.4, maxval=0.6, shape=(1, img_size, img_size, 3))
+    for _ in range(iterations):
+        image = gradient_ascent_step(image, filter_index, learning_rate)
+    return image[0]
+
+def deprocess_image(image):
+    image -= ops.mean(image)
+    image /= (ops.std(image) + 1e-5)           # guard against dead filter std == 0
+    image *= 64
+    image += 128
+    image = ops.clip(image, 0, 255)
+    image = image[25:-25, 25:-25, :]           # center crop 200x200 -> 150x150 (no border artifacts)
+    return ops.convert_to_numpy(ops.cast(image, dtype="uint8"))
+```
+
+- **Outcome:** Produces crisp, artifact-free `150×150` filter-pattern tiles suitable for stitching into an `8×8` diagnostic layer grid.
+
+### How to Apply
+1. Initialize a `200×200×3` random noise image centered near mid-range (`[0.4, 0.6]`).
+2. Run `30` normalized gradient ascent steps (`lr=10.0`).
+3. Standardize, scale `*64 + 128`, clip `[0, 255]`, and crop 25 pixels from each border (`150×150`).
+4. Compare grids from early (`block2`), middle (`block4`), and deep (`block8`) layers side by side.
+- **Where to use:** Auditing pretrained or custom convnet filter banks across depth to confirm multi-scale feature diversity and inspect what textures deep layers encode.
+- **When NOT to use:** Debugging why one specific photo was misclassified—filter visualization is input-independent (use Grad-CAM in Sec. 10.7 for per-image diagnosis!).
+- **Verification:** Early layers show oriented edges/stripes, middle layers show grids/scales, and deep layers show intricate natural textures rather than flat gray noise.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Skipping the 25-pixel center crop (`image[25:-25, 25:-25, :]`), leaving ugly padding-edge stripes around every tile.
+- [Anti-pattern] Dividing by `ops.std(image)` without `+ 1e-5` when visualizing a dead filter (produces `NaN` black tiles!).
+- [Anti-pattern] Running on a layer whose filters are never activated by `[0.4, 0.6]` noise (staying completely gray) without checking gradient magnitude.
+
+### Links
+- [related] **deep-learning-python-3e/ch08**: Provides direct visual proof of Chapter 8's spatial-hierarchy claim (edges -> textures -> natural motifs) inside pretrained Xception.
+
+- **Search terms:** generate_filter_pattern, deprocess_image, center crop 25px, Fourier transform analogy, block2_sepconv1, block4_sepconv1, block8_sepconv1, filter bank, feathers eyes leaves, Fig 10.5, Fig 10.6
+
+---
+
+## §10.7–10.8 · Grad-CAM Class Activation Heatmaps Across TF, PyTorch & JAX: Answering 'Why' and 'Where' (pp. 373–386)
+
+> **Plain idea:** Grad-CAM (Selvaraju et al., 2017) is the single most practical debugging tool for image classifiers: it weights every channel of the last convolutional feature map by the spatially averaged gradient of the top predicted class with respect to that channel, then overlays the ReLU-clamped heatmap onto the original photo—answering BOTH *why* the model chose that class and *where* the object sits.
+
+Grad-CAM Intuition & Model Splitting (Sec. 10.7, pp. 373–376, Listings 10.15–10.17, Fig. 10.7): Load full pretrained `Xception(weights='imagenet')` (INCLUDING the top 1,000-class classifier this time!). Preprocess the savanna photo of two African elephants (mother + calf) to `(1, 299, 299, 3)` via `xception.preprocess_input` (Listing 10.15); `decode_predictions(preds, top=3)` yields `African_elephant` (`87.0%`, class index `386`), `tusker` (`7.7%`), and `Indian_elephant` (`2.4%`). Split Xception into two Functional sub-models at `block14_sepconv2_act`: (1) `last_conv_layer_model` (`model.inputs -> block14_sepconv2_act`, shape `(1, 10, 10, 2048)`, Listing 10.16) and (2) `classifier_model` (`avg_pool -> predictions`, Listing 10.17).
+
+Multi-Backend Top-Class Gradient Retrieval (Secs. 10.7.1–10.7.3, pp. 377–382, Listing 10.18):
+• TensorFlow (Sec. 10.7.1, Listing 10.18): Compute `last_conv_layer_output = last_conv_layer_model(img_array)`, open `with tf.GradientTape() as tape: tape.watch(last_conv_layer_output)`, get `top_class_channel = preds[:, ops.argmax(preds[0])]`, and call `grads = tape.gradient(top_class_channel, last_conv_layer_output)`.
+• PyTorch (Sec. 10.7.2): Detach & watch via `last_conv_layer_output = last_conv_layer_output.clone().detach().requires_grad_(True)`, run `top_class_channel.backward()`, and read `grads = last_conv_layer_output.grad`.
+• JAX (Sec. 10.7.3): Wrap `classifier_model` inside `loss_fn(last_conv_layer_output)` returning scalar `top_class_channel[0]`, build `grad_fn = jax.grad(loss_fn)`, and call `grads = grad_fn(last_conv_layer_output)`.
+In all three backends, convert `grads` and `last_conv_layer_output` to NumPy via `ops.convert_to_numpy(...)`.
+
+Channel Importance Weighting, ReLU Clamping & Superimposition (Sec. 10.7.4 & 10.8, pp. 382–386, Listings 10.19–10.21, Figs. 10.8–10.9): Compute `pooled_grads = np.mean(grads, axis=(0, 1, 2))` (importance scalar per channel of shape `(2048,)`), multiply each channel `last_conv_layer_output[:, :, i] *= pooled_grads[i]`, average across channels `heatmap = np.mean(last_conv_layer_output, axis=-1)` (Listing 10.19), clamp negatives via `np.maximum(heatmap, 0)` and divide by `np.max(heatmap)` to get the normalized `10×10` heatmap (Listing 10.20, Fig. 10.8). Finally, colorize with the `jet` colormap, resize to original photo dimensions, and blend at 40% opacity (`jet_heatmap * 0.4 + img`, Listing 10.21, Fig. 10.9). Strikingly, the calf's large ears fire most intensely—revealing the exact visual cue separating African from Indian elephants! Chapter 10 Summary (Sec. 10.8): intermediate activations, filter visualizations, and Grad-CAM together make convnets remarkably transparent and debuggable.
+
+### Principle: Audit Every High-Stakes Vision Classifier with Grad-CAM Before Deployment
+- **Rule:** Split any trained Functional convnet at its last convolutional layer, run Grad-CAM across true positives and misclassifications, and verify that peak heatmaps fall on the actual target object—never on spurious background cues, watermarks, or hospital tags.
+- **Rationale:** High test accuracy can hide fatal shortcut learning (e.g., classifying snow background as 'wolf' or X-ray ruler markings as 'tumor'); Grad-CAM exposes spatial shortcut bias in seconds with zero bounding-box labels.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet cites Selvaraju et al. (2017) Grad-CAM, runs full pretrained Xception on the African elephants photo (`87%` idx `386`, Listing 10.15, Fig. 10.7), splits at `block14_sepconv2_act` (Listings 10.16–10.17), implements top-class gradients in TF (Listing 10.18), PyTorch (Sec. 10.7.2), and JAX (Sec. 10.7.3), computes pooled-gradient channel weighting + ReLU heatmap + 40%-opacity `jet` overlay (Listings 10.19–10.21, Figs. 10.8–10.9), and closes with Sec. 10.8 summary (pp. 373–386).
+
+**What we infer:**
+- MEAP V03 errata & compatibility notes verified on PDF pp. 384–389: (1) p. 379 has typo `.backard()` instead of `.backward()`. (2) Prose figure numbers (`10.18`, `10.19`, `10.20`) are 2e remnants corresponding to `Figs. 10.7–10.9`. (3) In Listing 10.21 (p. 384), `matplotlib.cm.get_cmap('jet')` is deprecated in Matplotlib >= 3.7 (use `matplotlib.colormaps['jet']`), and guard `np.max(heatmap)` with `+ 1e-8` in case all positive weighted activations are zero. (4) For better colorblind accessibility in production dashboards, consider `turbo` or `inferno` colormaps alongside `jet`.
+
+*Worked example follows Listings 10.16–10.20 directly (verified from PDF pp. 381–388).*
+
+### Worked Example (Created): End-to-End Grad-CAM Pipeline on Pretrained Xception (Listings 10.16–10.20)
+- **Scenario:** Explaining why Xception predicted `African_elephant` (87%, idx 386) and localizing the exact driving region on the photo.
+- **Implementation:** Split Xception at `block14_sepconv2_act`, differentiate `preds[:, top_idx]` w.r.t. the last conv output, weight channels by `pooled_grads`, ReLU-clamp, and normalize.
+
+```text
+import keras, numpy as np, tensorflow as tf
+from keras import ops
+
+model = keras.applications.Xception(weights="imagenet")  # include_top=True!
+last_conv = model.get_layer("block14_sepconv2_act")
+last_conv_model = keras.Model(model.inputs, last_conv.output)
+
+clf_in = keras.Input(shape=last_conv.output.shape[1:])
+x = clf_in
+for name in ("avg_pool", "predictions"):
+    x = model.get_layer(name)(x)
+classifier_model = keras.Model(clf_in, x)
+
+# TF version (Listing 10.18; swap for PyTorch .backward() or jax.grad in Sec. 10.7.2-10.7.3)
+conv_out = last_conv_model(img_array)                    # (1, 10, 10, 2048)
+with tf.GradientTape() as tape:
+    tape.watch(conv_out)
+    preds = classifier_model(conv_out)
+    top_channel = preds[:, ops.argmax(preds[0])]
+grads = ops.convert_to_numpy(tape.gradient(top_channel, conv_out))
+conv_out = ops.convert_to_numpy(conv_out)[0].copy()
+
+# Listings 10.19-10.20: Gradient pooling -> channel weighting -> ReLU + normalize
+pooled_grads = np.mean(grads, axis=(0, 1, 2))            # (2048,)
+for i in range(pooled_grads.shape[-1]):
+    conv_out[:, :, i] *= pooled_grads[i]
+heatmap = np.mean(conv_out, axis=-1)                     # (10, 10)
+heatmap = np.maximum(heatmap, 0) / (np.max(heatmap) + 1e-8)
+```
+
+- **Outcome:** Produces the `10×10` class activation heatmap (Fig. 10.8) that—when upsampled and blended at 40% opacity (Fig. 10.9)—spotlights the elephant calf's ears and face.
+
+### How to Apply
+1. Load the full classification model (`include_top=True`) and confirm its top prediction on the target image.
+2. Split the model into `last_conv_layer_model` (inputs -> final conv activation) and `classifier_model` (final conv -> predictions).
+3. Compute gradients of the target class channel w.r.t. `last_conv_layer_output` using your backend's autograd (`GradientTape`, `.backward()`, or `jax.grad`).
+4. Pool gradients spatially (`np.mean(grads, axis=(0, 1, 2))`), weight each conv channel, average across channels, apply `np.maximum(heatmap, 0)`, and divide by `np.max(heatmap)`.
+5. Colorize with a colormap (`jet`/`turbo`), resize to original image resolution, and superimpose at ~40% opacity.
+- **Where to use:** Debugging misclassifications, auditing medical/industrial/autonomous vision models for spurious shortcut bias, and weak zero-bbox object localization.
+- **When NOT to use:** Fine-grained pixel-exact segmentation boundaries—the last conv grid is coarse (e.g., `10×10`), so Grad-CAM gives approximate region heatmaps rather than crisp pixel masks (use segmentation networks for pixel masks!).
+- **Verification:** Run Grad-CAM on 20 random validation errors AND 20 confident correct predictions; confirm hotspots center consistently on foreground target anatomy/objects rather than background corners or artifacts.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Forgetting `np.maximum(heatmap, 0)` (ReLU clamp)—mixing negative evidence from competing classes into the positive class heatmap.
+- [Anti-pattern] Passing `include_top=False` when setting up Grad-CAM (you need the classifier layers to compute the class probability gradient!).
+- [Anti-pattern] Treating a plausible-looking Grad-CAM blob as formal proof of model safety—Grad-CAM is a debugging microscope, not a statistical fairness guarantee.
+
+### Links
+- [related] **deep-learning-python-3e/ch06**: Operationalizes Chapter 6's target-leakage and data-bias auditing for computer vision by visually exposing when classifiers cheat using background cues.
+- [related] **ai-engineering/ch03**: Pairs with Chip Huyen's error-analysis workflow: inspecting Grad-CAM overlays on top failure cases tells engineers whether to fix data, augmentation, or architecture.
+
+- **Search terms:** Grad-CAM, class activation map, CAM, Selvaraju 2017, block14_sepconv2_act, African elephant, idx 386, pooled_grads, jet colormap, superimposed_img, interpretability, shortcut learning, Fig 10.7, Fig 10.8, Fig 10.9
+
+---
+
+## All 9 Inspected Figures (Original Redraws)
+
+### Fig. 10.1 (p. 357, PDF 362) — Test Image Preprocessing & Multi-Output Activation Extractor
+- **What it shows:** Single unseen cat image resized to (1, 180, 180, 3) and fed into a 9-output Functional activation_model capturing all 5 Conv2D and 4 MaxPooling2D outputs.
+- **How to read:** Read left-to-right from image preprocessing through activation_model to the 9 output feature map shapes descending from (178,178,32) to (7,7,512).
+- **Key insight:** Functional API graph accessibility lets you tap every intermediate conv/pool tensor in three lines of code without modifying or retraining the network.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-10-01.svg
+
+```text
+cat.jpg -> (1,180,180,3) -> activation_model -> [conv2d (178x178x32) ... conv2d_4 (7x7x512)]
+```
+
+### Fig. 10.2 (p. 359, PDF 364) — Single Channel Activation: Layer 1 Channel 5 (6th Channel)
+- **What it shows:** Viridis heatmap of first_layer_activation[0, :, :, 5] firing brightly along diagonal contours of the cat image while remaining dark purple elsewhere.
+- **How to read:** Bright yellow/green pixels mark strong positive filter matches; dark purple indicates absence of that edge orientation.
+- **Key insight:** Individual Layer-1 channels specialize in simple oriented edge/color detectors, though exact channel numbers vary across random training seeds.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-10-02.svg
+
+```text
+first_layer_activation[0, :, :, 5] (178x178, viridis) -> Diagonal edge detector
+```
+
+### Fig. 10.3 (p. 361, PDF 366) — Activations Across Depth: Information Distillation & Rising Sparsity
+- **What it shows:** Side-by-side comparison of conv2d -> conv2d_2 -> conv2d_3 -> conv2d_4 channel grids showing increasing blank (sparse) channels and rising semantic abstraction.
+- **How to read:** Scan left-to-right across the four depth cards: dark blank tiles climb from ~6% in Layer 1 to >70% in the final conv layer.
+- **Key insight:** A convnet acts as an information distillation pipeline: discarding raw appearance details while magnifying sparse, class-specific concepts.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-10-03.svg
+
+```text
+Layer 1 (dense edges) -> Mid (textures) -> Deep (~half blank) -> Top (sparse class signal)
+```
+
+### Fig. 10.4 (p. 363, PDF 368) — Why Humans Can't Draw a Bicycle from Memory (Visual Distillation)
+- **What it shows:** Schematic contrast between a flawed memory drawing (miswired frame triangles) and a real diamond-frame bicycle—illustrating human visual abstraction.
+- **How to read:** Compare the red memory sketch on the left with the accurate green double-triangle diamond frame + rear chain drive on the right.
+- **Key insight:** Like deep convnets, human visual perception discards low-level pixel geometry once it has distilled high-level semantic identity ('bicycle').
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-10-04.svg
+
+```text
+[Flawed Memory Sketch] vs. [True Diamond-Frame Bicycle] -> Perceptual Information Distillation
+```
+
+### Fig. 10.5 (p. 370, PDF 375) — Visualizing a Filter via Input-Space Gradient Ascent
+- **What it shows:** Three-step filter synthesis loop: uniform noise [0.4, 0.6] -> 30 L2-normalized ascent steps (lr=10.0) -> standardize + 25px crop -> horizontal fur/water pattern for block3_sepconv1.
+- **How to read:** Follow the blue arrows from initialization through differentiable ascent and deprocessing to the synthesized texture on the right.
+- **Key insight:** Input-space gradient ascent requires calling model(image) (not .predict) and L2-normalizing gradients so patterns emerge cleanly.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-10-05.svg
+
+```text
+Noise [0.4,0.6] -> 30x (image += 10 * normalize(dLoss/dImage)) -> Crop 150x150 -> Filter Pattern
+```
+
+### Fig. 10.6 (p. 372, PDF 377) — Filter Bank Complexity Across Xception Depth (Fourier Analogy)
+- **What it shows:** Three-tier filter bank progression in Xception: block2_sepconv1 (directional edges/stripes) -> block4_sepconv1 (compound textures/grids) -> block8_sepconv1 (natural motifs: feathers, eyes, leaves).
+- **How to read:** Compare rows top-to-bottom as filter patterns grow from simple oriented lines to intricate organic textures.
+- **Key insight:** Each convnet layer acts like a learned Fourier filter bank decomposing inputs onto increasingly complex visual basis patterns.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-10-06.svg
+
+```text
+block2 (edges/colors) -> block4 (grids/textures) -> block8 (feathers, eyes, leaves)
+```
+
+### Fig. 10.7 (p. 374, PDF 379) — Grad-CAM Setup: Test Picture & Split Xception Sub-Models
+- **What it shows:** Mother and calf African elephants photo (299×299×3) passed through split Xception (last_conv_layer_model -> classifier_model) yielding top-3 predictions: African_elephant 87.0% (idx 386), tusker 7.7%, Indian_elephant 2.4%.
+- **How to read:** Follow input -> last_conv_layer_model (10×10×2048) -> classifier_model (1000 probs) -> top-3 bar chart on the right.
+- **Key insight:** Splitting a Functional classifier at its final conv layer isolates the exact intermediate tensor needed to backpropagate class-importance gradients.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-10-07.svg
+
+```text
+elephant.jpg (299x299) -> block14_sepconv2_act (10x10x2048) -> avg_pool/predictions -> African_elephant 87% (idx 386)
+```
+
+### Fig. 10.8 (p. 383, PDF 388) — Standalone Grad-CAM Class Activation Heatmap (10×10)
+- **What it shows:** Normalized 10×10 viridis class activation grid alongside the exact 4-step NumPy pipeline: pool gradients -> weight channels -> channel mean -> ReLU clamp + normalize [0, 1].
+- **How to read:** Bright yellow/green cells in rows 2–4 / cols 3–6 mark the coarse spatial region that contributed most positively to African_elephant.
+- **Key insight:** ReLU clamping (np.maximum(heatmap, 0)) isolates positive class evidence, discarding pixels that favor rival classes.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-10-08.svg
+
+```text
+pooled_grads = mean(grads) -> conv_out *= pooled_grads -> heatmap = max(mean(conv_out), 0) / max
+```
+
+### Fig. 10.9 (p. 385, PDF 390) — Grad-CAM Overlay: Explaining 'Why' and 'Where' (African Elephant)
+- **What it shows:** Upsampled jet-colored heatmap blended at 40% opacity over the African elephants photo, spotlighting the calf's large ears and face as peak evidence.
+- **How to read:** Warm red/yellow zones mark peak African_elephant attribution (especially the calf's ears); green/blue zones contribute weakly or not at all.
+- **Key insight:** Grad-CAM answers both 'why' (large ears distinguish African vs. Indian elephants) and 'where' (weak object localization without bounding-box labels).
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-10-09.svg
+
+```text
+jet_heatmap * 0.4 + original_img -> Peak hotspot on calf's ears & head
+```
+
+---
