@@ -1,0 +1,791 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ART-29 · A mistura de tráfego importa · Cérebro de Engenharia de Software</title>
+  <meta name="description" content="Por que testes de carga sintéticos deixam escapar incidentes graves quando o skew de chaves empurra a vazão de locks e caches por ordens de grandeza em direções opostas — e como arquiteturas de modo único e sem espera em locks como o Aurora DSQL reduzem a sensibilidade à carga.">
+  <link rel="canonical" href="https://software-engineering-brain.vercel.app/pt/articles/marc-brooker-traffic-mix-matters">
+  <link rel="alternate" hreflang="en" href="https://software-engineering-brain.vercel.app/articles/marc-brooker-traffic-mix-matters">
+  <link rel="alternate" hreflang="pt-BR" href="https://software-engineering-brain.vercel.app/pt/articles/marc-brooker-traffic-mix-matters">
+  <link rel="alternate" hreflang="x-default" href="https://software-engineering-brain.vercel.app/articles/marc-brooker-traffic-mix-matters">
+  <link rel="alternate" type="text/markdown" href="https://software-engineering-brain.vercel.app/pt/articles/marc-brooker-traffic-mix-matters.md">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M8 9.5h12M8 14h8M8 18.5h12' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='19.5' cy='14' r='2.4' fill='%23fb923c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <div class="reading-rail" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/pt/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="24" height="24" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <path d="M8 9.5h12M8 14h8M8 18.5h12" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="19.5" cy="14" r="2.2" fill="#fb923c"/>
+  </svg>
+        <span>SE·BRAIN</span>
+        <span class="brand-tag">6 BOOKS · 2026 · LLMs</span>
+      </a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="/pt/">Cérebro</a><a href="/pt/books/fundamentos-arq">Livros</a><a href="/pt/articles" aria-current="page">Artigos 2026</a><a href="/pt/concepts">Princípios</a><a href="/pt/skills">Agent Skills</a><a href="/pt/workbench">Bancada</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cmd-trigger" type="button" data-open-palette aria-label="Abrir busca rápida">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+          <span class="cmd-label">Buscar…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="icon-btn" href="/articles/marc-brooker-traffic-mix-matters" data-lang-switch="en" aria-label="Switch to English">EN</a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Alternar tema claro/escuro"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <nav class="mobile-nav" aria-label="Navegação mobile">
+    <a href="/pt/">Cérebro</a><a href="/pt/books/fundamentos-arq">Livros</a><a href="/pt/articles" aria-current="page">Artigos 2026</a><a href="/pt/concepts">Princípios</a><a href="/pt/skills">Agent Skills</a><a href="/pt/workbench">Bancada</a>
+  </nav>
+
+  <main class="shell">
+    
+    <div class="reader-layout">
+      <aside class="reader-left" aria-label="Seções do artigo">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
+          <span>ART-29</span>
+          <span data-chapter-count>3 / 3</span>
+        </div>
+        <input class="toc-filter" type="search" data-toc-filter placeholder="Filtrar seções…" aria-label="Filtrar seções deste artigo">
+        <nav><div class="toc-part-lbl">ART-29 · Seções</div><a class="toc-link" href="#lock-contention-and-traffic-mix"><span class="toc-num">01</span><span>Por que o Mix de Tráfego Define um Teste de Carga — e Como Chaves Quentes Derrubam Tabelas de Locks</span></a><a class="toc-link" href="#cache-amplification-and-bidirectional-skew"><span class="toc-num">02</span><span>A Curva Oposta: Como o Cache LRU Faz o Skew Alterar a Vazão em Ordens de Grandeza nos Dois Sentidos</span></a><a class="toc-link" href="#workload-insensitive-architectures-occ-dsql"><span class="toc-num">03</span><span>Projetando Sistemas Menos Sensíveis à Carga: OCC, Latência de Modo Único e Aurora DSQL</span></a><a class="toc-link" href="#diagrams"><span class="toc-num">VG</span><span>Diagramas e Visuais</span></a><a class="toc-link" href="#book-bridges"><span class="toc-num">26</span><span>Pontes com Livros</span></a><a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>Prova de Verificação</span></a></nav>
+      </aside>
+
+      <div class="reader-main">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/pt/">Cérebro</a><span>/</span>
+          <a href="/pt/articles">Artigos 2026</a><span>/</span>
+          <span>ART-29</span>
+        </nav>
+
+        <div class="book-header-row">
+          <div>
+            <div class="book-meta" style="margin-bottom:10px">
+              <span class="tag tag-accent">ART-29</span>
+              <span class="tag">Marc Brooker</span>
+              <span class="tag">Engenharia de Performance</span>
+              <span class="tag">2026-11-18</span>
+              <span class="tag tag-ok">Verificado 10/10</span>
+            </div>
+            <h1>A mistura de tráfego importa</h1>
+            <p style="margin:8px 0 0;font-size:16.5px;color:var(--ink-muted)">Por que testes de carga sintéticos deixam escapar incidentes graves quando o skew de chaves empurra a vazão de locks e caches por ordens de grandeza em direções opostas — e como arquiteturas de modo único e sem espera em locks como o Aurora DSQL reduzem a sensibilidade à carga.</p>
+            <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-faint)">
+              Marc Brooker · <a href="https://brooker.co.za/blog/2026/11/18/workload-mix.html" target="_blank" rel="noopener">Ler fonte primária original ↗</a>
+            </p>
+          </div>
+          <div class="copy-bar">
+            <button class="btn btn-secondary btn-sm" type="button" data-copy-url="/pt/articles/marc-brooker-traffic-mix-matters.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg> Copiar .md</button>
+            <a class="btn btn-ghost btn-sm" href="/pt/articles/marc-brooker-traffic-mix-matters.md" download="marc-brooker-traffic-mix-matters-pt.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/></svg> Baixar .md</a>
+          </div>
+        </div>
+
+        
+          <div class="metrics-strip" style="border:1px solid var(--rule);border-radius:var(--r-md);margin-bottom:22px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">16 worker threads</span>
+                <span class="metric-lbl">Limite Global de Concorrência</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">Exponencial (média 1 ms)</span>
+                <span class="metric-lbl">Tempo de Serviço / Armazenamento</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">Zipf sobre N chaves (0 = uniforme)</span>
+                <span class="metric-lbl">Modelo de Distribuição de Chaves</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">Múltiplas ordens de grandeza (±)</span>
+                <span class="metric-lbl">Sensibilidade de Vazão</span>
+              </div>
+            
+          </div>
+        
+
+        <!-- Step 2 Understanding & Pedagogy Tabs -->
+        <div class="pedagogy-tabs" data-tabs>
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn" type="button" role="tab" aria-selected="true">Argumento Central e Problema</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">Como Explicar para Humanos</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">Como LLMs Devem Usar</button>
+          </div>
+          <div class="tab-panel" role="tabpanel">
+            <p><strong>Problema resolvido:</strong> Times de engenharia rodam rotineiramente testes de carga em laboratório que passam com folga, mas deixam escapar falhas latentes em produção (como destacado no relatório preliminar da queda do M365) porque o mix de tráfego sintético, a distribuição de SKUs e o enviesamento (skew) de chaves não refletem a carga real de produção.</p>
+            <p><strong>Argumento central:</strong> A performance de sistemas computacionais é extremamente sensível ao mix de carga — a vazão pode variar por múltiplas ordens de grandeza em AMBAS as direções a partir de fatores sutis como o skew Zipf de chaves, derrubando sistemas limitados por locks via saturação do limite global de concorrência enquanto acelera drasticamente sistemas apoiados em cache LRU. Por isso, testes de carga precisam espelhar o mix e o skew de produção, e arquiteturas resilientes devem reduzir a sensibilidade à carga usando controle de concorrência otimista (OCC) e um único modo de custo/latência.</p>
+            <p style="margin-bottom:0"><strong>Público-alvo:</strong> Engenheiros de performance, SREs, arquitetos de bancos de dados e sistemas distribuídos e engenheiros de backend que projetam testes de carga, benchmarks, modelos de capacidade ou arquiteturas de transações e armazenamento.</p>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>Explique como um cabo de guerra dentro de todo banco de dados: imagine 16 caixas (worker threads). Se um item exige a chave do gerente (tabela de locks), mandar 80% dos clientes para essa única chave quente trava a fila e deixa o resto da loja ocioso. Agora imagine que os caixas guardam os itens populares embaixo do balcão (cache LRU) e vão ao depósito buscar os raros: mandar 80% dos clientes para os mesmos itens quentes deixa a loja ordens de grandeza mais rápida. Como exatamente o mesmo skew de carga destrói um mecanismo e turbina o outro, um teste de carga com o mix errado não gera só ruído — ele pode mentir por ordens de grandeza em qualquer direção.</div>
+          <div class="tab-panel" role="tabpanel" hidden>Aplique este modelo ao auditar testes de carga, interpretar benchmarks de banco de dados ou avaliar arquiteturas de armazenamento/concorrência: nunca assuma que chaves uniformes (Zipf=0) são conservadoras ou realistas, pois tráfego uniforme esconde contenção em locks quentes (subutilização por limite global de concorrência), enquanto tráfego muito enviesado favorece artificialmente caches LRU (escondendo abismos de cache miss). Meça o skew de chaves e o mix de SKUs em produção, faça varredura de skew Zipf nos dois sentidos nos testes de carga e prefira armazenamento de modo único de custo/latência e controle de concorrência otimista (OCC, como no Aurora DSQL) ao projetar sistemas que precisam permanecer previsíveis sob mudanças de carga.</div>
+        </div>
+
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>workload-mix-skew-load-testing</code>
+            <a href="/pt/skills/workload-mix-skew-load-testing">Abrir Agent Skill →</a>
+            <a href="/skills/workload-mix-skew-load-testing/SKILL.md">SKILL.md</a>
+            <a href="/skills/workload-mix-skew-load-testing/references/article.md">article.md</a>
+          </div>
+        
+
+        <div class="chapter-sub">Princípios Centrais (4)</div>
+        <div class="principles-list" style="margin-bottom:28px">
+          
+            <div class="principle-row">
+              <div class="principle-name">O Mix de Tráfego Separa Grandes Testes de Carga de Tempo Perdido</div>
+              <div class="principle-rule">Um teste de carga cuja distribuição de chaves, proporção de leitura/escrita ou mix de SKUs diverge da produção pode deixar passar gargalos latentes causadores de queda enquanto exibe números saudáveis no laboratório.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">O Skew de Carga Empurra Locks e Caches em Direções Opostas</div>
+              <div class="principle-rule">Um skew Zipf maior derruba a vazão sob locking pessimista (filas em chaves quentes paralisando worker threads globais) enquanto eleva a vazão em escala logarítmica sob cache LRU — logo, nenhuma distribuição sintética única é universalmente conservadora.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Chaves Quentes Sufocam Pools Globais de Concorrência</div>
+              <div class="principle-rule">Quando requisições ocupam uma worker thread escassa antes de esperar em uma fila FIFO de lock por chave, a contenção em poucas chaves prende o pool de concorrência e deixa o restante da máquina subutilizado.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Minimize a Sensibilidade à Carga com Latência de Modo Único e OCC</div>
+              <div class="principle-rule">Arquiteturas com um único modo de custo/latência (sem abismo entre cache hit e armazenamento lento) e controle de concorrência otimista (ninguém segurando recursos à espera de locks), como no Aurora DSQL, permanecem muito mais estáveis diante de mudanças no mix de tráfego.</div>
+            </div>
+          
+        </div>
+
+        
+      <article class="chapter" id="lock-contention-and-traffic-mix" data-search="1 Why Traffic Mix Makes or Breaks Load Tests—and How Hot Keys Collapse Lock-Table Throughput Por que o Mix de Tráfego Define um Teste de Carga — e Como Chaves Quentes Derrubam Tabelas de Locks A lab load test with the wrong traffic mix and SKU distribution can miss a real outage completely. In a lock-based database model with 16 worker threads, even modest key skew causes requests for a few hot keys to pile up in FIFO queues, tying up the global thread pool and starving the rest of the machine. Um teste de carga em laboratório com o mix de tráfego e SKUs errados pode deixar escapar uma queda real inteira. Em um modelo de banco baseado em locks com 16 worker threads, até um skew moderado de chaves faz requisições para poucas chaves quentes se empilharem em filas FIFO, prendendo o pool global de threads e deixando o resto da máquina ocioso. traffic mix load testing M365 outage SKUs lock table contention Zipf distribution uniform 16 worker threads FIFO queue global concurrency limit underutilization contenção de locks chaves quentes">
+        <div class="marker">
+          <span class="marker-num">[SEÇÃO 01 / 3]</span>
+          <span class="marker-sep">·</span>
+          <span>Traffic mix matters &amp; Lock Table Simulator</span>
+        </div>
+        <h2>Por que o Mix de Tráfego Define um Teste de Carga — e Como Chaves Quentes Derrubam Tabelas de Locks</h2>
+        <div class="chapter-core">Um teste de carga em laboratório com o mix de tráfego e SKUs errados pode deixar escapar uma queda real inteira. Em um modelo de banco baseado em locks com 16 worker threads, até um skew moderado de chaves faz requisições para poucas chaves quentes se empilharem em filas FIFO, prendendo o pool global de threads e deixando o resto da máquina ocioso.</div>
+
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Marc Brooker ancora seu argumento em uma frase reveladora do relatório preliminar de uma queda do M365: 'Our normal load testing did not detect the latent issue because [of] the traffic mix and SKUs used in our labs' ('Nossos testes normais de carga não detectaram o problema latente devido ao mix de tráfego e aos SKUs usados nos nossos laboratórios'). Embora incidentes em sistemas complexos sempre envolvam muitos fatores, Brooker isola o mix de tráfego como a linha divisória entre um teste de carga excelente e uma completa perda de tempo — porque a performance de sistemas computacionais é extremamente sensível ao mix de carga.</p><p>Para tornar essa sensibilidade concreta sem abstrações vagas, Brooker propõe um primeiro modelo mental de banco de dados relacional: uma tabela de locks por chave em que cada transação chega com uma chave, adquire e segura o lock dessa chave durante sua execução e o libera ao terminar. Seu simulador interativo modela isso com uma configuração exata de filas: 16 worker threads representam o limite global de concorrência; cada requisição ocupa uma das 16 threads, aguarda em uma fila FIFO pelo lock de sua chave, mantém o lock por um tempo com distribuição exponencial de média 1 ms e então libera o lock e a thread. As chaves seguem uma distribuição Zipf sobre N chaves, na qual o coeficiente 0 corresponde a uma distribuição perfeitamente uniforme.</p><p>À medida que o coeficiente Zipf sobe acima de 0, a vazão do sistema despenca. O mecanismo central não é apenas o fato de uma chave quente ser executada de forma serial, mas a interação composta com o limite global de concorrência: requisições para um pequeno conjunto de chaves muito disputadas ocupam worker threads escassas e ficam bloqueadas nas filas FIFO de lock, impedindo que essas threads atendam outras chaves livres. O resultado é uma forte subutilização dos demais recursos da máquina mesmo havendo trabalho independente disponível — um modo de falha que um benchmark de laboratório uniforme (Zipf = 0) jamais expõe.</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Chaves Quentes Transformam Limites Globais de Concorrência em Gargalos</div>
+              <div class="principle-rule">Sempre teste serviços que usam locks sob skew Zipf realista de chaves e mix real de SKUs de produção — nunca confie apenas em chaves aleatórias uniformes para validar capacidade ou limites de concorrência.</div>
+              <div class="principle-why">Sob tráfego uniforme, todas as 16 worker threads ficam ocupadas em chaves disjuntas; sob tráfego enviesado, filas FIFO em chaves quentes consomem os slots de workers e derrubam a vazão total enquanto deixam outros recursos da máquina ociosos.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Separação de Proveniência da Fonte</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (Fato Primário)</span></div>
+              <ul><li>Cita o relatório preliminar da queda do M365 da semana anterior: 'Our normal load testing did not detect the latent issue because [of] the traffic mix and SKUs used in our labs.'</li><li>Afirma que o mix de tráfego faz a diferença entre um ótimo teste de carga e uma completa perda de tempo, e que a performance de sistemas computacionais é extremamente sensível ao mix de carga.</li><li>Modelo 1 (simulador de tabela de locks): modelo mental de banco relacional onde cada transação adquire um lock durante a execução; parâmetro Keys (N); 16 worker threads; cada requisição pega uma thread, espera em fila FIFO pelo lock de sua chave, segura o lock por tempo exponencial (média 1 ms) e libera o lock e a thread; chaves sorteadas de uma distribuição Zipf sobre N chaves (coeficiente 0 = uniforme).</li><li>Observa que distribuições mais enviesadas reduzem a vazão porque um pequeno número de chaves fica altamente disputado, levando à subutilização do restante dos recursos da máquina em função do limite global de concorrência.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">Inferência de Engenharia</span></div>
+              <ul><li>Qualquer pool fixo de conexões, pool de workers de banco ou servidor thread-per-request sofre o mesmo sufocamento (head-of-line starvation) sempre que locks são adquiridos dentro do pool limitado sem controle de admissão ou isolamento por chave.</li><li>O mix de SKUs importa pela mesma razão estrutural do skew de chaves: diferentes planos/SKUs frequentemente alteram limites de concorrência, granularidade de locks, densidade de tenants e concentração em partições quentes.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">O script Python simulador de contenção de locks com Zipf abaixo é uma implementação didática original reproduzindo fielmente os parâmetros exatos descritos na legenda da tabela de locks de Marc Brooker (16 workers, lock FIFO por chave, Exp(média=1ms), Zipf sobre N chaves).</p>
+        
+
+        
+          <div class="chapter-sub">Exemplo Prático · Exemplo Criado para Ensino</div>
+          <div class="example-box">
+            <h4>Varredura de Contenção em Tabela de Locks com Zipf (Reproduzindo o Modelo de 16 Workers)</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>O teste de carga de laboratório do seu time roda com IDs de usuário uniformes e reporta quase 100% de utilização dos workers, mas a produção sofre quedas súbitas de vazão sempre que um tenant popular ou SKU específico recebe rajadas de escrita.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Parametrize seu gerador de carga com um amostrador Zipf de chaves variando o coeficiente de 0,0 (uniforme) até 1,4 sobre o mesmo espaço de N chaves e limite fixo de concorrência (16 workers), medindo tanto a vazão quanto a fração de capacidade desperdiçada pelas filas FIFO por chave.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Operacional</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-lock-contention-and-traffic-mix">Copiar</button>
+                </div>
+                <pre id="ex-lock-contention-and-traffic-mix"><code>import math, random, heapq
+
+def zipf_weights(n: int, s: float) -&gt; list[float]:
+    w = [1.0 / ((k + 1) ** s) for k in range(n)]
+    total = sum(w)
+    return [x / total for x in w]
+
+def simulate_lock_table(n_keys=1000, zipf_s=0.0, workers=16, mean_ms=1.0, ops=20000):
+    # Discrete-event approximation: 16 worker slots, per-key FIFO lock queue
+    probs = zipf_weights(n_keys, zipf_s)
+    keys = random.choices(range(n_keys), weights=probs, k=ops)
+    key_free_at = [0.0] * n_keys
+    worker_free = [0.0] * workers
+    heapq.heapify(worker_free)
+    total_hold = 0.0
+    for key in keys:
+        t_worker = heapq.heappop(worker_free)
+        t_start = max(t_worker, key_free_at[key])  # waits in FIFO queue for key lock
+        hold = random.expovariate(1.0 / mean_ms)
+        t_done = t_start + hold
+        key_free_at[key] = t_done
+        total_hold += hold
+        heapq.heappush(worker_free, t_done)
+    makespan_ms = max(worker_free)
+    throughput_ops_s = (ops / makespan_ms) * 1000.0
+    effective_util = total_hold / (makespan_ms * workers)
+    return throughput_ops_s, effective_util</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> Varrer <code>zipf_s</code> a partir de <code>0,0</code> expõe imediatamente o limiar exato de skew onde a espera em filas FIFO por chaves quentes prende os 16 workers, derrubando a utilização efetiva e a vazão muito antes de a CPU saturar.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Extraia distribuições reais de frequência de chaves (ex.: fatia do top-1% e top-0,1% de chaves quentes) e proporções de SKUs/operações da telemetria de produção antes de criar um teste de carga.</li><li>Substitua geradores de IDs puramente uniformes por geradores Zipf parametrizados (ou replay empírico) cobrindo tanto o skew típico de produção quanto o skew de pico em incidentes.</li><li>Instrumente estados de espera no pool de workers/conexões separadamente do tempo de execução ativa para enxergar imediatamente a subutilização causada por locks.</li><li>Execute endpoints com locks em uma varredura de níveis de skew (de Zipf = 0 até a concentração máxima de chaves quentes) e registre os limiares de queda de vazão.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde usar</strong>Testes de carga e planejamento de capacidade para bancos relacionais, serviços de estoque/ledger, gerenciadores de locks distribuídos, control planes multi-tenant e qualquer serviço com pool limitado de threads.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Pipelines de computação puramente sem estado e sem locks, sem chaves mutáveis compartilhadas, onde a identidade da chave não afeta o caminho de execução nem o enfileiramento concorrente.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Critério de verificação</strong>Verifique se o relatório do teste de carga registra explicitamente a distribuição de skew de chaves (ex.: expoente Zipf ou fatia das top-K chaves), a divisão de SKUs e a utilização ativa vs. bloqueada em lock dos workers.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Reproduzir tráfego capturado de produção vs. gerador sintético Zipf parametrizado?</div>
+                <p class="tradeoff-a">O replay de produção captura correlações ocultas de SKUs e rajadas reais com fidelidade, mas traz desafios de privacidade/PII e só testa o mix de ontem; varreduras Zipf parametrizadas são fáceis de automatizar no CI e permitem estressar mudanças futuras de skew além do baseline atual.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Aumentar o limite global de worker threads vs. impor limites por chave / descarte de carga?</div>
+                <p class="tradeoff-a">Aumentar o número global de threads adia brevemente o sufocamento de chaves frias, mas eleva o overhead de memória/troca de contexto e aprofunda filas nas chaves quentes; limites de admissão por chave protegem chaves sem contenção sem inflar a concorrência global.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Rodar testes de carga em laboratório com chaves puramente uniformes (<code>Zipf = 0</code>) e declarar um banco cheio de locks como 'testado para 10× o tráfego'.</li><li>Medir apenas utilização de CPU durante um teste de carga e assumir que CPU baixa significa folga abundante, quando as worker threads globais estão na verdade travadas atrás de poucas chaves quentes em lock.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Conexões com Livros e Artigos de 2026</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/pragmatic-programmer#concurrency">PRAG · O Programador Pragmático</a>
+                  </div>
+                  <p class="tradeoff-a">Confirma os alertas de concorrência de PRAG: estado mutável compartilhado protegido por locks acopla threads independentes por meio do pool global, transformando contenção localizada em chaves quentes em subutilização global.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/fundamentos-arq#measuring-and-governing-architecture-characteristics">FSA2 · Fundamentos da Arquitetura de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Confirma a tese de governança de FSA2: fitness functions de performance só protegem características arquiteturais reais quando a carga do benchmark espelha o mix de tráfego e os SKUs de produção.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="cache-amplification-and-bidirectional-skew" data-search="2 The Opposite Curve: How LRU Caching Makes Skew Swing Throughput Orders of Magnitude Both Ways A Curva Oposta: Como o Cache LRU Faz o Skew Alterar a Vazão em Ordens de Grandeza nos Dois Sentidos In a Postgres-style database with an in-memory LRU cache in front of slower storage, higher key skew does the exact opposite of lock contention: throughput climbs by orders of magnitude on a log scale because hot keys stay in RAM. Because real systems contain both locks and caches, guessing the wrong workload skew can make a benchmark lie wildly in either direction. Em um banco no estilo Postgres com cache LRU em memória à frente de um armazenamento mais lento, um skew maior de chaves faz exatamente o oposto da contenção de locks: a vazão dispara por ordens de grandeza em escala logarítmica porque as chaves quentes ficam na RAM. Como sistemas reais combinam locks e caches, errar o skew da carga faz o benchmark mentir drasticamente em qualquer direção. Postgres LRU cache hit miss backing storage 1ms exponential Zipf log scale throughput orders of magnitude bidirectional skew cache cliff benchmark bias escala logarítmica">
+        <div class="marker">
+          <span class="marker-num">[SEÇÃO 02 / 3]</span>
+          <span class="marker-sep">·</span>
+          <span>In-Memory Cache Simulator &amp; Bidirectional Throughput Sensitivity</span>
+        </div>
+        <h2>A Curva Oposta: Como o Cache LRU Faz o Skew Alterar a Vazão em Ordens de Grandeza nos Dois Sentidos</h2>
+        <div class="chapter-core">Em um banco no estilo Postgres com cache LRU em memória à frente de um armazenamento mais lento, um skew maior de chaves faz exatamente o oposto da contenção de locks: a vazão dispara por ordens de grandeza em escala logarítmica porque as chaves quentes ficam na RAM. Como sistemas reais combinam locks e caches, errar o skew da carga faz o benchmark mentir drasticamente em qualquer direção.</div>
+
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Para demonstrar por que testes de carga não podem simplesmente rotular 'alto skew = pessimista' ou 'uniforme = pessimista', Brooker contrasta a tabela de locks com um segundo modelo mental igualmente comum de um banco relacional em máquina única como o Postgres: um cache local rápido em memória contendo parte dos dados acessados, apoiado por um armazenamento mais lento contendo o restante dos dados.</p><p>Seu segundo simulador interativo reutiliza exatamente as mesmas 16 worker threads e a mesma distribuição Zipf sobre N chaves (com coeficiente 0 = uniforme), adicionando dois controles de cache: tamanho do cache (em % de chaves) e vantagem de velocidade do cache (quantas × mais rápido o cache é em relação ao armazenamento). Cada requisição ocupa uma das 16 threads e lê sua chave: um cache hit no LRU é atendido rapidamente, enquanto um miss vai ao armazenamento (tempo com distribuição exponencial de média 1 ms) e insere a chave no cache LRU. De forma crucial, Brooker chama atenção explícita para a escala logarítmica no eixo de vazão.</p><p>A curva resultante aponta exatamente na direção oposta à da tabela de locks: ao longo de uma ampla faixa, quanto mais enviesada a distribuição de chaves, muito maior a performance, porque as chaves quentes se concentram dentro do cache LRU finito e evitam o armazenamento de 1 ms. Essa sensibilidade bidirecional é o insight mais agudo do artigo: a vazão pode variar por múltiplas ordens de grandeza em AMBAS as direções por algo tão sutil quanto o skew de chaves. Um teste uniforme faz um banco com cache parecer artificialmente lento em leitura (escondendo contenção de locks), enquanto um teste excessivamente enviesado faz o sistema parecer artificialmente rápido (mascarando abismos de cache miss quando o tráfego fica mais espalhado). Embora especialmente marcante em sistemas no formato de bancos relacionais, Brooker destaca que isso vale para sistemas de todos os tipos.</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Nenhum Skew Sintético Único É Universalmente Conservador</div>
+              <div class="principle-rule">Faça benchmark de todo sistema com estado usando uma matriz multiponto de carga — incluindo baixo skew (estresse de cache miss), skew espelhado da produção e alto skew (estresse de locks/chaves quentes) — porque subsistemas opostos falham em extremos opostos do espectro Zipf.</div>
+              <div class="principle-why">Tráfego uniforme estressa caches enquanto favorece locks; tráfego enviesado estressa locks enquanto favorece caches. Testar apenas um ponto cria pontos cegos de múltiplas ordens de grandeza.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Separação de Proveniência da Fonte</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (Fato Primário)</span></div>
+              <ul><li>Modelo mental 2: um banco de dados relacional (ao menos um de sistema único como o Postgres) composto por um cache local rápido em memória com parte dos dados acessados, apoiado por um armazenamento mais lento com o restante.</li><li>Controles do simulador interativo de cache: Keys (N), Cache size (% of keys), Cache is × faster than storage, Simulate.</li><li>Mecânica do simulador: usa as mesmas 16 worker threads lendo chaves; um hit é atendido por um cache LRU; um miss vai ao armazenamento (distribuição exponencial, média 1 ms) e adiciona a chave ao cache; chaves sorteadas de uma distribuição Zipf sobre N chaves (coeficiente 0 = uniforme); destaca explicitamente a escala logarítmica no eixo de vazão.</li><li>Conclui 'This curve goes the other way!' ('Esta curva vai para o outro lado!'): maior skew melhora a performance em uma ampla faixa, fazendo a vazão variar por múltiplas ordens de grandeza nas duas direções por algo tão sutil quanto o skew de chaves — especialmente em sistemas no estilo de bancos relacionais, mas aplicável a sistemas de todos os tipos.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">Inferência de Engenharia</span></div>
+              <ul><li>Benchmarks de fornecedores (e PoCs internos) frequentemente exploram essa assimetria de forma intencional ou acidental — reportando QPS de leitura impressionante com um working set pequeno que cabe 100% em RAM, mas colapsando quando a produção traz acessos mais dispersos ou escrita com contenção de locks.</li><li>Em sistemas que combinam cache LRU e locks por chave, a curva de vazão vs. skew Zipf frequentemente se torna não monotônica (em forma de U invertido): ruim em Zipf=0 por cache misses, com pico em skew intermediário e novo colapso em skew alto por contenção de locks.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">A matriz multiponto de testes de mix de carga abaixo é um blueprint original ilustrando como eliminar pontos cegos bidirecionais de skew em testes de carga de staging/CI.</p>
+        
+
+        
+          <div class="chapter-sub">Exemplo Prático · Exemplo Criado para Ensino</div>
+          <div class="example-box">
+            <h4>Matriz de Teste de Carga em 3 Regimes de Skew (Abismo de Cache vs. Mix Real vs. Contenção Quente)</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Você está validando uma nova release de um serviço apoiado em PostgreSQL antes de um pico de tráfego. Uma única execução de benchmark não consegue validar simultaneamente a capacidade de disco sob cache frio e a resiliência de locks de escrita em chaves quentes.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Defina três perfis obrigatórios na configuração do seu harness de carga, mantendo explícitos o tamanho do dataset (N chaves), a razão working-set/RAM e o mix de SKUs nos três regimes.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Operacional</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-cache-amplification-and-bidirectional-skew">Copiar</button>
+                </div>
+                <pre id="ex-cache-amplification-and-bidirectional-skew"><code>load_test_matrix:
+  dataset_keys_N: 10_000_000
+  cache_ram_fraction: 0.05          # 5% of keyspace fits in in-memory LRU cache
+  profiles:
+    - name: regime_A_cache_miss_cliff
+      zipf_s: 0.0                   # Uniform keys -&gt; exposes slow-storage miss ceiling
+      read_write_mix: 90/10
+      sku_mix: production_baseline
+      gate: p99_latency_ms &lt; 40 and storage_iops_headroom &gt; 30%
+
+    - name: regime_B_production_mirror
+      zipf_s: 0.85                  # Fitted from last 14d production key histogram
+      read_write_mix: 75/25
+      sku_mix: production_baseline
+      gate: throughput &gt;= 2.0x_peak and error_rate &lt; 0.01%
+
+    - name: regime_C_hot_key_lock_storm
+      zipf_s: 1.25                  # Adversarial hot-key skew -&gt; exposes FIFO lock starvation
+      read_write_mix: 50/50
+      sku_mix: high_tier_burst_skus
+      gate: worker_lock_wait_pct &lt; 25% and cold_key_p99_ms &lt; 50</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> O Regime A captura abismos bimodais de cache miss, o Regime B valida a economia real de produção e o Regime C expõe o sufocamento de workers por chaves quentes — eliminando a falsa confiança de qualquer mix sintético isolado.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Meça tanto a taxa de acerto de cache (cache hit ratio) quanto a latência de espera em lock em produção para saber qual regime domina seu serviço hoje.</li><li>Garanta que o tamanho do dataset em staging (<code>N</code> chaves) preserve a proporção real de produção entre working set e tamanho do cache em memória — nunca faça benchmark de um cache de 10 GB contra um banco de testes de 2 GB.</li><li>Execute ao menos três regimes de skew (uniforme/plano, Zipf ajustado à produção e Zipf adversarial com chaves quentes) em grandes releases e mudanças de infraestrutura/SKUs.</li><li>Plote a vazão em escala logarítmica ao varrer sistemas com cache para que saltos e quedas de múltiplas ordens de grandeza fiquem visualmente claros.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde usar</strong>Dimensionamento de bancos de dados, camadas de cache (Redis/Memcached/shared_buffers do Postgres), benchmarks de CDN/edge cache e avaliações de performance de fornecedores.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Microbenchmarks explicitamente limitados a medir custo bruto de CPU ou latência pura em memória onde armazenamento secundário e cache são excluídos de propósito.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Critério de verificação</strong>Confirme que seu teste de carga acusa degradação quando você reduz pela metade a razão cache/chaves (abismo de miss) ou concentra 50% das escritas nas top-10 chaves (tempestade de locks), provando que o harness detecta os dois sentidos.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Contar com um grande cache LRU em memória para o QPS de pico vs. dimensionar o armazenamento para tráfego com cache frio?</div>
+                <p class="tradeoff-a">Um armazenamento enxuto atrás de um grande cache LRU reduz custo em regime estável enviesado, mas cria um abismo bimodal frágil onde uma queda súbita no skew, limpeza de cache ou failover derruba a vazão por ordens de grandeza.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Pré-aquecer caches antes do benchmark vs. incluir fases de partida fria e mudança de skew?</div>
+                <p class="tradeoff-a">Pré-aquecer mede o melhor caso em regime estável, mas esconde o tempo de recuperação e o congestionamento metaestável após reinícios ou mudanças de tráfego; testar tanto o regime aquecido quanto transições frias revela a resiliência operacional real.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Confiar em um benchmark interno ou de fornecedor cujo espaço inteiro de chaves cabe folgado na RAM quando o working set de produção excede o tamanho do cache.</li><li>Assumir que, só porque 'nosso teste de carga passou em 5× o QPS de pico', o sistema está seguro contra uma mudança na distribuição de chaves ou no mix de SKUs.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Conexões com Livros e Artigos de 2026</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Atualiza (2026)</span>
+                    <a href="/pt/books/philosophy-design#designing-for-performance">APOSD · Uma Filosofia de Design de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Estende os princípios de design para performance de Ousterhout de caminhos críticos em código para distribuições macro de carga, mostrando como razões de velocidade cache vs. disco criam sensibilidade de ordens de grandeza ao skew de chaves.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/fundamentos-arq#analyzing-architecture-risk">FSA2 · Fundamentos da Arquitetura de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Confirma a análise de risco arquitetural de FSA2: perfis bimodais de cache hit vs. armazenamento lento são riscos arquiteturais ocultos que só emergem quando o mix de tráfego muda.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="workload-insensitive-architectures-occ-dsql" data-search="3 Designing Workload-Insensitive Systems: Optimistic Concurrency Control, Single-Mode Latency, and Aurora DSQL Projetando Sistemas Menos Sensíveis à Carga: OCC, Latência de Modo Único e Aurora DSQL Rather than merely hoping load tests predict every future traffic mix, Marc Brooker advocates designing architectures that are inherently less sensitive to workload skew: eliminate bimodal fast-cache/slow-disk cliffs with a single fast storage layer, and use optimistic concurrency control (OCC) so no transaction holds scarce resources waiting on locks—the design philosophy behind Aurora DSQL. Em vez de apenas torcer para que os testes de carga prevejam todo mix futuro de tráfego, Marc Brooker defende projetar arquiteturas intrinsecamente menos sensíveis ao skew de carga: eliminar abismos bimodais de cache rápido/disco lento com uma única camada rápida de armazenamento e usar controle de concorrência otimista (OCC) para que nenhuma transação segure recursos escassos esperando locks — a filosofia de design por trás do Aurora DSQL. optimistic concurrency control OCC single cost latency mode Aurora DSQL lock-free workload insensitive architecture bimodal cliff storage layer controle de concorrência otimista modo único">
+        <div class="marker">
+          <span class="marker-num">[SEÇÃO 03 / 3]</span>
+          <span class="marker-sep">·</span>
+          <span>Aside: Optimistic Concurrency Control, Single-Mode Latency &amp; Aurora DSQL</span>
+        </div>
+        <h2>Projetando Sistemas Menos Sensíveis à Carga: OCC, Latência de Modo Único e Aurora DSQL</h2>
+        <div class="chapter-core">Em vez de apenas torcer para que os testes de carga prevejam todo mix futuro de tráfego, Marc Brooker defende projetar arquiteturas intrinsecamente menos sensíveis ao skew de carga: eliminar abismos bimodais de cache rápido/disco lento com uma única camada rápida de armazenamento e usar controle de concorrência otimista (OCC) para que nenhuma transação segure recursos escassos esperando locks — a filosofia de design por trás do Aurora DSQL.</div>
+
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Após provar com que facilidade o skew de chaves inverte a vazão de um sistema por ordens de grandeza em direções opostas, Brooker encerra com um aparte arquitetural enraizado em sua experiência construindo bancos de dados e bancos serverless na AWS: testar o mix de carga é necessário, mas uma alavanca de engenharia ainda mais profunda é construir sistemas estruturalmente menos sensíveis ao mix de carga desde a origem.</p><p>Ele identifica dois princípios arquiteturais complementares que neutralizam diretamente as duas curvas de falha das Seções 1 e 2. Primeiro, para neutralizar a queda da tabela de locks em que chaves quentes prendem slots globais de concorrência (worker threads), Brooker favorece o controle de concorrência otimista (OCC): transações executam sem reter locks sobre recursos compartilhados e validam conflitos no commit, de modo que 'ninguém fica segurando recursos esperando por locks'. Segundo, para neutralizar o abismo bimodal de cache hit vs. armazenamento lento no qual uma mudança no skew derruba a vazão por ordens de grandeza, ele favorece arquiteturas com um único modo de custo/latência em vez de uma fenda frágil entre caminho rápido e caminho lento.</p><p>Brooker cita o Amazon Aurora DSQL como uma materialização concreta desse pensamento: no Aurora DSQL, todas as leituras vão para uma única camada rápida de armazenamento (eliminando a bimodalidade abrupta entre cache hit e disco frio) e ninguém segura recursos esperando em locks (eliminando o sufocamento do pool global de concorrência por filas FIFO em chaves quentes). Embora o OCC ainda incorra em conflitos/retries quando escritas realmente colidem na mesma chave, ele desacopla esses conflitos de prender worker threads compartilhadas necessárias para todas as outras chaves livres — e um caminho de leitura de modo único mantém latência e vazão previsíveis mesmo quando o working set cresce ou o tráfego fica menos concentrado.</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Achate a Sensibilidade com Caminhos de Modo Único e Concorrência Sem Retenção de Locks</div>
+              <div class="principle-rule">Quando performance previsível sob mixes de carga imprevisíveis for um objetivo arquitetural prioritário, evite dependências bimodais de cache rápido/armazenamento lento e retenção pessimista de locks; prefira camadas de armazenamento de modo único de custo/latência e controle de concorrência otimista (OCC).</div>
+              <div class="principle-why">Remover camadas bimodais de latência impede abismos de cache miss quando o skew cai, e evitar retenção de locks impede que contenção em chaves quentes sufoque a concorrência global de workers quando o skew sobe.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Separação de Proveniência da Fonte</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (Fato Primário)</span></div>
+              <ul><li>Contexto do autor: Marc Brooker é engenheiro da AWS em Seattle trabalhando atualmente em IA agêntica (especialmente segurança e políticas), com histórico anterior em EC2, EBS, bancos de dados, serverless e bancos serverless (opiniões próprias).</li><li>Aparte: afirma que essa sensibilidade ao mix de carga é um dos motivos pelos quais gosta de controle de concorrência otimista (OCC) e de arquiteturas com um único modo de custo/latência.</li><li>Cita o Aurora DSQL como reflexo desse pensamento para tornar sistemas menos sensíveis à carga: todas as leituras vão para uma única camada rápida de armazenamento, e ninguém segura recursos esperando por locks.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">Inferência de Engenharia</span></div>
+              <ul><li>O OCC não torna escritas em chaves quentes gratuitas — sob contenção extrema de escrita em uma única chave, aborts por conflito e retries ainda limitam a vazão daquela chave —, mas impede de forma decisiva que escritores bloqueados mantenham worker threads/conexões reféns derrubando tenants ou chaves sem relação.</li><li>Mesmo fora do Aurora DSQL, arquitetos de aplicação podem aplicar o princípio de modo único limitando a razão de latência entre cache e origem (ex.: armazenamento rápido NVMe/SSD em vez de caminhos 100× mais lentos) e substituindo locks pessimistas longos (<code>SELECT ... FOR UPDATE</code> mantidos durante chamadas de rede) por atualizações versionadas com compare-and-swap / OCC.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">O blueprint de refatoração arquitetural abaixo é um exemplo original mostrando como migrar um serviço bimodal com locking pessimista para latência de leitura de modo único e OCC versionado.</p>
+        
+
+        
+          <div class="chapter-sub">Exemplo Prático · Exemplo Criado para Ensino</div>
+          <div class="example-box">
+            <h4>Migrando um Endpoint Bimodal com Lock Pessimista para OCC Versionado + Leituras de Modo Único</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Um serviço multi-tenant de cotas segura locks de linha no PostgreSQL (<code>SELECT ... FOR UPDATE</code>) enquanto chama um serviço externo de políticas, e depende de um cache LRU em memória para esconder leituras frias 50× mais lentas. Picos de tráfego ou esgotam conexões do banco em tenants quentes ou disparam tempestades de cache frio em tenants novos.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Mova a avaliação de políticas completamente para fora da transação, troque escritas para compare-and-swap otimista usando uma coluna monotônica <code>version</code> com retries limitados e jitter, e mova leituras quentes/frias para uma única camada de armazenamento de baixa latência dimensionada para 100% do QPS de pico sem depender de cache.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Operacional</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-workload-insensitive-architectures-occ-dsql">Copiar</button>
+                </div>
+                <pre id="ex-workload-insensitive-architectures-occ-dsql"><code>-- BEFORE (Workload-Sensitive: Pessimistic Lock + Bimodal Cache Cliff)
+BEGIN;
+SELECT balance FROM quotas WHERE tenant_id = $1 FOR UPDATE; -- holds lock &amp; DB worker!
+-- [external RPC / business logic happens while holding lock]
+UPDATE quotas SET balance = $2 WHERE tenant_id = $1;
+COMMIT;
+
+-- AFTER (Workload-Insensitive: OCC + Single Fast Storage Read)
+-- 1) Read from single fast storage layer (no lock held, no cold-cache cliff)
+SELECT balance, version FROM quotas WHERE tenant_id = $1;
+-- 2) Run external policy check &amp; compute new_balance with ZERO DB locks held
+-- 3) Commit optimistically with version guard (bounded jittered retry on 0 rows)
+UPDATE quotas
+   SET balance = $2, version = version + 1
+ WHERE tenant_id = $1 AND version = $3;</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> A contenção em tenants quentes causa retries localizados de OCC em vez de travar o pool global de conexões do banco, e rajadas de tenants frios/uniformes mantêm latência de leitura previsível porque as leituras não despencam em um abismo de cache miss de 50×.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Audite transações críticas em busca de locks mantidos durante I/O, RPCs ou dentro de pools limitados de workers (<code>FOR UPDATE</code>, mutexes distribuídos) e substitua-os por checagens otimistas de versão (OCC) onde a taxa de conflito permitir.</li><li>Meça a razão de latência entre cache hit e cache miss do seu sistema; trate razões acima de 10× como risco de abismo bimodal que exige provisionamento em camada rápida de modo único ou orçamento rígido de capacidade para tempestades de cache miss.</li><li>Ao escolher um banco de dados ou motor de armazenamento para cargas multi-tenant imprevisíveis, avalie a baixa sensibilidade à carga (camada de leitura de modo único, isolamento sem espera em locks como no Aurora DSQL) junto com o QPS bruto de pico.</li><li>Combine OCC com retries limitados, backoff exponencial com jitter e métricas de conflito por chave para que hotspots extremos de escrita em uma única chave falhem rápido ou coalesçam em vez de gerar tempestades de retry.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde usar</strong>Backends SaaS multi-tenant, bancos de dados serverless/distribuídos, cargas com rajadas imprevisíveis e control planes de alta disponibilidade onde o skew de tráfego muda rapidamente.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Cargas em que toda transação altera intencionalmente um único contador global em altíssima taxa (onde OCC puro gera trabalho desperdiçado/aborts excessivos e exige filas/batching ou contadores particionados), ou sistemas majoritariamente de leitura com orçamento muito restrito nos quais um cache agressivo é a única forma econômica de bater a meta de custo.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Critério de verificação</strong>Verifique se, sob um hotspot de escrita 10× em uma única chave, a latência p99 das demais chaves permanece estável (sem sufocamento do pool global de workers), e se, sob uma mudança súbita de leituras enviesadas para uniformes, a vazão permanece dentro de um envelope previsível de modo único em vez de cair uma ordem de grandeza.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Controle de Concorrência Otimista (OCC) vs. Locking Pessimista?</div>
+                <p class="tradeoff-a">O OCC evita segurar locks e impede que chaves quentes sufoquem pools globais de workers, oferecendo isolamento muito superior para chaves livres; contudo, em chaves de escrita extremamente disputadas, o OCC desperdiça computação em tentativas abortadas e retries, enquanto o locking pessimista serializa sem abortar — ao custo de prender slots de concorrência.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Armazenamento em modo único de custo/latência vs. cache em camadas + armazenamento barato lento?</div>
+                <p class="tradeoff-a">Uma única camada rápida de armazenamento (como o caminho de leitura do Aurora DSQL) elimina abismos de cache miss e simplifica o planejamento de capacidade sob qualquer skew, enquanto o cache em camadas pode ter custo unitário menor em cargas de leitura estáveis e altamente enviesadas — ao preço de extrema fragilidade sempre que o working set cresce ou o cache esfria.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Segurar locks pessimistas de banco durante chamadas externas de rede ou etapas longas de regra de negócio dentro de um pool fixo de workers.</li><li>Tratar um cache em memória como substituto permanente do planejamento de capacidade do armazenamento, deixando o armazenamento incapaz de sobreviver a uma migração para tráfego uniforme.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Conexões com Livros e Artigos de 2026</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Atualiza (2026)</span>
+                    <a href="/pt/books/arch-hard-parts#data-ownership-distributed-transactions">SAHP · Arquitetura de Software: As Partes Difíceis</a>
+                  </div>
+                  <p class="tradeoff-a">Atualiza os trade-offs de transações distribuídas de SAHP com a prática de bancos serverless de 2026 (Aurora DSQL): o OCC evita reter recursos em locks distribuídos enquanto o armazenamento rápido de modo único elimina abismos bimodais de leitura.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/philosophy-design#designing-for-performance">APOSD · Uma Filosofia de Design de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Confirma o princípio de Ousterhout de que designs simples e limpos (um único caminho de custo/latência em vez de camadas especiais complexas) frequentemente produzem performance mais previsível e menor complexidade operacional.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+
+        
+          <section class="chapter" id="diagrams">
+            <div class="marker"><span class="marker-num">[VISUALS]</span><span class="marker-sep">·</span><span>FIGURAS INSPECIONADAS E REDESENHOS ORIGINAIS</span></div>
+            <h2>Diagramas e Esquemas Arquiteturais</h2>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Simulators 1 &amp; 2 (Interactive Curve Synthesis) — Sensibilidade Oposta de Vazão ao Skew Zipf de Chaves: Tabela de Locks vs. Cache LRU</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-0">Copiar ASCII</button>
+                </div>
+                <pre id="art-diag-0"><code>MODEL 1: TABLE OF LOCKS                     MODEL 2: LRU CACHE + SLOWER STORE
+(16 threads, FIFO key lock, Exp 1ms)        (16 threads, LRU hit / Exp 1ms miss)
+
+Throughput (linear)                         Throughput (LOG SCALE!)
+  ^                                           ^
+  | ****                                      |                         ****
+  |     ***                                   |                     ****
+  |        ***  Hot keys pin 16 threads       |                 ****  Hot keys stay
+  |           ***  -&gt; machine underutilized   |             ****      in LRU cache
+  |              *****                        |        *****          -&gt; orders of
+  |                   ********                |  ******               magnitude faster
+  +-----------------------------&gt; Zipf Skew   +-----------------------------&gt; Zipf Skew
+  0 (uniform)            High skew            0 (uniform)            High skew
+
+  [!] Uniform lab test HIDES lock collapse    [!] Skewed lab test HIDES cache-miss cliff</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>O que mostra</dt><dd>Curvas qualitativas de vazão lado a lado para os dois simuladores de 16 workers de Marc Brooker (tempo exponencial de média 1 ms para lock/armazenamento) conforme a distribuição vai de uniforme (Zipf = 0) até altamente enviesada: a vazão da tabela de locks cai acentuadamente, enquanto a do cache LRU (em escala logarítmica) sobe acentuadamente.</dd></div>
+                  <div><dt>Como ler e insight central</dt><dd>Leia ambos os eixos X da esquerda para a direita, de Zipf = 0 (chaves uniformes) até alto skew Zipf (chaves quentes concentradas). À esquerda (Tabela de Locks), o aumento do skew prende as 16 worker threads em filas FIFO de chaves quentes, derrubando a vazão. À direita (Cache LRU + Armazenamento, note o eixo Y em escala logarítmica), o aumento do skew mantém chaves quentes na RAM, elevando a vazão por ordens de grandeza. — <strong>Como exatamente o mesmo parâmetro (skew Zipf de chaves) move a vazão em direções opostas por múltiplas ordens de grandeza, nenhuma distribuição sintética única de chaves é segura para testar carga em sistemas com formato de banco de dados.</strong></dd></div>
+                </dl>
+              </div>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Architecture Comparison (Original Synthesis) — Arquitetura Bimodal com Locks (Sensível à Carga) vs. Modo Único com OCC (Padrão Aurora DSQL)</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-1">Copiar ASCII</button>
+                </div>
+                <pre id="art-diag-1"><code>WORKLOAD-SENSITIVE (Traditional Bimodal + Pessimistic Lock DB, e.g. single-node model)
+  Requests -&gt; [16 Worker Pool] --+--&gt; [Per-Key FIFO Lock]  (High skew: pins workers!)
+                                 |
+                                 +--&gt; [In-Memory LRU] --hit--&gt; Fast
+                                            |
+                                           miss (Low skew: cliff!)
+                                            v
+                                      [Slow Storage (Exp 1ms)]
+
+WORKLOAD-INSENSITIVE (Single Cost/Latency Mode + OCC, e.g. Aurora DSQL)
+  Reads  ----&gt; [Single Fast Storage Layer]                 (Flat latency across skew)
+  Writes ----&gt; [Execute Lock-Free] -&gt; [OCC Commit Check]   (Nobody holds locks/workers)</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>O que mostra</dt><dd>Contrasta o caminho tradicional de um banco em máquina única (worker threads limitadas bloqueando em filas FIFO por chave + leituras bimodais em RAM rápida vs. armazenamento lento) com o design menos sensível à carga preferido por Brooker e exemplificado pelo Aurora DSQL (camada única rápida de leitura + controle de concorrência otimista sem retenção de locks).</dd></div>
+                  <div><dt>Como ler e insight central</dt><dd>Acompanhe as requisições da esquerda para a direita. O caminho superior exibe duas armadilhas sensíveis ao skew: chaves quentes sufocam o pool de 16 workers nos locks FIFO, enquanto leituras uniformes falham no cache LRU e caem no abismo do armazenamento lento. O caminho inferior remove ambas: todas as leituras vão para uma única camada rápida (modo único de custo/latência) e escritas validam via OCC sem segurar recursos esperando locks. — <strong>Nem sempre é possível prever o mix futuro de tráfego; portanto, reduzir a sensibilidade estrutural à carga (OCC + modo único de custo/latência) é uma defesa arquitetural complementar aos testes de carga realistas.</strong></dd></div>
+                </dl>
+              </div>
+            
+          </section>
+        
+
+        
+          <section class="chapter">
+            <div class="chapter-sub">Três Modelos de Execução de Banco de Dados sob Mudança de Skew de Carga</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Dimensão</th><th>Tabela de Locks (Pessimista)</th><th>Cache LRU + Armazenamento Lento (estilo Postgres)</th><th>Armazenamento Rápido Modo Único + OCC (Aurora DSQL)</th></tr></thead>
+                <tbody>
+                  <tr><td>Efeito de maior skew Zipf de chaves</td><td>Vazão cai acentuadamente (contenção em chaves quentes)</td><td>Vazão sobe por ordens de grandeza (escala logarítmica)</td><td>Curva muito mais plana e menos sensível entre regimes de skew</td></tr><tr><td>Mecanismo principal de gargalo</td><td>Filas FIFO em chaves quentes prendem worker threads globais (limite de 16) -&gt; máquina subutilizada</td><td>Misses em baixo skew escapam do cache LRU para armazenamento lento (média 1 ms)</td><td>Conflitos localizados de commit OCC apenas em escritas colidentes (sem sufocamento por locks)</td></tr><tr><td>Perfil de custo / latência</td><td>Atraso de fila dependente de contenção</td><td>Bimodal (RAM rápida no hit vs. armazenamento × mais lento no miss)</td><td>Modo único de custo/latência (todas as leituras vão a uma única camada rápida)</td></tr><tr><td>Ponto cego mais perigoso no teste de carga</td><td>Testar com chaves uniformes (Zipf = 0) esconde o sufocamento por chaves quentes</td><td>Testar com alto skew / working set pequeno esconde o abismo de disco frio</td><td>Ignorar amplificação de retries de conflito OCC em uma única chave quente</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="book-bridges">
+            <div class="marker"><span class="marker-num">[2026 EVIDENCE]</span><span class="marker-sep">·</span><span>IMPACTO NOS LIVROS FUNDAMENTAIS</span></div>
+            <h2>Onde Esta Evidência de 2026 Confirma ou Atualiza os Livros</h2>
+            <div class="tradeoff-list">
+              
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Atualiza (2026)</span>
+                      <a href="/pt/books/philosophy-design#designing-for-performance">APOSD · Uma Filosofia de Design de Software</a>
+                      <span class="tag">2026-11-18</span>
+                    </div>
+                    <p class="tradeoff-a">Atualiza as diretrizes de design para performance de Ousterhout com o insight de mix de carga de Marc Brooker (2026): a vazão pode oscilar por múltiplas ordens de grandeza em direções opostas apenas pelo skew de chaves, tornando arquiteturas de modo único de custo/latência e OCC alavancas estruturais para performance previsível.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirma</span>
+                      <a href="/pt/books/fundamentos-arq#measuring-and-governing-architecture-characteristics">FSA2 · Fundamentos da Arquitetura de Software</a>
+                      <span class="tag">2026-11-18</span>
+                    </div>
+                    <p class="tradeoff-a">Confirma as diretrizes de governança de fitness functions de performance de FSA2 com a lição da queda do M365 em 2026: testes de carga só governam escalabilidade e confiabilidade reais quando o mix de tráfego, o skew de chaves e os SKUs de laboratório espelham a produção.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Atualiza (2026)</span>
+                      <a href="/pt/books/arch-hard-parts#data-ownership-distributed-transactions">SAHP · Arquitetura de Software: As Partes Difíceis</a>
+                      <span class="tag">2026-11-18</span>
+                    </div>
+                    <p class="tradeoff-a">Atualiza os trade-offs de transações distribuídas de SAHP com a prática de bancos serverless de 2026 (Aurora DSQL): combinar controle de concorrência otimista (ninguém segurando recursos esperando locks) com uma única camada rápida de leitura reduz a fragilidade ao mix de carga.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirma</span>
+                      <a href="/pt/books/pragmatic-programmer#concurrency">PRAG · O Programador Pragmático</a>
+                      <span class="tag">2026-11-18</span>
+                    </div>
+                    <p class="tradeoff-a">Confirma os princípios de concorrência de PRAG por meio do simulador de locks com 16 workers de Marc Brooker: a contenção em filas FIFO por chave dentro de um pool global limitado causa subutilização generalizada da máquina quando o tráfego se concentra em chaves quentes.</p>
+                  </div>
+                
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="verification">
+            <div class="marker"><span class="marker-num">[STEP 4 PROOF]</span><span class="marker-sep">·</span><span>AUDITORIA INDEPENDENTE DE VERIFICAÇÃO</span></div>
+            <h2>Relatório de Prova de Completude</h2>
+            <div class="apply-grid">
+              <div class="apply-box">
+                <strong>Inventário da Fonte (Ledger)</strong>
+                10 itens mapeados: 8 extraídos, 0 mesclados, 2 pulados com justificativa explícita.
+              </div>
+              <div class="apply-box">
+                <strong>Prova Independente de 10 Perguntas</strong>
+                Nota final: 10/10 (verificado em 2026-12-31, 1ª passagem: 10/10 -> corrigido).
+              </div>
+            </div>
+            
+          </section>
+        
+      </div>
+
+      <aside class="reader-right" aria-label="Metadados e skills do artigo">
+        
+          <div class="rail-box">
+            <div class="rail-title">Prova de Qualidade</div>
+            <div class="rail-link">
+              <strong>10/10 na Prova Q&A</strong>
+              <small>8/10 itens do ledger extraídos</small>
+            </div>
+          </div>
+        
+        
+          <div class="rail-box">
+            <div class="rail-title">Agent Skills (1)</div>
+            
+              <a class="rail-link" href="/pt/skills/workload-mix-skew-load-testing">
+                <strong>Engenharia de Testes de Carga com Mix de Tráfego e Skew Bidirecional</strong>
+                <small>workload-mix-skew-load-testing</small>
+              </a>
+            
+          </div>
+        
+        <div class="rail-box">
+          <div class="rail-title">Exportação para LLMs</div>
+          <a class="rail-link" href="/pt/articles/marc-brooker-traffic-mix-matters.md"><strong>marc-brooker-traffic-mix-matters.md</strong><small>Espelho Markdown limpo</small></a>
+          <a class="rail-link" href="https://brooker.co.za/blog/2026/11/18/workload-mix.html" target="_blank" rel="noopener"><strong>Fonte Original ↗</strong><small>Marc Brooker · 2026-11-18</small></a>
+          <a class="rail-link" href="/pt/articles"><strong>Todos os 50 Artigos (2026)</strong><small>Voltar ao hub de artigos</small></a>
+        </div>
+      </aside>
+    </div>
+  
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h4>SE·BRAIN</h4>
+        <p>Cérebro bilíngue de engenharia de software feito para humanos e LLMs — destilado de 6 livros fundamentais com diagramas inspecionados, exemplos práticos, explainers HyperFrames e skills agentskills.io.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Livros</h4>
+        <ul>
+          <li><a href="/pt/books/fundamentos-arq">FSA2 · Fundamentals of Software Architecture 2e</a></li>
+          <li><a href="/pt/books/arch-hard-parts">SAHP · Software Architecture: The Hard Parts</a></li>
+          <li><a href="/pt/books/ai-engineering">AIE · AI Engineering</a></li>
+          <li><a href="/pt/books/philosophy-design">APOSD · A Philosophy of Software Design 2e</a></li>
+          <li><a href="/pt/books/pragmatic-programmer">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
+          <li><a href="/pt/books/legacy-code">WELC · Working Effectively with Legacy Code</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Ferramentas</h4>
+        <ul>
+          <li><a href="/pt/articles">Artigos de Engenharia 2026 (Top 50)</a></li>
+          <li><a href="/pt/concepts">Grafo de Princípios e Conceitos</a></li>
+          <li><a href="/pt/skills">Agent Skills Instaláveis</a></li>
+          <li><a href="/pt/workbench">Bancada Interativa de Decisão</a></li>
+          <li><a href="/articles/marc-brooker-traffic-mix-matters" data-lang-switch="en">Read in English (EN)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Para LLMs e Agentes</h4>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a></li>
+          <li><a href="/skills/manifest.json">/skills/manifest.json</a></li>
+          <li><a href="/search-index.json">/search-index.json</a></li>
+          <li><a href="/knowledge/brain.json">/knowledge/brain.json</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>Sínteses originais, diagramas e skills com citações exatas de livro e página. Licença MIT.</span>
+      <span><kbd>⌘K</kbd> Buscar de qualquer página</span>
+    </div>
+  </footer>
+
+  <script src="/client.js"></script>
+  <script src="/palette.js"></script>
+  
+</body>
+</html>

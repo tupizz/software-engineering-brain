@@ -1,0 +1,1471 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "modal-trillion-tokens-coding-agents",
+    "num": 24,
+    "code": "ART-24",
+    "track": "performance-engineering",
+    "title": {
+      "en": "How to serve trillions of tokens for trillion-parameter coding agents",
+      "pt": "Como servir trilhões de tokens para agentes de código de trilhões de parâmetros"
+    },
+    "subtitle": {
+      "en": "How Modal scaled Moonshot AI's 1T-parameter Kimi K2.6 on B200 GPUs by 2.8x per-user interactivity and 5.6x per-GPU throughput—via TP4, custom DFlash speculative decoding, eval-gated FP8/NVFP4 quantization, HiCache L2, and sub-Poisson KV-aware routing.",
+      "pt": "Como a Modal escalou o Kimi K2.6 de 1T de parâmetros da Moonshot AI em GPUs B200 com 2,8x mais interatividade por usuário e 5,6x mais vazão por GPU — combinando TP4, decodificação especulativa DFlash customizada, quantização FP8/NVFP4 validada por evals, HiCache L2 e roteamento stateful sub-Poisson ciente de KV."
+    },
+    "author": "Janelle Cai, Charles Frye, James Liu, Timothy Feng, Richard Gong",
+    "org": "Modal",
+    "publishedDate": "2026-09-23",
+    "sourceUrl": "https://modal.com/blog/trillion-tokens-trillion-parameters",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#16a34a",
+    "understanding": {
+      "problemSolved": {
+        "en": "Serving trillion-parameter coding-agent models naïvely collapses past ~6 concurrent users per replica, delivering sluggish interactivity and ruinous GPU economics because agent sessions have extreme 200:1 input-to-output token ratios (~100k input / ~500 output), HBM bandwidth stalls decode, HBM capacity caps KV cache concurrency, and stateless consistent hashing causes scale-invariant Poisson tail latencies and 'regrettably cold prefills' at fleet scale.",
+        "pt": "Servir modelos de trilhões de parâmetros para agentes de código de forma ingênua colapsa acima de ~6 usuários concorrentes por réplica, entregando interatividade lenta e economia inviável de GPU porque sessões agênticas têm razão extrema de 200:1 entre entrada e saída (~100k tokens de entrada / ~500 de saída), a largura de banda de HBM estrangula o decode, a capacidade de HBM limita a concorrência do KV cache e o hashing consistente sem estado gera caudas Poisson invariantes à escala e 'prefills lamentavelmente frios' na frota."
+      },
+      "targetAudience": {
+        "en": "ML systems engineers, inference performance engineers, distributed systems architects, and platform teams operating or evaluating self-hosted high-throughput LLM serving for coding agents and long-context multi-turn workflows.",
+        "pt": "Engenheiros de sistemas de ML, engenheiros de performance de inferência, arquitetos de sistemas distribuídos e times de plataforma que operam ou avaliam serving próprio de LLMs de alta vazão para agentes de código e fluxos multi-turno de contexto longo."
+      },
+      "centralArgument": {
+        "en": "Economically viable trillion-parameter coding-agent inference requires lifting bottlenecks in strict order—understand the 200:1 prefix-overlapping session structure first, maximize single-replica interactivity (compact TP4 NVLink domains + domain-fine-tuned DFlash speculative decoding), reclaim and tier KV cache capacity without regressing quality (HBM buffer cleanup + eval-gated FP8/NVFP4 quantization + CPU RAM HiCache L2), and finally replace stateless session hashing with fine-grained load-aware, KV-aware routing that splits concurrent 'thicc sessions' and shields warm caches on scale-ups.",
+        "pt": "Inferência economicamente viável para agentes de código de trilhões de parâmetros exige remover gargalos em ordem estrita: entender primeiro a estrutura de sessões com sobreposição de prefixo 200:1, maximizar a interatividade em uma única réplica (domínios NVLink compactos TP4 + decodificação especulativa DFlash ajustada ao domínio), recuperar e hierarquizar a capacidade de KV cache sem degradar qualidade (limpeza de buffers HBM + quantização FP8/NVFP4 validada por evals + HiCache L2 em RAM de CPU) e, por fim, trocar o hashing sem estado por roteamento stateful ciente de carga e de KV que fatia sessões concorrentes pesadas ('thicc sessions') e protege caches quentes em scale-ups."
+      },
+      "progression": {
+        "en": "The article progresses from workload anatomy (hybrid-attention MoE Transformers, NVFP4 on Blackwell, 200:1 multi-turn prefix towers), to single-replica interactivity optimization (Little's Law, 4–8 GPU NVLink domains vs. NVL72, custom DFlash speculative decoding, TP4 vs. TP8 controlled proof), to KV cache capacity expansion (Marie Kondo HBM cleanup, eval-gated FP8/NVFP4 quantization, HiCache L2), to multi-replica stateful routing (Poisson hashing limits, thicc-session splitting, load-aware placement, scale-up relocation avoidance), and closes with hard-won benchmarking pitfalls ('Science is a liar sometimes').",
+        "pt": "O artigo evolui da anatomia da carga de trabalho (Transformers MoE com atenção híbrida, NVFP4 em Blackwell, torres de prefixo multi-turno 200:1), para otimização de interatividade em réplica única (Lei de Little, domínios NVLink de 4–8 GPUs vs. NVL72, decodificação especulativa DFlash customizada, prova controlada TP4 vs. TP8), para expansão do KV cache (limpeza de HBM, quantização FP8/NVFP4 guiada por evals, HiCache L2), para roteamento stateful em múltiplas réplicas (limites Poisson do hashing, divisão de sessões concorrentes, alocação ciente de carga e preservação de cache em scale-ups), encerrando com armadilhas de benchmarking ('Science is a liar sometimes')."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of Transformer autoregressive inference: prefill (TTFT), decode (TPS), KV caching, and Mixture-of-Experts (MoE) layers.",
+          "Familiarity with GPU memory hierarchy (HBM capacity/bandwidth vs. SM L1 cache vs. host CPU RAM), floating-point quantization (BF16/FP8/FP4), and NVLink interconnects.",
+          "Foundational probability and queueing intuition (Little's Law, Binomial/Poisson distributions, consistent/rendezvous hashing)."
+        ],
+        "pt": [
+          "Conhecimento prático de inferência autorregressiva em Transformers: prefill (TTFT), decode (TPS), KV cache e camadas Mixture-of-Experts (MoE).",
+          "Familiaridade com hierarquia de memória de GPU (capacidade e banda de HBM vs. cache L1 dos SMs vs. RAM da CPU), quantização de ponto flutuante (BF16/FP8/FP4) e interconexões NVLink.",
+          "Intuição básica de probabilidade e teoria de filas (Lei de Little, distribuições Binomial/Poisson, hashing consistente/rendezvous)."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of serving a coding agent like running a high-speed kitchen where every table keeps re-ordering the exact same 200-item starter platter plus one tiny new dish. First make one chef blazing fast on a small counter (TP4 + speculative decoding guessing 5–6 tokens ahead), then clear clutter off the prep table, pack ingredients tighter (FP8/NVFP4), and add a nearby pantry shelf (CPU RAM HiCache) so rush spikes don't force cooking from scratch. Only after one station flies do you replace random table seating with a smart host who watches real kitchen load and splits noisy group orders.",
+        "pt": "Pense em servir um agente de código como operar uma cozinha de alta velocidade onde cada mesa reenvia sempre a mesma bandeja gigante de 200 itens mais um prato pequeno novo. Primeiro deixe um único cozinheiro voando em uma bancada compacta (TP4 + decodificação especulativa prevendo 5–6 tokens à frente), depois tire entulho da bancada, compacte ingredientes (FP8/NVFP4) e crie uma prateleira próxima (HiCache em RAM) para picos não forçarem tudo do zero. Só quando uma estação voa você troca a distribuição aleatória de mesas por um maitre inteligente que monitora a carga real e divide mesas barulhentas."
+      },
+      "forLLMs": {
+        "en": "Apply this playbook whenever designing, tuning, or troubleshooting production LLM inference for coding agents or multi-turn long-context sessions: (1) anchor benchmarks on realistic 200:1 prefix-heavy trajectories and controlled ablations; (2) prioritize interactivity first on compact 4–8 GPU NVLink domains (verify TP4 vs. TP8 empirically rather than assuming more HBM wins); (3) train/fine-tune representation-reusing speculators (DFlash) on raw token IDs to avoid detokenize/retokenize drift; (4) recover HBM via buffer pre-allocation, eval-gated FP8 KV/drafter and NVFP4 shared-expert quantization, and L2 CPU RAM caching (HiCache) to convert HBM cliffs into smooth slopes; and (5) replace stateless session hashing with sub-Poisson KV-aware routing that breaks up concurrent 'thicc sessions', places new sessions by live running requests + KV utilization, and avoids 1/N cache eviction on scale-ups.",
+        "pt": "Aplique este playbook sempre que projetar, ajustar ou diagnosticar inferência de LLMs em produção para agentes de código ou sessões longas multi-turno: (1) ancore benchmarks em trajetórias realistas com razão 200:1 de prefixo e ablações controladas; (2) priorize interatividade primeiro em domínios NVLink compactos de 4–8 GPUs (valide TP4 vs. TP8 empiricamente em vez de assumir que mais HBM vence); (3) treine/ajuste especuladores que reutilizam representações (DFlash) sobre IDs brutos de tokens para evitar divergência de retokenização; (4) recupere HBM com pré-alocação de buffers, quantização FP8 de KV/drafter e NVFP4 de shared experts validada por evals e cache L2 em RAM de CPU (HiCache) para transformar penhascos de HBM em declives suaves; e (5) troque hashing sem estado por roteamento sub-Poisson ciente de KV que quebra sessões concorrentes ('thicc sessions'), aloca novas sessões por requisições em execução + uso de KV e evita despejo de 1/N do cache em scale-ups."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Single-Replica Performance Gain", "pt": "Ganho de Performance por Réplica" },
+        "value": { "en": "2.8x/user · 5.6x/GPU", "pt": "2,8x/usuário · 5,6x/GPU" },
+        "context": {
+          "en": "Per-replica decode interactivity scaled 2.8x per user (up to ~395 tok/s/user at 1 user, ~175 at 6) and 5.6x total throughput efficiency per GPU (~2.55M tok/min/GPU at 6 users) on Kimi K2.6 B200.",
+          "pt": "Interatividade de decode subiu 2,8x por usuário (até ~395 tok/s/usuário com 1 usuário, ~175 com 6) e eficiência total de vazão 5,6x por GPU (~2,55M tok/min/GPU com 6 usuários) no Kimi K2.6 em B200."
+        }
+      },
+      {
+        "label": { "en": "Production Scale & Workload Ratio", "pt": "Escala de Produção e Razão da Carga" },
+        "value": { "en": "100s B tok/day · 200:1 in/out", "pt": "Centenas de B tok/dia · 200:1" },
+        "context": {
+          "en": "Hundreds of billions of tokens/day (trillions aggregate) with ~100k input tokens to ~500 output tokens per coding-agent turn; later repeated on Kimi K3 for the plurality of OpenRouter volume.",
+          "pt": "Centenas de bilhões de tokens/dia (trilhões no acumulado) com ~100k tokens de entrada para ~500 de saída por turno; playbook repetido no Kimi K3 atingindo a pluralidade do tráfego no OpenRouter."
+        }
+      },
+      {
+        "label": { "en": "Custom DFlash SpecDec Fine-Tuning", "pt": "Fine-Tuning do DFlash SpecDec" },
+        "value": { "en": "5.00 → 5.84 tok/step (+20%)", "pt": "5,00 → 5,84 tok/passo (+20%)" },
+        "context": {
+          "en": "Fine-tuning the DFlash speculator on raw token ID coding traces boosted acceptance length from 5.00 to 5.84 tokens/step for an incremental 20% speedup (code yields ~2x prose accept length).",
+          "pt": "Fine-tuning do especulador DFlash em traces de código com IDs brutos de tokens elevou o tamanho médio de aceitação de 5,00 para 5,84 tokens/passo, gerando +20% de aceleração incremental (código tem ~2x a aceitação de prosa)."
+        }
+      },
+      {
+        "label": { "en": "KV Memory & Routing Dispersion", "pt": "Memória KV e Dispersão de Roteamento" },
+        "value": { "en": "2x KV (FP8) · Var < 0.5x Mean", "pt": "2x KV (FP8) · Var < 0,5x Média" },
+        "context": {
+          "en": "BF16→FP8 KV quantization doubled token capacity (~72 KB/tok BF16 baseline on TP4's 125 GB free HBM), HiCache L2 preserved >90% CHR past 16 users, and stateful KV routing achieved sub-Poisson variance (<0.5x mean).",
+          "pt": "Quantização BF16→FP8 do KV dobrou a capacidade de tokens (base de ~72 KB/tok em BF16 nos 125 GB livres do TP4), HiCache L2 manteve CHR >90% até 16 usuários e roteamento stateful atingiu variância sub-Poisson (<0,5x média)."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "understand-session-structure-not-just-tokens",
+        "name": { "en": "Model Session Prefix Structure, Not Flat Token Counts", "pt": "Modele a Estrutura de Prefixos da Sessão, Não Contagens Planas de Tokens" },
+        "statement": {
+          "en": "Coding-agent traffic is a multi-turn prefix tower (200:1 input/output, ~100k→500 tokens) where turn-1 tokens recur T times; optimizing inference means managing the recomputation-versus-KV-state tradeoff above all else.",
+          "pt": "Tráfego de agentes de código é uma torre de prefixos multi-turno (200:1 entrada/saída, ~100k→500 tokens) onde os tokens do turno 1 se repetem T vezes; otimizar inferência é governar o trade-off entre recomputação e estado de KV cache."
+        }
+      },
+      {
+        "id": "maximize-interactivity-first-on-compact-domains",
+        "name": { "en": "Interactivity-Maxx First on Compact NVLink Domains", "pt": "Maximize Interatividade Primeiro em Domínios NVLink Compactos" },
+        "statement": {
+          "en": "Optimize per-user decode speed before scaling throughput: fast closed-loop turns indirectly raise throughput, 4–8 GPU single-host NVLink replicas match peak per-GPU efficiency without NVL72 operational rigidity, and empirical tests beat raw HBM math (TP4 beat TP8 prefill-only).",
+          "pt": "Otimize a velocidade de decode por usuário antes de escalar vazão: turnos rápidos em malha fechada aumentam a vazão indiretamente, réplicas NVLink de 4–8 GPUs em um único host igualam a eficiência de pico por GPU sem a rigidez do NVL72 e testes empíricos superam contas brutas de HBM (TP4 venceu TP8 só-prefill)."
+        }
+      },
+      {
+        "id": "bitter-lesson-speculative-decoding",
+        "name": { "en": "Treat Speculative Decoding as a Custom Learned Accelerator", "pt": "Trate Decodificação Especulativa como um Acelerador Aprendido Customizado" },
+        "statement": {
+          "en": "Lift the HBM-bandwidth decode wall with target-state-reusing speculators (DFlash) fine-tuned on raw production token IDs—capturing integral speedups from repetitive coding and chat-template structure without altering the target distribution.",
+          "pt": "Rompa a barreira de banda de HBM no decode com especuladores que reutilizam o estado do alvo (DFlash) ajustados sobre IDs brutos de tokens de produção — obtendo ganhos inteiros sobre a repetição de código e chat templates sem alterar a distribuição do modelo alvo."
+        }
+      },
+      {
+        "id": "layered-kv-capacity-with-eval-gates",
+        "name": { "en": "Reclaim, Quantize (With Evals), and Tier KV Cache Capacity", "pt": "Recupere, Quantize (com Evals) e Hierarquize a Capacidade de KV Cache" },
+        "statement": {
+          "en": "Eliminate HBM buffer waste first, apply lossy FP8/NVFP4 quantization only behind rigorous capability evals, and add CPU RAM L2 caching (HiCache) to turn catastrophic HBM eviction cliffs into graceful load slopes.",
+          "pt": "Elimine desperdício de buffers em HBM primeiro, aplique quantização com perda FP8/NVFP4 apenas atrás de evals rigorosos de qualidade e adicione cache L2 em RAM de CPU (HiCache) para transformar penhascos de despejo de HBM em declives suaves sob pico."
+        }
+      },
+      {
+        "id": "sub-poisson-kv-aware-routing",
+        "name": { "en": "Replace Stateless Session Hashing with Load- and KV-Aware Routing", "pt": "Troque Hashing de Sessão Sem Estado por Roteamento Ciente de Carga e KV" },
+        "statement": {
+          "en": "Uniform hashing obeys scale-invariant Poisson variance and breaks under concurrent 'thicc sessions' and 1/N scale-up remapping; sub-Poisson fleet performance requires breaking up hot concurrent sessions, placing new sessions via live running requests + KV utilization, and preserving warm caches on scale-ups.",
+          "pt": "Hashing uniforme obedece à variância Poisson invariante à escala e quebra sob sessões concorrentes pesadas ('thicc sessions') e remapeamento de 1/N em scale-ups; performance sub-Poisson exige dividir sessões quentes, alocar novas sessões por requisições ativas + uso de KV e preservar caches quentes ao escalar."
+        }
+      },
+      {
+        "id": "benchmark-system-times-workload",
+        "name": { "en": "Every Inference Metric Is System × Workload Data", "pt": "Toda Métrica de Inferência É Sistema × Dados da Carga" },
+        "statement": {
+          "en": "Because output length, code-vs-prose mix, and prefix-breaking edits swing TPM/GPU, accept length, and CHR without touching code, combine realistic production-matched traces with controlled laboratory ablations to isolate causal wins.",
+          "pt": "Como tamanho de saída, proporção código/prosa e edições retroativas alteram TPM/GPU, aceitação especulativa e CHR sem mudar uma linha de código, combine traces fiéis à produção com ablações controladas de laboratório para isolar ganhos causais."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "coding-agent-workload-anatomy",
+      "num": "1",
+      "sourceHeading": "How to serve trillions of tokens... / First, understand the workload. / To optimize UX and cost-performance, you must understand the structure of these sequences across requests.",
+      "title": {
+        "en": "Workload & Sequence Model Anatomy: Hybrid MoE Transformers, NVFP4, and 200:1 Prefix-Heavy Sessions",
+        "pt": "Anatomia da Carga e do Modelo de Sequência: Transformers MoE Híbridos, NVFP4 e Sessões com Razão 200:1"
+      },
+      "plainIdea": {
+        "en": "Serving a 1-trillion-parameter coding-agent model is economically viable only at trillion-token scale and looks nothing like generic chat: each turn sends ~100k overlapping input tokens to generate ~500 output tokens (a 200:1 ratio), making KV cache management—not raw FLOPs—the central engineering problem.",
+        "pt": "Servir um modelo de agente de código de 1 trilhão de parâmetros só fecha a conta na escala de trilhões de tokens e não se parece com chat genérico: cada turno envia ~100k tokens de entrada sobrepostos para gerar ~500 tokens de saída (razão 200:1), tornando o gerenciamento de KV cache — e não FLOPs brutos — o problema central de engenharia."
+      },
+      "fullTheory": {
+        "en": [
+          "Modal frames coding-agent inference around two simultaneous demands: extremely high *relative* performance (capturing a large share of hardware 'speed of light') and extremely high *absolute* performance (Tensor Cores operating at petaFLOP/s scale accessing trillions of floating-point weights many times per second, even for a single active request). Because hardware and engineering fixed costs are huge, economically viable coding-agent inference currently works only at a scale of trillions of input and output tokens—the scale Modal operates directly via Shared and Dedicated Endpoints and indirectly through routers like OpenRouter and Vercel AI Gateway. Using Moonshot AI's Kimi K2.6 as the primary case study (whose fundamentals carry directly to newer models like Kimi K3), Modal's end-to-end optimizations delivered a 2.8x speedup in per-user interactivity and a 5.6x gain in replica-level throughput efficiency across users.",
+          "Under the hood, frontier coding models are hybrid-attention, mixture-of-experts (MoE) Transformer neural networks pre-trained via unsupervised masked sequence prediction and post-trained primarily via reinforcement of software correctness. Attention handles cross-token computation while dynamically routed block-sparse MoE matrix multiplications perform the bulk of per-token computation. Autoregressive serving chains parallel *prefill* forward passes (populating internal state and tracked by time-to-first-token, TTFT) with sequential *decode* forward passes (producing output tokens and tracked by output tokens per second, TPS), though mixed passes blur the terminology and client-side vs. server-side measurement frequently causes confusion. Per-token math amortizes by batching sequences together, whereas cross-token math amortizes by caching internal state—still called the KV cache even in models like Kimi that do not store distinct keys and values.",
+          "Kimi K2.6 stores the majority of its ~1 trillion parameters as 4-bit integers (INT4), but Modal serves it in 4-bit floating point (FP4). Because 4 bits represent only 16 distinct values, serving requires a block-level micro-scaling format: Modal chose **NVFP4**, which enjoys native petaFLOP/s Tensor Core acceleration on Nvidia Blackwell GPUs (B200 and B300). All reported benchmarks run on B200 GPUs (with deployments also prepared for B300s, which behave similarly while supporting higher concurrency thanks to larger HBM capacity for caching), built atop the open-source **SGLang** inference engine with Modal's patches upstreamed.",
+          "Naïvely serving Kimi K2.6 on coding-agent traffic collapses rapidly past 6 concurrent users while delivering subpar interactivity even before peak. The reason lies in cross-request session structure: user turns, model outputs, and tool calls assemble a growing 'tower' where turn T's input is the entire history of turns 1..T-1 plus new tokens. Over dozens of turns, Modal's core workload exhibited a **200:1 input-to-output ratio** (~100k input tokens vs. ~500 output tokens per request) and extreme prefix overlap—turn 1's tokens are processed T times by turn T. Caching eliminates linearly scaling recomputation, but introduces linearly scaling state whose memory footprint, hit rate, and placement govern the entire system."
+        ],
+        "pt": [
+          "A Modal enquadra a inferência para agentes de código em duas exigências simultâneas: performance *relativa* altíssima (capturar grande fração da 'velocidade da luz' do hardware) e performance *absoluta* extrema (Tensor Cores na escala de petaFLOP/s acessando trilhões de pesos de ponto flutuante várias vezes por segundo, mesmo para uma única requisição). Como os custos fixos de hardware e engenharia são altos, serviços economicamente viáveis hoje só fecham a conta na escala de trilhões de tokens de entrada e saída — escala operada pela Modal em Shared/Dedicated Endpoints e via roteadores como OpenRouter e Vercel AI Gateway. Usando o Kimi K2.6 da Moonshot AI como caso principal (cujos fundamentos valem diretamente para modelos mais novos como o Kimi K3), as otimizações entregaram ganho de 2,8x em interatividade por usuário e 5,6x em eficiência de vazão por réplica entre usuários.",
+          "Por baixo dos panos, modelos de fronteira para código são redes neurais Transformer de atenção híbrida e Mixture-of-Experts (MoE), pré-treinadas com predição mascarada não supervisionada e pós-treinadas principalmente por reforço de correção de software. A atenção executa o cálculo entre tokens, enquanto multiplicações matriciais esparsas em bloco dinamicamente roteadas (MoE) fazem a maior parte do cálculo por token. O serving autorregressivo encadeia forward passes paralelos de *prefill* (preenchendo o estado interno, medidos por TTFT) com forward passes sequenciais de *decode* (gerando tokens de saída, medidos por TPS), embora passes mistos embaralhem a nomenclatura e medições no cliente vs. servidor gerem confusão constante. O cálculo por token se amortiza via batching de sequências, enquanto o cálculo entre tokens se amortiza com cache de estado interno — ainda chamado de KV cache mesmo em modelos como o Kimi sem chaves e valores separados.",
+          "O Kimi K2.6 armazena a maioria de seus ~1 trilhão de parâmetros em inteiros de 4 bits (INT4), mas a Modal o serve em ponto flutuante de 4 bits (FP4). Como 4 bits oferecem apenas 16 valores distintos, é necessário um formato de micro-escala por bloco: a Modal escolheu o **NVFP4**, que tem suporte nativo em escala petaFLOP/s nos Tensor Cores das GPUs Nvidia Blackwell (B200 e B300). Todos os resultados publicados são em B200 (com frota preparada também para B300, que se comporta de forma semelhante porém suporta mais concorrência por ter mais HBM para cache), sobre a engine open-source **SGLang** com patches devolvidos ao projeto.",
+          "Servir o Kimi K2.6 de forma ingênua em tráfego de agente de código colapsa rapidamente acima de 6 usuários concorrentes, com interatividade ruim mesmo antes do pico. A causa está na estrutura entre requisições: turnos do usuário, saídas do modelo e chamadas de ferramentas empilham uma 'torre' onde a entrada do turno T é todo o histórico dos turnos 1..T-1 mais os tokens novos. Ao longo de dezenas de turnos, a carga central da Modal exibiu **razão entrada/saída de 200:1** (~100k tokens de entrada vs. ~500 de saída por requisição) e sobreposição altíssima de prefixo — os tokens do turno 1 são processados T vezes até o turno T. Fazer cache elimina recomputação linear, mas introduz estado que cresce linearmente e passa a ditar memória, taxa de acerto e roteamento."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Profile Session Shape Before Touching Engine Knobs", "pt": "Profile o Formato das Sessões Antes de Mexer na Engine" },
+        "rule": {
+          "en": "Measure input-to-output token ratio, turn depth, prefix overlap, and server- vs. client-side TTFT/TPS before optimizing an LLM serving stack.",
+          "pt": "Meça a razão de tokens entrada/saída, profundidade de turnos, sobreposição de prefixo e TTFT/TPS no servidor vs. cliente antes de otimizar qualquer stack de serving de LLM."
+        },
+        "rationale": {
+          "en": "A 200:1 prefix-overlapping coding-agent workload behaves fundamentally differently from 2:1 summarization or single-turn chat: KV cache retention dominates cost and latency far more than raw prefill FLOPs.",
+          "pt": "Uma carga de agente de código 200:1 com sobreposição de prefixo comporta-se de forma radicalmente diferente de sumarização 2:1 ou chat de turno único: retenção de KV cache domina custo e latência muito mais do que FLOPs brutos de prefill."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Authors: Janelle Cai, Charles Frye, James Liu, Timothy Feng, and Richard Gong (Members of Technical Staff at Modal), published September 23, 2026.",
+            "Optimizations on Moonshot AI's Kimi K2.6 scaled per-replica performance by 2.8x per user (interactivity) and 5.6x across users (throughput efficiency); one production service processed hundreds of billions of tokens/day and trillions in aggregate.",
+            "Kimi K2.6 has ~1T weights mostly stored as INT4, served by Modal in NVFP4 micro-scaled FP4 on Blackwell B200/B300 Tensor Cores (results all on B200; B300 similar with higher concurrency due to larger HBM), using patched SGLang.",
+            "Naïve serving collapses above 6 concurrent users; core coding-agent workload has a 200:1 input:output ratio (~100k input tokens, ~500 output tokens per request) across dozens of turns, reprocessing turn-1 tokens T times without caching.",
+            "Cites Anthropic's 'A Mathematical Framework for Transformer Circuits' (2021) and Kipply's 'Transformer Inference Arithmetic' (2022), and notes contemporary models like Kimi lack distinct keys and values despite the 'KV cache' name."
+          ],
+          "pt": [
+            "Autores: Janelle Cai, Charles Frye, James Liu, Timothy Feng e Richard Gong (Members of Technical Staff na Modal), publicado em 23 de setembro de 2026.",
+            "Otimizações no Kimi K2.6 da Moonshot AI escalaram a réplica em 2,8x por usuário (interatividade) e 5,6x entre usuários (eficiência de vazão); um serviço em produção processou centenas de bilhões de tokens/dia e trilhões no acumulado.",
+            "O Kimi K2.6 tem ~1T de pesos armazenados majoritariamente em INT4, servidos pela Modal em FP4 micro-escalado NVFP4 em Tensor Cores Blackwell B200/B300 (todos os resultados em B200; B300 similar com mais concorrência por maior HBM), usando SGLang com patches upstream.",
+            "O serving ingênuo colapsa acima de 6 usuários concorrentes; a carga central tem razão entrada/saída de 200:1 (~100k tokens de entrada, ~500 de saída por requisição) em dezenas de turnos, reprocessando os tokens do turno 1 T vezes sem cache.",
+            "Cita 'A Mathematical Framework for Transformer Circuits' da Anthropic (2021) e 'Transformer Inference Arithmetic' de Kipply (2022), destacando que modelos como o Kimi não têm chaves e valores distintos apesar do nome 'KV cache'."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "At a 200:1 input-to-output ratio, even a 10-percentage-point drop in prefix cache hit rate injects ~10,000 extra prefill tokens per 500-token decode—completely swamping modest decode micro-optimizations.",
+            "Standardizing explicit telemetry labels (`server_ttft_ms`, `client_ttft_ms`, `prefix_overlap_ratio`, `cached_tokens / prompt_tokens`) early prevents teams from chasing network-jitter ghosts or misaligned vendor benchmarks."
+          ],
+          "pt": [
+            "Com razão 200:1 de entrada/saída, uma queda de apenas 10 pontos percentuais na taxa de acerto do cache de prefixo injeta ~10.000 tokens extras de prefill para cada 500 tokens decodificados — anulando micro-otimizações de decode.",
+            "Padronizar telemetria explícita (`server_ttft_ms`, `client_ttft_ms`, `prefix_overlap_ratio`, `cached_tokens / prompt_tokens`) cedo evita perseguir ruído de rede ou benchmarks incompatíveis de fornecedores."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The workload profiling script below is an original creation illustrating how to quantify the exact session-tower metrics (input:output ratio, prefix overlap, and server vs. client TTFT/TPS) Modal used to diagnose Kimi K2.6.",
+          "pt": "O script de profiling de carga abaixo é uma criação original ilustrando como quantificar as métricas exatas da torre de sessões (razão entrada/saída, sobreposição de prefixo e TTFT/TPS servidor vs. cliente) usadas pela Modal."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Coding-Agent Workload Profiler: Quantifying 200:1 Ratio & Prefix Reuse",
+          "pt": "Profiler de Carga de Agente de Código: Quantificando Razão 200:1 e Reuso de Prefixo"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Before tuning an SGLang deployment on Blackwell GPUs, a platform team wants to verify whether its traffic resembles Modal's 200:1 prefix-heavy coding-agent profile or short single-turn chat.",
+          "pt": "Antes de tunar um deploy SGLang em GPUs Blackwell, um time de plataforma quer verificar se seu tráfego segue o perfil 200:1 com forte reuso de prefixo da Modal ou chat curto de turno único."
+        },
+        "implementation": {
+          "en": "Aggregate anonymized session traces by session ID to compute median/p95 input and output token counts, input:output ratio, turn depth, theoretical prefix-cache hit ceiling, and separate server-side vs. client-side TTFT/TPS.",
+          "pt": "Agrupe traces anonimizados por ID de sessão para calcular mediana/p95 de tokens de entrada e saída, razão entrada/saída, profundidade de turnos, teto teórico de acerto de cache de prefixo e TTFT/TPS separados no servidor e no cliente."
+        },
+        "codeOrBlueprint": "from collections import defaultdict\n\ndef summarize_agent_workload(traces: list[dict]) -> dict:\n    by_sess = defaultdict(list)\n    for t in traces:\n        by_sess[t[\"session_id\"]].append(t)\n    in_toks, out_toks, overlap_toks, turns = 0, 0, 0, []\n    for sess_turns in by_sess.values():\n        sess_turns.sort(key=lambda x: x[\"turn_idx\"])\n        turns.append(len(sess_turns))\n        prev_prefix = []\n        for req in sess_turns:\n            toks = req[\"prompt_token_ids\"]\n            in_toks += len(toks)\n            out_toks += req[\"output_tokens\"]\n            # Longest shared prefix with prior turn in same session\n            lcp = 0\n            for a, b in zip(prev_prefix, toks):\n                if a != b: break\n                lcp += 1\n            overlap_toks += lcp\n            prev_prefix = toks\n    return {\n        \"input_output_ratio\": round(in_toks / max(out_toks, 1), 1),\n        \"theoretical_chr_pct\": round(100.0 * overlap_toks / max(in_toks, 1), 2),\n        \"avg_turns_per_session\": round(sum(turns) / max(len(turns), 1), 1),\n    }",
+        "outcome": {
+          "en": "Immediately reveals if your workload sits in the 100:1–200:1, >90% theoretical CHR regime where KV cache capacity and sticky routing dominate GPU cost.",
+          "pt": "Revela imediatamente se a carga está no regime 100:1–200:1 com CHR teórico >90%, onde capacidade de KV cache e roteamento com afinidade dominam o custo de GPU."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Log raw session turn trajectories (input length, output length, longest common prefix with turn T-1) on a representative traffic slice.",
+            "Split latency telemetry explicitly into server-side vs. client-side TTFT and TPS so network/gateway overhead never pollutes GPU optimization.",
+            "Match weight serving format to native accelerator Tensor Core support (e.g., NVFP4 micro-scaled FP4 on Blackwell B200/B300) rather than serving raw INT4 through slow dequantization paths.",
+            "Run a naïve concurrency sweep (1, 2, 4, 6, 8+ users) on a single replica to locate the exact concurrency cliff before applying optimizations."
+          ],
+          "pt": [
+            "Registre trajetórias de turnos por sessão (tamanho de entrada, tamanho de saída, maior prefixo comum com o turno T-1) em uma amostra representativa de tráfego.",
+            "Separe a telemetria de latência explicitamente em TTFT e TPS de servidor vs. cliente para que rede/gateway nunca poluam a otimização de GPU.",
+            "Alinhe o formato de pesos ao suporte nativo dos Tensor Cores do acelerador (ex.: FP4 micro-escalado NVFP4 em Blackwell B200/B300) em vez de servir INT4 bruto via dequantização lenta.",
+            "Rode uma varredura ingênua de concorrência (1, 2, 4, 6, 8+ usuários) em uma réplica para localizar o penhasco exato de colapso antes de otimizar."
+          ]
+        },
+        "whereToUse": {
+          "en": "Self-hosted or dedicated LLM inference pipelines serving coding agents, deep-research loops, or any multi-turn tool-calling workflow with high context accumulation.",
+          "pt": "Pipelines próprios ou dedicados de inferência de LLM servindo agentes de código, loops de pesquisa profunda ou qualquer fluxo multi-turno com ferramentas e forte acúmulo de contexto."
+        },
+        "whenToAvoid": {
+          "en": "Low-volume workloads (millions rather than billions/trillions of tokens) where engineering amortization fails and managed shared endpoints are far cheaper, or stateless single-turn classification with tiny prompts.",
+          "pt": "Cargas de baixo volume (milhões em vez de bilhões/trilhões de tokens) onde a amortização de engenharia não se paga e endpoints compartilhados gerenciados são muito mais baratos, ou classificação stateless de turno único com prompts minúsculos."
+        },
+        "verificationCheck": {
+          "en": "Verify that you have a baseline interactivity-vs-throughput curve (tok/s/user vs. tok/min/GPU) annotated by concurrent user count and know your exact input:output ratio and theoretical CHR.",
+          "pt": "Verifique se você possui uma curva baseline de interatividade vs. vazão (tok/s/usuário vs. tok/min/GPU) anotada por usuários concorrentes e conhece sua razão entrada/saída e CHR teórico."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Dedicated self-optimized inference stack vs. generic multi-tenant API?", "pt": "Stack dedicado auto-otimizado vs. API genérica multi-tenant?" },
+          "analysis": {
+            "en": "Self-hosted optimization unlocks 2.8x–5.6x gains and workload-specific quantization/specdec, but only amortizes engineering and GPU commitments at very high volume (hundreds of billions to trillions of tokens).",
+            "pt": "Otimização própria destrava ganhos de 2,8x–5,6x e quantização/specdec sob medida para a carga, mas só amortiza o custo de engenharia e GPUs em volumes altíssimos (centenas de bilhões a trilhões de tokens)."
+          }
+        },
+        {
+          "decision": { "en": "Recompute prefix tokens on every turn vs. retain linearly growing KV cache state?", "pt": "Recomputar tokens de prefixo a cada turno vs. reter estado crescente de KV cache?" },
+          "analysis": {
+            "en": "Caching avoids O(T^2) cumulative recomputation across T turns, but introduces stateful memory pressure, eviction cliffs, and stateful routing complexity across replicas.",
+            "pt": "Fazer cache evita recomputação acumulada O(T^2) ao longo de T turnos, mas introduz pressão de memória com estado, penhascos de despejo e complexidade de roteamento stateful entre réplicas."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Benchmarking coding-agent inference with 1:1 synthetic prompts that hide the 200:1 prefix-cache bottleneck.",
+          "Mixing client-side and server-side TTFT/TPS measurements when comparing inference engines or routing changes."
+        ],
+        "pt": [
+          "Fazer benchmark de inferência para agentes de código com prompts sintéticos 1:1 que escondem o gargalo de cache de prefixo 200:1.",
+          "Misturar medições de TTFT/TPS do cliente e do servidor ao comparar engines de inferência ou mudanças de roteamento."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 9 with 2026 trillion-parameter MoE coding-agent workload characteristics (200:1 input/output ratio, NVFP4 Blackwell serving, hybrid-attention KV state).",
+            "pt": "Atualiza o Cap. 9 de AIE com características empíricas de 2026 de cargas de agentes de código MoE de 1T parâmetros (razão 200:1, serving NVFP4 em Blackwell, estado KV em atenção híbrida)."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "understanding-foundation-models",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms how autoregressive tokenization, MoE sparsity, and prefill/decode mechanics directly shape production latency and hardware utilization.",
+            "pt": "Confirma como tokenização autorregressiva, esparsidade MoE e mecânica de prefill/decode moldam diretamente latência e uso de hardware em produção."
+          }
+        }
+      ],
+      "searchTerms": "Kimi K2.6 Kimi K3 Moonshot AI NVFP4 Blackwell B200 B300 SGLang MoE hybrid attention 200:1 input output ratio TTFT TPS KV cache coding agent workload anatomy"
+    },
+    {
+      "id": "interactivity-first-and-replica-sizing",
+      "num": "2",
+      "sourceHeading": "Then, optimize a single replica. / We started by maximizing interactivity. / Tensor parallel was the best parallelism strategy for maximum interactivity.",
+      "title": {
+        "en": "Interactivity-First Optimization, Little's Law, and Compact NVLink Domains (TP4 vs. TP8 vs. NVL72)",
+        "pt": "Otimização Focada em Interatividade, Lei de Little e Domínios NVLink Compactos (TP4 vs. TP8 vs. NVL72)"
+      },
+      "plainIdea": {
+        "en": "Optimize single-replica speed per user before scaling concurrency or fleet size. Counterintuitively, smaller 4–8 GPU single-host NVLink replicas match or beat massive 72-GPU NVL72 domains on interactivity and per-GPU throughput—and on Kimi K2.6 B200, TP4 running both prefill and decode beat TP8 running prefill alone.",
+        "pt": "Otimize a velocidade por usuário em uma réplica antes de escalar concorrência ou frota. Contra-intuitivamente, réplicas compactas de 4–8 GPUs em um único host NVLink igualam ou superam domínios gigantes NVL72 de 72 GPUs em interatividade e vazão por GPU — e no Kimi K2.6 em B200, TP4 rodando prefill+decode venceu TP8 rodando apenas prefill."
+      },
+      "fullTheory": {
+        "en": [
+          "Modal decomposed service optimization into two layers—optimize one replica first, then scale to many—and split single-replica tuning into two sequential sub-problems: first maximize *interactivity* (per-user decode speed, driving latency), then maximize *throughput* without sacrificing interactivity. By a rearrangement of Little's Law, latency, concurrency (in-flight requests), and throughput are tightly coupled. In GPU HBM, this creates a two-stage bottleneck chain: decode latency is bounded first by **HBM bandwidth** (lifted by tensor parallelism and custom DFlash speculative decoding), which in turn shifts the concurrency bottleneck to **HBM capacity** (tracked via Cache Hit Rate, CHR, where one to two 9s—90% to 99%—is achievable on coding-agent workloads).",
+          "Prioritizing interactivity ('interactivity-maxxing') pays off across four dimensions. First, coding-agent users demonstrably enjoy and pay more for faster token streaming. Second, interactivity unlocks speculative decoding—a learning-based accelerator obeying ML's 'bitter lesson' by scaling with data and compute. Third, coding-agent sessions are approximately **closed-loop**: after a response finishes, the session is latent outside the inference system during tool calls (10s of ms to seconds, tail of minutes) or human turns (seconds to minutes, tail of hours+). Finishing each turn faster frees replica capacity sooner for other waiting sessions, indirectly raising throughput when paired with fast autoscaling.",
+          "Fourth—and operationally decisive—maximum-interactivity replicas are smaller and vastly easier to operate. Nvidia's lowest-latency interconnect, **NVLink**, spans up to 8 GPUs under a single host OS kernel, whereas the largest generally available NVLink domain (**NVL72**, 72 GPUs) stitches **9 host OS subsystems** into a multi-node IMEX shared address space ('yes, you should be shuddering'), suffering constrained availability and inflexible long-term contracts; going past 72 GPUs forces slower IB/RoCE or Ethernet where communication dominates latency. SemiAnalysis InferenceX benchmarks for NVFP4 Kimi K2.6 on B200 show peak interactivity is achieved at just **8 GPUs** (and 4–8 GPUs across models/accelerators) with comparable per-GPU throughput. Standard 8-GPU Blackwell boxes are liquid on on-demand and spot markets, and 1-, 2-, or 4-GPU replicas can even be packed onto one physical 8-GPU host already holding weights and JIT artifacts.",
+          "Evaluating all six inference parallelism strategies—prefill-decode disaggregation (across forward passes), pipeline parallelism (across layers), data parallelism (across sequences), context parallelism (across tokens), expert parallelism (across matmuls in a layer), and tensor parallelism (across rows/columns within a matmul, per Megatron 2019)—only CP, EP, and TP split work within a single request to directly boost interactivity, and TP is lowest-level and composes cleanest. Empirically, 'Tensor Parallelism Is All You Need' held: data-parallel attention raised concurrency via sharded KV cache, yet degraded latency so badly that overall throughput per GPU fell. On B200 (180 GB HBM/GPU) with Kimi K2.6's 595 GB weights (1 nybble/weight) and ~72 KB/token BF16 KV (`576 elements × 2 bytes × 61 layers`), TP1 (-415 GB) and TP2 (-235 GB) cannot fit weights; TP4 leaves 125 GB total (~31.3 GB/GPU, ~0.45M tokens KV) while TP8 leaves 845 GB (~105.6 GB/GPU, ~3.0M tokens KV—6x capacity for 2x hardware). Despite TP8's alluring HBM headroom, a controlled test showed **TP8 running prefill-only** merely matched **TP4 running both prefill and decode** at interactivity-compatible concurrencies—an unfair comparison slanted in TP8's favor that TP8 still failed. Modal therefore chose TP4 and attacked its KV capacity constraint directly."
+        ],
+        "pt": [
+          "A Modal decompôs a otimização do serviço em duas camadas — otimizar uma réplica primeiro e só depois escalar para várias — e dividiu o ajuste de réplica única em dois subproblemas sequenciais: primeiro maximizar *interatividade* (velocidade de decode por usuário, regendo latência) e depois maximizar *vazão* sem perder interatividade. Por um rearranjo da Lei de Little, latência, concorrência (requisições em voo) e vazão são acopladas. Na HBM da GPU, isso cria uma cadeia de dois gargalos: a latência de decode é limitada primeiro pela **largura de banda de HBM** (removida por paralelismo de tensor e decodificação especulativa DFlash), o que transfere o gargalo de concorrência para a **capacidade de HBM** (medida pela Taxa de Acerto de Cache, CHR, onde um a dois noves — 90% a 99% — são factíveis em agentes de código).",
+          "Priorizar interatividade ('interactivity-maxxing') compensa em quatro frentes. Primeiro, usuários de agentes de código valorizam e pagam mais por tokens mais rápidos. Segundo, interatividade destrava decodificação especulativa — técnica baseada em aprendizado que segue a 'bitter lesson' de ML ao escalar com dados e computação. Terceiro, sessões de agentes de código operam aproximadamente em **malha fechada (closed-loop)**: após uma resposta terminar, a sessão fica latente fora da inferência durante chamadas de ferramentas (dezenas de ms a segundos, cauda de minutos) ou respostas humanas (segundos a minutos, cauda de horas+). Concluir cada turno mais rápido libera a réplica mais cedo para outras requisições, aumentando a vazão indiretamente junto ao autoscaling rápido.",
+          "Quarto — e decisivo operacionalmente — réplicas de máxima interatividade são menores e muito mais fáceis de operar. A interconexão de menor latência da Nvidia, **NVLink**, cobre até 8 GPUs sob um único kernel de SO, enquanto o maior domínio NVLink disponível em larga escala (**NVL72**, 72 GPUs) une **9 subsistemas de SO** em um espaço de endereçamento IMEX multi-nó ('sim, você deve arrepiar'), com oferta restrita e contratos rígidos; passar de 72 GPUs exige IB/RoCE ou Ethernet mais lentos onde a comunicação domina a latência. Benchmarks InferenceX da SemiAnalysis para o Kimi K2.6 NVFP4 em B200 mostram que a maior interatividade ocorre com apenas **8 GPUs** (e 4–8 GPUs em geral) com vazão por GPU comparável. Máquinas Blackwell de 8 GPUs são padrão nos mercados on-demand e spot, e réplicas de 1, 2 ou 4 GPUs podem ser empacotadas no mesmo host físico de 8 GPUs já com pesos e artefatos JIT.",
+          "Avaliando as seis estratégias de paralelismo — desagregação prefill-decode (entre passes), pipeline (entre camadas), data (entre sequências), context (entre tokens), expert (entre matmuls numa camada) e tensor (entre linhas/colunas dentro de um matmul, ref. Megatron 2019) — apenas CP, EP e TP dividem trabalho dentro de uma única requisição para melhorar interatividade diretamente, sendo TP o nível mais baixo e mais componível. Empiricamente, 'Tensor Parallelism Is All You Need' se confirmou: atenção com data parallelism aumentou concorrência ao particionar KV cache, mas piorou tanto a latência que a vazão por GPU caiu. Em B200 (180 GB HBM/GPU) com 595 GB de pesos do Kimi K2.6 (1 nybble/peso) e ~72 KB/token de KV em BF16 (`576 elementos × 2 bytes × 61 camadas`), TP1 (-415 GB) e TP2 (-235 GB) não cabem; TP4 deixa 125 GB livres (~31,3 GB/GPU, ~0,45M tokens KV) e TP8 deixa 845 GB (~105,6 GB/GPU, ~3,0M tokens KV — 6x mais cache com 2x hardware). Apesar da folga aparente de HBM no TP8, um teste controlado mostrou que **TP8 rodando só prefill** apenas empatou em vazão/GPU com **TP4 rodando prefill e decode** nas concorrências compatíveis com interatividade — uma comparação injusta a favor do TP8 que ele ainda perdeu. A Modal escolheu TP4 e atacou diretamente a restrição de KV."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Choose the Smallest NVLink TP Degree That Clears Latency & Weight Bounds", "pt": "Escolha o Menor Grau de TP em NVLink Que Atenda Pesos e Latência" },
+        "rule": {
+          "en": "Run controlled interactivity-constrained ablations between compact single-host TP degrees (TP4 vs. TP8) instead of defaulting to larger multi-node domains or extra GPUs purely for raw KV headroom.",
+          "pt": "Execute ablações controladas sob meta de interatividade entre graus compactos de TP em host único (TP4 vs. TP8) em vez de adotar domínios multi-nó maiores ou GPUs extras apenas por folga bruta de KV."
+        },
+        "rationale": {
+          "en": "Adding GPUs increases all-reduce communication overhead and operational rigidity (NVL72 IMEX vs. spot-available 8-GPU hosts); if a smaller TP degree matches or beats per-GPU throughput at target interactivity, solving KV capacity in software/memory tiers yields far better unit economics.",
+          "pt": "Adicionar GPUs eleva o overhead de comunicação all-reduce e a rigidez operacional (NVL72 IMEX vs. hosts de 8 GPUs disponíveis em spot); se um grau menor de TP iguala ou supera a vazão por GPU na interatividade alvo, resolver capacidade de KV em software/camadas de memória entrega economia unitária muito superior."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Decomposed optimization: single replica → many replicas; interactivity → throughput without losing interactivity; linked via Little's Law.",
+            "NVLink single host OS supports up to 8 GPUs; largest GA NVLink domain is 72 GPUs (NVL72, 9 host OS subsystems in IMEX); beyond 72 requires IB/RoCE or Ethernet.",
+            "SemiAnalysis InferenceX benchmarks on NVFP4 Kimi K2.6 B200 show highest interactivity at 8 GPUs with comparable per-GPU throughput; 8-GPU Blackwell hosts are available on-demand/spot and can pack 1/2/4-GPU replicas sharing weights and JIT artifacts.",
+            "Closed-loop agent inter-request latency: tool calls take 10s of ms to seconds (tail of minutes); user responses take seconds to minutes (tail of hours+).",
+            "Lists all 6 parallelism dimensions (PD disaggregation, PP, DP, CP, EP, TP; cites Megatron 2019); DP-attention raised concurrency by sharding KV cache but worsened latency so much that throughput/GPU dropped.",
+            "B200 HBM napkin math: 180 GB/GPU, 595 GB Kimi K2.6 weights, 576×2×61 bytes ≈ 72 KB/token BF16 KV; table: TP1 (180 GB, -415 GB), TP2 (360 GB, -235 GB), TP4 (720 GB, 125 GB free, 31.3 GB/GPU, 0.45 Mtokens), TP8 (1.44 TB, 845 GB free, 105.6 GB/GPU, 3.0 Mtokens).",
+            "Controlled experiment: TP8 running prefill-only achieved roughly the same throughput/GPU as TP4 running both prefill and decode at interactivity-compatible concurrencies—so TP4 won."
+          ],
+          "pt": [
+            "Decomposição da otimização: réplica única → muitas réplicas; interatividade → vazão sem perder interatividade; conectadas pela Lei de Little.",
+            "NVLink em um único SO suporta até 8 GPUs; o maior domínio NVLink GA tem 72 GPUs (NVL72, 9 subsistemas de SO via IMEX); acima de 72 exige IB/RoCE ou Ethernet.",
+            "Benchmarks InferenceX da SemiAnalysis no Kimi K2.6 NVFP4 em B200 mostram maior interatividade em 8 GPUs com vazão por GPU comparável; hosts Blackwell de 8 GPUs existem em on-demand/spot e empacotam réplicas de 1/2/4 GPUs compartilhando pesos e artefatos JIT.",
+            "Latência entre requisições em malha fechada: chamadas de ferramenta levam dezenas de ms a segundos (cauda de minutos); respostas de usuário levam segundos a minutos (cauda de horas+).",
+            "Lista as 6 dimensões de paralelismo (desagregação PD, PP, DP, CP, EP, TP; cita Megatron 2019); atenção DP elevou concorrência particionando KV, mas piorou tanto a latência que a vazão/GPU caiu.",
+            "Conta de padaria em B200: 180 GB/GPU, 595 GB de pesos do Kimi K2.6, 576×2×61 bytes ≈ 72 KB/token de KV em BF16; tabela: TP1 (180 GB, -415 GB), TP2 (360 GB, -235 GB), TP4 (720 GB, 125 GB livres, 31,3 GB/GPU, 0,45 Mtokens), TP8 (1,44 TB, 845 GB livres, 105,6 GB/GPU, 3,0 Mtokens).",
+            "Experimento controlado: TP8 rodando apenas prefill alcançou aproximadamente a mesma vazão/GPU que TP4 rodando prefill e decode nas concorrências compatíveis com interatividade — logo TP4 venceu."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Notice how TP4 packing two 4-GPU replicas inside a single 8-GPU Blackwell host doubles independent failure/scaling granularity while sharing disk-cached model weights and compiled JIT kernels.",
+            "The TP8 prefill-only vs. TP4 prefill+decode test is a reusable 'upper-bound falsification' pattern: if a more complex/expensive config cannot beat a simpler config even with half its workload removed, you can prune it immediately without tuning both fully."
+          ],
+          "pt": [
+            "Repare que empacotar duas réplicas TP4 dentro de um único host Blackwell de 8 GPUs dobra a granularidade independente de escala/falha enquanto compartilha pesos em disco e kernels JIT compilados.",
+            "O teste TP8 só-prefill vs. TP4 prefill+decode é um padrão reutilizável de 'falsificação de limite superior': se uma configuração mais complexa/cara não vence a simples nem com metade da carga removida, você pode descartá-la imediatamente sem tunar ambas por completo."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The HBM & KV-capacity calculator below is an original creation encoding Modal's exact B200 napkin math to screen feasible TP degrees before running GPU benchmarks.",
+          "pt": "A calculadora de HBM e capacidade de KV abaixo é uma criação original codificando a conta exata de B200 da Modal para filtrar graus viáveis de TP antes de rodar benchmarks em GPU."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "TP Degree & KV Headroom Screening Calculator (B200 Napkin Math)",
+          "pt": "Calculadora de Triagem de Grau de TP e Folga de KV (Conta de B200)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An inference engineer needs to evaluate TP1/TP2/TP4/TP8 feasibility for a 595 GB weight model with 61 layers and 576 KV elements per layer on 180 GB B200 GPUs before booking multi-node clusters.",
+          "pt": "Um engenheiro de inferência precisa avaliar a viabilidade de TP1/TP2/TP4/TP8 para um modelo com 595 GB de pesos, 61 camadas e 576 elementos KV por camada em GPUs B200 de 180 GB antes de reservar clusters multi-nó."
+        },
+        "implementation": {
+          "en": "Compute total HBM minus weight footprint and divide by per-token KV size (for both BF16 and FP8) to compare maximum concurrent 100k-token sessions per replica across TP degrees.",
+          "pt": "Calcule HBM total menos o tamanho dos pesos e divida pelo tamanho de KV por token (em BF16 e FP8) para comparar o máximo de sessões concorrentes de 100k tokens por réplica em cada grau de TP."
+        },
+        "codeOrBlueprint": "def tp_kv_budget(gpu_hbm_gb=180.0, weights_gb=595.0, kv_elems=576, layers=61, bytes_per_elem=2):\n    kv_bytes_per_tok = kv_elems * bytes_per_elem * layers  # ~70.3 KB (article approx ~72 KB)\n    for tp in (1, 2, 4, 8):\n        free_gb = tp * gpu_hbm_gb - weights_gb\n        if free_gb <= 0:\n            print(f\"TP{tp}: INFEASIBLE ({free_gb:.0f} GB)\")\n            continue\n        # Reserve ~25% headroom for activations/buffers before Marie Kondo cleanup\n        usable_bytes = free_gb * 0.75 * (1024**3)\n        mtok = usable_bytes / kv_bytes_per_tok / 1e6\n        print(f\"TP{tp}: free={free_gb:.0f}GB ({free_gb/tp:.1f}GB/GPU) -> ~{mtok:.2f} Mtok KV\")\n\n# BF16 baseline (2 bytes): TP4 ~1.3x-1.4x raw -> ~0.45 Mtok after runtime buffers\n# FP8 KV (1 byte): doubles token capacity on the exact same TP4 footprint",
+        "outcome": {
+          "en": "Eliminates infeasible TP1/TP2 immediately, highlights TP4's tight HBM KV budget upfront, and frames the exact TP4-vs-TP8 controlled benchmark plus KV optimization targets.",
+          "pt": "Elimina TP1/TP2 inviáveis na hora, evidencia de antemão o orçamento apertado de KV no TP4 e define o benchmark controlado TP4 vs. TP8 e as metas de otimização de KV."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Run HBM napkin math (weights + activations + `kv_elements × bytes × layers`) to identify the smallest feasible single-host NVLink TP degrees (typically TP4 or TP8 on 8-GPU nodes).",
+            "Set an explicit per-user interactivity floor (tok/s/user) aligned with UX willingness-to-pay before sweeping concurrency.",
+            "Test candidate parallelism strategies (TP vs. DP-attention vs. higher TP) under that interactivity constraint—using upper-bound falsification (like TP8 prefill-only vs. TP4 PD) to kill weak options fast.",
+            "Prefer single-host 4–8 GPU replicas over multi-node NVL72 IMEX domains unless empirical benchmarks prove per-GPU throughput and interactivity genuinely require >8 GPUs."
+          ],
+          "pt": [
+            "Faça a conta de padaria de HBM (pesos + ativações + `elementos_kv × bytes × camadas`) para identificar os menores graus viáveis de TP em NVLink de host único (em geral TP4 ou TP8 em nós de 8 GPUs).",
+            "Defina um piso explícito de interatividade por usuário (tok/s/usuário) alinhado à disposição a pagar pela UX antes de variar concorrência.",
+            "Teste estratégias candidatas de paralelismo (TP vs. atenção DP vs. TP maior) sob essa restrição de interatividade — usando falsificação de limite superior (como TP8 só-prefill vs. TP4 PD) para descartar opções fracas rápido.",
+            "Prefira réplicas de 4–8 GPUs em host único frente a domínios multi-nó NVL72 IMEX, a menos que benchmarks empíricos provem que vazão/GPU e interatividade realmente exigem >8 GPUs."
+          ]
+        },
+        "whereToUse": {
+          "en": "GPU sizing, parallelism selection, and hardware procurement (on-demand/spot 8-GPU nodes vs. dedicated multi-node NVLink racks) for interactive LLM serving.",
+          "pt": "Dimensionamento de GPUs, escolha de paralelismo e contratação de hardware (nós de 8 GPUs on-demand/spot vs. racks NVLink multi-nó dedicados) para serving interativo de LLMs."
+        },
+        "whenToAvoid": {
+          "en": "Offline batch inference with no interactivity SLA (where throughput-first large-batch pipeline/data parallelism or prefill-decode disaggregation can outperform TP4), or models whose weights exceed 8 GPUs of HBM.",
+          "pt": "Inferência em lote offline sem SLA de interatividade (onde paralelismo de dados/pipeline com batches grandes ou desagregação prefill-decode pode superar TP4), ou modelos cujos pesos excedam a HBM de 8 GPUs."
+        },
+        "verificationCheck": {
+          "en": "Confirm your chosen TP degree meets the interactivity SLA at target concurrency and outperforms larger TP or DP-attention alternatives on tokens/min/GPU in a matched-workload benchmark.",
+          "pt": "Confirme que o grau de TP escolhido cumpre o SLA de interatividade na concorrência alvo e supera alternativas de TP maior ou atenção DP em tokens/min/GPU em benchmark com carga idêntica."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "TP4 (tight 125 GB KV budget, high GPU efficiency) vs. TP8 (845 GB KV budget, 6x raw cache)?", "pt": "TP4 (orçamento apertado de 125 GB para KV, alta eficiência/GPU) vs. TP8 (845 GB para KV, 6x cache bruto)?" },
+          "analysis": {
+            "en": "TP8 looks easier on paper because 2x GPUs yield 6x KV space, but higher TP communication overhead meant TP8 prefill-only merely tied TP4 prefill+decode; picking TP4 required deeper KV engineering (cleanup, FP8, HiCache) but unlocked far better per-GPU economics.",
+            "pt": "TP8 parece mais fácil no papel pois 2x GPUs dão 6x espaço de KV, mas o overhead de comunicação fez o TP8 só-prefill apenas empatar com o TP4 prefill+decode; escolher TP4 exigiu engenharia mais funda de KV (limpeza, FP8, HiCache), mas destravou economia por GPU muito superior."
+          }
+        },
+        {
+          "decision": { "en": "8-GPU single-host NVLink nodes vs. 72-GPU multi-node NVL72 IMEX domains?", "pt": "Nós de 8 GPUs em NVLink de host único vs. domínios NVL72 IMEX de 72 GPUs?" },
+          "analysis": {
+            "en": "NVL72 offers massive unified NVLink fabric for ultra-giant models or extreme batch sizes, but couples 9 OS kernels, suffers scarce supply and rigid contracts, and brings no interactivity advantage on Kimi K2.6 over 4–8 GPU spot/on-demand nodes.",
+            "pt": "O NVL72 oferece malha NVLink unificada enorme para modelos colossais ou batches extremos, mas acopla 9 kernels de SO, tem oferta escassa e contratos rígidos e não traz ganho de interatividade no Kimi K2.6 sobre nós de 4–8 GPUs on-demand/spot."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming higher concurrency automatically increases throughput/GPU (data-parallel attention increased concurrency while tanking latency and total throughput/GPU).",
+          "Procuring inflexible multi-node NVL72 clusters before checking whether 4-GPU or 8-GPU single-host replicas already sit on the Pareto frontier of interactivity and per-GPU throughput."
+        ],
+        "pt": [
+          "Assumir que maior concorrência aumenta automaticamente a vazão/GPU (atenção com data parallelism elevou concorrência enquanto derrubava latência e vazão total por GPU).",
+          "Contratar clusters NVL72 multi-nó rígidos antes de verificar se réplicas de 4 ou 8 GPUs em host único já estão na fronteira de Pareto de interatividade e vazão por GPU."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's principle of identifying and attacking the true critical-path bottleneck (HBM bandwidth first, then HBM capacity) rather than optimizing intuitively appealing secondary metrics.",
+            "pt": "Confirma o princípio de Ousterhout de identificar e atacar o verdadeiro gargalo do caminho crítico (banda de HBM primeiro, depois capacidade de HBM) em vez de otimizar métricas secundárias sedutoras."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Adds concrete 2026 empirical evidence on Blackwell B200 that compact TP4 single-host NVLink replicas can beat TP8 prefill-only and DP-attention on interactivity-constrained coding workloads.",
+            "pt": "Adiciona evidência empírica concreta de 2026 em Blackwell B200 mostrando que réplicas compactas TP4 em NVLink de host único superam TP8 só-prefill e atenção DP em cargas interativas de código."
+          }
+        }
+      ],
+      "searchTerms": "Little's Law interactivity-maxx NVLink NVL72 IMEX InferenceX SemiAnalysis TP4 TP8 tensor parallelism data parallel attention 595 GB 72 KB token B200 HBM napkin math closed-loop session"
+    },
+    {
+      "id": "custom-dflash-speculative-decoding",
+      "num": "3",
+      "sourceHeading": "Use custom speculative decoding to do more work each time you hit the bottleneck on interactivity.",
+      "title": {
+        "en": "Custom DFlash Speculative Decoding: Re-Using Target State, KL Fine-Tuning, and Raw Token Logging",
+        "pt": "Decodificação Especulativa DFlash Customizada: Reuso de Estado Alvo, Fine-Tuning com KL e Logs em Tokens Brutos"
+      },
+      "plainIdea": {
+        "en": "Sequential decode wastes GPU compute waiting for gigabytes of weights and KV cache to stream from HBM for one token at a time. A tiny DFlash draft model that reads the target model's existing KV representations—and is fine-tuned on raw coding token IDs—guesses ~5.84 tokens per step so the target verifies them in parallel for integral speedups without changing the output distribution.",
+        "pt": "O decode sequencial desperdiça computação da GPU esperando gigabytes de pesos e KV cache virem da HBM para um único token por vez. Um pequeno modelo drafter DFlash que lê as representações já presentes no KV cache do alvo — e recebe fine-tuning sobre IDs brutos de tokens de código — prevê ~5,84 tokens por passo para o alvo verificar em paralelo, gerando acelerações inteiras sem alterar a distribuição de saída."
+      },
+      "fullTheory": {
+        "en": [
+          "Autoregressive decode is trapped by Amdahl's Law and HBM memory bandwidth: producing a single token requires loading gigabytes or more of model weights and KV cache from GPU HBM into Streaming Multiprocessor L1 caches, which takes far longer than executing the math for one token. While tensor parallelism aggregates bandwidth, cross-token attention over long coding-agent sequences still leaves Tensor Cores starved during single-token steps. Speculative decoding applies the exact same insight as CPU speculative execution: spend idle operational bandwidth guessing several upcoming tokens with a much smaller, faster draft model ('speculator'), then validate all guesses in a single parallel forward pass of the served model ('target' or 'verifier'). Crucially, mathematically exact verification preserves the target model's output probability distribution unchanged while yielding **integral-factor** speedups (2x–3x+, not mere tens of percent).",
+          "Two structural properties explain why speculators routinely average 4, 8, or more accepted tokens on coding agents. First, state-of-the-art speculator architectures like **DFlash** (and derivatives like **DSpark**) re-use the richly contextualized internal representations the target model already computed and stored in its KV cache up to the language modeling head—allowing the speculator to be orders of magnitude smaller and faster while 'standing on the shoulders of giants'. Second, coding-agent output sequences are surprisingly repetitive and low in information density: conversational boilerplate (`\"You're absolutely right!\"`), verbatim quotes from user prompts, and verbose chat-template control tags (`<|im_assistant|>`, `<|tool_calls_section_begin|>`, `<|tool_call_begin|>functions.Read:0`, JSON argument wrappers) do not require trillion-parameter reasoning to emit. Modern Transformers and linear/hybrid-attention models natively support both sequential and parallel forward passes (unlike classic RNNs), making speculative verification a durable architectural advantage.",
+          "To push acceptance length even further, Modal trained a **custom speculator** for Kimi K2.6. Because draft models are tiny, their capacity is precious, and their training objective—**Kullback-Leibler (KL) divergence** against the target model—is *mode-seeking* rather than mode-covering. Spending that limited capacity on the exact distribution seen in production pays off directly: Modal first pre-trained a DFlash speculator on a generic data mixture, then **fine-tuned it on coding traces** generated by the target model, and designed the pipeline for continual training on live production outputs. On representative coding traces, domain fine-tuning raised average acceptance length from **5.00 to 5.84 tokens per step**, delivering an **incremental 20% speedup** on top of the generic speculator.",
+          "Collecting production training traces exposed a subtle systems pitfall: standard HTTP logging captures decoded UTF-8 strings, yet **detokenizing token IDs to a string and re-tokenizing is NOT an identity map** ('tokenization is fundamentally a cursed hack'). Training a speculator on re-tokenized strings introduces token-boundary mismatches that degrade acceptance rates against the live target model. Modal solved this at the engine layer by patching SGLang to emit **raw token IDs** via `sglext` and contributing the patch upstream."
+        ],
+        "pt": [
+          "O decode autorregressivo fica preso pela Lei de Amdahl e pela largura de banda da HBM: produzir um único token exige carregar gigabytes ou mais de pesos e KV cache da HBM para o cache L1 dos Streaming Multiprocessors, o que demora muito mais que o cálculo de um token. Embora o paralelismo de tensor agregue banda, a atenção entre tokens em sequências longas de agentes ainda deixa os Tensor Cores ociosos a cada passo unitário. A decodificação especulativa aplica a mesma ideia da execução especulativa em CPUs: gastar banda computacional ociosa chutando vários tokens futuros com um modelo drafter muito menor e mais rápido ('especulador') e validar todos os palpites em um único forward pass paralelo do modelo servido ('alvo' ou 'verificador'). Crucialmente, a verificação matematicamente exata preserva intacta a distribuição de probabilidade do alvo enquanto entrega ganhos de **fatores inteiros** (2x–3x+, não meras dezenas de porcento).",
+          "Duas propriedades estruturais explicam por que especuladores atingem facilmente médias de 4, 8 ou mais tokens aceitos em agentes de código. Primeiro, arquiteturas estado da arte como **DFlash** (e derivadas como **DSpark**) reutilizam as representações internas ricas que o modelo alvo já calculou e guardou no KV cache até o LM head — permitindo que o especulador seja ordens de grandeza menor e mais rápido, 'apoiado nos ombros de gigantes'. Segundo, saídas de agentes de código são surpreendentemente repetitivas e de baixa densidade informacional: frases clichê (`\"You're absolutely right!\"`), citações literais da entrada do usuário e tokens de controle do chat template (`<|im_assistant|>`, `<|tool_calls_section_begin|>`, `<|tool_call_begin|>functions.Read:0`, wrappers JSON) não exigem inteligência de 1 trilhão de parâmetros. Transformers modernos e modelos de atenção linear/híbrida suportam nativamente passes paralelos e sequenciais (ao contrário de RNNs clássicas), tornando essa vantagem estrutural e duradoura.",
+          "Para ampliar ainda mais a aceitação, a Modal treinou um **especulador customizado** para o Kimi K2.6. Como modelos drafter são minúsculos, sua capacidade é limitada e sua função de perda — **divergência de Kullback-Leibler (KL)** em relação ao modelo alvo — é *mode-seeking* em vez de *mode-covering*. Concentrar essa capacidade na distribuição real de produção traz retorno imediato: a Modal primeiro pré-treinou o DFlash em uma mistura genérica de dados, depois fez **fine-tuning em traces de código** gerados pelo modelo alvo e estruturou o pipeline para treino contínuo com saídas reais de produção. Em traces representativos de código, o fine-tuning elevou o comprimento médio de aceitação de **5,00 para 5,84 tokens por passo**, entregando **+20% de aceleração incremental** sobre o especulador genérico.",
+          "Coletar traces reais de produção revelou uma armadilha sutil de sistemas: logs HTTP padrão gravam strings UTF-8 decodificadas, mas **converter tokens em string e retokenizar NÃO é uma função identidade** ('tokenização é fundamentalmente um hack amaldiçoado'). Treinar o especulador em strings retokenizadas cria desalinhamento de fronteiras de tokens que derruba a taxa de aceitação frente ao modelo alvo real. A Modal resolveu isso na engine aplicando um patch no SGLang para emitir **IDs brutos de tokens** via `sglext` e devolvendo a mudança ao upstream."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Fine-Tune Target-State Speculators on Raw Production Token IDs", "pt": "Ajuste Especuladores com Estado do Alvo Sobre IDs Brutos de Tokens de Produção" },
+        "rule": {
+          "en": "Use representation-reusing speculators (DFlash/DSpark), pre-train broadly then fine-tune on domain traces with KL loss, and log raw token IDs directly from the inference engine—never string-round-tripped logs.",
+          "pt": "Use especuladores que reutilizam representações do alvo (DFlash/DSpark), pré-treine de forma ampla e faça fine-tuning em traces do domínio com perda KL, registrando IDs brutos de tokens direto da engine — nunca logs reconvertidos de texto."
+        },
+        "rationale": {
+          "en": "KL divergence concentrates small-model capacity on high-probability production modes (like tool-call templates and code syntax), while raw token IDs prevent silent tokenization drift that wastes draft guesses.",
+          "pt": "A divergência KL concentra a capacidade do modelo pequeno nos modos mais prováveis de produção (como templates de tool-call e sintaxe de código), enquanto IDs brutos evitam deriva silenciosa de tokenização que desperdiça palpites."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Sequential autoregressive decode hits Amdahl's Law and GPU HBM-to-SM-L1 bandwidth; speculative decoding trades spare compute bandwidth for parallel verification without altering target model probability distribution.",
+            "Gains are integral factors (citing Modal's Qwen 3.5/3.6 DFlash speculator blog post and speedup-vs-accept-length chart).",
+            "DFlash (and derivatives like DSpark) re-uses target KV cache representations so the draft model is orders of magnitude smaller/faster.",
+            "Illustrates repetitive coding output (`You're absolutely right! ... \"straight yeeted it to prod\" ... Tool call: Read src/config.py L42-L96`) and chat-template control tokens (`<|im_assistant|>`, `<|tool_calls_section_begin|>`, `<|tool_call_begin|>functions.Read:0`, JSON arguments).",
+            "Speculator loss is KL divergence from the target model (mode-seeking); Modal pre-trained DFlash on a generic mixture, fine-tuned on target-generated coding traces, and supports continual production training.",
+            "Detokenizing tokens to string and re-tokenizing is not an identity map; Modal patched SGLang to emit raw token IDs via `sglext` and upstreamed it.",
+            "Fine-tuning increased accept length from 5.00 to 5.84 tokens/step on representative traces (+20% incremental speedup)."
+          ],
+          "pt": [
+            "O decode autorregressivo sequencial esbarra na Lei de Amdahl e na banda HBM→L1 dos SMs; decodificação especulativa troca banda computacional ociosa por verificação paralela sem alterar a distribuição do modelo alvo.",
+            "Os ganhos são fatores inteiros (citando o post da Modal de especuladores DFlash para Qwen 3.5/3.6 e o gráfico speedup vs. accept length).",
+            "DFlash (e derivadas como DSpark) reutiliza representações do KV cache do alvo, permitindo um drafter ordens de grandeza menor e mais rápido.",
+            "Ilustra saída repetitiva de agente (`You're absolutely right! ... \"straight yeeted it to prod\" ... Tool call: Read src/config.py L42-L96`) e tokens de controle de chat template (`<|im_assistant|>`, `<|tool_calls_section_begin|>`, `<|tool_call_begin|>functions.Read:0`, argumentos JSON).",
+            "A perda do especulador é divergência KL em relação ao alvo (mode-seeking); a Modal pré-treinou o DFlash em mistura genérica, fez fine-tuning em traces de código do alvo e prevê treino contínuo em produção.",
+            "Detokenizar para string e retokenizar não é um mapa identidade; a Modal corrigiu o SGLang para emitir IDs brutos via `sglext` e enviou o patch upstream.",
+            "O fine-tuning aumentou o tamanho médio de aceitação de 5,00 para 5,84 tokens/passo em traces representativos (+20% de aceleração incremental)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because acceptance length is tightly tied to exact chat templates and tool schemas, changing an agent harness's system prompt or tool-calling JSON format can silently erode speculative speedup unless the speculator is re-evaluated or continually fine-tuned.",
+            "Raw token ID capture also benefits offline replay benchmarks and prefix-cache diagnostics by guaranteeing byte-for-byte identical token boundaries between production and staging."
+          ],
+          "pt": [
+            "Como o tamanho de aceitação depende diretamente dos chat templates e schemas de ferramentas, alterar o system prompt ou o formato JSON de tool calls do harness pode corroer silenciosamente o ganho especulativo se o especulador não for reavaliado ou atualizado continuamente.",
+            "Capturar IDs brutos de tokens também beneficia benchmarks de replay offline e diagnósticos de cache de prefixo ao garantir fronteiras de tokens idênticas entre produção e staging."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The raw-token capture and continual DFlash fine-tuning pipeline blueprint below is an original creation illustrating Modal's `sglext` raw-token logging and pre-train → fine-tune workflow.",
+          "pt": "O blueprint de captura de tokens brutos e pipeline contínuo de fine-tuning DFlash abaixo é uma criação original ilustrando o log de tokens brutos via `sglext` e o fluxo pré-treino → fine-tuning da Modal."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Zero-Drift Raw Token ID Capture & Domain Speculator Fine-Tuning Pipeline",
+          "pt": "Pipeline de Captura de IDs Brutos Sem Deriva e Fine-Tuning de Especulador de Domínio"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your coding-agent inference service already gets ~5.0 tokens/step from a generic DFlash speculator, and you want the extra ~20% speedup from domain fine-tuning without corrupting token boundaries via HTTP string logs.",
+          "pt": "Seu serviço de inferência para agentes de código já obtém ~5,0 tokens/passo com um especulador DFlash genérico, e você quer os ~20% extras de aceleração via fine-tuning de domínio sem corromper fronteiras de tokens por logs de texto HTTP."
+        },
+        "implementation": {
+          "en": "Emit exact prompt and completion token IDs directly from the inference engine (`sglext`-style hook), verify round-trip invariance against string logs, and schedule periodic KL-divergence fine-tuning from the generic DFlash checkpoint.",
+          "pt": "Emita IDs exatos de tokens de prompt e completion direto da engine de inferência (hook no estilo `sglext`), verifique divergências de retokenização frente a logs de texto e agende fine-tuning periódico com perda KL a partir do checkpoint genérico do DFlash."
+        },
+        "codeOrBlueprint": "# 1. Engine-side raw token telemetry (avoids string -> retokenize non-identity)\nrecord = {\n    \"model_rev\": \"kimi-k2.6-nvfp4\",\n    \"prompt_token_ids\": req.input_ids,       # exact engine input IDs\n    \"output_token_ids\": req.output_ids,      # exact verified target output IDs\n    \"chat_template_hash\": template_sha256,   # track harness format shifts\n    \"accepted_tokens_per_step\": req.spec_stats.mean_accept_len,\n}\n\n# 2. Continual speculator training loop\n# Stage A: Pre-train DFlash on broad mixture -> baseline ~5.00 tok/step\n# Stage B: Fine-tune with KL(target || draft) on scrubbed raw coding traces\n# Gate   : Promote checkpoint only if held-out coding trace accept_len improves\n#          (e.g., 5.00 -> 5.84 tok/step = +20% incremental decode speedup)",
+        "outcome": {
+          "en": "Captures exact tool-call and code token sequences with zero tokenization drift and sustains high speculative acceptance even as agent prompts evolve.",
+          "pt": "Captura sequências exatas de código e tool calls com deriva zero de tokenização e sustenta alta aceitação especulativa mesmo quando os prompts do agente evoluem."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Adopt a target-representation-reusing speculator (such as DFlash/DSpark) rather than an independent small LLM that must re-read the entire 100k-token context.",
+            "Start from a generically pre-trained speculator checkpoint, then fine-tune with KL divergence on target-generated coding traces from your workload.",
+            "Patch or configure your inference engine to log raw `prompt_token_ids` and `output_token_ids` (as Modal upstreamed via `sglext` in SGLang) instead of re-tokenizing HTTP response strings.",
+            "Monitor mean accepted tokens per step in production segmented by traffic type (code vs. prose) and re-tune whenever agent chat templates or tools change."
+          ],
+          "pt": [
+            "Adote um especulador que reutilize representações do alvo (como DFlash/DSpark) em vez de um LLM pequeno independente que precisaria reler todo o contexto de 100k tokens.",
+            "Parta de um checkpoint de especulador pré-treinado em mistura genérica e faça fine-tuning com divergência KL sobre traces de código gerados pelo alvo na sua carga.",
+            "Configure ou aplique patch na engine de inferência para registrar `prompt_token_ids` e `output_token_ids` brutos (como a Modal enviou via `sglext` no SGLang) em vez de retokenizar strings de respostas HTTP.",
+            "Monitore a média de tokens aceitos por passo em produção segmentada por tipo de tráfego (código vs. prosa) e reajuste sempre que chat templates ou ferramentas do agente mudarem."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any memory-bandwidth-bound interactive LLM serving workload, especially coding agents, structured tool-calling pipelines, and repetitive JSON/XML/markup generation.",
+          "pt": "Qualquer carga interativa de LLM limitada por banda de memória, especialmente agentes de código, pipelines estruturados de tool calling e geração repetitiva de JSON/XML/markup."
+        },
+        "whenToAvoid": {
+          "en": "High-entropy creative prose at very high batch sizes (compute-bound regime where extra verification tokens compete directly with batch throughput and acceptance lengths are ~2x lower than code).",
+          "pt": "Prosa criativa de alta entropia em batches muito grandes (regime limitado por computação onde tokens extras de verificação competem diretamente com a vazão do batch e a aceitação é ~2x menor que em código)."
+        },
+        "verificationCheck": {
+          "en": "Verify zero divergence between logged raw token IDs and engine forward-pass IDs, confirm lossless target output distribution under specdec verification, and measure end-to-end tok/s/user gain on held-out production coding traces.",
+          "pt": "Verifique divergência zero entre IDs brutos registrados e IDs do forward pass da engine, confirme preservação exata da distribuição do alvo sob verificação especulativa e meça o ganho de tok/s/usuário em traces de código retidos."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Generic off-the-shelf speculator vs. domain fine-tuned + continually trained speculator?", "pt": "Especulador genérico pronto vs. especulador com fine-tuning de domínio e treino contínuo?" },
+          "analysis": {
+            "en": "Generic speculators deploy immediately with big integral wins, while domain fine-tuning adds training pipeline and raw-token logging overhead—paid back by +20% incremental speedup (5.00→5.84 tok/step) at high token volume.",
+            "pt": "Especuladores genéricos sobem imediatamente com grandes ganhos inteiros, enquanto o fine-tuning de domínio adiciona pipeline de treino e log de tokens brutos — compensados por +20% de aceleração incremental (5,00→5,84 tok/passo) em alto volume."
+          }
+        },
+        {
+          "decision": { "en": "Higher draft depth (guessing more tokens) vs. verification compute and HBM overhead?", "pt": "Maior profundidade de rascunho (chutar mais tokens) vs. custo de verificação e HBM?" },
+          "analysis": {
+            "en": "Longer speculative drafts raise single-user speed when acceptance is high, but consume extra verification FLOPs and intermediate HBM (which directly competes with KV cache capacity at higher concurrency).",
+            "pt": "Rascunhos mais longos aumentam a velocidade por usuário quando a aceitação é alta, mas consomem FLOPs extras de verificação e HBM de intermediários (competindo diretamente com a capacidade de KV cache em concorrência maior)."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Training a domain speculator by re-tokenizing HTTP JSON string logs, silently introducing token-boundary mismatches that cap acceptance length.",
+          "Running an unoptimized DFlash implementation without checking its HBM intermediate footprint, accidentally starving the KV cache."
+        ],
+        "pt": [
+          "Treinar um especulador de domínio retokenizando logs de strings JSON HTTP, introduzindo silenciosamente desalinhamentos de fronteiras de tokens que limitam a aceitação.",
+          "Rodar uma implementação não otimizada de DFlash sem auditar seu consumo de HBM em intermediários, matando o KV cache de fome por acidente."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 9 speculative decoding coverage from generic small-model drafting to KV-state-reusing DFlash/DSpark architectures, KL fine-tuning, and raw-token engine telemetry.",
+            "pt": "Atualiza a cobertura de decodificação especulativa do Cap. 9 de AIE de drafters pequenos genéricos para arquiteturas DFlash/DSpark que reutilizam estado KV, fine-tuning KL e telemetria de tokens brutos."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "finetuning",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends fine-tuning beyond improving model intelligence: fine-tuning tiny mode-seeking KL speculators turns training infrastructure into a pure inference-latency accelerator.",
+            "pt": "Estende o fine-tuning além de melhorar a inteligência do modelo: ajustar pequenos especuladores mode-seeking via KL transforma infraestrutura de treino em um acelerador puro de latência de inferência."
+          }
+        }
+      ],
+      "searchTerms": "speculative decoding DFlash DSpark KL divergence mode-seeking sglext raw token IDs retokenization 5.00 5.84 20% speedup chat template Amdahl's Law HBM bandwidth"
+    },
+    {
+      "id": "kv-cache-capacity-hbm-quantization-hicache",
+      "num": "4",
+      "sourceHeading": "We lifted the concurrency bottleneck on throughput with better KV caching. / Go Marie Kondo on the HBM. / Free up HBM with quantization. / Expand KV cache capacity with HiCache",
+      "title": {
+        "en": "Breaking the HBM Concurrency Wall: Buffer Cleanup, Eval-Gated Quantization, and HiCache L2",
+        "pt": "Rompendo o Teto de Concorrência da HBM: Limpeza de Buffers, Quantização com Evals e HiCache L2"
+      },
+      "plainIdea": {
+        "en": "Choosing TP4 maximized interactivity but left room for only ~4 concurrent 100k-token sessions before cache hit rate collapsed. Modal broke that ceiling in three clean steps: halving DFlash intermediate HBM via buffer pre-allocation, doubling KV token capacity with eval-gated FP8/NVFP4 quantization, and adding SGLang HiCache L2 (CPU RAM) so overload degrades smoothly instead of falling off a cliff.",
+        "pt": "Escolher TP4 maximizou a interatividade, mas deixou espaço para apenas ~4 sessões concorrentes de 100k tokens antes de a taxa de acerto de cache colapsar. A Modal rompeu esse teto em três passos: cortar pela metade a HBM de intermediários do DFlash com pré-alocação de buffer, dobrar a capacidade de tokens do KV com quantização FP8/NVFP4 validada por evals e adicionar o SGLang HiCache L2 (RAM da CPU) para que picos degradem suavemente em vez de cair num penhasco."
+      },
+      "fullTheory": {
+        "en": [
+          "Running TP4 on Kimi K2.6 B200 left ~125 GB of HBM beyond model weights (~0.45M tokens of BF16 KV cache), which at ~100k max input tokens per request meant only **~4 users' conversations** could reside simultaneously in GPU HBM without triggering evictions. Once concurrency crossed that threshold, Cache Hit Rate (CHR) plummeted and both interactivity and throughput collapsed because recomputing 100k-token prefills is dramatically slower than loading cached KV entries from HBM. Modal attacked this HBM capacity bottleneck using three escalating levers: eliminate pure waste, lower numeric precision safely, and extend the cache hierarchy beyond GPU HBM.",
+          "First—'Go Marie Kondo on the HBM'—Modal audited memory allocations and discovered that SGLang's DFlash draft model implementation incurred **twice the necessary peak HBM** for target intermediates: it collected intermediates as a list of pointers during the forward pass and then copied them into contiguous memory at the end. By rewriting the path to pre-allocate a contiguous buffer upfront and push intermediates directly into it during the forward pass (keeping the existing append-based logic intact via 'a bit of Python magic', without detailing the exact Python class/dunder mechanism in prose beyond linking the upstream PR), Modal cut peak intermediate HBM in half and upstreamed the PR to SGLang—a zero-loss win that handed precious gigabytes straight back to the KV cache.",
+          "Second, Modal reclaimed HBM via **quantization**, carefully separating lossless-for-output optimizations from lossy ones. Quantizing the **DFlash draft model to FP8** (upstreamed FP8 support PR to SGLang; the post does not specify the drafter's pre-quantization precision) is a fundamentally lower-risk win because its target outcome—decode speed—degrades smoothly, unlike intelligence, and drafter correctness does not impact application outcomes outside of performance while verification guarantees identical target output distributions. By contrast, quantizing the target model's KV cache or weights is genuinely lossy and can wreck application outcomes (as illustrated by Modal's block-quantization visualizer in the LLM Engineer's Almanac). Relying on rigorous evaluations—'Evals, evals, evals!'—and supporting external verification initiatives like Moonshot's **Kimi Vendor Verifier**, Modal confirmed two major wins that caused no meaningful quality degradation relative to run-to-run non-determinism: (1) quantizing the **KV cache from BF16 to FP8**, **doubling token capacity**, and (2) quantizing the always-activated **shared experts from FP8 to NVFP4** (joining the already-NVFP4 routed experts). Being able to validate workload-specific lossy optimizations via evals is a structural advantage of custom self-hosted inference over generic multi-tenant APIs.",
+          "Third, Modal converted the binary HBM eviction cliff ('keep in ultra-fast GPU HBM or chuck it in the bin') into a multilayer cache hierarchy using **SGLang's HiCache**, which adds **L2 (host CPU RAM)** and **L3 (distributed storage)** tiers. Although higher tiers are slower and must not become the steady-state hot path, enabling **CPU RAM L2 alone** transformed overload behavior. As shown in Modal's inspected HiCache OFF vs. ON benchmark across 1–16 users, HiCache OFF peaks around 4–6 users (~2.15M→2.05M tok/min/GPU, ~98%→93% CHR) and then falls off a cliff between 8 and 10 users (CHR plunging from ~86% to ~16% and down to ~5% at 16 users; throughput collapsing from ~1.5M to ~0.45M tok/min/GPU). With HiCache ON, peak throughput climbs higher (~2.35M at 6 users) and transient overloads degrade gracefully, sustaining **>90% CHR** and **~1.3M–1.7M tok/min/GPU** all the way to 16 users—allowing Modal to safely operate replicas right at their peak concurrency without fear of catastrophic thrashing."
+        ],
+        "pt": [
+          "Rodar TP4 no Kimi K2.6 em B200 deixou ~125 GB de HBM além dos pesos (~0,45M tokens de KV em BF16), o que com ~100k tokens de entrada por requisição significava que apenas **~4 conversas de usuários** cabiam simultaneamente na HBM da GPU sem despejos. Passado esse limiar, a Taxa de Acerto de Cache (CHR) despencava e tanto interatividade quanto vazão colapsavam, pois recomputar prefills de 100k tokens é drasticamente mais lento que ler entradas KV da HBM. A Modal atacou esse gargalo de capacidade em três alavancas crescentes: eliminar desperdício puro, reduzir precisão numérica com segurança e estender a hierarquia de cache além da HBM.",
+          "Primeiro — 'fazer Marie Kondo na HBM' — a Modal auditou alocações de memória e descobriu que a implementação do drafter DFlash no SGLang consumia **o dobro da HBM de pico necessária** para intermediários do modelo alvo: ela acumulava os intermediários como uma lista de ponteiros durante o forward pass e depois copiava tudo para memória contígua no final. Reescrevendo o caminho para pré-alocar o buffer contíguo e gravar diretamente nele durante o forward pass (mantendo intacta a lógica existente baseada em append graças a 'um pouco de mágica em Python', sem detalhar no texto o mecanismo exato da classe além de linkar o PR upstream), a Modal cortou o pico de HBM de intermediários pela metade e enviou o PR ao upstream do SGLang — ganho sem perda que devolveu gigabytes preciosos diretamente ao KV cache.",
+          "Segundo, a Modal liberou HBM via **quantização**, separando cuidadosamente otimizações sem risco de qualidade das otimizações com perda. Quantizar o **modelo drafter DFlash para FP8** (PR de suporte FP8 enviado ao SGLang; o artigo não informa a precisão anterior à quantização do drafter) é um ganho de risco fundamentalmente menor porque o resultado alvo do drafter — a velocidade de decode — degrada de forma suave, ao contrário da inteligência, e a correção do drafter não afeta resultados da aplicação fora de performance, enquanto a verificação garante distribuição idêntica do modelo alvo. Já quantizar KV cache ou pesos do alvo tem perda real e pode arruinar resultados da aplicação (como mostra o visualizador de quantização por bloco no LLM Engineer's Almanac da Modal). Apoiando-se em avaliações rigorosas — 'Evals, evals, evals!' — e em iniciativas como o **Kimi Vendor Verifier** da Moonshot, a Modal validou dois ganhos sem degradação significativa frente ao não-determinismo normal entre execuções: (1) quantizar o **KV cache de BF16 para FP8**, **dobrando a capacidade em tokens**, e (2) quantizar os **shared experts** sempre ativados de **FP8 para NVFP4** (alinhando-os aos routed experts já em NVFP4). Validar otimizações com perda em evals específicos da aplicação é uma vantagem diferenciadora do serving próprio frente a APIs multi-tenant genéricas.",
+          "Terceiro, a Modal converteu o penhasco binário da HBM ('manter na HBM ultra-rápida ou jogar fora') em uma hierarquia de cache multicamada usando o **HiCache do SGLang**, que adiciona camadas **L2 (RAM da CPU do host)** e **L3 (armazenamento distribuído)**. Embora camadas superiores sejam mais lentas e não devam virar o caminho principal em regime permanente, ativar apenas a **L2 em RAM da CPU** transformou o comportamento sob sobrecarga. No benchmark inspecionado HiCache OFF vs. ON de 1 a 16 usuários, o HiCache OFF atinge pico em 4–6 usuários (~2,15M→2,05M tok/min/GPU, ~98%→93% CHR) e despenca entre 8 e 10 usuários (CHR caindo de ~86% para ~16% e ~5% em 16 usuários; vazão colapsando de ~1,5M para ~0,45M tok/min/GPU). Com HiCache ON, o pico sobe (~2,35M em 6 usuários) e sobrecargas transitórias degradam suavemente, mantendo **CHR >90%** e **~1,3M–1,7M tok/min/GPU** até 16 usuários — permitindo operar réplicas perto do pico real sem medo de colapso catastrófico."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Order Memory Optimizations by Risk: Waste Removal → Lossless Drafter Quant → Eval-Gated Target Quant → L2 Spillover", "pt": "Ordene Otimizações de Memória por Risco: Limpeza → Quantização Sem Perda no Drafter → Quantização no Alvo com Evals → Camada L2" },
+        "rule": {
+          "en": "Exhaust zero-risk HBM buffer fixes and drafter FP8 first, gate target KV/weight quantization strictly behind automated quality evals, and add CPU RAM L2 KV caching as a shock absorber so replicas can safely run near peak HBM utilization.",
+          "pt": "Esgote primeiro correções sem risco de buffers HBM e FP8 no drafter, condicione quantização de KV/pesos do alvo estritamente a evals automatizados de qualidade e adicione cache KV L2 em RAM de CPU como amortecedor para operar perto do pico de HBM com segurança."
+        },
+        "rationale": {
+          "en": "Each layer compounds KV capacity while containing risk: buffer cleanup and FP8 drafting cannot hurt intelligence, eval-gated FP8 KV doubles HBM tokens safely, and L2 RAM eliminates the thrashing cliff caused by unavoidable traffic bursts.",
+          "pt": "Cada camada multiplica a capacidade de KV contendo o risco: limpeza de buffers e drafter FP8 não afetam inteligência, KV FP8 com evals dobra os tokens em HBM com segurança e a RAM L2 elimina o penhasco de thrashing sob picos inevitáveis."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "On TP4 with ~100k max input tokens/request, only ~4 conversations fit before CHR plummeted and interactivity/throughput collapsed.",
+            "SGLang DFlash collected target intermediates as a list of pointers then copied to contiguous memory at end of forward pass (2x HBM); pre-allocating a contiguous buffer and pushing during forward pass cut peak intermediate HBM in half without changing the append-based logic, thanks to 'a bit of Python magic' (upstreamed PR; exact Python construct not detailed in prose).",
+            "Block quantization is lossy (references visualizer in Modal's LLM Engineer's Almanac); FP8 support for the DFlash speculator was upstreamed to SGLang (pre-quantization precision not stated in the post) as a low-risk win because its target outcome (decode speed) degrades smoothly—unlike intelligence—and drafter correctness does not impact application outcomes outside of performance.",
+            "Using internal evals and supporting Moonshot's Kimi Vendor Verifier, Modal quantized KV cache BF16→FP8 (doubling token capacity) and shared experts FP8→NVFP4 (routed experts already NVFP4) with no meaningful quality drop vs. run-to-run non-determinism.",
+            "SGLang HiCache adds L2 (host CPU RAM) and L3 (distributed storage); using CPU RAM L2 alone to absorb transient excess load eliminated the sharp HBM eviction cliff (inspected chart: HiCache OFF drops ~93%→16% CHR and ~2.05M→0.45M TPM across 6–10 users; HiCache ON sustains >90% CHR and ~1.3M–1.7M TPM up to 16 users)."
+          ],
+          "pt": [
+            "No TP4 com ~100k tokens máximos de entrada por requisição, apenas ~4 conversas cabiam antes de a CHR despencar e interatividade/vazão colapsarem.",
+            "O DFlash no SGLang coletava intermediários do alvo como lista de ponteiros e copiava para memória contígua no fim do forward pass (2x HBM); pré-alocar buffer contíguo e gravar durante o forward pass cortou o pico de HBM pela metade sem alterar a lógica baseada em append, graças a 'um pouco de mágica em Python' (PR upstream; o mecanismo exato em Python não é detalhado no texto).",
+            "Quantização por bloco tem perda (cita visualizador no LLM Engineer's Almanac da Modal); suporte a FP8 para o especulador DFlash foi enviado upstream ao SGLang (precisão pré-quantização não informada no artigo) como ganho de baixo risco porque seu resultado alvo (velocidade de decode) degrada suavemente — ao contrário da inteligência — e a correção do drafter não afeta resultados da aplicação fora de performance.",
+            "Usando evals internos e apoiando o Kimi Vendor Verifier da Moonshot, a Modal quantizou KV cache BF16→FP8 (dobrando capacidade em tokens) e shared experts FP8→NVFP4 (routed experts já em NVFP4) sem queda significativa de qualidade frente ao não-determinismo normal.",
+            "O SGLang HiCache adiciona L2 (RAM da CPU do host) e L3 (armazenamento distribuído); usar apenas L2 em RAM da CPU para absorver excesso transitório de carga eliminou o penhasco de despejo da HBM (gráfico inspecionado: HiCache OFF cai ~93%→16% CHR e ~2,05M→0,45M TPM entre 6–10 usuários; HiCache ON mantém >90% CHR e ~1,3M–1,7M TPM até 16 usuários)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "HiCache's biggest operational payoff is not higher steady-state concurrency, but *operating-point courage*: without L2 cushioning, SREs must over-provision replicas far below peak throughput to stay safely left of the eviction cliff.",
+            "Auditing inference-engine activation/speculator memory peaks under realistic 100k-token contexts routinely uncovers duplicate copy buffers that were invisible in 4k-token unit benchmarks."
+          ],
+          "pt": [
+            "O maior retorno operacional do HiCache não é maior concorrência em regime permanente, mas *margem segura de operação*: sem o amortecedor L2, SREs precisam superprovisionar réplicas bem abaixo do pico para ficar longe do penhasco de despejo.",
+            "Auditar picos de memória de ativações/especuladores na engine sob contextos realistas de 100k tokens costuma revelar buffers duplicados invisíveis em benchmarks curtos de 4k tokens."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The HBM pre-allocation pattern and eval-gated quantization rollout checklist below are original creations translating Modal's SGLang DFlash PR and quantization workflow into reusable engineering artifacts.",
+          "pt": "O padrão de pré-alocação em HBM e o fluxo de rollout de quantização validado por evals abaixo são criações originais traduzindo o PR DFlash no SGLang e o fluxo da Modal em artefatos reutilizáveis."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Zero-Copy Pre-Allocated Speculator Buffer & Eval-Gated FP8/NVFP4 Rollout",
+          "pt": "Buffer Pré-Alocado Zero-Copy para Especulador e Rollout FP8/NVFP4 com Evals"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your TP4 replica hits OOM/evictions at 4 concurrent 100k-token coding sessions, and profiling reveals duplicate HBM copies during draft-model hidden-state collection.",
+          "pt": "Sua réplica TP4 sofre despejos/OOM com 4 sessões concorrentes de 100k tokens, e o profiling revela cópias duplicadas em HBM durante a coleta de estados ocultos do modelo drafter."
+        },
+        "implementation": {
+          "en": "Replace list-then-`torch.cat` hidden-state collection with a pre-allocated contiguous buffer wrapper (halving peak intermediate HBM), then progressively enable FP8 drafter, eval-verified FP8 KV + NVFP4 shared experts, and CPU RAM L2 HiCache.",
+          "pt": "Substitua a coleta em lista seguida de `torch.cat` por um wrapper de buffer contíguo pré-alocado (cortando o pico de HBM pela metade), e depois habilite progressivamente drafter FP8, KV FP8 + shared experts NVFP4 validados por evals e HiCache L2 em RAM de CPU."
+        },
+        "codeOrBlueprint": "class PreallocatedIntermediateBuffer:\n    \"\"\"Drop-in append interface avoiding 2x peak HBM from list + torch.cat.\"\"\"\n    def __init__(self, num_layers: int, max_tokens: int, hidden_dim: int, dtype, device):\n        self.buf = torch.empty((num_layers, max_tokens, hidden_dim), dtype=dtype, device=device)\n        self.idx = 0\n\n    def append(self, layer_tensor):\n        n = layer_tensor.shape[0]\n        self.buf[self.idx, :n].copy_(layer_tensor, non_blocking=True)\n        self.idx += 1\n\n    def view_contiguous(self, active_tokens: int):\n        return self.buf[:self.idx, :active_tokens]  # Zero-copy view\n\n# Progressive Memory Recovery & Eval Gate:\n# Step 1: Pre-allocate intermediates (0% quality risk, -50% peak draft HBM)\n# Step 2: FP8 DFlash drafter         (0% distribution shift, verify tok/s)\n# Step 3: BF16->FP8 KV + FP8->NVFP4 shared experts (gate on coding evals + vendor verifier)\n# Step 4: Enable SGLang HiCache L2 (host CPU RAM)  (verify smooth CHR >90% at 2x peak users)",
+        "outcome": {
+          "en": "Doubles effective HBM KV capacity without degrading coding accuracy and converts sudden 10-user eviction collapses into smooth >90% CHR operation across transient bursts.",
+          "pt": "Dobra a capacidade efetiva de KV em HBM sem degradar a acurácia em código e converte colapsos súbitos em 10 usuários em operação suave com CHR >90% durante picos transitórios."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Profile peak HBM allocations under 100k-token contexts and eliminate redundant intermediate copies (e.g., list + `cat` buffers in speculators or attention wrappers).",
+            "Quantize the speculative draft model to FP8 first—verifying smooth decode speed retention with zero impact on target output quality.",
+            "Run automated capability evals (and external verifier suites like Kimi Vendor Verifier where available) across multiple seeds to distinguish real quantization regression from run-to-run non-determinism before enabling FP8 KV cache and NVFP4 shared experts.",
+            "Enable CPU RAM L2 KV spillover (HiCache) and sweep concurrency up to 2–3x your target load to confirm CHR stays high (>90%) and throughput degrades gradually rather than cliff-dropping."
+          ],
+          "pt": [
+            "Faça profiling de picos de alocação em HBM sob contextos de 100k tokens e elimine cópias redundantes de intermediários (ex.: lista + `cat` em especuladores ou wrappers de atenção).",
+            "Quantize primeiro o modelo especulador para FP8 — verificando retenção suave da velocidade de decode com impacto zero na qualidade de saída do alvo.",
+            "Rode evals automatizados de capacidade (e verificadores externos como Kimi Vendor Verifier quando disponíveis) em múltiplas sementes para distinguir regressão real de quantização do não-determinismo normal antes de habilitar KV cache FP8 e shared experts NVFP4.",
+            "Habilite spillover de KV cache para L2 em RAM da CPU (HiCache) e faça varredura de concorrência até 2–3x a carga alvo para confirmar que a CHR segue alta (>90%) e a vazão degrada suavemente sem penhasco."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any HBM-capacity-constrained long-context LLM deployment where prefix caching is critical and bursty multi-user concurrency causes sudden CHR drops.",
+          "pt": "Qualquer deploy de LLM de contexto longo limitado por capacidade de HBM onde cache de prefixo é crítico e rajadas de usuários concorrentes causam quedas bruscas de CHR."
+        },
+        "whenToAvoid": {
+          "en": "Shipping aggressive KV or shared-expert quantization without an automated eval suite (silent intelligence regressions are hard to detect from user logs alone), or relying on slow L2/L3 tiers as the primary steady-state working set rather than burst absorption.",
+          "pt": "Publicar quantização agressiva de KV ou shared experts sem suíte automatizada de evals (regressões silenciosas de inteligência são difíceis de detectar apenas em logs), ou depender de camadas lentas L2/L3 como conjunto de trabalho permanente em vez de absorção de picos."
+        },
+        "verificationCheck": {
+          "en": "Verify peak HBM dropped post-cleanup, automated evals show no statistically meaningful drop vs. BF16/FP8 baseline, and a concurrency sweep to 2x target users maintains >90% CHR without a throughput cliff.",
+          "pt": "Verifique que o pico de HBM caiu após a limpeza, que os evals automatizados não mostram queda estatisticamente relevante frente ao baseline BF16/FP8 e que a varredura até 2x os usuários alvo mantém CHR >90% sem penhasco de vazão."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "FP8 KV cache & NVFP4 shared experts vs. keeping higher precision?", "pt": "KV cache em FP8 e shared experts em NVFP4 vs. manter precisão maior?" },
+          "analysis": {
+            "en": "Lower precision doubles KV capacity and frees HBM immediately, but is inherently lossy and model-dependent—safe only when backed by rigorous domain evals confirming changes stay within normal non-determinism.",
+            "pt": "Precisão menor dobra a capacidade de KV e libera HBM na hora, mas tem perda intrínseca e depende do modelo — segura apenas com evals rigorosos do domínio confirmando que a variação fica dentro do não-determinismo normal."
+          }
+        },
+        {
+          "decision": { "en": "CPU RAM L2 (HiCache) vs. distributed L3 storage vs. HBM-only?", "pt": "RAM da CPU L2 (HiCache) vs. armazenamento distribuído L3 vs. somente HBM?" },
+          "analysis": {
+            "en": "HBM-only maximizes latency at low load but collapses abruptly under bursts; CPU RAM L2 provides a huge operational cushion with modest host-memory latency, whereas slower L3 tiers risk hurting TTFT/throughput if hit too frequently.",
+            "pt": "Somente HBM maximiza latência em baixa carga mas colapsa abruptamente sob rajadas; L2 em RAM da CPU entrega enorme amortecimento operacional com latência modesta de memória do host, enquanto camadas L3 mais lentas arriscam prejudicar TTFT/vazão se acessadas em excesso."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Applying FP8 KV or NVFP4 shared-expert quantization on faith without multi-seed coding evals or vendor verification suites.",
+          "Operating an HBM-only replica near its concurrency peak without L2 spillover, where a 2-user routing imbalance triggers an 80-point CHR cliff."
+        ],
+        "pt": [
+          "Aplicar quantização FP8 no KV ou NVFP4 nos shared experts por fé sem evals de código multi-semente ou verificadores externos.",
+          "Operar uma réplica somente-HBM perto do pico de concorrência sem spillover L2, onde um desequilíbrio de 2 usuários dispara um penhasco de 80 pontos na CHR."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluate-ai-systems",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 4: production evals are not just for prompt/model selection—they are the mandatory safety gate for unlocking lossy systems optimizations like FP8 KV and NVFP4 shared experts.",
+            "pt": "Confirma o Cap. 4 de AIE: evals de produção não servem apenas para escolher prompts/modelos — são a barreira obrigatória para destravar otimizações de sistemas com perda como KV FP8 e shared experts NVFP4."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 9 with multilayer KV cache hierarchies (SGLang HiCache L2 CPU RAM) and granular selective quantization (FP8 drafter, FP8 KV, NVFP4 shared experts).",
+            "pt": "Atualiza o Cap. 9 de AIE com hierarquias multicamada de KV cache (SGLang HiCache L2 em RAM de CPU) e quantização seletiva granular (drafter FP8, KV FP8, shared experts NVFP4)."
+          }
+        }
+      ],
+      "searchTerms": "Marie Kondo HBM pre-allocated buffer DFlash FP8 KV cache NVFP4 shared experts Kimi Vendor Verifier SGLang HiCache L2 CPU RAM L3 CHR cache hit rate eviction cliff"
+    },
+    {
+      "id": "kv-aware-stateful-routing-at-scale",
+      "num": "5",
+      "sourceHeading": "Finally, scale to many replicas. / We started with stateless 'session-affinity' routing. / We rewrote our routing system to handle coding agent workloads better. / Deploy and enjoy.",
+      "title": {
+        "en": "Scaling Beyond Unlucky Hashing: Sub-Poisson KV-Aware Routing for Agent Fleets",
+        "pt": "Escalando Além do Hashing Azarado: Roteamento Sub-Poisson Ciente de KV para Frotas de Agentes"
+      },
+      "plainIdea": {
+        "en": "Even after perfecting a single replica, stateless session hashing fails at scale because Poisson load variance never shrinks as you add servers—and clients fire concurrent requests under one session ID ('thicc sessions') while scale-ups evict 1/N of warm caches. Modal's stateful KV-aware router achieved variance under half the mean by splitting thicc sessions, placing new sessions via live running requests + KV utilization, and steering new sessions onto fresh scale-up replicas.",
+        "pt": "Mesmo após aperfeiçoar uma réplica, o hashing de sessão sem estado falha em escala porque a variância Poisson nunca encolhe ao adicionar servidores — e clientes disparam requisições concorrentes com o mesmo ID de sessão ('thicc sessions') enquanto scale-ups invalidam 1/N dos caches quentes. O roteador stateful ciente de KV da Modal alcançou variância abaixo da metade da média dividindo sessões pesadas, alocando novas sessões por requisições em execução + uso de KV e direcionando novas sessões para réplicas recém-criadas."
+      },
+      "fullTheory": {
+        "en": [
+          "Scaling from one optimized replica to an autoscaling pool behind a Modal Server shifted almost all remaining performance engineering into the **routing layer** (since the Modal platform already handled scaling triggers, provisioning, fast replica boot, fault recovery, and observability without 'spaghetti Kubernetes YAML'). Because KV caches introduce *ephemeral state*—not needed for correctness, yet painfully expensive to recompute on a miss—routing directly controls both throughput and tail latency. In production, Modal initially saw recurring spikes in queued requests, tail TTFT, and end-to-end latency alongside lower-than-expected per-replica throughput, all driven by **'regrettably cold prefills'** on prefixes the fleet had already seen.",
+          "Modal's first attempt used stateless session-affinity routing: clients passed a `Modal-Session-Id` header hashed uniformly onto a container. At low per-replica concurrency (~5 sessions/replica for high interactivity), however, **scale cannot save you from unlucky hashing**. Session counts per replica follow a Binomial($N, p=1/S$) distribution converging rapidly to **Poisson($\\lambda = Np$)**, where autoscaling holds $\\lambda$ fixed at the target concurrency. Because a Poisson distribution has variance equal to $\\lambda$—completely **independent of total scale**—running 50 replicas serving 250 sessions (target $\\lambda = 5$) still leaves ~4% of replicas underutilized at **≤1 session** and ~0.5% overloaded at **≥12 sessions** (causing tail spikes). Worse still, real production load showed severe **over-dispersion** (variance several times the mean, with a heavy right tail) due to model violations.",
+          "Modal rewrote its routing layer into a stateful, KV cache-aware system that achieved **strongly sub-Poisson dispersion (variance under half the mean)** by solving three distinct root causes: (1) **Breaking up concurrent 'thicc sessions'**—the single biggest source of over-dispersion occurred when clients sent multiple concurrent requests with the same `Modal-Session-Id` (such as tree-structured coding sessions using `/btw` that share a prefix), creating hot replicas several times above target load (e.g., replica 6 in Modal's snapshot). Checking a per-session load threshold and spilling excess concurrent requests to another replica traded modest cache duplication for dramatically better tail latency. (2) **Fine-grained load-aware session placement**—because overloaded replicas process requests more slowly (keeping load elevated longer) and sessions vary wildly from a few thousand to hundreds of thousands of tokens, Modal placed new sessions using live **running requests** (not merely assigned sessions) and **KV utilization**, while maintaining session affinity afterward to preserve CHR. (3) **Minimizing cache relocation on scale-ups**—consistent/rendezvous hashing still remaps ~1/N of in-flight sessions whenever a replica is added, triggering cold prefills. Steering newly arriving sessions preferentially onto newly spun-up (zero-load) replicas—and applying load-awareness to session reassignment only when arrival rates lag scale-up—protected warm caches.",
+          "With these routing fixes deployed, multi-replica TTFT stabilized dramatically and per-replica throughput stayed close to single-replica extrapolations even at massive fleet scale. Modal operated multiple Kimi K2.6 services at **hundreds of billions of tokens per day** (trillions cumulative) and then rapidly repeated the exact same playbook on Moonshot's newer **Kimi K3**, where Modal repeatedly served the **plurality of Kimi-K3 tokens on the competitive OpenRouter marketplace**, which routes live demand toward providers with superior inference quality."
+        ],
+        "pt": [
+          "Escalar de uma réplica otimizada para um pool com autoscaling atrás de um Modal Server concentrou quase toda a engenharia restante na **camada de roteamento** (já que a plataforma da Modal cuidava de decisões de escala, provisionamento, boot rápido, recuperação de falhas e observabilidade sem 'spaghetti de YAML Kubernetes'). Como o KV cache introduz *estado efêmero* — dispensável para correção, porém caríssimo para recomputar num miss — o roteamento governa diretamente vazão e latência de cauda. Em produção, a Modal viu inicialmente picos recorrentes de fila, TTFT de cauda e latência ponta a ponta junto a vazão por réplica abaixo do esperado, tudo causado por **'prefills lamentavelmente frios'** em prefixos já processados pela frota.",
+          "A primeira tentativa usou roteamento stateless com afinidade de sessão: clientes enviavam um header `Modal-Session-Id` mapeado por hash uniforme a um contêiner. Na baixa concorrência por réplica (~5 sessões/réplica para alta interatividade), porém, **a escala não salva você do hashing azarado**. A contagem de sessões por réplica segue uma distribuição Binomial($N, p=1/S$) que converge rápido para **Poisson($\\lambda = Np$)**, onde o autoscaling mantém $\\lambda$ fixo na concorrência alvo. Como a Poisson tem variância igual a $\\lambda$ — totalmente **independente da escala total** — operar 50 réplicas com 250 sessões (alvo $\\lambda = 5$) ainda deixa ~4% das réplicas subutilizadas com **≤1 sessão** e ~0,5% sobrecarregadas com **≥12 sessões** (gerando picos de cauda). Pior ainda, a produção real exibiu forte **sobredispersão** (variância várias vezes maior que a média, com cauda direita pesada) por violações do modelo.",
+          "A Modal reescreveu o roteador para um sistema stateful ciente de KV cache que atingiu **dispersão fortemente sub-Poisson (variância menor que metade da média)** atacando três causas raiz: (1) **Quebrar sessões concorrentes pesadas ('thicc sessions')** — a maior causa isolada de sobredispersão ocorria quando clientes disparavam várias requisições simultâneas com o mesmo `Modal-Session-Id` (como sessões em árvore usando `/btw` que compartilham prefixo), criando réplicas quentes muito acima da meta (ex.: réplica 6 na captura da Modal). Checar um limiar de carga por sessão e desviar o excesso concorrente para outra réplica trocou uma duplicação modesta de cache por latência de cauda muito menor. (2) **Alocação de sessões ciente de carga fina** — como réplicas carregadas processam mais devagar (mantendo a carga alta por mais tempo) e sessões variam de poucos milhares a centenas de milhares de tokens, a Modal alocou novas sessões usando **requisições em execução** (não apenas sessões atribuídas) e **uso de KV**, preservando afinidade depois para manter a CHR. (3) **Minimizar relocação de cache em scale-ups** — o hashing consistente/rendezvous ainda remapeia ~1/N das sessões ativas ao adicionar uma réplica, gerando prefills frios. Direcionar sessões novas preferencialmente às réplicas recém-criadas (carga zero) — e usar consciência de carga na realocação apenas quando a taxa de chegada não acompanha o scale-up — protegeu os caches quentes.",
+          "Com essas mudanças no roteamento, o TTFT multi-réplica estabilizou drasticamente e a vazão por réplica ficou próxima da extrapolação de réplica única mesmo em larga escala. A Modal operou múltiplos serviços Kimi K2.6 na casa de **centenas de bilhões de tokens por dia** (trilhões no acumulado) e repetiu o mesmo playbook com muito mais rapidez no novo **Kimi K3** da Moonshot, onde serviu repetidamente a **pluralidade dos tokens de Kimi-K3 no marketplace competitivo do OpenRouter**, que direciona tráfego aos provedores com melhor qualidade de inferência."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat Ephemeral KV Affinity as a Soft Load-Bounded Hint, Never a Hard Lock", "pt": "Trate Afinidade de KV Efêmero como Dica Suave Limitada por Carga, Nunca como Trava Rígida" },
+        "rule": {
+          "en": "Place new sessions by live running requests and KV utilization, preserve affinity for normal closed-loop turns, spill concurrent 'thicc sessions' past a threshold, and absorb scale-up capacity with new sessions rather than rendezvous-hashing churn.",
+          "pt": "Aloque novas sessões por requisições em execução e uso de KV, preserve afinidade nos turnos normais em malha fechada, desvie sessões concorrentes ('thicc sessions') acima de um limiar e absorva capacidade de scale-up com novas sessões em vez de remapeamento por rendezvous hashing."
+        },
+        "rationale": {
+          "en": "In low-concurrency stateful inference (~5 sessions/replica), stateless hashing guarantees scale-invariant Poisson spikes, while rigid affinity lets a single bursting session collapse an entire GPU replica.",
+          "pt": "Em inferência stateful de baixa concorrência (~5 sessões/réplica), hashing sem estado garante picos Poisson invariantes à escala, enquanto afinidade rígida deixa uma única sessão em rajada derrubar uma réplica inteira de GPU."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Modal Servers autoscaling handled scaling/boot/recovery without Kubernetes YAML; KV cache is ephemeral state (not needed for correctness, costly to recompute).",
+            "Observed routing symptoms: spikes in queued requests, tail TTFT/e2e latencies, and lower-than-expected per-replica throughput due to 'regrettably cold prefills'.",
+            "Stateless `Modal-Session-Id` hashing yields Binomial(N, 1/S) → Poisson(lambda=Np) with variance = lambda independent of scale: at target 5 sessions/replica across 50 replicas (250 sessions), ~4% probability of <=1 session and ~0.5% probability of >=12 sessions; observed stateless production had variance several times the mean.",
+            "Rewritten stateful KV-aware router achieved strongly sub-Poisson dispersion (variance under half the mean).",
+            "Three fixes: (1) split concurrent 'thicc sessions' (e.g., tree-structured `/btw` overloading replica 6) via per-session load threshold; (2) place new sessions using running requests + KV utilization while retaining affinity afterward; (3) avoid ~1/N rendezvous-hashing cache relocation on scale-ups by routing new sessions to new zero-load replicas and using load-aware reassignment.",
+            "Outcome: stable TTFT, hundreds of billions of tokens/day on Kimi K2.6, and repeated playbook on Kimi K3 serving the plurality of Kimi-K3 tokens on OpenRouter."
+          ],
+          "pt": [
+            "O autoscaling do Modal Server cuidou de escala/boot/recuperação sem YAML de Kubernetes; KV cache é estado efêmero (desnecessário para correção, caro para recomputar).",
+            "Sintomas observados no roteamento: picos de requisições na fila, TTFT/e2e de cauda e vazão por réplica abaixo do esperado devido a 'prefills lamentavelmente frios'.",
+            "Hashing stateless por `Modal-Session-Id` gera Binomial(N, 1/S) → Poisson(lambda=Np) com variância = lambda independente da escala: com meta de 5 sessões/réplica em 50 réplicas (250 sessões), ~4% de chance de <=1 sessão e ~0,5% de chance de >=12 sessões; a produção stateless real teve variância várias vezes a média.",
+            "O roteador stateful ciente de KV reescrito atingiu dispersão fortemente sub-Poisson (variância menor que metade da média).",
+            "Três correções: (1) dividir sessões concorrentes pesadas ('thicc sessions', ex. `/btw` em árvore sobrecarregando a réplica 6) por limiar de carga da sessão; (2) alocar novas sessões por requisições em execução + uso de KV mantendo afinidade depois; (3) evitar relocação de ~1/N do rendezvous hashing em scale-ups roteando novas sessões para réplicas novas com carga zero e usando realocação ciente de carga.",
+            "Resultado: TTFT estável, centenas de bilhões de tokens/dia no Kimi K2.6 e repetição do playbook no Kimi K3 servindo a pluralidade de tokens Kimi-K3 no OpenRouter."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Client-side agent harnesses can also cooperate by minting child session IDs for truly independent sub-agents while reserving shared session IDs only for shared-prefix branches—reducing accidental thicc sessions at the source.",
+            "Tracking the variance-to-mean ratio (index of dispersion / Fano factor) of active requests per replica is an ideal production SLI for inference routers: >1 signals over-dispersion/hotspots, ≈1 signals Poisson hashing limits, and <0.5 confirms healthy sub-Poisson load balancing."
+          ],
+          "pt": [
+            "Harnesses de agentes no cliente também podem cooperar gerando IDs filhos para subagentes realmente independentes e reservando o mesmo ID apenas para ramos com prefixo compartilhado — reduzindo 'thicc sessions' acidentais na origem.",
+            "Monitorar a razão variância/média (índice de dispersão / fator de Fano) de requisições ativas por réplica é um SLI ideal para roteadores de inferência: >1 indica sobredispersão/hotspots, ≈1 indica limite Poisson do hashing e <0,5 confirma balanceamento sub-Poisson saudável."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The stateful KV-aware router pseudocode below is an original creation synthesizing Modal's three routing rules (thicc-session threshold spilling, running-request + KV-utilization placement, and scale-up cold-cache avoidance).",
+          "pt": "O pseudocódigo de roteador stateful ciente de KV abaixo é uma criação original sintetizando as três regras de roteamento da Modal (desvio de thicc sessions por limiar, alocação por requisições ativas + uso de KV e preservação de cache em scale-ups)."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Sub-Poisson KV-Aware Router with Thicc-Session Splitting & Scale-Up Protection",
+          "pt": "Roteador Sub-Poisson Ciente de KV com Divisão de Thicc Sessions e Proteção de Scale-Up"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A 50-replica coding-agent deployment targeting 5 concurrent sessions/replica suffers p99 TTFT spikes whenever users trigger parallel `/btw` branches or autoscaling adds fresh GPUs.",
+          "pt": "Um deploy de 50 réplicas para agentes de código mirando 5 sessões concorrentes/réplica sofre picos de TTFT p99 sempre que usuários disparam ramos paralelos `/btw` ou o autoscaling adiciona novas GPUs."
+        },
+        "implementation": {
+          "en": "Maintain a lightweight session-to-replica map backed by live replica telemetry (`running_reqs`, `kv_util_pct`, `session_inflight`). Reuse the affinity replica unless per-session concurrency breaches a threshold or the replica is saturated; assign new sessions to the least-loaded replica (naturally draining onto newly scaled-up nodes without moving warm sessions).",
+          "pt": "Mantenha um mapa leve sessão→réplica apoiado por telemetria viva das réplicas (`running_reqs`, `kv_util_pct`, `session_inflight`). Reutilize a réplica de afinidade salvo se a concorrência da sessão exceder o limiar ou a réplica saturar; aloque novas sessões na réplica menos carregada (drenando naturalmente para nós recém-adicionados sem mover sessões quentes)."
+        },
+        "codeOrBlueprint": "def route_request(session_id: str, replicas: list[ReplicaState], sess_map: dict, max_sess_inflight=2):\n    def load_score(r: ReplicaState) -> float:\n        # Fine-grained signal: active running requests + KV utilization (new scale-up nodes score 0.0)\n        return r.running_reqs + 4.0 * r.kv_util_pct\n\n    assigned = sess_map.get(session_id)\n    if assigned and assigned.healthy:\n        # Break up 'thicc sessions' (e.g., concurrent /btw trees) before replica goes hot\n        if assigned.inflight_for(session_id) < max_sess_inflight and assigned.kv_util_pct < 0.90:\n            return assigned\n        # Spill concurrent burst to least-loaded peer (modest cache duplication beats hot-node collapse)\n        return min((r for r in replicas if r.healthy and r.id != assigned.id), key=load_score)\n\n    # New session: pick least-loaded replica -> automatically favors fresh scale-up replicas\n    # without 1/N rendezvous-hashing eviction of warm in-flight sessions!\n    chosen = min((r for r in replicas if r.healthy), key=load_score)\n    sess_map[session_id] = chosen\n    return chosen",
+        "outcome": {
+          "en": "Compresses replica load variance from >2x mean (over-dispersed stateless hashing) down below 0.5x mean (sub-Poisson), eliminating cold-prefill TTFT spikes during bursts and scale-ups.",
+          "pt": "Comprime a variância de carga por réplica de >2x a média (hashing stateless sobredisperso) para abaixo de 0,5x a média (sub-Poisson), eliminando picos de TTFT por prefills frios em rajadas e scale-ups."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Measure per-replica active request variance-to-mean ratio (Fano factor) and track cold-prefill rate on repeat-turn requests to diagnose routing-induced TTFT spikes.",
+            "Replace pure stateless session hashing with a stateful affinity map seeded by fine-grained live load (`running_requests` and `kv_cache_utilization`, not just assigned session count).",
+            "Enforce a per-session in-flight concurrency threshold that intentionally spills 'thicc sessions' across secondary replicas before a single client can saturate one node.",
+            "Remove rendezvous-hashing remapping for active sessions during scale-ups; let load-aware placement route fresh sessions onto zero-load new replicas first, using load-aware reassignment only if imbalance persists."
+          ],
+          "pt": [
+            "Meça a razão variância/média (fator de Fano) de requisições ativas por réplica e monitore a taxa de prefills frios em turnos repetidos para diagnosticar picos de TTFT causados por roteamento.",
+            "Substitua hashing de sessão puramente stateless por um mapa stateful de afinidade inicializado por carga viva fina (`running_requests` e `kv_cache_utilization`, não apenas sessões atribuídas).",
+            "Imponha um limiar de concorrência em voo por sessão para desviar intencionalmente 'thicc sessions' a réplicas secundárias antes que um único cliente sature um nó.",
+            "Remova o remapeamento por rendezvous hashing de sessões ativas durante scale-ups; deixe a alocação ciente de carga enviar sessões novas às réplicas recém-criadas com carga zero primeiro, usando realocação ciente de carga só se o desequilíbrio persistir."
+          ]
+        },
+        "whereToUse": {
+          "en": "Multi-replica LLM inference fleets running low per-replica concurrency (e.g., 4–16 active long-context sessions/replica) where KV cache reuse drives throughput and TTFT.",
+          "pt": "Frotas multi-réplica de inferência de LLM operando em baixa concorrência por réplica (ex.: 4–16 sessões longas ativas/réplica) onde o reuso de KV cache dita vazão e TTFT."
+        },
+        "whenToAvoid": {
+          "en": "Stateless short-prompt workloads with zero prefix reuse (where plain power-of-two-choices least-loaded routing suffices without affinity tables) or high-concurrency (>100 req/replica) workloads where Poisson variance is negligible.",
+          "pt": "Cargas stateless de prompts curtos sem reuso de prefixo (onde roteamento simples pelo menos carregado / power-of-two-choices basta sem tabelas de afinidade) ou cargas de altíssima concorrência (>100 req/réplica) onde a variância Poisson é desprezível."
+        },
+        "verificationCheck": {
+          "en": "Verify that steady-state per-replica request dispersion is sub-Poisson (variance < 0.5x mean), synthetic concurrent `/btw` bursts do not spike p99 TTFT on one replica, and adding 25% replicas does not drop fleet CHR.",
+          "pt": "Verifique que a dispersão de requisições por réplica em regime permanente é sub-Poisson (variância < 0,5x média), que rajadas sintéticas concorrentes tipo `/btw` não disparam o TTFT p99 em uma única réplica e que adicionar 25% de réplicas não derruba a CHR da frota."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Strict single-replica session affinity vs. spilling 'thicc sessions' with cache duplication?", "pt": "Afinidade estrita em réplica única vs. desviar 'thicc sessions' duplicando parte do cache?" },
+          "analysis": {
+            "en": "Strict affinity maximizes theoretical prefix locality on paper, but when one session fires concurrent requests, queueing delay and HBM eviction wreck latency far worse than duplicating KV state on a second replica.",
+            "pt": "Afinidade estrita maximiza localidade teórica de prefixo no papel, mas quando uma sessão dispara requisições simultâneas, fila e despejo de HBM destroem a latência muito mais do que duplicar o estado KV em uma segunda réplica."
+          }
+        },
+        {
+          "decision": { "en": "Stateless consistent/rendezvous hashing vs. stateful load- and KV-aware router?", "pt": "Hashing consistente/rendezvous stateless vs. roteador stateful ciente de carga e KV?" },
+          "analysis": {
+            "en": "Stateless hashing is trivial to replicate across proxies with zero coordination, whereas stateful KV-aware routing requires fresh load telemetry and shared affinity state—a complexity justified by eliminating Poisson tails and 1/N scale-up cold prefills.",
+            "pt": "Hashing stateless é trivial de replicar entre proxies sem coordenação, enquanto roteamento stateful ciente de KV exige telemetria viva de carga e estado compartilhado de afinidade — complexidade justificada por eliminar caudas Poisson e prefills frios de 1/N em scale-ups."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming consistent or rendezvous hashing solves stateful LLM load balancing at low concurrency—Poisson dispersion stays fixed regardless of fleet size and scale-ups still evict ~1/N of warm sessions.",
+          "Routing solely by 'assigned session count' while ignoring actual in-flight running requests and KV cache utilization (treating a 3k-token session identically to a 200k-token session)."
+        ],
+        "pt": [
+          "Assumir que hashing consistente ou rendezvous resolve balanceamento stateful de LLMs em baixa concorrência — a dispersão Poisson permanece fixa em qualquer escala e scale-ups ainda despejam ~1/N das sessões quentes.",
+          "Rotear apenas por 'contagem de sessões atribuídas' ignorando requisições realmente em execução e uso de KV cache (tratando uma sessão de 3k tokens igual a uma de 200k tokens)."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "managing-distributed-workflows",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Demonstrates how ephemeral-state distributed AI fleets break stateless consistent-hashing assumptions and require telemetry-driven stateful routing to stay sub-Poisson.",
+            "pt": "Demonstra como frotas distribuídas de IA com estado efêmero quebram premissas do hashing consistente stateless e exigem roteamento stateful guiado por telemetria para permanecer sub-Poisson."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "space-based-architecture",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends space-based in-memory locality ideas to GPU KV-cache routing, where routing affinity protects hot in-HBM state while load thresholds prevent hotspot collapse.",
+            "pt": "Estende ideias de localidade em memória da arquitetura baseada em espaço para o roteamento de KV cache em GPU, onde afinidade protege estado quente em HBM enquanto limiares de carga evitam colapso por hotspot."
+          }
+        }
+      ],
+      "searchTerms": "Modal-Session-Id Poisson distribution Binomial variance sub-Poisson thicc sessions /btw rendezvous hashing 1/N scale-up cold prefills KV-aware routing OpenRouter Kimi K3"
+    },
+    {
+      "id": "workload-dependent-benchmarking-discipline",
+      "num": "6",
+      "sourceHeading": "'Science is a liar sometimes.' / Then what?",
+      "title": {
+        "en": "'Science Is a Liar Sometimes': Controlled Experiments and Data-Dependent Inference Benchmarking",
+        "pt": "'Science Is a Liar Sometimes': Experimentos Controlados e Benchmarking Dependente de Dados"
+      },
+      "plainIdea": {
+        "en": "Modal spent nearly as much engineering time understanding its benchmarks as optimizing the inference stack because every serving metric is a joint function of system × workload data. Reliable performance engineering pairs realistic production-matched traces with deliberate controlled laboratory experiments—and watches out for three sneaky data traps (output length, code vs. prose accept length, and prefix-breaking message edits).",
+        "pt": "A Modal gastou quase tanto tempo de engenharia entendendo seus benchmarks quanto otimizando a stack de inferência porque toda métrica de serving é função conjunta de sistema × dados da carga. Engenharia de performance confiável combina traces fiéis à produção com experimentos controlados de laboratório — e vigia três armadilhas sutis de dados (tamanho de saída, aceitação de código vs. prosa e edições retroativas que quebram prefixos)."
+      },
+      "fullTheory": {
+        "en": [
+          "In a candid closing methodology section ('Science is a liar sometimes'), Modal emphasizes that they invested almost as much time understanding benchmarks and workload behavior as building optimizations. The core pitfall is that nearly every inference metric—tokens/min/GPU, interactivity, acceptance length, and Cache Hit Rate—is a function of **both the serving system and the workload data** fed into it. Swapping or subtly drifting the benchmark dataset can move headline metrics dramatically without a single code or config change in the server.",
+          "The textbook answer—'always benchmark on the exact same dataset matching production'—is necessary but insufficient in practice. Production traffic is often privacy-sensitive (limiting engineer access) and exhibits wide natural variability across requests and over time. Aggregate production averages also blur distinct operating regimes. Modal therefore borrows directly from experimental science: alongside production-matched replay, engineers deliberately run **controlled laboratory experiments outside normal production regimes** to (1) build mechanistic theory and (2) cleanly isolate an intervention's causal effect—just as running TP8 in prefill-only mode cleanly falsified TP8 against TP4 prefill+decode.",
+          "Modal documents three concrete cases where hidden data-dependence can mislead inference engineers: (1) **TPM/GPU depends heavily on output length**—in closed-loop benchmarks, many typical short-output requests complete in the time needed to generate a single long sequence, skewing apparent aggregate throughput; (2) **Speculative decoding acceptance length depends strongly on domain**—code achieves roughly **2x the acceptance length of prose**, so evaluating a coding speculator on prose (or vice versa) produces wildly misleading speedups; and (3) **Cache Hit Rate depends on individual trajectory patterns**—cache-unfriendly client behaviors such as **post-hoc edited messages** silently invalidate the shared prefix and make genuine caching optimizations look broken.",
+          "Finally, Modal highlights why it publishes its inference 'alpha' openly: the playbook generalized rapidly from one customer's Kimi K2.6 workload to other models (like Kimi K3) and distinct workloads such as high-latency/throughput-sensitive analytical processing, motivating shared investments in an eval platform, stateful routing, and better benchmarking. Rather than keeping the tuning secret, Modal upstreamed its SGLang patches and open-sourced the backing configuration powering **Modal Auto Endpoints** (reproducible via `modal endpoint create` for a Dedicated Kimi K2.6 endpoint), letting teams inspect and adapt the exact production recipe."
+        ],
+        "pt": [
+          "Em uma seção metodológica franca ('Science is a liar sometimes'), a Modal destaca que gastou quase tanto tempo entendendo benchmarks e comportamento da carga quanto construindo otimizações. A armadilha central é que praticamente toda métrica de inferência — tokens/min/GPU, interatividade, comprimento de aceitação e Taxa de Acerto de Cache — é função **tanto do sistema de serving quanto dos dados da carga** injetados nele. Trocar ou deixar derivar o conjunto de benchmark muda os números de capa drasticamente sem alterar uma linha do servidor.",
+          "A resposta de manual — 'sempre faça benchmark no mesmo dataset idêntico à produção' — é necessária, mas insuficiente na prática. Dados de produção costumam ser sensíveis (restringindo acesso) e variam muito entre requisições e ao longo do tempo; além disso, médias agregadas escondem regimes distintos de operação. A Modal adota, então, o método experimental científico: ao lado do replay fiel à produção, engenheiros rodam deliberadamente **experimentos controlados de laboratório fora do regime normal de produção** para (1) construir teoria mecanística e (2) isolar o efeito causal de cada intervenção — exatamente como rodar TP8 em modo só-prefill falsificou de forma limpa o TP8 frente ao TP4 prefill+decode.",
+          "A Modal documenta três casos concretos em que a dependência de dados engana engenheiros de inferência: (1) **TPM/GPU depende fortemente do tamanho da saída** — em benchmarks em malha fechada, muitas requisições típicas curtas terminam no tempo necessário para gerar uma única sequência longa, distorcendo a vazão agregada; (2) **o comprimento de aceitação da decodificação especulativa depende do domínio** — código atinge aproximadamente **2x a aceitação de prosa**, de modo que avaliar um especulador de código em prosa (ou vice-versa) gera speedups totalmente enganosos; e (3) **a CHR depende dos padrões individuais de trajetória** — comportamentos hostis ao cache como **mensagens editadas retroativamente (post-hoc)** invalidam o prefixo compartilhado e fazem otimizações reais de cache parecerem ineficazes.",
+          "Por fim, a Modal explica por que publica abertamente seu 'alpha' de performance: o playbook se generalizou rapidamente da carga de Kimi K2.6 de um cliente para outros modelos (como Kimi K3) e outras classes de carga como processamento analítico sensível a vazão/latência, impulsionando investimentos em plataforma de evals, roteamento stateful e melhores técnicas de benchmark. Em vez de esconder os ajustes, a Modal enviou seus patches ao upstream do SGLang e liberou o código e a configuração base dos **Modal Auto Endpoints** (reproduzíveis via `modal endpoint create` para um Dedicated Endpoint do Kimi K2.6), permitindo que outros times inspecionem e adaptem a receita real."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Pair Production-Matched Replays with Controlled Causal Ablations", "pt": "Combine Replays Fiéis à Produção com Ablações Causais Controladas" },
+        "rule": {
+          "en": "Pin fixed workload traces segmented by output length, code/prose mix, and prefix-mutating edits for apples-to-apples regressions, and run targeted controlled experiments outside normal regimes whenever isolating a causal bottleneck.",
+          "pt": "Fixe traces de carga segmentados por tamanho de saída, proporção código/prosa e edições que quebram prefixos para regressões comparáveis, e rode experimentos controlados fora do regime normal sempre que precisar isolar um gargalo causal."
+        },
+        "rationale": {
+          "en": "Without dataset stratification and controlled ablations, workload drift easily masquerades as system wins or hides real regressions in throughput, specdec acceptance, and cache hit rate.",
+          "pt": "Sem estratificação do dataset e ablações controladas, deriva na carga facilmente se disfarça de ganho no sistema ou esconde regressões reais em vazão, aceitação especulativa e taxa de acerto de cache."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Modal spent almost as much time understanding benchmarks and workloads as optimizing the service itself; every metric is a function of both system and workload data.",
+            "Production data is sensitive and variable across requests and time; teams must combine fixed production-matched benchmarks with controlled laboratory experiments outside normal regimes (citing TP8 prefill-only vs. TP4 PD as an example).",
+            "Three concrete data-dependence cases: (1) TPM/GPU depends on output length in closed-loop runs (many typical requests finish during one long generation); (2) speculative accept length depends on data (code has ~2x accept length of prose); (3) CHR depends on trajectories (post-hoc edited messages make caching improvements appear ineffective).",
+            "Playbook generalized to other models (Kimi K3) and workloads (analytical processing); Modal upstreamed SGLang patches and open-sourced the setup backing Modal Auto Endpoints (`modal endpoint create` for Kimi K2.6 Dedicated Endpoints)."
+          ],
+          "pt": [
+            "A Modal gastou quase tanto tempo entendendo benchmarks e cargas quanto otimizando o serviço; toda métrica é função tanto do sistema quanto dos dados da carga.",
+            "Dados de produção são sensíveis e variáveis entre requisições e ao longo do tempo; times precisam combinar benchmarks fixos alinhados à produção com experimentos controlados de laboratório fora do regime normal (citando TP8 só-prefill vs. TP4 PD).",
+            "Três casos concretos de dependência de dados: (1) TPM/GPU depende do tamanho da saída em malha fechada (muitas requisições típicas terminam durante uma geração longa); (2) aceitação especulativa depende dos dados (código tem ~2x a aceitação de prosa); (3) CHR depende das trajetórias (mensagens editadas post-hoc fazem melhorias de cache parecerem ineficazes).",
+            "O playbook generalizou para outros modelos (Kimi K3) e cargas (processamento analítico); a Modal enviou patches ao SGLang e abriu a configuração base dos Modal Auto Endpoints (`modal endpoint create` para Dedicated Endpoints do Kimi K2.6)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because post-hoc message edits destroy prefix caches, agent-framework authors and inference teams share a joint optimization surface: keeping system prompts, tool definitions, and earlier turns append-only is worth as much as an entire tier of server-side caching.",
+            "Publishing benchmark cards that explicitly report dataset output-length percentiles, code/prose share, and prefix-edit rate prevents misleading vendor apples-to-oranges comparisons."
+          ],
+          "pt": [
+            "Como edições post-hoc de mensagens destroem caches de prefixo, autores de frameworks de agentes e times de inferência compartilham a mesma superfície de otimização: manter system prompts, definições de ferramentas e turnos anteriores estritamente append-only vale tanto quanto uma camada inteira de cache no servidor.",
+            "Publicar fichas de benchmark reportando explicitamente percentis de tamanho de saída, parcela de código/prosa e taxa de edição de prefixo evita comparações enganosas entre fornecedores."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The stratified inference benchmark manifest below is an original creation encoding Modal's three data-dependence guards alongside a controlled-ablation harness structure.",
+          "pt": "O manifesto estratificado de benchmark de inferência abaixo é uma criação original codificando as três proteções contra dependência de dados da Modal junto a uma estrutura de ablações controladas."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Stratified Inference Benchmark Card & Controlled Ablation Harness",
+          "pt": "Ficha Estratificada de Benchmark de Inferência e Harness de Ablação Controlada"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Two engineers disagree on whether a new SGLang speculator + HiCache release actually improved throughput because staging numbers shifted +18% on Monday and -12% on Tuesday.",
+          "pt": "Dois engenheiros discordam se uma nova release de especulador + HiCache no SGLang melhorou a vazão porque os números de staging subiram +18% na segunda e caíram -12% na terça."
+        },
+        "implementation": {
+          "en": "Freeze a versioned benchmark suite with explicit workload metadata (output-length buckets, code vs. prose split, zero-edit vs. post-hoc-edit trajectories) plus a controlled-ablation suite for causal isolation.",
+          "pt": "Congele uma suíte versionada de benchmarks com metadados explícitos da carga (faixas de tamanho de saída, divisão código vs. prosa, trajetórias sem edição vs. edição post-hoc) mais uma suíte de ablações controladas para isolamento causal."
+        },
+        "codeOrBlueprint": "benchmark_suite: kimi-coding-v2\ndataset_sha256: \"pinned-immutable-trace-snapshot\"\nstratification_slices:\n  - name: closed_loop_typical_code\n    input_output_ratio: \"200:1 (~100k -> ~500)\"\n    content_mix: \"code + tool_calls (expect ~2x prose accept_len)\"\n    prefix_mutations: \"0% post-hoc edits (append-only sessions)\"\n  - name: long_output_tail\n    purpose: \"Detect closed-loop TPM/GPU distortion from long-generation stragglers\"\n  - name: prose_control\n    purpose: \"Separate generic language speed from code-specific specdec gains\"\n  - name: prefix_edit_stress\n    purpose: \"Quantify CHR degradation when clients edit prior messages post-hoc\"\ncontrolled_ablations:\n  - name: upper_bound_tp8_prefill_only_vs_tp4_pd\n    goal: \"Falsify TP8 cleanly before full end-to-end tuning\"",
+        "outcome": {
+          "en": "Eliminates phantom Monday-vs-Tuesday metric swings and proves causally which change moved interactivity, TPM/GPU, accept length, or CHR.",
+          "pt": "Elimina oscilações fantasmas de métricas entre segunda e terça e prova causalmente qual mudança moveu interatividade, TPM/GPU, aceitação ou CHR."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Pin immutable, privacy-scrubbed replay datasets versioned by content hash so every optimization run tests identical request sequences.",
+            "Report and stratify every benchmark across the three data-dependence axes: output-length distribution, code-vs-prose mix, and prefix-mutating (post-hoc edit) rate.",
+            "Design targeted controlled experiments (like prefill-only upper-bound tests or synthetic fixed-concurrency sweeps) to isolate one bottleneck at a time rather than relying solely on noisy aggregate production metrics.",
+            "Codify winning engine patches, flags, and benchmark configs in version control (and upstream/open-source reusable improvements where possible) so the playbook transfers cleanly to the next model release."
+          ],
+          "pt": [
+            "Fixe datasets imutáveis de replay anonimizados e versionados por hash para que cada rodada de otimização teste sequências idênticas de requisições.",
+            "Reporte e estratifique todo benchmark nos três eixos de dependência de dados: distribuição de tamanho de saída, mistura código vs. prosa e taxa de mutações de prefixo (edições post-hoc).",
+            "Desenhe experimentos controlados focados (como testes de limite superior só-prefill ou varreduras sintéticas de concorrência fixa) para isolar um gargalo por vez em vez de depender apenas de médias ruidosas de produção.",
+            "Codifique patches vencedores da engine, flags e configs de benchmark em controle de versão (e devolva melhorias reutilizáveis ao upstream/open source quando possível) para transferir o playbook limpo ao próximo modelo."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any inference benchmarking, hardware evaluation, engine upgrade, or vendor comparison where workload shifts can invalidate system measurements.",
+          "pt": "Qualquer benchmark de inferência, avaliação de hardware, atualização de engine ou comparação de fornecedores onde desvios de carga possam invalidar medições do sistema."
+        },
+        "whenToAvoid": {
+          "en": "Over-fitting a synthetic lab benchmark and never validating against real multi-turn production traffic—both controlled lab tests and production-matched replays are required.",
+          "pt": "Otimizar em excesso um benchmark sintético de laboratório sem nunca validar contra tráfego real multi-turno de produção — tanto testes controlados quanto replays alinhados à produção são obrigatórios."
+        },
+        "verificationCheck": {
+          "en": "Verify that running the same system twice on your pinned stratified suite reproduces TPM/GPU, accept length, and CHR within tight variance, and that each reported chart names its exact workload slice.",
+          "pt": "Verifique que rodar o mesmo sistema duas vezes na suíte estratificada fixa reproduz TPM/GPU, aceitação e CHR dentro de variância estreita, e que cada gráfico reportado declara sua fatia exata de carga."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Production replay fidelity vs. controlled laboratory ablations?", "pt": "Fidelidade de replay de produção vs. ablações controladas de laboratório?" },
+          "analysis": {
+            "en": "Production replay guarantees business relevance but is noisy and privacy-constrained; controlled lab ablations cleanly prove causality and falsify bad designs quickly, but can mislead if extrapolated without replay confirmation.",
+            "pt": "O replay de produção garante relevância de negócio mas é ruidoso e restrito por privacidade; ablações de laboratório provam causalidade e falsificam designs ruins rápido, mas podem enganar se extrapoladas sem confirmação em replay."
+          }
+        },
+        {
+          "decision": { "en": "Keeping inference tuning proprietary vs. upstreaming patches & open-sourcing configs?", "pt": "Manter ajustes de inferência proprietários vs. enviar patches upstream e abrir configurações?" },
+          "analysis": {
+            "en": "Hiding internal SGLang forks creates ongoing rebase tax and slows adoption on newer models like Kimi K3; upstreaming patches and publishing Auto Endpoint recipes lowers maintenance burden while proving platform execution.",
+            "pt": "Esconder forks internos do SGLang cria custo contínuo de rebase e atrasa adoção em modelos novos como o Kimi K3; devolver patches ao upstream e publicar receitas de Auto Endpoints reduz manutenção enquanto comprova execução da plataforma."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Comparing speculative decoding benchmarks collected on prose against benchmarks collected on code (~2x acceptance-length difference).",
+          "Declaring a KV caching layer ineffective without checking whether client trajectories perform post-hoc message edits that bust prefixes."
+        ],
+        "pt": [
+          "Comparar benchmarks de decodificação especulativa coletados em prosa com benchmarks coletados em código (diferença de ~2x no comprimento de aceitação).",
+          "Declarar uma camada de KV cache ineficaz sem checar se as trajetórias do cliente fazem edições post-hoc de mensagens que invalidam prefixos."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms that evaluation metrics are meaningless without explicit specification of dataset distribution, sampling regime, and confounding variables.",
+            "pt": "Confirma que métricas de avaliação não têm significado sem especificação explícita da distribuição do dataset, regime de amostragem e variáveis de confusão."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces pragmatic skepticism toward unverified measurements: always question whether a benchmark shift came from the system or from hidden drift in input data.",
+            "pt": "Reforça o ceticismo pragmático diante de medições não verificadas: sempre questione se uma variação de benchmark veio do sistema ou de deriva oculta nos dados de entrada."
+          }
+        }
+      ],
+      "searchTerms": "Science is a liar sometimes inference benchmarking workload dependence output length TPM GPU code 2x prose accept length post-hoc edited messages CHR controlled experiment Modal Auto Endpoints"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-hero-throughput-interactivity",
+      "figRef": "Figure 1 (Inspected Hero Chart)",
+      "sourceContext": "Original chart 'trillion-tokens-trillion-parameters-throughput-interactivity-improvement.webp' comparing baseline vs. optimized Kimi K2.6 B200 replica across 1, 2, 4, and 6 concurrent users",
+      "title": {
+        "en": "Single-Replica Pareto Shift: 2.8x Faster Per User & 5.6x More Efficient Per GPU",
+        "pt": "Salto de Pareto em Réplica Única: 2,8x Mais Rápido por Usuário e 5,6x Mais Eficiente por GPU"
+      },
+      "whatItShows": {
+        "en": "Plots individual user interactivity (decode tokens/s/user, x-axis 0–400) against system cost-efficiency (throughput in tokens/min/GPU, y-axis 0–2.5M+) at 1, 2, 4, and 6 concurrent users for the naïve baseline versus Modal's fully optimized replica.",
+        "pt": "Plota interatividade individual do usuário (decode tokens/s/usuário, eixo X 0–400) contra eficiência de custo do sistema (vazão em tokens/min/GPU, eixo Y 0–2,5M+) para 1, 2, 4 e 6 usuários concorrentes no baseline ingênuo versus a réplica totalmente otimizada da Modal."
+      },
+      "howToRead": {
+        "en": "Move up-and-right for strictly better performance (higher throughput per GPU AND faster tokens per user). Each numbered marker (1, 2, 4, 6) shows the concurrency level; moving left along either curve adds concurrent users, trading some per-user speed for higher aggregate GPU throughput.",
+        "pt": "Mover para cima e para a direita indica performance estritamente superior (maior vazão por GPU E tokens mais rápidos por usuário). Cada marcador numerado (1, 2, 4, 6) indica o nível de concorrência; andar para a esquerda ao longo da curva adiciona usuários concorrentes, trocando parte da velocidade individual por maior vazão agregada da GPU."
+      },
+      "keyInsight": {
+        "en": "Rather than merely sliding along the baseline trade-off curve, lifting HBM bandwidth (TP4 + custom DFlash) and HBM capacity (buffer cleanup + FP8/NVFP4 + HiCache) pushed the entire Pareto frontier outward by 2.8x in interactivity and 5.6x in GPU efficiency.",
+        "pt": "Em vez de apenas deslizar pela curva baseline, remover os gargalos de banda HBM (TP4 + DFlash customizado) e capacidade HBM (limpeza de buffers + FP8/NVFP4 + HiCache) empurrou toda a fronteira de Pareto para fora em 2,8x na interatividade e 5,6x na eficiência por GPU."
+      },
+      "asciiDiagram": "Throughput\n(tok/min/GPU)\n  2.5M |                        [6]-----[4]         <-- OPTIMIZED REPLICA\n       |                                  \\             (TP4 + DFlash + FP8/NVFP4 + HiCache)\n  2.0M |                  ^                \\ \n       |                  |                 \\\n  1.5M |                  | 5.6x more        [2]\n       |      [6]-[4]     | efficient          \\\n  1.0M |            \\     |                     [1] (~395 tok/s/user)\n       |             [2]  |\n  0.5M |               \\  |    2.8x faster per user\n       |       BASELINE [1]    ------------------->\n    0  +---------+---------+---------+---------+--> Interactivity (tok/s/user)\n       0        100       200       300       400\n\n  Baseline : 1u (~140 tok/s, ~0.45M) -> 4u (~90, ~1.1M) -> 6u (~68, ~1.25M)\n  Optimized: 1u (~395 tok/s, ~1.0M)  -> 4u (~250, ~2.5M) -> 6u (~175, ~2.55M)"
+    },
+    {
+      "id": "fig-hicache-and-routing-stack",
+      "figRef": "Figure 2 (Inspected HiCache Chart + Multi-Replica KV-Aware Routing Synthesis)",
+      "sourceContext": "Synthesizes inspected 'trillion-tokens-trillion-parameters-tpm-chr-vs-users-hicache-comp.webp' (1–16 users) and Modal's stateful sub-Poisson KV-aware routing architecture",
+      "title": {
+        "en": "HiCache L2 Cliff-Elimination & Sub-Poisson Multi-Replica KV-Aware Routing",
+        "pt": "Eliminação do Penhasco com HiCache L2 e Roteamento Multi-Réplica Sub-Poisson Ciente de KV"
+      },
+      "whatItShows": {
+        "en": "Top panel redraws the inspected HiCache OFF vs. ON curves across 1–16 users (Throughput and Cache Hit Rate), showing how CPU RAM L2 eliminates the 8→10 user eviction cliff; bottom schematic shows how Modal's stateful KV-aware router keeps fleet load sub-Poisson (variance < 0.5x mean) across replicas.",
+        "pt": "O painel superior redesenha as curvas inspecionadas de HiCache OFF vs. ON de 1 a 16 usuários (Vazão e Taxa de Acerto de Cache), mostrando como a RAM L2 elimina o penhasco entre 8 e 10 usuários; o esquema inferior mostra como o roteador stateful ciente de KV da Modal mantém a carga da frota sub-Poisson (variância < 0,5x média)."
+      },
+      "howToRead": {
+        "en": "Compare the purple/OFF cliff vs. green/ON smooth slope in the top panel to see why single replicas can safely absorb burst load, then trace incoming agent sessions through the router's three control gates (new-session live-load placement, thicc-session splitting, and scale-up warm-cache preservation).",
+        "pt": "Compare o penhasco do HiCache OFF com o declive suave do HiCache ON no painel superior para entender por que réplicas absorvem rajadas sem colapsar, e depois acompanhe as sessões pelos três controles do roteador (alocação por carga viva, divisão de thicc sessions e proteção de cache quente em scale-ups)."
+      },
+      "keyInsight": {
+        "en": "HiCache L2 protects each individual replica from transient overload cliffs (>90% CHR at 16 users), while sub-Poisson KV-aware routing prevents overload from concentrating on unlucky replicas in the first place.",
+        "pt": "O HiCache L2 protege cada réplica individual contra penhascos em sobrecarga transitória (>90% CHR com 16 usuários), enquanto o roteamento sub-Poisson ciente de KV evita que a sobrecarga se concentre em réplicas azaradas."
+      },
+      "asciiDiagram": "PART A: SINGLE-REPLICA HICACHE L2 (CPU RAM) EFFECT (1 -> 16 USERS)\n  CHR (%)  100 | ===*===*===*===*===*===*===*===  HiCache ON  (>90% CHR through 16u)\n            50 |           \\                      Throughput: 2.35M (6u) -> 1.3M (16u)\n             0 |            \\___*___*___*___      HiCache OFF (~93% -> 16% @10u -> 5% @16u)\n                 1   4   6   8   10  12  14  16   Throughput: 2.05M (6u) -> 0.45M (10u)\n\nPART B: STATEFUL KV-AWARE SUB-POISSON FLEET ROUTER (Variance < 0.5x Mean)\n  Agent Turn (Modal-Session-Id)\n        |\n        v\n  +------------------------------------------------------------------+\n  | 1. Existing session?                                             |\n  |    - In-flight < threshold -> Keep warm affinity replica (CHR!)  |\n  |    - Concurrent 'thicc session' (/btw) -> Spill to least-loaded  |\n  | 2. New session?                                                  |\n  |    - Score by (running_reqs + KV_util) -> Auto-fills new scale-up|\n  |      replicas first without 1/N rendezvous-hashing cache churn   |\n  +--------------+----------------------------------+----------------+\n                 v                                  v\n        [TP4 Replica A: HBM + L2]          [TP4 Replica B (New): 0 load]"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Modal's Five-Layer Optimization Stack for Trillion-Parameter Coding-Agent Inference",
+      "pt": "Stack de Otimização em Cinco Camadas da Modal para Inferência de Agentes de Código de 1T Parâmetros"
+    },
+    "columns": {
+      "en": ["Optimization Layer", "Bottleneck Lifted", "Concrete Mechanism (Kimi K2.6 / B200)", "Measured or Structural Impact", "Primary Trade-Off / Caveat"],
+      "pt": ["Camada de Otimização", "Gargalo Removido", "Mecanismo Concreto (Kimi K2.6 / B200)", "Impacto Medido ou Estrutural", "Principal Trade-Off / Ressalva"]
+    },
+    "rows": [
+      {
+        "en": ["Compact NVLink Tensor Parallelism", "Decode HBM bandwidth & multi-node interconnect overhead", "TP4 on 180 GB B200 (NVFP4 weights, 595 GB) over TP8 / NVL72 / DP-attention", "TP4 prefill+decode matched/beat TP8 prefill-only; spot/on-demand 8-GPU hosts pack two TP4 replicas", "Leaves tight 125 GB raw HBM (~0.45M BF16 KV tokens, ~4 users @100k) requiring KV optimizations"],
+        "pt": ["Paralelismo de Tensor em NVLink Compacto", "Banda de HBM no decode e overhead de interconexão multi-nó", "TP4 em B200 de 180 GB (pesos NVFP4, 595 GB) frente a TP8 / NVL72 / atenção DP", "TP4 prefill+decode empatou/venceu TP8 só-prefill; hosts de 8 GPUs on-demand/spot empacotam duas réplicas TP4", "Deixa apenas 125 GB brutos de HBM (~0,45M tokens KV BF16, ~4 usuários @100k), exigindo otimização de KV"]
+      },
+      {
+        "en": ["Custom Speculative Decoding (DFlash)", "Sequential autoregressive Amdahl's Law / HBM-to-L1 wall", "KV-reusing DFlash pre-trained + KL fine-tuned on raw coding token IDs (`sglext` patch)", "Integral speedups; fine-tuning raised accept length 5.00 → 5.84 tok/step (+20% incremental speedup)", "Domain-dependent (code ~2x prose accept length); detokenize/retokenize breaks alignment without raw token IDs"],
+        "pt": ["Decodificação Especulativa Customizada (DFlash)", "Lei de Amdahl no decode sequencial / gargalo HBM→L1", "DFlash reutilizando KV pré-treinado + fine-tuning KL em IDs brutos de código (patch `sglext`)", "Acelerações inteiras; fine-tuning subiu aceitação 5,00 → 5,84 tok/passo (+20% incremental)", "Dependente do domínio (código ~2x prosa); detokenizar/retokenizar quebra alinhamento sem IDs brutos"]
+      },
+      {
+        "en": ["HBM Cleanup & Eval-Gated Quantization", "GPU HBM capacity capping concurrent 100k-token sessions", "Pre-allocated DFlash buffer (-50% peak HBM), FP8 drafter, BF16→FP8 KV, FP8→NVFP4 shared experts", "Doubles KV token capacity in HBM with negligible quality change vs. run-to-run non-determinism", "KV/weight quantization is lossy—requires rigorous automated evals and verifiers (Kimi Vendor Verifier)"],
+        "pt": ["Limpeza de HBM e Quantização com Evals", "Capacidade de HBM limitando sessões concorrentes de 100k tokens", "Buffer DFlash pré-alocado (-50% pico HBM), drafter FP8, KV BF16→FP8, shared experts FP8→NVFP4", "Dobra capacidade de tokens KV em HBM sem queda relevante de qualidade frente ao não-determinismo normal", "Quantização de KV/pesos tem perda — exige evals automatizados rigorosos e verificadores (Kimi Vendor Verifier)"]
+      },
+      {
+        "en": ["Multilayer KV Cache (SGLang HiCache L2)", "Binary HBM eviction cliff during transient load bursts", "Enable host CPU RAM as L2 KV cache tier (L3 distributed storage optional)", "Eliminates 8→10 user cliff (HiCache OFF 16% CHR / 0.45M TPM vs. ON >90% CHR / 1.3M–1.7M TPM through 16u)", "Higher tiers are slower than HBM; use as excess-load cushion, not primary steady-state working set"],
+        "pt": ["KV Cache Multicamada (SGLang HiCache L2)", "Penhasco binário de despejo em HBM durante rajadas de carga", "Habilitar RAM da CPU do host como camada L2 de KV cache (L3 distribuído opcional)", "Elimina penhasco de 8→10 usuários (HiCache OFF 16% CHR / 0,45M TPM vs. ON >90% CHR / 1,3M–1,7M TPM até 16u)", "Camadas superiores são mais lentas que HBM; usar como amortecedor de picos, não working set principal"]
+      },
+      {
+        "en": ["Stateful KV-Aware Sub-Poisson Routing", "Scale-invariant Poisson hashing tails, thicc sessions, 1/N scale-up cold prefills", "Live running-request + KV-util placement, per-session concurrency splitting, scale-up new-session steering", "Drops load variance from >2x mean to <0.5x mean; stabilizes fleet TTFT at 100s B tokens/day", "Requires stateful affinity tracking and live replica telemetry; splits duplicate some KV cache on bursts"],
+        "pt": ["Roteamento Stateful Sub-Poisson Ciente de KV", "Caudas Poisson invariantes à escala, thicc sessions e prefills frios de 1/N em scale-up", "Alocação por requisições ativas + uso de KV, divisão por limiar de sessão e envio de novas sessões a nós novos", "Reduz variância de carga de >2x média para <0,5x média; estabiliza TTFT em centenas de B tokens/dia", "Exige rastreamento stateful de afinidade e telemetria viva; dividir sessões duplica parte do KV em rajadas"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "inference-optimization",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates AIE Ch. 9 with 2026 production data for trillion-parameter MoE coding agents on Blackwell B200 (NVFP4, TP4 beating TP8 prefill-only, representation-reusing DFlash specdec fine-tuned on raw token IDs for +20% speedup, FP8 KV + NVFP4 shared experts, and CPU RAM HiCache L2), achieving 2.8x per-user interactivity and 5.6x per-GPU throughput.",
+        "pt": "Atualiza o Cap. 9 de AIE com dados de produção de 2026 para agentes de código MoE de 1T parâmetros em Blackwell B200 (NVFP4, TP4 superando TP8 só-prefill, specdec DFlash reutilizando representações com fine-tuning em IDs brutos para +20%, KV FP8 + shared experts NVFP4 e HiCache L2 em RAM de CPU), atingindo 2,8x em interatividade por usuário e 5,6x em vazão por GPU."
+      },
+      "evidenceDate": "2026-09-23"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "evaluate-ai-systems",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms AIE Ch. 4 that automated capability evals and external vendor verifiers (such as Moonshot's Kimi Vendor Verifier) are essential to safely ship lossy serving optimizations (FP8 KV cache, NVFP4 shared experts), and adds concrete evidence that inference benchmarks are coupled to workload data (code ~2x prose accept length, post-hoc edits breaking CHR).",
+        "pt": "Confirma o Cap. 4 de AIE de que evals automatizados de capacidade e verificadores externos (como o Kimi Vendor Verifier da Moonshot) são essenciais para liberar otimizações de serving com perda (KV FP8, shared experts NVFP4), adicionando evidência concreta de que benchmarks de inferência dependem dos dados da carga (código ~2x prosa em aceitação, edições post-hoc quebrando CHR)."
+      },
+      "evidenceDate": "2026-09-23"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "designing-for-performance",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's critical-path performance methodology in trillion-parameter GPU systems: identifying and lifting one bottleneck at a time—eliminating a 2x HBM intermediate buffer copy in SGLang DFlash and falsifying TP8/NVL72 via controlled measurement—outperformed brute-force hardware scaling.",
+        "pt": "Confirma a metodologia de performance no caminho crítico de Ousterhout em sistemas de GPU de trilhões de parâmetros: identificar e remover um gargalo por vez — eliminando uma cópia duplicada de buffer HBM no DFlash do SGLang e falsificando TP8/NVL72 via medição controlada — superou a escala bruta de hardware."
+      },
+      "evidenceDate": "2026-09-23"
+    },
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "managing-distributed-workflows",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates distributed routing trade-offs for ephemeral-state AI inference fleets: stateless consistent/rendezvous hashing suffers scale-invariant Poisson variance (~4% <=1 and ~0.5% >=12 sessions at target 5) and ~1/N scale-up cache churn, whereas telemetry-driven stateful KV routing with thicc-session splitting achieves sub-Poisson dispersion (variance < 0.5x mean).",
+        "pt": "Atualiza os trade-offs de roteamento distribuído para frotas de inferência de IA com estado efêmero: hashing consistente/rendezvous stateless sofre variância Poisson invariante à escala (~4% <=1 e ~0,5% >=12 sessões na meta de 5) e churn de ~1/N no cache em scale-ups, enquanto roteamento stateful de KV guiado por telemetria com divisão de thicc sessions alcança dispersão sub-Poisson (variância < 0,5x média)."
+      },
+      "evidenceDate": "2026-09-23"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/24-modal-trillion-tokens-coding-agents.ledger.json",
+    "ledgerStats": { "total": 22, "extracted": 18, "merged": 1, "skipped": 3 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [
+      "Q5 provenance tightening (non-empty missingDetails): explicitly captured the source's exact 'without changing the append-based logic, thanks to a bit of Python magic' wording in sections[3].fullTheory and sections[3].provenance.authorSays (en + pt), noting the post links the upstream SGLang PR rather than naming the Python class/dunder construct in prose.",
+      "Q6 provenance tightening (non-empty missingDetails): explicitly captured the source's exact risk framing ('decode speed degrades smoothly, unlike intelligence, and drafter correctness does not impact application outcomes outside of performance') and noted in sections[3].fullTheory and sections[3].provenance.authorSays (en + pt) that the source specifies upstreaming FP8 support for DFlash without naming its pre-quantization precision."
+    ],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Kimi K2.6 serving vs. storage numerical format, 200:1 workload token lengths, naïve collapse concurrency, and per-replica speedups",
+        "passed": true,
+        "note": "1/1 — Accurately reported INT4 storage vs. NVFP4 Blackwell serving, 200:1 (~100k input / ~500 output), collapse above 6 concurrent users, and 2.8x per-user / 5.6x cross-user replica gains."
+      },
+      {
+        "num": 2,
+        "question": "Why DP-attention failed, exact B200 HBM/weight/KV math for TP4 vs. TP8, and the controlled experiment selecting TP4",
+        "passed": true,
+        "note": "1/1 — Accurately covered DP-attention latency collapse, 180 GB HBM, 595 GB weights, 576×2×61 ≈ 72 KB/token, TP1/TP2/TP4/TP8 figures, and the TP8 prefill-only vs. TP4 prefill+decode proof."
+      },
+      {
+        "num": 3,
+        "question": "Interactivity-first rationale, ≤8-GPU vs. NVL72 architectural/operational limits, and closed-loop indirect throughput mechanism",
+        "passed": true,
+        "note": "1/1 — Accurately detailed single-OS 8-GPU NVLink vs. 9-OS 72-GPU IMEX NVL72 vs. >72 IB/RoCE/Ethernet, InferenceX 8-GPU (4–8 generally), on-demand/spot + host packing, and closed-loop tool-call/user latency gaps."
+      },
+      {
+        "num": 4,
+        "question": "DFlash representation reuse, KL loss & two-stage training, raw-token `sglext` SGLang fix, and acceptance/speedup gains",
+        "passed": true,
+        "note": "1/1 — Accurately captured KV representation reuse, mode-seeking KL loss, generic pre-training + coding-trace fine-tuning + continual training, detokenize/retokenize non-identity bug fixed via `sglext`, and 5.00→5.84 (+20%)."
+      },
+      {
+        "num": 5,
+        "question": "SGLang DFlash 2x HBM intermediate allocation inefficiency and pre-allocated contiguous buffer rewrite",
+        "passed": true,
+        "note": "1/1 — Accurately captured list-of-pointers + end-of-pass copy, 2x peak HBM inflation, and pre-allocated contiguous buffer preserving append-based logic; tightened en/pt provenance for source's 'a bit of Python magic' wording."
+      },
+      {
+        "num": 6,
+        "question": "Three quantization changes (draft + target), lower risk of draft quantization, and target-model evaluation bar",
+        "passed": true,
+        "note": "1/1 — Accurately captured DFlash→FP8, KV BF16→FP8 (2x tokens), shared experts FP8→NVFP4, smooth speed degradation vs. lossy quality, and evals/Kimi Vendor Verifier within run-to-run non-determinism; tightened en/pt provenance noting source omits DFlash pre-quant precision."
+      },
+      {
+        "num": 7,
+        "question": "TP4 ~4-user KV exhaustion cliff, HiCache L2/L3 tiers, L2 CPU RAM gains, and transient excess-load role",
+        "passed": true,
+        "note": "1/1 — Accurately covered ~4 users on TP4 at ~100k inputs, L2 CPU RAM and L3 distributed storage, CPU RAM L2 driving >90% CHR gains, and smoothing transient overload rather than replacing HBM steady-state."
+      },
+      {
+        "num": 8,
+        "question": "Scale-invariant Poisson hashing math, 50-replica/250-session tail probabilities, production over-dispersion causes, and sub-Poisson target",
+        "passed": true,
+        "note": "1/1 — Accurately stated Binomial(N, 1/S)→Poisson(λ=Np) with variance λ, ~4% ≤1 and ~0.5% ≥12 sessions, all three over-dispersion causes, and rewritten router variance <0.5x mean."
+      },
+      {
+        "num": 9,
+        "question": "Three multi-replica routing mechanisms for thicc `/btw` sessions, uneven sessions/unlucky hashing, and scale-up relocation",
+        "passed": true,
+        "note": "1/1 — Accurately detailed per-session threshold splitting of `/btw` thicc sessions, live running-requests + KV-utilization placement with affinity, and routing new sessions to fresh scale-up replicas to avoid ~1/N rendezvous churn."
+      },
+      {
+        "num": 10,
+        "question": "Why production benchmarking alone fails ('Science is a liar sometimes') and three concrete data-dependence examples",
+        "passed": true,
+        "note": "1/1 — Accurately explained system×workload coupling, privacy/variability requiring controlled lab experiments (TP8 prefill-only), closed-loop output-length TPM distortion, ~2x code-vs-prose accept length, and post-hoc edited messages hurting CHR."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "coding-agent-llm-replica-tuning",
+      "domain": "performance-engineering",
+      "sectionIds": [
+        "coding-agent-workload-anatomy",
+        "interactivity-first-and-replica-sizing",
+        "custom-dflash-speculative-decoding",
+        "kv-cache-capacity-hbm-quantization-hicache",
+        "workload-dependent-benchmarking-discipline"
+      ],
+      "title": {
+        "en": "Single-Replica LLM Tuning for Prefix-Heavy Coding Agents",
+        "pt": "Otimização de Réplica Única de LLM para Agentes de Código com Prefixo Pesado"
+      },
+      "description": "Use when optimizing GPU inference latency (interactivity) and tokens/min/GPU throughput on a single replica serving coding agents or long-context multi-turn sessions (high input:output ratios such as 200:1). Walks through workload profiling, compact NVLink TP sizing (TP4 vs. TP8), representation-reusing speculative decoding (DFlash) fine-tuned on raw token IDs, HBM buffer cleanup, eval-gated FP8/NVFP4 quantization, CPU RAM L2 HiCache spillover, and stratified benchmarking.",
+      "descriptionPt": "Use ao otimizar latência (interatividade) e vazão em tokens/min/GPU de uma única réplica servindo agentes de código ou sessões multi-turno de contexto longo (razões entrada/saída altas como 200:1). Guia profiling da carga, dimensionamento compacto de TP em NVLink (TP4 vs. TP8), decodificação especulativa com reuso de estado (DFlash) ajustada em IDs brutos de tokens, limpeza de buffers HBM, quantização FP8/NVFP4 validada por evals, HiCache L2 em RAM de CPU e benchmarking estratificado.",
+      "defaultRule": "Lift single-replica bottlenecks in strict order—profile 200:1 prefix shape, maximize interactivity on compact single-host NVLink TP + raw-token DFlash specdec, then expand KV capacity via HBM cleanup, eval-gated FP8/NVFP4 quantization, and CPU RAM L2 HiCache.",
+      "defaultRulePt": "Remova gargalos de réplica única em ordem estrita: profile o formato 200:1 de prefixo, maximize interatividade em TP compacto de NVLink de host único + specdec DFlash em tokens brutos, e depois expanda capacidade de KV via limpeza de HBM, quantização FP8/NVFP4 com evals e HiCache L2 em RAM de CPU.",
+      "checklist": {
+        "en": [
+          "Profile real session trajectories first: compute input:output token ratio, turn depth, theoretical prefix-cache hit ceiling, and separate server-side vs. client-side TTFT and TPS.",
+          "Run HBM napkin math (`weights + kv_elements × bytes × layers`) and empirically test compact single-host NVLink TP degrees (TP4 vs. TP8, including upper-bound falsification like TP8 prefill-only vs. TP4 PD) before provisioning multi-node NVL72 clusters.",
+          "Enable representation-reusing speculative decoding (DFlash/DSpark), log raw token IDs directly from the inference engine (avoiding string retokenization drift), and fine-tune the drafter with KL loss on target-generated coding traces.",
+          "Audit peak HBM at 100k-token contexts to eliminate redundant intermediate copies (pre-allocate contiguous draft buffers), then quantize the drafter to FP8 (zero target distribution shift).",
+          "Gate target-model KV cache quantization (BF16→FP8) and shared-expert quantization (FP8→NVFP4) behind multi-seed coding evals and external verifiers (e.g., Kimi Vendor Verifier).",
+          "Enable CPU RAM L2 KV caching (HiCache) and sweep concurrency up to 2–3x target users on a pinned stratified suite (output-length buckets, code vs. prose, zero-edit vs. post-hoc edits) to confirm >90% CHR without a cliff."
+        ],
+        "pt": [
+          "Faça profiling de trajetórias reais primeiro: calcule razão entrada/saída, profundidade de turnos, teto teórico de acerto de prefixo e separe TTFT e TPS de servidor vs. cliente.",
+          "Faça a conta de HBM (`pesos + elementos_kv × bytes × camadas`) e teste empiricamente graus compactos de TP em NVLink de host único (TP4 vs. TP8, incluindo falsificação de limite superior como TP8 só-prefill vs. TP4 PD) antes de provisionar clusters multi-nó NVL72.",
+          "Ative decodificação especulativa com reuso de representações (DFlash/DSpark), registre IDs brutos de tokens direto da engine (evitando deriva de retokenização de texto) e faça fine-tuning do drafter com perda KL em traces de código gerados pelo alvo.",
+          "Audite picos de HBM em contextos de 100k tokens para eliminar cópias redundantes de intermediários (pré-alocar buffers contíguos do drafter) e quantize o drafter para FP8 (zero mudança na distribuição do alvo).",
+          "Condicione a quantização do KV cache do alvo (BF16→FP8) e dos shared experts (FP8→NVFP4) a evals de código multi-semente e verificadores externos (ex.: Kimi Vendor Verifier).",
+          "Ative cache KV L2 em RAM da CPU (HiCache) e faça varredura de concorrência até 2–3x os usuários alvo em uma suíte estratificada fixa (faixas de saída, código vs. prosa, sem edição vs. edições post-hoc) confirmando CHR >90% sem penhasco."
+        ]
+      },
+      "blueprint": "1. WORKLOAD PROFILE  -> 200:1 in/out (~100k -> ~500), server vs. client TTFT/TPS, baseline cliff\n2. INTERACTIVITY     -> Compact NVLink TP (TP4 vs. TP8 ablation) + NVFP4 native Tensor Cores\n                     -> DFlash specdec (pre-train + KL fine-tune on engine raw token IDs)\n3. KV CAPACITY       -> Pre-allocate DFlash HBM buffers (-50% peak) + FP8 drafter (0 quality risk)\n                     -> Eval-gated BF16->FP8 KV (2x tokens) + FP8->NVFP4 shared experts\n                     -> SGLang HiCache L2 (host CPU RAM) to smooth overload cliff (>90% CHR)\n4. BENCHMARK GATE    -> Pinned replay + controlled ablations (stratify length / code-prose / edits)",
+      "gotchas": {
+        "en": [
+          "Training a domain speculator on re-tokenized HTTP string logs—detokenizing and re-tokenizing is not an identity map and silently degrades acceptance length.",
+          "Choosing TP8 or DP-attention solely because raw KV capacity looks larger on paper, without checking whether communication/latency overhead lowers actual tokens/min/GPU at your interactivity target.",
+          "Shipping BF16→FP8 KV or NVFP4 shared-expert quantization without multi-seed coding evals, risking silent capability degradation.",
+          "Comparing speculative decoding benchmarks across mismatched prose vs. code datasets (code yields ~2x the accept length of prose) or ignoring post-hoc edited messages that invalidate prefix caches."
+        ],
+        "pt": [
+          "Treinar um especulador de domínio em logs de strings HTTP retokenizadas — detokenizar e retokenizar não é identidade e derruba silenciosamente o comprimento de aceitação.",
+          "Escolher TP8 ou atenção DP apenas porque a capacidade bruta de KV parece maior no papel, sem checar se o overhead de comunicação/latência reduz os tokens/min/GPU reais na meta de interatividade.",
+          "Liberar quantização BF16→FP8 no KV ou NVFP4 nos shared experts sem evals de código multi-semente, arriscando queda silenciosa de capacidade.",
+          "Comparar benchmarks de decodificação especulativa entre datasets de prosa e código (código gera ~2x a aceitação de prosa) ou ignorar mensagens editadas post-hoc que invalidam caches de prefixo."
+        ]
+      },
+      "validation": {
+        "en": "Run a concurrency sweep (1 to 16 users) on a pinned 200:1 coding-trace snapshot confirming improved tok/s/user and tok/min/GPU Pareto frontier, >90% CHR past peak load with HiCache L2, zero raw-token mismatch, and eval scores within run-to-run variance.",
+        "pt": "Rode uma varredura de concorrência (1 a 16 usuários) em snapshot fixo de traces de código 200:1 confirmando avanço na fronteira de Pareto (tok/s/usuário e tok/min/GPU), CHR >90% além do pico com HiCache L2, divergência zero de tokens brutos e evals dentro da variância normal."
+      },
+      "aiEraTip": {
+        "en": "Keep coding-agent system prompts, tool schemas, and prior turns strictly append-only in your client harness—one post-hoc edit at turn 1 wipes out 100k tokens of GPU KV cache and nullifies weeks of server-side inference tuning.",
+        "pt": "Mantenha system prompts, schemas de ferramentas e turnos anteriores estritamente append-only no harness cliente — uma única edição post-hoc no turno 1 anula 100k tokens de KV cache em GPU e joga fora semanas de otimização no servidor."
+      }
+    },
+    {
+      "name": "kv-aware-subpoisson-inference-routing",
+      "domain": "performance-engineering",
+      "sectionIds": [
+        "kv-cache-capacity-hbm-quantization-hicache",
+        "kv-aware-stateful-routing-at-scale",
+        "workload-dependent-benchmarking-discipline"
+      ],
+      "title": {
+        "en": "Sub-Poisson Stateful KV-Aware Routing for Multi-Replica LLM Fleets",
+        "pt": "Roteamento Stateful Sub-Poisson Ciente de KV para Frotas Multi-Réplica de LLMs"
+      },
+      "description": "Use when scaling stateful, low-concurrency LLM inference replicas (~4–16 active long-context sessions/replica) and seeing tail TTFT spikes, queueing, or lower-than-expected fleet throughput from 'regrettably cold prefills'. Replaces stateless consistent/rendezvous session hashing with fine-grained live load placement (running requests + KV utilization), per-session concurrency splitting for 'thicc sessions' (such as parallel `/btw` trees), and scale-up warm-cache protection.",
+      "descriptionPt": "Use ao escalar réplicas stateful de inferência de LLM em baixa concorrência (~4–16 sessões longas ativas/réplica) diante de picos de TTFT de cauda, filas ou vazão abaixo do esperado por 'prefills lamentavelmente frios'. Substitui hashing consistente/rendezvous sem estado por alocação por carga viva fina (requisições em execução + uso de KV), divisão de sessões concorrentes ('thicc sessions' como árvores paralelas `/btw`) e proteção de caches quentes em scale-ups.",
+      "defaultRule": "Never rely on stateless session hashing for low-concurrency KV-cached fleets; achieve sub-Poisson load balance (variance < 0.5x mean) via live running-request + KV-utilization placement, thicc-session spilling, and zero-churn scale-up routing.",
+      "defaultRulePt": "Nunca confie em hashing de sessão stateless para frotas de baixa concorrência com KV cache; alcance balanceamento sub-Poisson (variância < 0,5x média) via alocação por requisições ativas + uso de KV, desvio de thicc sessions e roteamento sem churn em scale-ups.",
+      "checklist": {
+        "en": [
+          "Instrument per-replica active request distribution and compute its variance-to-mean ratio (Fano factor) plus repeat-turn cold-prefill rate to detect Poisson tails and over-dispersion.",
+          "Collect live fine-grained replica load signals—specifically running requests in flight and KV cache utilization percentage—rather than static assigned-session counts.",
+          "Maintain a stateful session-affinity map that preserves sticky routing for normal closed-loop turns to protect >90% Cache Hit Rate.",
+          "Add a per-session in-flight concurrency threshold that detects 'thicc sessions' (e.g., parallel `/btw` branches sharing one session ID) and intentionally spills excess concurrent requests to least-loaded peers.",
+          "Disable consistent/rendezvous-hashing remapping of active in-flight sessions during scale-ups; let load-aware placement steer newly arriving sessions onto zero-load fresh replicas first, applying load-aware reassignment only if imbalance lags."
+        ],
+        "pt": [
+          "Instrumente a distribuição de requisições ativas por réplica e calcule a razão variância/média (fator de Fano) mais a taxa de prefills frios em turnos repetidos para detectar caudas Poisson e sobredispersão.",
+          "Colete sinais finos e vivos de carga por réplica — especificamente requisições em execução e percentual de uso de KV cache — em vez de contagens estáticas de sessões atribuídas.",
+          "Mantenha um mapa stateful de afinidade de sessão que preserve roteamento sticky nos turnos normais em malha fechada para proteger CHR >90%.",
+          "Adicione um limiar de concorrência em voo por sessão que detecte 'thicc sessions' (ex.: ramos paralelos `/btw` compartilhando o mesmo ID) e desvie o excesso concorrente para pares menos carregados.",
+          "Desative remapeamento por hashing consistente/rendezvous de sessões ativas em scale-ups; deixe a alocação ciente de carga enviar novas sessões às réplicas novas com carga zero primeiro, aplicando realocação ciente de carga só se o desequilíbrio persistir."
+        ]
+      },
+      "blueprint": "Incoming Request (session_id)\n  ├─> Known session & affinity replica healthy?\n  │     ├─> session_inflight < threshold AND kv_util < cap  -> Route to affinity replica (CHR hit)\n  │     └─> Thicc session burst (e.g., concurrent /btw)     -> Spill to min(running_reqs + w*kv_util)\n  └─> New session\n        └─> Place on min(running_reqs + w*kv_util)          -> Fresh scale-up replicas (score 0)\n                                                               absorb new load with 0 cold evictions\nTarget SLI: Per-replica active-request Variance < 0.5 * Mean (strongly sub-Poisson)",
+      "gotchas": {
+        "en": [
+          "Believing adding more replicas fixes 'unlucky hashing'—Poisson variance equals target concurrency lambda and is completely independent of fleet size (at lambda=5, ~0.5% of replicas always hit >=12 sessions).",
+          "Trusting clients to enforce closed-loop 1-request-per-session behavior—clients control session IDs and tree-structured agent features like `/btw` will silently create hot replicas.",
+          "Using rendezvous/consistent hashing during autoscaling bursts, which still relocates ~1/N of warm sessions and triggers avoidable cold-prefill TTFT storms.",
+          "Placing new sessions by count of assigned sessions instead of live running requests and KV utilization, ignoring massive token-length heterogeneity (3k vs. 200k tokens)."
+        ],
+        "pt": [
+          "Acreditar que adicionar mais réplicas corrige 'hashing azarado' — a variância Poisson é igual à concorrência alvo lambda e independe totalmente do tamanho da frota (em lambda=5, ~0,5% das réplicas sempre batem >=12 sessões).",
+          "Confiar que clientes respeitam comportamento closed-loop de 1 requisição por sessão — clientes controlam IDs de sessão e recursos em árvore como `/btw` criam réplicas quentes silenciosamente.",
+          "Usar hashing consistente/rendezvous durante rajadas de autoscaling, que ainda realoca ~1/N das sessões quentes e dispara tempestades evitáveis de TTFT por prefills frios.",
+          "Alocar novas sessões por contagem de sessões atribuídas em vez de requisições em execução e uso de KV, ignorando heterogeneidade extrema de tamanho (3k vs. 200k tokens)."
+        ]
+      },
+      "validation": {
+        "en": "Run a multi-replica load test with mixed short/long sessions, synthetic concurrent `/btw` bursts, and a +25% scale-up event; verify variance-to-mean active request ratio stays <0.5, p99 TTFT remains flat, and fleet throughput tracks single-replica projections.",
+        "pt": "Rode teste de carga multi-réplica com sessões curtas/longas mistas, rajadas concorrentes sintéticas tipo `/btw` e evento de scale-up de +25%; verifique que a razão variância/média fica <0,5, o TTFT p99 permanece estável e a vazão da frota acompanha a projeção de réplica única."
+      },
+      "aiEraTip": {
+        "en": "Coordinate agent harness developers with inference SREs: give independent background sub-agents distinct session IDs, and reserve shared session IDs strictly for prefix-sharing branches so the router only splits genuine concurrent forks.",
+        "pt": "Coordene desenvolvedores do harness de agentes com SREs de inferência: atribua IDs de sessão distintos a subagentes independentes em segundo plano e reserve o mesmo ID estritamente para ramos que compartilham prefixo, para que o roteador só divida forks concorrentes genuínos."
+      }
+    }
+  ]
+}

@@ -1,0 +1,1391 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "cloudflare-dns-cache-100tb-memory",
+    "num": 26,
+    "code": "ART-26",
+    "track": "performance-engineering",
+    "title": {
+      "en": "How we saved 100 terabytes of memory by optimizing 1.1.1.1’s DNS cache",
+      "pt": "Como economizamos 100 terabytes de memória otimizando o cache DNS do 1.1.1.1"
+    },
+    "subtitle": {
+      "en": "How five successive Rust data-layout optimizations in Cloudflare’s Big Pineapple DNS cache cut per-entry memory by 56%, freed ~100 TB of RAM across >250 billion entries, raised insert throughput 43%, and lowered lookup latency 19%.",
+      "pt": "Como cinco otimizações sucessivas de layout de dados em Rust no cache DNS Big Pineapple da Cloudflare reduziram em 56% a memória por entrada, liberaram ~100 TB de RAM em >250 bilhões de entradas, elevaram a vazão de inserção em 43% e reduziram a latência de busca em 19%."
+    },
+    "author": "Sebastiaan Neuteboom",
+    "org": "Cloudflare",
+    "publishedDate": "2026-08-27",
+    "sourceUrl": "https://blog.cloudflare.com/dns-cache-memory-optimization-1111/",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#f38020",
+    "understanding": {
+      "problemSolved": {
+        "en": "At Cloudflare’s Big Pineapple scale—storing over 250 billion DNS cache entries simultaneously across 1.1.1.1, Gateway DNS, DNS Firewall, and AS112—a single wasted byte per entry costs more than 250 GB of RAM fleet-wide. Idiomatic Rust data structures (`Vec<T>`, `String`, separate section lists, always-allocated owner names, and unboxed `RecordData` enums padded to the 136-byte `NAPTR` variant) silently inflated per-entry memory to 953 bytes net (1.1 KB allocated) and fragmented allocations across the heap.",
+        "pt": "Na escala da plataforma Big Pineapple da Cloudflare — que mantém mais de 250 bilhões de entradas de cache DNS simultaneamente no 1.1.1.1, Gateway DNS, DNS Firewall e AS112 — um único byte desperdiçado por entrada custa mais de 250 GB de RAM na frota. Estruturas idiomáticas de Rust (`Vec<T>`, `String`, listas separadas por seção, nomes de owner sempre alocados e enums `RecordData` inflados pela variante `NAPTR` de 136 bytes) inchavam silenciosamente cada entrada para 953 bytes líquidos (1,1 KB alocado) e fragmentavam alocações no heap."
+      },
+      "targetAudience": {
+        "en": "Systems and Rust engineers, performance engineers optimizing high-cardinality in-memory caches, infrastructure teams operating large-scale DNS/networking services, and architects deciding between parsed object graphs and packed binary layouts.",
+        "pt": "Engenheiros de sistemas e Rust, engenheiros de performance otimizando caches em memória de altíssima cardinalidade, times de infraestrutura operando serviços DNS/rede em grande escala e arquitetos decidindo entre grafos de objetos parseados e layouts binários compactos."
+      },
+      "centralArgument": {
+        "en": "At hundreds of billions of immutable in-memory entries, memory optimization is not a speed-for-space trade-off—it is a data-layout and allocation-elimination discipline that improves memory footprint, insert throughput, and lookup latency simultaneously. By freezing growable collections (`Box<[T]>`/`Box<str>`), flattening multi-list headers into compact offsets and bitflags, eliding key-redundant fields (`Option<Box<Name>>`), removing worst-case enum padding, and converging on a hybrid structured-metadata plus contiguous wire-format `Box<[u8]>` buffer built via a reusable scratchspace, Cloudflare cut per-entry footprint by 56% while lifting insert throughput 43% and cutting lookup latency 19%.",
+        "pt": "Na escala de centenas de bilhões de entradas imutáveis em memória, otimização de memória não é um trade-off de velocidade por espaço — é uma disciplina de layout de dados e eliminação de alocações que melhora memória, vazão de inserção e latência de busca ao mesmo tempo. Ao congelar coleções expansíveis (`Box<[T]>`/`Box<str>`), achatar cabeçalhos de múltiplas listas em offsets compactos e bitflags, omitir campos redundantes com a chave (`Option<Box<Name>>`), remover o padding de pior caso em enums e convergir para um layout híbrido de metadados estruturados com buffer contíguo em wire format (`Box<[u8]>`) montado via scratchspace reutilizável, a Cloudflare reduziu em 56% o consumo por entrada enquanto elevou a vazão de inserção em 43% e reduziu a latência de busca em 19%."
+      },
+      "progression": {
+        "en": "The article establishes fleet-scale byte economics (>250B entries, ECS multiplication) and a custom-allocator benchmark harness before walking step-by-step through five compounding Rust layout optimizations: (1) `Vec`/`String` → `Box<[T]>`/`Box<str>`, (2) single flattened record list + `u16` offsets + bitflag alignment packing, (3) `Option<Box<Name>>` owner elision inferred from `CacheKey`, (4) boxing large `RecordData` enum variants and diagnosing jemalloc size-class rounding + heap scatter, and (5) hybrid structured metadata + contiguous length-prefixed wire-format `Box<[u8]>` with direct-copy lookups and a reusable scratchspace insert buffer—closing with May–July 2026 production resident memory plateaus (~100 TB freed).",
+        "pt": "O artigo estabelece a economia de bytes em escala de frota (>250 bilhões de entradas, multiplicação por ECS) e um harness de benchmark com alocador customizado antes de percorrer cinco otimizações cumulativas de layout em Rust: (1) `Vec`/`String` → `Box<[T]>`/`Box<str>`, (2) lista única achatada + offsets `u16` + empacotamento de alinhamento com bitflags, (3) elisão do owner via `Option<Box<Name>>` inferido da `CacheKey`, (4) boxing das variantes grandes do enum `RecordData` com diagnóstico de arredondamento de size-classes no jemalloc e espalhamento no heap, e (5) layout híbrido de metadados estruturados + buffer contíguo `Box<[u8]>` em wire format com cópia direta na leitura e scratchspace reutilizável na inserção — encerrando com os platôs de memória residente em produção de maio a julho de 2026 (~100 TB liberados)."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of Rust memory representation (`Vec<T>`, `Box<[T]>`, sum-type enums, struct alignment, and padding).",
+          "Familiarity with heap allocators (especially jemalloc size-class bins) and CPU cache-line locality.",
+          "Basic understanding of DNS response structure (Answer/Authority/Additional sections, `A`/`AAAA`/`TXT`/`CNAME`/`NAPTR`, RFC 1035 name compression, EDNS Client Subnet, and DNSSEC `DO` flag)."
+        ],
+        "pt": [
+          "Conhecimento prático da representação de memória em Rust (`Vec<T>`, `Box<[T]>`, enums como tipos soma, alinhamento de structs e padding).",
+          "Familiaridade com alocadores de heap (especialmente bins de classes de tamanho do jemalloc) e localidade de cache de CPU.",
+          "Noção básica da estrutura de respostas DNS (seções Answer/Authority/Additional, registros `A`/`AAAA`/`TXT`/`CNAME`/`NAPTR`, compressão de nomes da RFC 1035, EDNS Client Subnet e flag `DO` de DNSSEC)."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Imagine storing 250 billion shipping parcels where every tiny envelope is placed inside a giant accordion binder with extra empty slots (just in case it grows, even though it never will), given three separate sub-folders, stamped with the destination address twice, and packed inside a box sized for the rarest grand piano in your catalog. Cloudflare froze the binders, combined the folders, stopped repeating the address, and packed the variable payloads tightly into one flat strip—cutting warehouse space in half while making packers and pickers significantly faster.",
+        "pt": "Imagine armazenar 250 bilhões de encomendas onde cada envelope minúsculo é guardado dentro de uma pasta sanfonada com divisórias sobrando (para o caso de crescer, embora nunca vá mudar), separado em três subpastas, carimbado com o endereço duas vezes e colocado dentro de uma caixa do tamanho de um piano de cauda só porque existe um piano raro no catálogo. A Cloudflare congelou as pastas, unificou as divisórias, parou de repetir o endereço e compactou os dados variáveis em uma tira contígua — cortando o espaço pela metade e deixando empacotamento e busca bem mais rápidos."
+      },
+      "forLLMs": {
+        "en": "Apply this five-stage audit whenever optimizing high-cardinality immutable in-memory caches in Rust or systems languages: (1) wrap the system allocator in a production-mix benchmark that tracks allocation count, allocation bytes, insert throughput, and lookup latency together; (2) replace post-write-immutable `Vec<T>`/`String` with `Box<[T]>`/`Box<str>`; (3) collapse multi-section slices into one contiguous slice with compact `u16` offsets and bitflag-packed booleans to eliminate alignment padding; (4) elide fields that usually duplicate the lookup key via `Option<Box<T>>`; (5) check enum size skew against traffic distribution, and when boxing rare variants still suffers jemalloc bin rounding and heap-scatter cache misses, pivot to structured metadata paired with a single contiguous length-prefixed wire-format `Box<[u8]>` populated via a persistent reusable scratchspace buffer.",
+        "pt": "Aplique esta auditoria em cinco etapas sempre que otimizar caches imutáveis de alta cardinalidade em memória em Rust ou linguagens de sistemas: (1) envolva o alocador do sistema em um benchmark com mix realista medindo número de alocações, bytes alocados, vazão de inserção e latência de busca juntos; (2) troque `Vec<T>`/`String` imutáveis após escrita por `Box<[T]>`/`Box<str>`; (3) consolide múltiplas listas de seções em uma única fatia contígua com offsets `u16` e booleanos em bitflag para eliminar padding de alinhamento; (4) omita campos que quase sempre duplicam a chave de busca usando `Option<Box<T>>`; (5) audite a assimetria de tamanho em enums frente à distribuição real de tráfego e, quando o boxing das variantes raras ainda sofrer arredondamento de bins do jemalloc e cache misses por dispersão no heap, migre para metadados estruturados pareados com um único buffer contíguo `Box<[u8]>` em wire format com prefixo de tamanho, montado via scratchspace reutilizável."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Fleet Scale & Total RAM Saved", "pt": "Escala da Frota e RAM Total Economizada" },
+        "value": { "en": ">250B entries · ~100 TB RAM", "pt": ">250B entradas · ~100 TB RAM" },
+        "context": {
+          "en": "Big Pineapple stores >250 billion entries (1 B/entry > 250 GB fleet-wide); freed ~100 TB across the fleet, equivalent to RAM in 130 Gen 13 servers.",
+          "pt": "O Big Pineapple armazena >250 bilhões de entradas (1 B/entrada > 250 GB na frota); liberou ~100 TB na frota, equivalente à RAM de 130 servidores Gen 13."
+        }
+      },
+      {
+        "label": { "en": "Benchmark Per-Entry Memory", "pt": "Memória por Entrada no Benchmark" },
+        "value": { "en": "953 B → 420 B (-56%) · Alloc -58%", "pt": "953 B → 420 B (-56%) · Aloc. -58%" },
+        "context": {
+          "en": "Per-entry net footprint dropped from 953 bytes to 420 bytes (-56%); per-entry allocations dropped from 1.1 KB to 461 bytes (-58%).",
+          "pt": "O consumo líquido por entrada caiu de 953 para 420 bytes (-56%); as alocações por entrada caíram de 1,1 KB para 461 bytes (-58%)."
+        }
+      },
+      {
+        "label": { "en": "Production Resident Memory", "pt": "Memória Residente em Produção" },
+        "value": { "en": "p99 9.3→5.3 GB (-43%) · p90 -42%", "pt": "p99 9,3→5,3 GB (-43%) · p90 -42%" },
+        "context": {
+          "en": "Measured across May 18 – July 6, 2026 steady-state rollout plateaus (p90 dropped 6.5 GB → 3.8 GB); lower % than benchmark because RSS includes non-cache memory.",
+          "pt": "Medida nos platôs de regime permanente do rollout de 18/05 a 06/07/2026 (p90 caiu de 6,5 GB para 3,8 GB); % menor que no benchmark porque o RSS inclui memória fora do cache."
+        }
+      },
+      {
+        "label": { "en": "Cache Throughput & Lookup Latency", "pt": "Vazão de Inserção e Latência de Busca" },
+        "value": { "en": "Insert +43% · Lookup -19%", "pt": "Inserção +43% · Busca -19%" },
+        "context": {
+          "en": "Insert throughput jumped from 625,000 to 893,000 entries/s (+43%, with +13% from scratchspace alone); lookup latency fell from 828 ns to 670 ns (-19%, with -5% from wire-format direct copy).",
+          "pt": "A vazão de inserção saltou de 625.000 para 893.000 entradas/s (+43%, sendo +13% só com scratchspace); a latência de busca caiu de 828 ns para 670 ns (-19%, sendo -5% com cópia direta em wire format)."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "fleet-byte-leverage",
+        "name": { "en": "At Billion-Entry Scale, Every Struct Byte Is Infrastructure", "pt": "Em Escala de Bilhões de Entradas, Cada Byte de Struct É Infraestrutura" },
+        "statement": {
+          "en": "When a fleet holds hundreds of billions of cache entries, saving even a handful of bytes per struct multiplies directly into dozens of terabytes and scores of physical servers.",
+          "pt": "Quando uma frota mantém centenas de bilhões de entradas em cache, economizar poucos bytes por struct se multiplica diretamente em dezenas de terabytes e dezenas de servidores físicos."
+        }
+      },
+      {
+        "id": "freeze-immutable-containers",
+        "name": { "en": "Never Pay Growth Overhead for Post-Write-Immutable Data", "pt": "Nunca Pague Custo de Crescimento por Dados Imutáveis Após a Escrita" },
+        "statement": {
+          "en": "Growable containers like `Vec<T>` and `String` belong to construction time; once stored immutably in a cache, convert them to fixed-size boxed slices (`Box<[T]>`, `Box<str>`) to shed capacity words and spare heap slots.",
+          "pt": "Contêineres expansíveis como `Vec<T>` e `String` pertencem à fase de construção; uma vez armazenados de forma imutável no cache, converta-os em fatias fixas (`Box<[T]>`, `Box<str>`) para eliminar campos de capacidade e slots ociosos no heap."
+        }
+      },
+      {
+        "id": "eliminate-worst-case-sum-type-tax",
+        "name": { "en": "Prevent Rare Variants from Taxing the Common Path", "pt": "Impeça que Variantes Raras Taxem o Caminho Comum" },
+        "statement": {
+          "en": "Sum-type enums size every instance to their largest variant; always inspect enum byte size against real traffic frequency so a rare 136-byte variant does not silently pad >80% of traffic.",
+          "pt": "Enums como tipos soma dimensionam todas as instâncias pela maior variante; sempre cruze o tamanho em bytes do enum com a frequência real do tráfego para que uma variante rara de 136 bytes não adicione padding silencioso em >80% do tráfego."
+        }
+      },
+      {
+        "id": "contiguity-beats-pointer-chasing",
+        "name": { "en": "Contiguous Packed Buffers Beat Both Enum Bloat and Heap Boxing", "pt": "Buffers Contíguos Compactados Superam Tanto o Inchaço de Enums Quanto o Boxing no Heap" },
+        "statement": {
+          "en": "Replacing per-item boxed heap objects with a single contiguous length-prefixed byte buffer eliminates allocator size-class rounding, cuts allocation count to one, and restores CPU cache locality.",
+          "pt": "Substituir objetos individuais encaixotados no heap por um único buffer contíguo de bytes com prefixo de tamanho elimina o arredondamento de classes do alocador, reduz a contagem de alocações para uma e restaura a localidade de cache da CPU."
+        }
+      },
+      {
+        "id": "benchmark-allocations-and-speed-together",
+        "name": { "en": "Measure Allocations, Throughput, Latency, and Steady-State RSS Together", "pt": "Meça Alocações, Vazão, Latência e RSS em Regime Permanente Juntos" },
+        "statement": {
+          "en": "Memory optimizations must be gated by both a custom-allocator microbenchmark (tracking byte footprint, allocation count, throughput, and latency) and steady-state production resident memory plateaus.",
+          "pt": "Otimizações de memória precisam ser validadas tanto por um microbenchmark com alocador customizado (medindo bytes, contagem de alocações, vazão e latência) quanto pelos platôs de memória residente em regime permanente na produção."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "scale-economics-and-measurement-harness",
+      "num": "1",
+      "sourceHeading": "Introduction, What we cache & Benchmarking memory usage",
+      "title": {
+        "en": "Fleet-Scale Byte Economics, ECS Amplification, and Custom-Allocator Benchmarking",
+        "pt": "Economia de Bytes em Escala de Frota, Amplificação por ECS e Benchmarking com Alocador Customizado"
+      },
+      "plainIdea": {
+        "en": "When Cloudflare’s Big Pineapple DNS cache holds over 250 billion entries, every single wasted byte costs over 250 GB across the fleet—especially where EDNS Client Subnet multiplies cached variants. Before touching any data structure, the team built a production-weighted benchmark with a custom Rust allocator wrapper so every memory win could be verified alongside insert throughput and lookup latency.",
+        "pt": "Quando o cache DNS Big Pineapple da Cloudflare guarda mais de 250 bilhões de entradas, cada único byte desperdiçado custa mais de 250 GB na frota — especialmente onde o EDNS Client Subnet multiplica variantes em cache. Antes de alterar qualquer estrutura, o time construiu um benchmark ponderado pelo tráfego real com um wrapper de alocador customizado em Rust para validar cada economia de memória junto com vazão de inserção e latência de busca."
+      },
+      "fullTheory": {
+        "en": [
+          "Big Pineapple is the shared Rust platform powering Cloudflare’s 1.1.1.1 public resolver, Gateway DNS, DNS Firewall, AS112, and several other DNS services. At any given moment, the fleet holds over 250 billion DNS cache entries in memory. That cardinality turns micro-level struct layout into a fleet-wide hardware budget: a single wasted byte per entry translates directly into more than 250 gigabytes of RAM across the fleet. On cold start, each instance begins with an empty cache and fills up to its configured maximum entry count before evicting older or less popular items. Cache sizes vary by data center, and locations with heavy EDNS Client Subnet (ECS) usage face compounded pressure: because authoritative nameservers return network-specific answers per client subnet, Big Pineapple must cache multiple distinct versions of the same query, increasing both entry count and memory consumed per entry.",
+          "Every cached item is a key-value pair modeled by two Rust structs. `CacheKey` identifies the query via `qname: Name`, `qtype: Rtype`, `authenticated: bool`, and `tag: Vec<u8>`. `CacheEntry` holds the DNS response and bookkeeping metadata: `timestamp: UnixTimeStamp`, `inception: Instant`, `ttl: Ttl`, `hits: u32`, `answers: Vec<Record>`, `authority: Vec<Record>`, `additional: Vec<Record>`, and `errors: Vec<ExtendedError>` (plus additional metadata fields). Because these structs were originally written with ergonomic, general-purpose Rust types, several fields carried runtime overhead that became completely dead weight once an entry was inserted into the cache.",
+          "To evaluate optimizations rigorously without regressing speed, Cloudflare built a synthetic benchmark that fills the cache with randomly generated entries approximating production traffic: 56% `A` records, 25% `AAAA` records, and 19% `TXT` records, with 1 to 4 records per entry. In this harness, `TXT` records act as a stand-in for all variable-length non-`A`/`AAAA` record types, with payload sizes randomized between 64 and 224 bytes to match the average response size seen for variable-length records in production. Rather than guessing memory consumption from `std::mem::size_of`, the benchmark wraps Rust’s `System` allocator with a custom tracking allocator that records both the exact number of heap allocations and the exact allocated bytes per cache entry, while simultaneously measuring insert throughput and lookup latency across the full cache flow.",
+          "Crucially, the author highlights why microbenchmarks alone are never sufficient. Synthetic inputs approximate production rather than reproducing it identically, and real process resident set size (RSS) also depends on shifting traffic mixes, cache occupancy levels, allocator fragmentation state, and memory allocated outside the cache itself. Therefore, every change was validated twice: first in the custom-allocator benchmark (tracking both space and speed) and then by observing steady-state resident memory across production Big Pineapple instances during rollout."
+        ],
+        "pt": [
+          "O Big Pineapple é a plataforma compartilhada em Rust que sustenta o resolvedor público 1.1.1.1, o Gateway DNS, o DNS Firewall, o AS112 e outros serviços DNS da Cloudflare. A qualquer instante, a frota mantém mais de 250 bilhões de entradas de cache DNS em memória. Essa cardinalidade transforma o layout microscópico de structs em orçamento direto de hardware: um único byte desperdiçado por entrada custa mais de 250 gigabytes de RAM na frota. No cold start, cada instância sobe com o cache vazio e vai preenchendo até atingir o limite máximo de entradas, quando passa a expulsar itens mais antigos ou menos populares. O tamanho exato do cache varia por data center, e regiões com alto uso de EDNS Client Subnet (ECS) sofrem pressão redobrada: como servidores autoritativos devolvem respostas diferentes conforme a sub-rede do cliente, o Big Pineapple precisa armazenar múltiplas versões da mesma consulta, elevando tanto a contagem de entradas quanto a memória consumida por cada uma.",
+          "Cada item em cache é um par chave-valor modelado por duas structs em Rust. `CacheKey` identifica a consulta com `qname: Name`, `qtype: Rtype`, `authenticated: bool` e `tag: Vec<u8>`. `CacheEntry` guarda a resposta DNS e metadados de controle: `timestamp: UnixTimeStamp`, `inception: Instant`, `ttl: Ttl`, `hits: u32`, `answers: Vec<Record>`, `authority: Vec<Record>`, `additional: Vec<Record>` e `errors: Vec<ExtendedError>` (além de outros campos). Por terem sido escritas com tipos ergonômicos e genéricos de Rust, várias dessas estruturas carregavam overhead de execução que se tornava peso morto assim que a entrada era gravada no cache.",
+          "Para avaliar otimizações com rigor sem degradar velocidade, a Cloudflare criou um benchmark sintético que preenche o cache com entradas geradas aleatoriamente aproximando o tráfego de produção: 56% registros `A`, 25% `AAAA` e 19% `TXT`, com 1 a 4 registros por entrada. Nesse harness, registros `TXT` representam todos os tipos de tamanho variável fora de `A`/`AAAA`, com tamanhos sorteados entre 64 e 224 bytes — próximos do tamanho médio visto em produção para tipos variáveis. Em vez de estimar memória apenas com `std::mem::size_of`, o benchmark envolve o alocador `System` do Rust em um alocador customizado que registra tanto a quantidade quanto o tamanho exato das alocações por entrada, medindo simultaneamente vazão de inserção e latência de busca no fluxo completo do cache.",
+          "De forma crucial, o autor ressalta por que microbenchmarks isolados nunca bastam. Entradas sintéticas aproximam a produção sem reproduzi-la exatamente, e a memória residente real do processo (RSS) depende ainda do mix de tráfego, da taxa de ocupação do cache, do estado interno do alocador e da memória usada fora do cache. Por isso, cada mudança foi validada em duas camadas: primeiro no benchmark com alocador customizado (espaço e velocidade juntos) e depois na memória residente em regime permanente das instâncias em produção durante o rollout."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Instrument Heap Allocations and Speed Before Optimizing Layout", "pt": "Instrumente Alocações de Heap e Velocidade Antes de Otimizar o Layout" },
+        "rule": {
+          "en": "Before modifying high-cardinality cache structs, build a production-weighted benchmark wrapped in a counting allocator that records allocation count, allocated bytes, insert throughput, and lookup latency together.",
+          "pt": "Antes de alterar structs de cache de alta cardinalidade, construa um benchmark ponderado pela produção com um alocador contador que meça quantidade de alocações, bytes alocados, vazão de inserção e latência de busca em conjunto."
+        },
+        "rationale": {
+          "en": "`size_of::<T>()` hides indirect heap allocations, over-allocated capacities, and allocator bin rounding, while memory-only benchmarks miss CPU regressions on the hot path.",
+          "pt": "`size_of::<T>()` esconde alocações indiretas no heap, capacidades sobrando e arredondamentos de bins do alocador, enquanto benchmarks focados só em memória deixam passar regressões de CPU no caminho crítico."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Big Pineapple powers 1.1.1.1, Gateway DNS, DNS Firewall, AS112, and other Cloudflare DNS services, storing over 250 billion DNS cache entries at any given time; wasting 1 byte per entry costs >250 GB fleet-wide.",
+            "On cold start, cache fills to maximum entry count before evicting older or less popular items; cache size varies by data center; EDNS Client Subnet (ECS) requires caching multiple versions of the same query, increasing entry count and per-entry memory.",
+            "Original `CacheKey` fields: `qname: Name`, `qtype: Rtype`, `authenticated: bool`, `tag: Vec<u8>`. Original `CacheEntry` fields: `timestamp: UnixTimeStamp`, `inception: Instant`, `ttl: Ttl`, `hits: u32`, `answers: Vec<Record>`, `authority: Vec<Record>`, `additional: Vec<Record>`, `errors: Vec<ExtendedError>`.",
+            "Benchmark distribution: 56% `A`, 25% `AAAA`, 19% `TXT` (randomized 64–224 bytes as stand-in for all variable-length non-`A`/`AAAA` types), 1–4 records per entry; uses a custom allocator wrapping Rust’s `System` allocator to track allocation count and size per entry alongside insert throughput and lookup latency; validated with production resident memory during rollout."
+          ],
+          "pt": [
+            "O Big Pineapple sustenta 1.1.1.1, Gateway DNS, DNS Firewall, AS112 e outros serviços DNS da Cloudflare, armazenando mais de 250 bilhões de entradas de cache DNS; desperdiçar 1 byte por entrada custa >250 GB na frota.",
+            "No cold start, o cache preenche até o limite máximo de entradas antes de expulsar itens mais antigos ou menos populares; o tamanho varia por data center; EDNS Client Subnet (ECS) exige guardar múltiplas versões da mesma consulta, aumentando contagem de entradas e memória por entrada.",
+            "Campos originais de `CacheKey`: `qname: Name`, `qtype: Rtype`, `authenticated: bool`, `tag: Vec<u8>`. Campos originais de `CacheEntry`: `timestamp: UnixTimeStamp`, `inception: Instant`, `ttl: Ttl`, `hits: u32`, `answers: Vec<Record>`, `authority: Vec<Record>`, `additional: Vec<Record>`, `errors: Vec<ExtendedError>`.",
+            "Distribuição do benchmark: 56% `A`, 25% `AAAA`, 19% `TXT` (64–224 bytes aleatórios representando todos os tipos variáveis fora de `A`/`AAAA`), 1 a 4 registros por entrada; usa um alocador customizado envolvendo o alocador `System` do Rust para medir quantidade e tamanho de alocações por entrada junto com vazão de inserção e latência de busca; validado com memória residente em produção durante o rollout."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Note a subtle distinction between the benchmark allocator (`System`) and production (`jemalloc`, noted later in Section 4): a `System` wrapper accurately counts requested allocation bytes and allocation counts, whereas production RSS also reflects jemalloc size-class rounding and arena overhead—explaining why benchmark net footprint (953 B) differs from benchmark allocations (1.1 KB) and production RSS deltas.",
+            "Any multi-tenant or personalized cache (e.g., GeoIP, A/B cohort, or auth-scoped caches) exhibits the exact same cardinality amplification as ECS and benefits disproportionately from per-entry layout compaction."
+          ],
+          "pt": [
+            "Há uma distinção sutil entre o alocador do benchmark (`System`) e o de produção (`jemalloc`, citado na Seção 4): um wrapper sobre `System` mede com precisão os bytes solicitados e a contagem de alocações, enquanto o RSS em produção reflete também arredondamento de size-classes e arenas do jemalloc — explicando diferenças entre footprint líquido (953 B), alocações (1,1 KB) e deltas de RSS em produção.",
+            "Qualquer cache multi-tenant ou personalizado (ex.: por GeoIP, coorte de experimento A/B ou escopo de autenticação) sofre exatamente a mesma amplificação de cardinalidade que o ECS e se beneficia desproporcionalmente da compactação por entrada."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Rust `GlobalAlloc` counting wrapper below is an original creation illustrating how to measure per-entry allocation count and bytes alongside throughput/latency in a Rust benchmark harness.",
+          "pt": "O wrapper `GlobalAlloc` contador em Rust abaixo é uma criação original ilustrando como medir número de alocações e bytes por entrada junto com vazão e latência em um harness de benchmark em Rust."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Counting `GlobalAlloc` Wrapper for Per-Entry Cache Benchmarking",
+          "pt": "Wrapper Contador de `GlobalAlloc` para Benchmarking de Cache por Entrada"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You maintain a Rust service caching 50 million parsed HTTP/API responses in RAM and need a repeatable baseline of heap bytes, allocation counts, insert ops/sec, and lookup nanoseconds before refactoring structs.",
+          "pt": "Você mantém um serviço em Rust que armazena 50 milhões de respostas HTTP/API parseadas em RAM e precisa de uma linha de base repetível de bytes no heap, contagem de alocações, inserções/s e nanossegundos de busca antes de refatorar structs."
+        },
+        "implementation": {
+          "en": "Wrap `std::alloc::System` in a `#[global_allocator]` backed by atomic counters, snapshot counters before and after inserting a production-weighted synthetic batch, and divide by entry count.",
+          "pt": "Envolva `std::alloc::System` em um `#[global_allocator]` com contadores atômicos, tire snapshots antes e depois de inserir um lote sintético ponderado pela produção e divida pelo número de entradas."
+        },
+        "codeOrBlueprint": "use std::alloc::{GlobalAlloc, Layout, System};\nuse std::sync::atomic::{AtomicUsize, Ordering::Relaxed};\n\nstruct CountingAlloc;\nstatic LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);\nstatic ALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);\n\nunsafe impl GlobalAlloc for CountingAlloc {\n    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {\n        let ptr = unsafe { System.alloc(layout) };\n        if !ptr.is_null() {\n            LIVE_BYTES.fetch_add(layout.size(), Relaxed);\n            ALLOC_COUNT.fetch_add(1, Relaxed);\n        }\n        ptr\n    }\n    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {\n        LIVE_BYTES.fetch_sub(layout.size(), Relaxed);\n        unsafe { System.dealloc(ptr, layout) };\n    }\n}\n\n#[global_allocator]\nstatic GLOBAL: CountingAlloc = CountingAlloc;\n// Report: bytes_per_entry = delta_live_bytes / N, allocs_per_entry = delta_allocs / N",
+        "outcome": {
+          "en": "Exposes hidden per-entry heap allocations (such as inner `Vec`/`String` buffers) that `std::mem::size_of` misses, providing an exact before/after scorecard for every layout change.",
+          "pt": "Expõe alocações ocultas no heap por entrada (como buffers internos de `Vec`/`String`) que `std::mem::size_of` não enxerga, fornecendo um placar exato de antes e depois para cada mudança de layout."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Compute your fleet byte multiplier (`live_entries_fleet_wide × 1 byte`) so engineering effort is anchored to real RAM and server savings.",
+            "Sample production cache traffic to establish record/payload type percentages and size distributions (e.g., Cloudflare’s 56% `A`, 25% `AAAA`, 19% `TXT` 64–224 B, 1–4 records/entry).",
+            "Instrument a benchmark binary with a custom `GlobalAlloc` wrapper tracking net bytes, total allocation bytes, and allocation count per entry.",
+            "Run insert throughput and lookup latency benchmarks in the same CI/local suite so no space optimization silently regresses hot-path speed."
+          ],
+          "pt": [
+            "Calcule o multiplicador de bytes da sua frota (`entradas_ativas_na_frota × 1 byte`) para ancorar o esforço de engenharia em economia real de RAM e servidores.",
+            "Amostre o tráfego real de produção para definir percentuais de tipos e distribuições de tamanho (ex.: 56% `A`, 25% `AAAA`, 19% `TXT` de 64–224 B e 1–4 registros/entrada na Cloudflare).",
+            "Instrumente um binário de benchmark com wrapper customizado de `GlobalAlloc` medindo bytes líquidos, bytes alocados totais e número de alocações por entrada.",
+            "Execute benchmarks de vazão de inserção e latência de busca na mesma suíte para que nenhuma economia de espaço cause regressão silenciosa de velocidade no caminho quente."
+          ]
+        },
+        "whereToUse": {
+          "en": "High-cardinality in-memory caches, routing tables, session stores, feature stores, and indexes holding millions to billions of entries across a fleet.",
+          "pt": "Caches em memória de alta cardinalidade, tabelas de roteamento, stores de sessão, feature stores e índices com milhões a bilhões de entradas na frota."
+        },
+        "whenToAvoid": {
+          "en": "Low-cardinality caches (<100k entries) where total RAM is a few megabytes and micro-layout optimization adds maintenance complexity without measurable infrastructure savings.",
+          "pt": "Caches de baixa cardinalidade (<100 mil entradas) onde a RAM total é de poucos megabytes e micro-otimizações de layout adicionam complexidade sem ganho mensurável de infraestrutura."
+        },
+        "verificationCheck": {
+          "en": "Confirm the benchmark prints net bytes/entry, allocated bytes/entry, allocation count/entry, insert entries/s, and lookup ns on a single repeatable command before making the first struct edit.",
+          "pt": "Confirme que o benchmark imprime bytes líquidos/entrada, bytes alocados/entrada, contagem de alocações/entrada, inserções/s e latência de busca em ns em um único comando repetível antes da primeira edição de struct."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Synthetic production-weighted benchmark vs. full production traffic replay?", "pt": "Benchmark sintético ponderado pela produção vs. replay completo de tráfego de produção?" },
+          "analysis": {
+            "en": "Synthetic distributions (56% A / 25% AAAA / 19% TXT) iterate in seconds and isolate layout mechanics cleanly, but cannot capture allocator fragmentation or non-cache RSS—so they must be paired with steady-state production rollout metrics.",
+            "pt": "Distribuições sintéticas (56% A / 25% AAAA / 19% TXT) iteram em segundos e isolam a mecânica do layout com clareza, mas não capturam fragmentação real do alocador nem RSS fora do cache — exigindo validação complementar nos platôs de produção."
+          }
+        },
+        {
+          "decision": { "en": "Wrapping `System` allocator vs. benchmarking directly under production `jemalloc`?", "pt": "Envolver o alocador `System` vs. rodar o benchmark diretamente sobre o `jemalloc` de produção?" },
+          "analysis": {
+            "en": "Wrapping `System` gives deterministic, allocator-agnostic allocation counts and exact requested sizes across changes, whereas `jemalloc` adds real size-class rounding and thread-cache behavior that later affects production RSS.",
+            "pt": "Envolver `System` oferece contagens determinísticas e tamanhos exatos independentes de alocador entre mudanças, enquanto `jemalloc` adiciona arredondamento real de size-classes e comportamento de thread-cache que depois aparecem no RSS de produção."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Relying solely on `std::mem::size_of::<CacheEntry>()` while ignoring heap-allocated children (`Vec`, `String`, `Box`) that dominate actual per-entry RAM.",
+          "Benchmarking with uniform or single-type synthetic payloads (e.g., 100% `A` records), which hides variable-length `TXT` and rare `NAPTR` layout distortions."
+        ],
+        "pt": [
+          "Confiar apenas em `std::mem::size_of::<CacheEntry>()` ignorando filhos alocados no heap (`Vec`, `String`, `Box`) que dominam a RAM real por entrada.",
+          "Fazer benchmark com payloads sintéticos uniformes ou de um único tipo (ex.: 100% registros `A`), ocultando distorções de tipos variáveis como `TXT` e variantes raras como `NAPTR`."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2’s rule that architecture characteristics like memory footprint and latency must be objectively instrumented with fitness benchmarks before and during architectural changes.",
+            "pt": "Confirma a regra de FSA2 de que características arquiteturais como consumo de memória e latência precisam ser objetivamente instrumentadas com benchmarks antes e durante as mudanças."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Aligns with Ousterhout’s discipline in APOSD Ch. 20: measure before optimizing so design effort targets the true dominant cost on the critical path.",
+            "pt": "Alinha-se à disciplina de Ousterhout no Cap. 20 de APOSD: meça antes de otimizar para direcionar o esforço de design ao custo dominante real no caminho crítico."
+          }
+        }
+      ],
+      "searchTerms": "Big Pineapple 1.1.1.1 250 billion entries EDNS Client Subnet ECS CacheKey CacheEntry custom System allocator benchmark Rust memory footprint"
+    },
+    {
+      "id": "immutable-collections-and-struct-packing",
+      "num": "2",
+      "sourceHeading": "The cost of capacity & Fewer lists, fewer pointers",
+      "title": {
+        "en": "Freezing Growable Collections (`Box<[T]>`) and Flattening Multi-List Headers with Alignment Packing",
+        "pt": "Congelando Coleções Expansíveis (`Box<[T]>`) e Achatando Múltiplas Listas com Empacotamento de Alinhamento"
+      },
+      "plainIdea": {
+        "en": "Cached DNS responses never grow after insertion, so every `Vec<T>` and `String` wastes an 8-byte capacity word plus unused heap slots. Converting 8 growable fields to `Box<[T]>`/`Box<str>` saved over 15 TB fleet-wide, and collapsing three separate DNS section lists into one list with two 2-byte `u16` offsets—plus packing booleans into a bitflag—shaved another 28+ bytes per entry including hidden Rust alignment padding.",
+        "pt": "Respostas DNS em cache nunca crescem após a inserção, então todo `Vec<T>` e `String` desperdiça um campo de capacidade de 8 bytes e slots livres no heap. Converter 8 campos expansíveis para `Box<[T]>`/`Box<str>` economizou mais de 15 TB na frota, e unificar três listas separadas de seções DNS em uma única lista com dois offsets `u16` de 2 bytes — além de compactar booleanos em um bitflag — cortou mais 28+ bytes por entrada incluindo padding oculto de alinhamento em Rust."
+      },
+      "fullTheory": {
+        "en": [
+          "In Rust on 64-bit platforms, `Vec<T>` is a 24-byte triple: an 8-byte heap pointer, an 8-byte length, and an 8-byte capacity. When elements are pushed, `Vec` checks whether length exceeds capacity and typically grows exponentially—leaving unused tail slots allocated on the heap (for example, a `Vec` with capacity 8 holding 5 items wastes 3 entire slots on the heap). `String` wraps `Vec<u8>` and pays the identical capacity tax. While essential during response parsing and construction, DNS responses in Big Pineapple are strictly immutable once stored in the cache: they are never pushed to again. Replacing `Vec<T>` with `Box<[T]>` (16 bytes: pointer + length, exact heap size) and `String` with `Box<str>` eliminates both the 8-byte inline capacity word and all excess reserved heap slots. Because each Big Pineapple cache entry carried 8 `Vec` and `String` fields, this single conversion saved 64 bytes per entry in struct header size alone (8 × 8 bytes) plus over-allocated heap slack—totaling over 15 terabytes freed across 250+ billion entries.",
+          "The second structural inefficiency came from storing the three DNS response sections—`answers`, `authority`, and `additional`—in three separate `Box<[Record]>` fields. Even after dropping capacity, each `Box<[Record]>` still requires 16 bytes (an 8-byte pointer and an 8-byte length) and a separate heap allocation when non-empty. Because DNS wire-format record counts per section always fit inside a `u16` (2 bytes, up to 65,535 records), Cloudflare merged all three sections into a single contiguous list and replaced the two extra `Box<[Record]>` headers (2 × 16 = 32 bytes) with two `u16` section-start offsets (2 × 2 = 4 bytes), saving 28 bytes per entry directly while also reducing heap allocation count.",
+          "Cloudflare emphasizes an important compiler-level nuance: byte savings from removing or shrinking fields rarely map 1-to-1 to final struct size because Rust inserts alignment padding between fields and rounds the overall struct size up to a multiple of its largest field alignment (typically 8 bytes on 64-bit CPUs). That rounding cuts both ways: shaving 2 bytes might save 0 bytes if alignment pads them right back, whereas shrinking fields across an alignment boundary yields a bonus drop. For instance, Cloudflare also packed multiple separate `bool` fields into a single bitflag; by eliminating surrounding alignment padding, the struct shrank by more than the raw byte sum of the individual booleans."
+        ],
+        "pt": [
+          "Em Rust em arquiteturas 64 bits, `Vec<T>` é uma tripla de 24 bytes: ponteiro de 8 bytes para o heap, comprimento de 8 bytes e capacidade de 8 bytes. Ao fazer push, o `Vec` verifica se o comprimento ultrapassa a capacidade e cresce tipicamente de forma exponencial — deixando slots não usados no heap (por exemplo, um `Vec` com capacidade 8 e 5 itens armazenados desperdiça 3 slots inteiros no heap). `String` envolve `Vec<u8>` e paga exatamente a mesma taxa. Embora indispensável durante o parsing e montagem da resposta, respostas DNS no Big Pineapple são estritamente imutáveis após irem para o cache: nunca recebem novos elementos. Trocar `Vec<T>` por `Box<[T]>` (16 bytes: ponteiro + comprimento, alocação exata) e `String` por `Box<str>` elimina tanto a palavra de capacidade de 8 bytes quanto toda a folga reservada no heap. Como cada entrada do cache tinha 8 campos `Vec` e `String`, apenas essa troca economizou 64 bytes por entrada no cabeçalho da struct (8 × 8 bytes) além da sobra no heap — somando mais de 15 terabytes liberados em >250 bilhões de entradas.",
+          "A segunda ineficiência estrutural vinha de armazenar as três seções da resposta DNS — `answers`, `authority` e `additional` — em três campos `Box<[Record]>` separados. Mesmo sem o campo de capacidade, cada `Box<[Record]>` ainda consome 16 bytes (ponteiro de 8 bytes + comprimento de 8 bytes) e uma alocação separada no heap quando não vazia. Como o número de registros por seção no DNS cabe confortavelmente em um `u16` (2 bytes, até 65.535 registros), a Cloudflare unificou as três seções em uma única lista contígua e trocou os dois cabeçalhos extras de `Box<[Record]>` (2 × 16 = 32 bytes) por dois offsets `u16` marcando o início de cada seção (2 × 2 = 4 bytes), economizando 28 bytes diretos por entrada e reduzindo o número de alocações no heap.",
+          "A Cloudflare destaca uma nuance essencial de compilador: economias ao remover ou encolher campos raramente correspondem 1 para 1 ao tamanho final da struct porque o Rust insere padding para satisfazer requisitos de alinhamento e arredonda o tamanho total da struct para um múltiplo do seu maior alinhamento (geralmente 8 bytes em CPUs 64 bits). Esse arredondamento funciona nos dois sentidos: cortar 2 bytes pode render 0 bytes se o padding preencher o espaço de volta, enquanto cruzar uma fronteira de alinhamento gera economia extra. Como exemplo, a Cloudflare também empacotou vários campos `bool` em um único bitflag; ao eliminar o padding ao redor, a struct encolheu mais do que a soma dos bytes dos booleanos individuais."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Flatten Multi-Segment Immutable Data and Audit Alignment Boundaries", "pt": "Achate Dados Imutáveis Multi-Segmento e Audite Fronteiras de Alinhamento" },
+        "rule": {
+          "en": "Convert post-write-immutable `Vec<T>`/`String` fields to `Box<[T]>`/`Box<str>`, merge sibling slices into one backing allocation with compact integer offsets, and pack boolean flags into bitflags while inspecting `size_of` for alignment padding.",
+          "pt": "Converta campos `Vec<T>`/`String` imutáveis após escrita em `Box<[T]>`/`Box<str>`, unifique fatias irmãs em uma única alocação com offsets inteiros compactos e empacote flags booleanas em bitflags inspecionando `size_of` quanto a padding de alinhamento."
+        },
+        "rationale": {
+          "en": "Dropping unused capacity, redundant pointer/length pairs, and alignment gaps removes both inline struct bloat and extra heap allocations without sacrificing type safety or slice ergonomics.",
+          "pt": "Remover capacidade ociosa, pares redundantes de ponteiro/comprimento e lacunas de alinhamento elimina tanto o inchaço inline da struct quanto alocações extras no heap sem sacrificar segurança de tipos nem ergonomia de slices."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "`Vec<T>` stores pointer, length, and capacity; DNS responses are never modified after caching, making the 8-byte capacity field and over-allocated heap slots (e.g., capacity 8 with 5 items leaving 3 slots unused) pure waste.",
+            "Replacing 8 `Vec` and `String` fields per cache entry with `Box<[T]>` and `Box<str>` saves 8 bytes per field (64 bytes per entry) plus excess heap growth space, totaling over 15 terabytes across >250 billion entries.",
+            "Combining `answers`, `authority`, and `additional` into a single list with two `u16` (2-byte) offsets removes two `Box<[T]>` headers (each 8-byte pointer + 8-byte length), saving 28 bytes per entry.",
+            "Rust inserts alignment padding and rounds struct size to a multiple of alignment; packing multiple booleans into a single bitflag reduced surrounding padding and shrank the struct by more than the sum of the individual booleans."
+          ],
+          "pt": [
+            "`Vec<T>` armazena ponteiro, comprimento e capacidade; respostas DNS nunca são modificadas após entrarem no cache, tornando o campo de capacidade de 8 bytes e slots sobrando no heap (ex.: capacidade 8 com 5 itens deixando 3 slots vazios) puro desperdício.",
+            "Substituir 8 campos `Vec` e `String` por entrada por `Box<[T]>` e `Box<str>` economiza 8 bytes por campo (64 bytes por entrada) além do espaço extra de crescimento no heap, totalizando mais de 15 terabytes em >250 bilhões de entradas.",
+            "Unificar `answers`, `authority` e `additional` em uma única lista com dois offsets `u16` (2 bytes cada) remove dois cabeçalhos `Box<[T]>` (cada um com ponteiro de 8 bytes + comprimento de 8 bytes), economizando 28 bytes por entrada.",
+            "O Rust insere padding de alinhamento e arredonda o tamanho da struct para um múltiplo do alinhamento; empacotar vários booleanos em um único bitflag reduziu o padding ao redor e encolheu a struct mais do que o tamanho somado dos booleanos."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Calling `.into_boxed_slice()` on a `Vec<T>` whose capacity exceeds its length triggers a shrink/reallocation; for short-lived builders, pre-sizing with `Vec::with_capacity(exact)` or copying from a reusable scratch buffer avoids double-allocation overhead.",
+            "Using `#[test]` assertions on `std::mem::size_of::<CacheEntry>()` (and `RUSTFLAGS=\"-Zprint-type-sizes\"` on nightly) prevents future PRs from accidentally re-introducing 8 bytes of alignment padding via a casual `bool` or `Vec` field."
+          ],
+          "pt": [
+            "Chamar `.into_boxed_slice()` em um `Vec<T>` cuja capacidade excede o comprimento dispara uma realocação de encolhimento; em builders de vida curta, pré-dimensionar com `Vec::with_capacity(exato)` ou copiar de um scratch buffer reutilizável evita custo de dupla alocação.",
+            "Adicionar asserções de `#[test]` sobre `std::mem::size_of::<CacheEntry>()` (e usar `RUSTFLAGS=\"-Zprint-type-sizes\"` em nightly) impede que PRs futuros reintroduzam acidentalmente 8 bytes de padding via um `bool` ou `Vec` distraído."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The `CompactSections` Rust struct and `size_of` guard test below are original creations demonstrating single-list `u16` section offsets, `Box<[T]>`, and bitflag packing.",
+          "pt": "A struct Rust `CompactSections` e o teste de guarda com `size_of` abaixo são criações originais demonstrando lista única com offsets `u16`, `Box<[T]>` e empacotamento em bitflag."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Flattening Three `Vec<T>` Sections into One `Box<[T]>` + `u16` Offsets and Bitflags",
+          "pt": "Achatando Três Seções `Vec<T>` em Um Único `Box<[T]>` + Offsets `u16` e Bitflags"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A cached response struct stores `answers`, `authority`, and `additional` as three `Vec<Record>` (72 bytes inline + 3 heap allocations) plus four boolean flags.",
+          "pt": "Uma struct de resposta em cache guarda `answers`, `authority` e `additional` em três `Vec<Record>` (72 bytes inline + 3 alocações no heap) além de quatro flags booleanas."
+        },
+        "implementation": {
+          "en": "Concatenate all sections into one `Box<[Record]>`, record `authority_start: u16` and `additional_start: u16`, pack booleans into a `u8` bitflag, and expose zero-cost slice accessors.",
+          "pt": "Concatene todas as seções em um único `Box<[Record]>`, grave `authority_start: u16` e `additional_start: u16`, empacote os booleanos em um bitflag `u8` e exponha acessores de slice com custo zero."
+        },
+        "codeOrBlueprint": "pub struct CompactSections<R> {\n    records: Box<[R]>,       // 16 B (ptr + len), 1 heap allocation\n    authority_start: u16,    // 2 B\n    additional_start: u16,   // 2 B\n    flags: u8,               // 1 B (packs up to 8 booleans)\n} // 24 B total (vs. 72+ B for three Vec<R> + bools)\n\nimpl<R> CompactSections<R> {\n    pub fn answers(&self) -> &[R] {\n        &self.records[..self.authority_start as usize]\n    }\n    pub fn authority(&self) -> &[R] {\n        &self.records[self.authority_start as usize..self.additional_start as usize]\n    }\n    pub fn additional(&self) -> &[R] {\n        &self.records[self.additional_start as usize..]\n    }\n}\n\n#[test]\nfn compact_sections_size_budget() {\n    assert_eq!(std::mem::size_of::<CompactSections<u64>>(), 24);\n}",
+        "outcome": {
+          "en": "Cuts section header storage from 72+ bytes across up to 3 heap allocations down to 24 bytes and 1 allocation while keeping clean `&[R]` slice APIs for callers.",
+          "pt": "Reduz o cabeçalho das seções de 72+ bytes em até 3 alocações no heap para 24 bytes e 1 alocação, preservando APIs limpas de slice `&[R]` para os chamadores."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every long-lived cached struct for `Vec<T>`, `String`, `HashMap`, or `VecDeque` fields that are never mutated after insertion; convert them to `Box<[T]>` and `Box<str>`.",
+            "Identify groups of sibling lists that share the same element type and bounded lengths (fitting in `u16` or `u32`), and merge them into one `Box<[T]>` with integer boundary offsets.",
+            "Collapse multiple `bool` or tiny enum flags into a bitflag (`u8`/`u16` or `bitflags!`) and inspect total struct size with `size_of` or `-Zprint-type-sizes` to catch alignment padding.",
+            "Lock the resulting struct sizes with unit tests (`assert_eq!(size_of::<Entry>(), EXPECTED)`) so future feature additions cannot silently regress memory."
+          ],
+          "pt": [
+            "Audite cada struct de longa duração em cache procurando `Vec<T>`, `String`, `HashMap` ou `VecDeque` nunca mutados após inserção; converta-os para `Box<[T]>` e `Box<str>`.",
+            "Identifique grupos de listas irmãs com o mesmo tipo de elemento e comprimentos limitados (cabendo em `u16` ou `u32`) e unifique-os em um único `Box<[T]>` com offsets inteiros.",
+            "Agrupe múltiplos `bool` ou pequenas flags em um bitflag (`u8`/`u16` ou `bitflags!`) e inspecione o tamanho total da struct com `size_of` ou `-Zprint-type-sizes` para detectar padding de alinhamento.",
+            "Trave os tamanhos finais com testes unitários (`assert_eq!(size_of::<Entry>(), ESPERADO)`) para que futuras features não regridam a memória silenciosamente."
+          ]
+        },
+        "whereToUse": {
+          "en": "Read-heavy immutable caches, AST/IR nodes after parsing, compiled routing/ACL tables, and frozen telemetry snapshots.",
+          "pt": "Caches imutáveis orientados a leitura, nós de AST/IR após parsing, tabelas compiladas de roteamento/ACL e snapshots congelados de telemetria."
+        },
+        "whenToAvoid": {
+          "en": "Structures mutated in place frequently (where repeated `Box<[T]>` rebuilds would thrash the allocator) or sections whose element counts can legitimately overflow `u16` without explicit bounds checking.",
+          "pt": "Estruturas mutadas in-place com alta frequência (onde reconstruções repetidas de `Box<[T]>` sobrecarregariam o alocador) ou seções cujas contagens podem legitimamente estourar `u16` sem checagem explícita de limite."
+        },
+        "verificationCheck": {
+          "en": "Verify `size_of` unit tests pass, confirm `authority_start <= additional_start <= records.len()` invariants hold on boundary inputs (0 records, max `u16` records), and confirm benchmark allocation count drops.",
+          "pt": "Verifique se os testes de `size_of` passam, confirme os invariantes `authority_start <= additional_start <= records.len()` em casos extremos (0 registros, limite de `u16`) e confirme queda na contagem de alocações no benchmark."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "`Box<[T]>` exact-fit slice vs. `Vec<T>` with `.shrink_to_fit()`?", "pt": "`Box<[T]>` exato vs. `Vec<T>` com `.shrink_to_fit()`?" },
+          "analysis": {
+            "en": "`shrink_to_fit()` is only a non-binding hint and still retains the 8-byte `capacity` field inside every struct; `Box<[T]>` drops the 8-byte field at the type level and encodes immutability in the compiler.",
+            "pt": "`shrink_to_fit()` é apenas uma sugestão não garantida e ainda mantém o campo `capacity` de 8 bytes em toda struct; `Box<[T]>` elimina os 8 bytes no nível de tipos e codifica a imutabilidade no compilador."
+          }
+        },
+        {
+          "decision": { "en": "Single flattened list with `u16` offsets vs. three separate `Box<[Record]>` fields?", "pt": "Lista única achatada com offsets `u16` vs. três campos `Box<[Record]>` separados?" },
+          "analysis": {
+            "en": "Flattening saves 28 bytes/entry and collapses up to 3 heap allocations into 1, at the modest cost of enforcing section-order construction and bounds-checking `u16` offsets.",
+            "pt": "O achatamento economiza 28 bytes/entrada e reduz até 3 alocações no heap para 1, ao custo modesto de construir as seções em ordem e validar os limites dos offsets `u16`."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Leaving mutable builder types (`Vec<T>`, `String`) inside read-only cache entries out of convenience, paying 8 bytes + heap slack per collection across billions of entries.",
+          "Adding standalone `bool` fields to hot structs without checking `size_of`, inadvertently triggering an entire 8-byte alignment rounding jump."
+        ],
+        "pt": [
+          "Deixar tipos mutáveis de construção (`Vec<T>`, `String`) dentro de entradas somente leitura do cache por conveniência, pagando 8 bytes + folga de heap por coleção em bilhões de entradas.",
+          "Adicionar campos `bool` avulsos em structs quentes sem checar `size_of`, disparando sem perceber um salto inteiro de 8 bytes por arredondamento de alinhamento."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "modules-should-be-deep",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Hiding the flattened single-list + `u16` offset storage behind clean `answers()`/`authority()`/`additional()` slice accessors is a textbook deep module: compact internal complexity behind a simple interface.",
+            "pt": "Esconder o armazenamento achatado com offsets `u16` atrás de acessores limpos `answers()`/`authority()`/`additional()` é um módulo profundo clássico: complexidade interna compacta atrás de uma interface simples."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "while-you-are-coding",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces PRAG’s guidance to understand the concrete resource cost of standard data structures rather than treating library containers as free abstractions.",
+            "pt": "Reforça a orientação de PRAG de entender o custo concreto de recursos das estruturas padrão em vez de tratar contêineres da biblioteca como abstrações gratuitas."
+          }
+        }
+      ],
+      "searchTerms": "Vec Box<[T]> Box<str> capacity 8 bytes 64 bytes 15 terabytes u16 offsets alignment padding bitflag Rust struct size_of"
+    },
+    {
+      "id": "context-inferred-record-owners",
+      "num": "3",
+      "sourceHeading": "Dropping the owner",
+      "title": {
+        "en": "Context-Inferred Field Elision: Dropping Redundant Record Owners via `Option<Box<Name>>`",
+        "pt": "Elisão de Campos Inferidos pelo Contexto: Eliminando Owners Redundantes com `Option<Box<Name>>`"
+      },
+      "plainIdea": {
+        "en": "In most DNS answers, every record’s owner name is identical to the domain already stored in the `CacheKey`. Instead of storing a duplicate heap-allocated domain name on every record—or paying hot-path CPU cost to follow RFC 1035 wire compression pointers—Cloudflare changed `owner` to `Option<Box<Name>>`, leaving it `None` for the common case and restoring it from `CacheKey` at lookup time.",
+        "pt": "Na maioria das respostas DNS, o nome de owner de cada registro é idêntico ao domínio já guardado na `CacheKey`. Em vez de duplicar um nome de domínio alocado no heap em cada registro — ou pagar custo de CPU no caminho quente seguindo ponteiros de compressão da RFC 1035 — a Cloudflare mudou `owner` para `Option<Box<Name>>`, deixando `None` no caso comum e restaurando o nome a partir da `CacheKey` na hora da leitura."
+      },
+      "fullTheory": {
+        "en": [
+          "Every DNS record carries an owner field identifying the domain name it belongs to. For a standard query like `dig example.com A`, all returned answer records (`example.com. 300 IN A 198.51.100.1` and `198.51.100.2`) share the exact same owner as the queried `qname`. However, owners are not always identical to the query: when a `CNAME` chain is returned (`example.com. 300 IN CNAME cdn.example.com.`, followed by `cdn.example.com. 300 IN A 198.51.100.1` and `.2`), the subsequent `A` records belong to `cdn.example.com.` rather than `example.com.`.",
+          "The DNS wire protocol solves repeated domain names via RFC 1035 name compression: after a domain appears once, later occurrences store a 2-byte pointer back to the earlier offset (allowing `www.example.com` to encode `www` plus a 2-byte pointer to `example.com`). While highly space-efficient on the network wire, Big Pineapple intentionally chose NOT to retain wire-format compression pointers inside cached records because dereferencing compression chains during cache lookups is too expensive on the hot path—a deliberate memory-for-speed trade-off that originally stored the full owner name alongside every cached record.",
+          "Cloudflare realized they could eliminate the memory duplication for the dominant case without reintroducing wire pointer chasing. Because most cached records have an owner identical to the queried domain—and the `CacheKey` containing `qname` is already in hand during every cache lookup—they changed `Record` to hold `owner: Option<Box<Name>>` alongside `class: Class`, `ttl: Ttl`, `rtype: Rtype`, and `data: RecordData`. When a record’s owner matches the queried domain, `owner` is stored as `None`, avoiding a heap allocation entirely and letting response construction restore the domain directly from `CacheKey`. Only when the owner actually differs (such as `A` records behind a `CNAME`) does `Some(Box<Name>)` allocate the distinct name on the heap. The deliberate architectural trade-off is that `Record` is no longer strictly self-contained—it depends on the surrounding `CacheKey` at read time—in exchange for eliminating heap allocations for the majority of cached records."
+        ],
+        "pt": [
+          "Todo registro DNS possui um campo owner indicando a qual domínio ele pertence. Em uma consulta padrão como `dig example.com A`, todos os registros de resposta (`example.com. 300 IN A 198.51.100.1` e `198.51.100.2`) compartilham exatamente o mesmo owner da `qname` consultada. Contudo, o owner nem sempre coincide com a consulta: quando há uma cadeia `CNAME` (`example.com. 300 IN CNAME cdn.example.com.`, seguida de `cdn.example.com. 300 IN A 198.51.100.1` e `.2`), os registros `A` pertencem a `cdn.example.com.` e não a `example.com.`.",
+          "O formato de rede (wire format) do DNS resolve nomes repetidos usando compressão de nomes da RFC 1035: após a primeira ocorrência de um domínio, repetições armazenam um ponteiro de 2 bytes para o deslocamento anterior (permitindo que `www.example.com` codifique `www` mais um ponteiro de 2 bytes para `example.com`). Embora excelente na rede, o Big Pineapple optou intencionalmente por NÃO seguir ponteiros de compressão dentro do cache porque perseguir esses ponteiros durante lookups é caro no caminho crítico — um trade-off deliberado de memória por velocidade que inicialmente mantinha o nome completo do owner em cada registro.",
+          "A Cloudflare percebeu que podia eliminar a duplicação no caso dominante sem reintroduzir perseguição de ponteiros da RFC 1035. Como a maioria dos registros em cache tem owner igual ao domínio consultado — e a `CacheKey` contendo `qname` já está disponível em todo lookup — a struct `Record` passou a usar `owner: Option<Box<Name>>` junto de `class: Class`, `ttl: Ttl`, `rtype: Rtype` e `data: RecordData`. Quando o owner coincide com o domínio consultado, `owner` fica `None`, evitando completamente uma alocação no heap e permitindo que a montagem da resposta recupere o domínio direto da `CacheKey`. Apenas quando o owner difere (como registros `A` atrás de um `CNAME`) o `Some(Box<Name>)` aloca o nome diferente no heap. O trade-off arquitetural explícito é que `Record` deixa de ser totalmente autocontido — passando a depender da `CacheKey` na leitura — em troca de zerar alocações de owner na grande maioria dos registros em cache."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Elide Value Fields Already Guaranteed by Lookup Context", "pt": "Omita Campos de Valor Já Garantidos pelo Contexto da Chave de Busca" },
+        "rule": {
+          "en": "When a high-cardinality child object repeats a field from its parent lookup key in the common case, represent it as `Option<Box<T>>` (`None` = inherit from key, `Some` = explicit override) instead of duplicating the allocation.",
+          "pt": "Quando um objeto filho de alta cardinalidade repete um campo da chave de busca pai no caso comum, represente-o como `Option<Box<T>>` (`None` = herdar da chave, `Some` = sobrescrita explícita) em vez de duplicar a alocação."
+        },
+        "rationale": {
+          "en": "In Rust, `Option<Box<T>>` benefits from null-pointer niche optimization (occupying the same 8 bytes as a raw pointer) while eliminating heap allocations and memory duplication whenever the common-case invariant holds.",
+          "pt": "Em Rust, `Option<Box<T>>` aproveita a otimização de nicho do ponteiro nulo (ocupando os mesmos 8 bytes de um ponteiro simples) enquanto elimina alocações no heap e duplicação de memória sempre que o caso comum prevalece."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Illustrates with `dig example.com A`: normal responses return multiple `A` records whose owner matches `example.com.`, whereas `CNAME` responses return `cdn.example.com.` as owner of the subsequent `A` records.",
+            "RFC 1035 wire-format name compression uses 2-byte pointers to earlier domain occurrences (e.g., `www` + pointer to `example.com`), but following compression pointers on cache lookups is expensive on the hot path.",
+            "Updated `Record` struct: `owner: Option<Box<Name>>`, `class: Class`, `ttl: Ttl`, `rtype: Rtype`, `data: RecordData`.",
+            "When `owner` is `None`, response construction restores the queried domain from `CacheKey` (already available during every lookup), avoiding a heap allocation; when different (e.g., behind a `CNAME`), `Some` stores a heap pointer to the full name; `Record` is no longer self-contained, but most cached records require no owner heap allocation."
+          ],
+          "pt": [
+            "Ilustra com `dig example.com A`: respostas normais retornam vários registros `A` cujo owner coincide com `example.com.`, enquanto respostas com `CNAME` trazem `cdn.example.com.` como owner dos registros `A` seguintes.",
+            "A compressão de nomes da RFC 1035 usa ponteiros de 2 bytes para ocorrências anteriores do domínio (ex.: `www` + ponteiro para `example.com`), mas seguir ponteiros de compressão em lookups de cache é caro no caminho crítico.",
+            "Struct `Record` atualizada: `owner: Option<Box<Name>>`, `class: Class`, `ttl: Ttl`, `rtype: Rtype`, `data: RecordData`.",
+            "Quando `owner` é `None`, a montagem da resposta restaura o domínio consultado a partir da `CacheKey` (já presente em todo lookup), evitando alocação no heap; quando difere (ex.: atrás de um `CNAME`), `Some` guarda um ponteiro no heap para o nome completo; `Record` deixa de ser autocontido, mas a maioria dos registros não precisa de alocação no heap para o owner."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because `Box<Name>` is non-null, Rust’s niche optimization stores `Option<Box<Name>>` in exactly 8 bytes (null = `None`, non-null = `Some`), meaning zero tag overhead inside `Record` while cutting heap allocations to zero for matching owners.",
+            "The same key-elision pattern generalizes cleanly to multi-tenant caches (eliding `tenant_id` on child rows), time-series blocks (eliding metric tags already in the series key), and HTTP caches (eliding canonical host/path on variant records)."
+          ],
+          "pt": [
+            "Como `Box<Name>` é não nulo, a otimização de nicho do Rust armazena `Option<Box<Name>>` em exatamente 8 bytes (nulo = `None`, não nulo = `Some`), garantindo zero overhead de tag na struct `Record` enquanto zera alocações no heap para owners idênticos.",
+            "O mesmo padrão de elisão pela chave se generaliza bem para caches multi-tenant (omitindo `tenant_id` nos itens filhos), blocos de séries temporais (omitindo tags já presentes na chave da série) e caches HTTP (omitindo host/path canônico nas variantes)."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The `resolve_owner` helper below is an original creation illustrating `Option<Box<Name>>` insertion normalization and zero-allocation read resolution from `CacheKey`.",
+          "pt": "O helper `resolve_owner` abaixo é uma criação original ilustrando a normalização na inserção com `Option<Box<Name>>` e a resolução sem alocação na leitura a partir da `CacheKey`."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Zero-Allocation Owner Resolution with `Option<Box<Name>>` and `CacheKey`",
+          "pt": "Resolução de Owner Sem Alocação com `Option<Box<Name>>` e `CacheKey`"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A DNS cache stores both direct `A` answers (same owner as query) and `CNAME` chains (different owner on target `A` records) and needs to reconstruct full wire responses on lookup.",
+          "pt": "Um cache DNS guarda tanto respostas `A` diretas (mesmo owner da consulta) quanto cadeias `CNAME` (owner diferente nos registros `A` de destino) e precisa reconstruir respostas completas no lookup."
+        },
+        "implementation": {
+          "en": "During cache insertion, compare each record’s owner against `key.qname`; store `None` when equal and `Some(Box::new(owner))` only on mismatch. During response serialization, borrow `&Name` from `owner.as_deref().unwrap_or(&key.qname)`.",
+          "pt": "Na inserção no cache, compare o owner de cada registro com `key.qname`; salve `None` quando igual e `Some(Box::new(owner))` só quando diferir. Na serialização da resposta, empreste `&Name` via `owner.as_deref().unwrap_or(&key.qname)`."
+        },
+        "codeOrBlueprint": "pub struct CachedRecord {\n    owner: Option<Box<Name>>, // 8 bytes via niche optimization (None => use key.qname)\n    class: Class,\n    ttl: Ttl,\n    rtype: Rtype,\n}\n\nimpl CachedRecord {\n    pub fn from_parsed(key: &CacheKey, owner: Name, class: Class, ttl: Ttl, rtype: Rtype) -> Self {\n        let stored_owner = if owner == key.qname { None } else { Some(Box::new(owner)) };\n        Self { owner: stored_owner, class, ttl, rtype }\n    }\n\n    #[inline]\n    pub fn effective_owner<'a>(&'a self, key: &'a CacheKey) -> &'a Name {\n        self.owner.as_deref().unwrap_or(&key.qname)\n    }\n}",
+        "outcome": {
+          "en": "Eliminates heap allocation for every record matching the queried domain with a single branchless/predictable null check at read time, while preserving exact semantics for `CNAME` and authority/additional records.",
+          "pt": "Elimina alocação no heap para todo registro cujo owner coincide com o domínio consultado com uma única checagem de nulo previsível na leitura, preservando semântica exata para `CNAME` e registros de authority/additional."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Inspect cached value structs alongside their lookup key and list every field that frequently duplicates data already stored in the key.",
+            "Measure what percentage of production entries match the key verbatim (e.g., direct answers vs. `CNAME` chains) to verify the common-case payoff.",
+            "Replace the always-owned field with `Option<Box<T>>` (so `None` costs 0 heap bytes and 0 extra tag bytes via niche optimization) and normalize on insert.",
+            "Require callers to pass `&CacheKey` (or a thin lookup view pairing `(&CacheKey, &CacheEntry)`) so non-self-contained records cannot be misused without context."
+          ],
+          "pt": [
+            "Inspecione as structs de valor em cache lado a lado com a chave de busca e liste cada campo que frequentemente duplica dados já armazenados na chave.",
+            "Meça qual percentual das entradas de produção coincide literalmente com a chave (ex.: respostas diretas vs. cadeias `CNAME`) para confirmar o retorno do caso comum.",
+            "Troque o campo sempre alocado por `Option<Box<T>>` (assim `None` custa 0 bytes no heap e 0 bytes extras de tag via otimização de nicho) e normalize na inserção.",
+            "Exija que chamadores passem `&CacheKey` (ou uma view de lookup combinando `(&CacheKey, &CacheEntry)`) para que registros não autocontidos não possam ser usados sem contexto."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any key-value cache where child records share a key-derived identifier (domain name, tenant ID, URL host, partition key) in the vast majority of entries and lookups always have the key available.",
+          "pt": "Qualquer cache chave-valor onde registros filhos compartilham um identificador derivado da chave (domínio, tenant ID, host de URL, chave de partição) na grande maioria das entradas e a chave está sempre disponível no lookup."
+        },
+        "whenToAvoid": {
+          "en": "APIs that frequently detach and pass individual `Record` values around long after the lookup key is discarded, or workloads where the child field differs from the key in >50% of records.",
+          "pt": "APIs que frequentemente destacam e repassam objetos `Record` individuais muito depois de a chave ter sido descartada, ou cargas onde o campo filho difere da chave em >50% dos registros."
+        },
+        "verificationCheck": {
+          "en": "Write unit tests covering both direct `A` answers (`owner.is_none()`) and `CNAME` chains (`owner.is_some()` with target domain preserved verbatim, including case-sensitivity/canonicalization rules), plus `size_of::<Option<Box<Name>>>() == size_of::<usize>()`.",
+          "pt": "Escreva testes unitários cobrindo tanto respostas `A` diretas (`owner.is_none()`) quanto cadeias `CNAME` (`owner.is_some()` preservando o domínio de destino exatamente, incluindo regras de canonicalização), além de `size_of::<Option<Box<Name>>>() == size_of::<usize>()`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Non-self-contained `Record` (`Option<Box<Name>>`) vs. self-contained `Record`?", "pt": "`Record` não autocontido (`Option<Box<Name>>`) vs. `Record` autocontido?" },
+          "analysis": {
+            "en": "Giving up strict self-containment couples `Record` reads to `CacheKey`, slightly narrowing where a bare `Record` can be used, but eliminates a heap allocation per matching record across hundreds of billions of entries.",
+            "pt": "Abrir mão de ser 100% autocontido acopla a leitura de `Record` à `CacheKey`, restringindo um pouco onde um `Record` solto pode circular, mas elimina uma alocação no heap por registro correspondente em centenas de bilhões de entradas."
+          }
+        },
+        {
+          "decision": { "en": "Key-elision (`Option<Box<Name>>`) vs. RFC 1035 wire-format 2-byte compression pointers?", "pt": "Elisão pela chave (`Option<Box<Name>>`) vs. ponteiros de compressão de 2 bytes da RFC 1035?" },
+          "analysis": {
+            "en": "RFC 1035 pointers compress even partial suffixes (`www` + pointer to `example.com`), but require multi-hop offset chasing on the hot path; `Option<Box<Name>>` captures the bulk of full-name duplication with a single branch and zero pointer-chasing loops.",
+            "pt": "Ponteiros da RFC 1035 comprimem até sufixos parciais (`www` + ponteiro para `example.com`), mas exigem múltiplos saltos de offset no caminho quente; `Option<Box<Name>>` captura a maior parte da duplicação com um único desvio e zero loops de desreferência."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Insisting on pure domain-object self-containment inside a high-cardinality internal cache even when the parent lookup key is guaranteed to exist on every read path.",
+          "Reusing network wire compression tricks (like RFC 1035 pointer chains) directly in hot in-memory lookup structures without measuring pointer-following CPU cost."
+        ],
+        "pt": [
+          "Insistir em objetos de domínio 100% autocontidos dentro de um cache interno de alta cardinalidade mesmo quando a chave de busca pai existe obrigatoriamente em todo caminho de leitura.",
+          "Reutilizar truques de compressão de rede (como cadeias de ponteiros da RFC 1035) diretamente em estruturas quentes de lookup em memória sem medir o custo de CPU de seguir ponteiros."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "better-together-or-better-apart",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Demonstrates a concrete systems case where coupling child record resolution to the parent `CacheKey` beats strict object independence because both are always accessed together on the hot path.",
+            "pt": "Demonstra um caso concreto de sistemas onde acoplar a resolução do registro filho à `CacheKey` pai supera a independência estrita do objeto porque ambos são sempre acessados juntos no caminho quente."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "no-best-practices",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms SAHP’s core lesson: 'every domain record must be self-contained' is not a universal best practice—it is a trade-off against heap allocations and memory footprint at fleet scale.",
+            "pt": "Confirma a lição central de SAHP: 'todo registro de domínio deve ser autocontido' não é uma boa prática universal — é um trade-off contra alocações de heap e consumo de memória em escala de frota."
+          }
+        }
+      ],
+      "searchTerms": "Dropping the owner Option<Box<Name>> RFC 1035 DNS name compression CNAME CacheKey niche optimization non-self-contained record"
+    },
+    {
+      "id": "enum-sizing-and-boxing-tradeoffs",
+      "num": "4",
+      "sourceHeading": "Enum sizing, Boxing the variants & The costs of boxing",
+      "title": {
+        "en": "Enum Size Skew (`NAPTR` vs. `A`/`AAAA`), Boxing Variants, and Hidden jemalloc & Locality Costs",
+        "pt": "Assimetria de Enums (`NAPTR` vs. `A`/`AAAA`), Boxing de Variantes e os Custos Ocultos do jemalloc e da Localidade"
+      },
+      "plainIdea": {
+        "en": "A Rust enum is always as big as its largest variant: one rare 136-byte `NAPTR` variant inflated `RecordData` to 144 bytes, wasting >120 bytes on every 4-byte `A` and 16-byte `AAAA` record (>80% of traffic). Boxing large variants shrank the enum to 24 bytes—but exposed two second-order costs: jemalloc size-class rounding (e.g., 40-byte `MX` rounding to 48 bytes) and heap-scattered pointer chasing that hurt CPU cache locality.",
+        "pt": "Um enum em Rust tem sempre o tamanho da sua maior variante: uma variante rara `NAPTR` de 136 bytes inflava o `RecordData` para 144 bytes, desperdiçando >120 bytes em cada registro `A` (4 bytes) e `AAAA` (16 bytes), que somam >80% do tráfego. Encaixotar variantes grandes com `Box` encolheu o enum para 24 bytes — mas expôs dois custos de segunda ordem: arredondamento de size-classes do jemalloc (ex.: `MX` de 40 bytes arredondado para 48) e dispersão no heap prejudicando a localidade de cache da CPU."
+      },
+      "fullTheory": {
+        "en": [
+          "Rust enums are tagged sum types: every instance reserves space for a discriminant tag plus the byte size of the largest variant (rounded for alignment), regardless of which variant is currently active—just as `Option<T>` consumes the same stack/struct footprint whether it holds `Some(T)` or `None`. Modeling DNS record payloads as a flat enum (`RecordData::A(Ipv4Addr)`, `Aaaa(Ipv6Addr)`, `Txt(Txt)`, `Naptr(Naptr)`, `Svcb(Svcb)`, etc.) looks clean and idiomatic, until you inspect the largest variant. In Big Pineapple, `NAPTR` carries three variable-length text fields, a domain name, and two integers, totaling 136 bytes. Adding the variant tag and alignment padding inflated every single `RecordData` instance to 144 bytes.",
+          "Crossing that 144-byte size against production traffic exposed massive waste: an `A` record only needs 4 bytes (`Ipv4Addr`) and an `AAAA` record only needs 16 bytes (`Ipv6Addr`), yet `A` and `AAAA` together account for over 80% of Cloudflare’s DNS traffic. Consequently, the overwhelming majority of cached records wasted over 120 bytes of empty padding each—compounded across multiple records per cache entry. Cloudflare’s fourth optimization boxed the larger and less common variants (`Txt(Box<Txt>)`, `Naptr(Box<Naptr>)`, `Svcb(Box<Svcb>)`, etc.) while keeping the tiny, high-frequency `A(Ipv4Addr)` and `Aaaa(Ipv6Addr)` variants inline. That dropped `RecordData` from 144 bytes down to 24 bytes—immediately saving 120 bytes per `A` and `AAAA` record. Even smaller boxed types like `TXT` and `CNAME` came out ahead (24-byte enum + right-sized heap allocation instead of a 144-byte padded enum). Only `NAPTR` paid slightly more (an extra 8-byte pointer + allocation overhead), an easy win given how rare `NAPTR` records are.",
+          "Rather than stopping at the textbook Clippy fix (`large_enum_variant`), Cloudflare analyzed the two hidden costs that boxing introduced. First is allocator size-class rounding: Big Pineapple runs on jemalloc (chosen for multithreaded, allocation-heavy workloads), which buckets heap allocations into fixed-size bins. While a 32-byte `TXT` allocation fits cleanly into a 32-byte bin with zero internal fragmentation, an `MX` record requesting 40 bytes is rounded up to a 48-byte bin, silently wasting 8 bytes per record. Second is degraded CPU memory locality: before boxing, all record enum values in an entry resided in a single contiguous allocation; after boxing, each boxed record payload lives in a separate heap region. Reading it requires dereferencing a pointer that often lands in a cold memory page, forcing the CPU to fetch a new cache line. Across millions of entries per instance, boxed payloads scatter across the heap. Neither cost was catastrophic on its own, yet both directly motivated the fifth and most impactful optimization."
+        ],
+        "pt": [
+          "Enums em Rust são tipos soma marcados por tag: toda instância reserva espaço para o discriminante mais o tamanho em bytes da maior variante (arredondado pelo alinhamento), independentemente de qual variante esteja ativa — assim como `Option<T>` ocupa o mesmo espaço sendo `Some(T)` ou `None`. Modelar payloads de registros DNS como um enum plano (`RecordData::A(Ipv4Addr)`, `Aaaa(Ipv6Addr)`, `Txt(Txt)`, `Naptr(Naptr)`, `Svcb(Svcb)` etc.) parece limpo e idiomático até você inspecionar a maior variante. No Big Pineapple, `NAPTR` armazena três campos de texto de tamanho variável, um nome de domínio e dois inteiros, totalizando 136 bytes. Somando a tag da variante e o padding de alinhamento, toda instância de `RecordData` chegava a 144 bytes.",
+          "Cruzar esses 144 bytes com a distribuição real de tráfego revelou um desperdício gigantesco: um registro `A` precisa de apenas 4 bytes (`Ipv4Addr`) e um `AAAA` de 16 bytes (`Ipv6Addr`), mas `A` e `AAAA` juntos representam mais de 80% do tráfego DNS da Cloudflare. Assim, a vasta maioria dos registros desperdiçava mais de 120 bytes de padding vazio cada — multiplicado por vários registros em cada entrada do cache. A quarta otimização da Cloudflare encaixotou com `Box` as variantes maiores e menos comuns (`Txt(Box<Txt>)`, `Naptr(Box<Naptr>)`, `Svcb(Box<Svcb>)` etc.), mantendo inline apenas as variantes minúsculas e frequentíssimas `A(Ipv4Addr)` e `Aaaa(Ipv6Addr)`. Isso derrubou `RecordData` de 144 bytes para 24 bytes — economizando na hora 120 bytes por registro `A` e `AAAA`. Até tipos menores encaixotados como `TXT` e `CNAME` saíram ganhando (enum de 24 bytes + alocação no heap do tamanho real em vez de um enum com 144 bytes de padding). Apenas `NAPTR` passou a custar um pouco mais (ponteiro de 8 bytes + overhead de alocação), uma troca excelente por ser raríssimo.",
+          "Em vez de parar na correção clássica do Clippy (`large_enum_variant`), a Cloudflare analisou os dois custos ocultos introduzidos pelo boxing. O primeiro é o arredondamento de classes de tamanho do alocador: o Big Pineapple usa jemalloc (projetado para cargas multithread com muitas alocações), que agrupa pedidos em bins de tamanho fixo. Enquanto um `TXT` de 32 bytes encaixa exatamente no bin de 32 bytes sem sobra, um registro `MX` que pede 40 bytes é arredondado para o bin de 48 bytes, desperdiçando silenciosamente 8 bytes por registro. O segundo é a piora da localidade de memória na CPU: sem boxing, todos os valores de enum de uma entrada ficavam em uma única alocação contígua; com boxing, cada payload encaixotado mora em uma região separada do heap. Lê-lo exige seguir um ponteiro que frequentemente cai longe do resto da entrada, obrigando a CPU a buscar uma nova linha de cache. Com milhões de entradas por instância, dados encaixotados ficam espalhados pelo heap. Nenhum dos dois custos era catastrófico isoladamente, mas ambos motivaram diretamente a quinta e mais forte otimização."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat Enum Boxing as an Intermediate Step When Heap Scatter Matters", "pt": "Trate o Boxing de Enums como Etapa Intermediária Quando a Dispersão no Heap Importa" },
+        "rule": {
+          "en": "Always eliminate large-variant enum bloat on hot data structures, but measure jemalloc size-class rounding and pointer-chasing cache misses before treating `Box<Variant>` as the final representation.",
+          "pt": "Sempre elimine o inchaço causado por variantes grandes em enums de estruturas quentes, mas meça o arredondamento de size-classes do jemalloc e os cache misses por perseguição de ponteiros antes de aceitar `Box<Variant>` como representação final."
+        },
+        "rationale": {
+          "en": "Boxing removes catastrophic inline padding (144 B → 24 B) quickly, yet exchanges internal enum waste for allocator bin rounding and fragmented cache lines on every boxed variant.",
+          "pt": "O boxing remove rapidamente o padding inline catastrófico (144 B → 24 B), mas troca desperdício interno do enum por arredondamento de bins do alocador e linhas de cache fragmentadas em cada variante encaixotada."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Rust enums are sum types sized to their largest variant plus tag and padding (illustrated with `Option<T>` and `RecordData`).",
+            "`NAPTR` is the largest `RecordData` variant at 136 bytes (three variable-length text fields, a domain name, and two integers), making the full `RecordData` enum 144 bytes.",
+            "`A` needs 4 bytes and `AAAA` needs 16 bytes; together they make up over 80% of traffic, wasting >120 bytes per record on padding.",
+            "Boxing larger variants (`Txt(Box<Txt>)`, `Naptr(Box<Naptr>)`, `Svcb(Box<Svcb>)`) while keeping `A` and `AAAA` inline shrinks `RecordData` to 24 bytes (saving 120 bytes per `A`/`AAAA`, benefiting `TXT`/`CNAME`, slightly increasing cost on rare `NAPTR`).",
+            "Two costs of boxing: (1) jemalloc rounds allocations to fixed-size bins (32-byte `TXT` -> 32-byte bin = 0 waste; 40-byte `MX` -> 48-byte bin = 8 bytes wasted); (2) poor memory locality—each boxed variant lives in a separate heap region, forcing pointer chasing and extra CPU cache-line fetches across millions of entries."
+          ],
+          "pt": [
+            "Enums em Rust são tipos soma dimensionados pela maior variante mais tag e padding (ilustrado com `Option<T>` e `RecordData`).",
+            "`NAPTR` é a maior variante de `RecordData` com 136 bytes (três campos de texto de tamanho variável, um nome de domínio e dois inteiros), elevando o enum `RecordData` inteiro para 144 bytes.",
+            "`A` precisa de 4 bytes e `AAAA` precisa de 16 bytes; juntos somam mais de 80% do tráfego, desperdiçando >120 bytes por registro em padding.",
+            "Encaixotar variantes maiores (`Txt(Box<Txt>)`, `Naptr(Box<Naptr>)`, `Svcb(Box<Svcb>)`) mantendo `A` e `AAAA` inline reduz `RecordData` para 24 bytes (economizando 120 bytes por `A`/`AAAA`, beneficiando `TXT`/`CNAME` e custando um pouco mais no raro `NAPTR`).",
+            "Dois custos do boxing: (1) o jemalloc arredonda alocações para bins de tamanho fixo (`TXT` de 32 bytes -> bin de 32 bytes = 0 desperdício; `MX` de 40 bytes -> bin de 48 bytes = 8 bytes desperdiçados); (2) má localidade de memória — cada variante encaixotada fica em uma região separada do heap, exigindo perseguição de ponteiros e buscas extras de linha de cache da CPU em milhões de entradas."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Note why the boxed `RecordData` enum was 24 bytes rather than 16 bytes: `Ipv6Addr` is 16 bytes (alignment 1, or 8 bytes when paired with `Box<T>` pointers of alignment 8), plus a 1-byte discriminant tag rounded up to the next multiple of 8 bytes = 24 bytes.",
+            "Enabling Clippy’s `clippy::large_enum_variant` lint in CI catches gross enum skew early, but teams running high-cardinality caches should still inspect actual traffic-weighted variant histograms because even a 24-byte vs. 16-byte enum difference costs terabytes at scale."
+          ],
+          "pt": [
+            "Note por que o enum `RecordData` encaixotado ficou com 24 bytes em vez de 16: `Ipv6Addr` ocupa 16 bytes e os ponteiros `Box<T>` impõem alinhamento de 8 bytes, logo 16 bytes de payload + 1 byte de tag discriminante arredondam para o múltiplo seguinte de 8 bytes = 24 bytes.",
+            "Ativar o lint `clippy::large_enum_variant` no CI pega distorções grosseiras cedo, mas times com caches de alta cardinalidade ainda precisam cruzar o tamanho das variantes com histogramas reais de tráfego, já que mesmo 8 bytes extras custam terabytes na frota."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The traffic-weighted enum waste diagnostic snippet below is an original creation showing how to spot `NAPTR`-style skew and jemalloc bin rounding before choosing between boxing and packed buffers.",
+          "pt": "O trecho diagnóstico de desperdício ponderado por tráfego abaixo é uma criação original mostrando como identificar assimetrias estilo `NAPTR` e arredondamento de bins do jemalloc antes de escolher entre boxing e buffers compactados."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Traffic-Weighted Enum Bloat & jemalloc Size-Class Audit",
+          "pt": "Auditoria de Inchaço de Enum Ponderado por Tráfego e Size-Classes do jemalloc"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A protocol parser caches a Rust enum with 12 variants where two tiny variants cover 85% of traffic and one rare metadata variant spans 128+ bytes.",
+          "pt": "Um parser de protocolo guarda em cache um enum Rust com 12 variantes onde duas variantes pequenas cobrem 85% do tráfego e uma variante rara de metadados passa de 128 bytes."
+        },
+        "implementation": {
+          "en": "Add a diagnostic unit test asserting the enum’s total size and comparing each variant’s payload size against both the enum footprint and jemalloc’s 8/16/32/48/64-byte size classes.",
+          "pt": "Adicione um teste diagnóstico verificando o tamanho total do enum e comparando o payload de cada variante com o tamanho do enum e com as classes de 8/16/32/48/64 bytes do jemalloc."
+        },
+        "codeOrBlueprint": "use std::mem::size_of;\nuse std::net::{Ipv4Addr, Ipv6Addr};\n\nenum RecordDataBoxed {\n    A(Ipv4Addr),          // 4 B inline -> 24 B enum (was 144 B)\n    Aaaa(Ipv6Addr),       // 16 B inline -> 24 B enum (was 144 B)\n    Txt(Box<[u8; 32]>),   // 24 B enum + 32 B jemalloc bin (0 B bin waste)\n    Mx(Box<[u8; 40]>),    // 24 B enum + 48 B jemalloc bin (8 B bin waste!)\n}\n\nfn jemalloc_small_bin(bytes: usize) -> usize {\n    [8, 16, 32, 48, 64, 80, 96, 112, 128]\n        .into_iter().find(|&b| b >= bytes).unwrap_or(bytes)\n}\n\n#[test]\nfn audit_enum_and_bin_rounding() {\n    assert_eq!(size_of::<RecordDataBoxed>(), 24);\n    assert_eq!(jemalloc_small_bin(32) - 32, 0); // TXT: 0 B rounding waste\n    assert_eq!(jemalloc_small_bin(40) - 40, 8); // MX: 8 B rounding waste -> candidate for packed buffer\n}",
+        "outcome": {
+          "en": "Quantifies both inline padding saved by boxing (120 B/record on `A`/`AAAA`) and residual jemalloc rounding waste (e.g., 8 B on 40-byte `MX`), revealing exactly when to move past boxing to a contiguous buffer.",
+          "pt": "Quantifica tanto o padding inline salvo pelo boxing (120 B/registro em `A`/`AAAA`) quanto o desperdício residual de arredondamento do jemalloc (ex.: 8 B em `MX` de 40 bytes), revelando o ponto exato de evoluir do boxing para um buffer contíguo."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Run `std::mem::size_of` (and nightly `-Zprint-type-sizes` or `clippy::large_enum_variant`) on every enum stored inside cached collections.",
+            "Compare variant payload sizes against actual production traffic shares to spot rare giants padding high-frequency variants.",
+            "As a fast low-risk step, keep the top small/common variants inline and `Box<T>` the rare large ones, checking that the resulting enum size hits your target (e.g., 16 or 24 bytes).",
+            "If boxed variants still represent a meaningful share of traffic (e.g., 19%+ `TXT`/`MX`/`CNAME`), measure jemalloc size-class rounding and L2/L3 cache misses to evaluate migrating to a contiguous packed buffer."
+          ],
+          "pt": [
+            "Verifique `std::mem::size_of` (e `-Zprint-type-sizes` em nightly ou `clippy::large_enum_variant`) em todo enum armazenado dentro de coleções em cache.",
+            "Compare o tamanho do payload de cada variante com a fatia real de tráfego em produção para detectar gigantes raros adicionando padding a variantes frequentes.",
+            "Como passo rápido e de baixo risco, mantenha inline as variantes pequenas/comuns e aplique `Box<T>` nas grandes/raras, validando que o tamanho do enum cai para a meta (ex.: 16 ou 24 bytes).",
+            "Se variantes encaixotadas ainda representarem uma parcela relevante do tráfego (ex.: 19%+ de `TXT`/`MX`/`CNAME`), meça arredondamento de bins do jemalloc e misses de cache L2/L3 para avaliar a migração para um buffer contíguo compactado."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any Rust/C++ tagged-union or sum-type representation of heterogeneous protocol messages, AST nodes, events, or cache records with skewed variant sizes and frequencies.",
+          "pt": "Qualquer representação via tagged-union ou tipo soma em Rust/C++ para mensagens heterogêneas de protocolo, nós de AST, eventos ou registros de cache com tamanhos e frequências assimétricas."
+        },
+        "whenToAvoid": {
+          "en": "Enums where all variants are roughly equal in size (<=16–24 bytes) or short-lived stack-only enums where boxing would add unnecessary heap allocation overhead on the hot path.",
+          "pt": "Enums em que todas as variantes têm tamanhos parecidos (<=16–24 bytes) ou enums efêmeros apenas na stack onde o boxing adicionaria overhead desnecessário de alocação no heap no caminho crítico."
+        },
+        "verificationCheck": {
+          "en": "Confirm `size_of::<RecordData>()` shrinks to the expected ceiling (e.g., 24 bytes), verify total allocated bytes per entry in the benchmark, and check whether boxed-variant lookup latency shows cache-miss regression.",
+          "pt": "Confirme que `size_of::<RecordData>()` caiu para o teto esperado (ex.: 24 bytes), valide o total de bytes alocados por entrada no benchmark e verifique se a latência de busca das variantes encaixotadas apresentou regressão por cache miss."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Unboxed flat enum vs. selectively boxed enum variants?", "pt": "Enum plano sem boxing vs. variantes seletivamente encaixotadas com `Box`?" },
+          "analysis": {
+            "en": "Flat enums maximize contiguity but force every 4-byte `A` record to pay 144 bytes for `NAPTR`; selective boxing cuts 120 bytes/record on >80% of traffic while adding small pointer/allocator overhead to rarer variants.",
+            "pt": "Enums planos maximizam contiguidade mas obrigam cada registro `A` de 4 bytes a pagar 144 bytes pelo `NAPTR`; o boxing seletivo corta 120 bytes/registro em >80% do tráfego adicionando pequeno custo de ponteiro/alocador nas variantes mais raras."
+          }
+        },
+        {
+          "decision": { "en": "Stop at `Box<Variant>` vs. advance to a contiguous packed byte buffer?", "pt": "Parar em `Box<Variant>` vs. avançar para um buffer contíguo de bytes?" },
+          "analysis": {
+            "en": "`Box<Variant>` is a tiny, local code diff that preserves typed pattern matching, whereas a packed byte buffer requires custom encoding/iteration logic—worth it only when jemalloc rounding and pointer chasing across boxed variants remain a major fleet cost.",
+            "pt": "`Box<Variant>` é uma mudança pequena e local que preserva pattern matching tipado, enquanto um buffer compactado exige lógica própria de codificação/iteração — valendo a pena quando o arredondamento do jemalloc e a perseguição de ponteiros ainda custam caro na frota."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Adding a large, rare protocol variant directly into a high-cardinality enum without boxing it, silently multiplying RAM usage across every common variant.",
+          "Assuming `Box<T>` uses only `size_of::<T>()` heap bytes while ignoring allocator size-class rounding (e.g., 40 B → 48 B in jemalloc) and L1/L2 cache-line misses from scattered pointers."
+        ],
+        "pt": [
+          "Adicionar uma variante rara e grande diretamente em um enum de alta cardinalidade sem encaixotá-la, multiplicando silenciosamente o uso de RAM em todas as variantes comuns.",
+          "Assumir que `Box<T>` consome apenas `size_of::<T>()` bytes no heap ignorando o arredondamento de classes do alocador (ex.: 40 B → 48 B no jemalloc) e misses de cache L1/L2 por ponteiros espalhados."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "build-your-own-trade-off-analysis",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Exemplifies iterative trade-off analysis: solving first-order enum padding with `Box<T>` surfaced second-order jemalloc bin rounding and locality costs, guiding the next architectural step.",
+            "pt": "Exemplifica análise iterativa de trade-offs: resolver o padding de primeira ordem do enum com `Box<T>` revelou custos de segunda ordem de arredondamento do jemalloc e localidade, guiando o passo arquitetural seguinte."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Shows how understanding memory hierarchy (allocator bins and CPU cache lines) uncovers structural performance traps invisible at the high-level language syntax layer.",
+            "pt": "Mostra como compreender a hierarquia de memória (bins do alocador e linhas de cache da CPU) revela armadilhas estruturais de performance invisíveis na camada de sintaxe de alto nível."
+          }
+        }
+      ],
+      "searchTerms": "Rust enum sizing sum type NAPTR 136 bytes 144 bytes 24 bytes A AAAA 80% traffic Box<Txt> jemalloc size-class bins MX 40 48 bytes memory locality cache line"
+    },
+    {
+      "id": "hybrid-wire-format-and-scratchspace",
+      "num": "5",
+      "sourceHeading": "Storing records in wire format",
+      "title": {
+        "en": "Hybrid Structured Metadata + Contiguous Wire-Format `Box<[u8]>` and Reusable Scratchspace Insertion",
+        "pt": "Layout Híbrido de Metadados Estruturados + `Box<[u8]>` Contíguo em Wire Format e Inserção com Scratchspace Reutilizável"
+      },
+      "plainIdea": {
+        "en": "Caching complete DNS wire messages breaks down on conditional DNSSEC (`DO` flag) filtering and re-parsing cost. Instead, Cloudflare kept `Record` metadata structured (`Box<[Record]>`) and packed all record payloads into one contiguous length-prefixed `Box<[u8]>` buffer—enabling direct byte copies on lookups (-5% latency) and single-allocation inserts from a reusable scratchspace buffer (+13% insert throughput).",
+        "pt": "Fazer cache de mensagens DNS inteiras em wire format falha diante da filtragem condicional de DNSSEC (flag `DO`) e do custo de re-parsing. Em vez disso, a Cloudflare manteve os metadados de `Record` estruturados (`Box<[Record]>`) e empacotou todos os payloads em um único buffer contíguo `Box<[u8]>` com prefixo de tamanho — viabilizando cópia direta de bytes na leitura (-5% de latência) e inserções com uma única alocação via scratchspace reutilizável (+13% de vazão de inserção)."
+      },
+      "fullTheory": {
+        "en": [
+          "After exposing the allocator rounding and heap-scatter costs of boxed enum variants, an intuitive next idea is to cache the entire DNS response verbatim in DNS wire format and simply patch per-client fields (such as the message ID) on every lookup. Cloudflare explicitly rejected full-message wire caching for two concrete reasons. First, DNSSEC records are included only when the requesting client sets the `DO` (DNSSEC OK) flag: caching whole wire messages would force either storing two separate cached variants (with and without DNSSEC) or scanning and stripping DNSSEC records out of an already-built wire packet on every non-`DO` lookup. Second, full wire messages incur per-lookup parsing cost that the structured-record approach avoided.",
+          "Cloudflare found a far cleaner middle ground: keep the cache entry and per-record metadata (`owner`, `class`, `ttl`, `rtype`) as structured fields inside `Box<[Record]>`, while replacing the `RecordData` enum and all boxed heap allocations with a single contiguous `Box<[u8]>` buffer storing each record’s data as a 2-byte length prefix immediately followed by its raw DNS wire-format bytes. This simultaneously eliminates the 24-byte enum footprint per record, every separate boxed heap allocation, jemalloc per-record size-class rounding, and heap scattering—packing every record payload back-to-back for optimal CPU cache-line locality. The deliberate trade-off is losing O(1) random indexing into record payloads: readers must iterate sequentially through the length-prefixed buffer. Although that adds minor bookkeeping for features such as round-robin rotation of `A`/`AAAA` records, record counts per DNS entry are small enough (1–4 in typical traffic) that sequential iteration overhead is negligible.",
+          "The hybrid layout delivered a major bonus on the read hot path. Previously, constructing an outgoing DNS response required serializing every parsed Rust record field by field back into wire format. With pre-encoded raw bytes in `Box<[u8]>`, Cloudflare can copy encoded bytes directly into the outgoing message for `A`, `AAAA`, `TXT`, and all DNSSEC record types—skipping serialization completely. Only record types whose payloads embed domain names (`CNAME`, `NS`, `MX`, and `SOA`) still require parsing at read time so DNS name compression can be applied to the outgoing packet. Because direct-copy types represent the vast majority of traffic, combining direct byte copies with contiguous memory locality reduced cache lookup latency by 5% in benchmarks from this step alone.",
+          "Equally clever is how Cloudflare writes variable-length records into the immutable `Box<[u8]>` without allocator churn. Because total encoded byte length is unknown until all records are serialized, building a fresh `Vec<u8>` per entry and shrinking it risks allocator waste (the allocator often cannot reclaim the unused tail of a shrunk `Vec<u8>` allocation) plus repeated growth reallocations. Instead, Cloudflare serializes into a persistent reusable scratchspace buffer that stays allocated across cache insertions—already grown by prior writes, so it rarely reallocates. Once every record is encoded into the scratchspace, they allocate one exact-sized `Box<[u8]>` and `memcpy` the bytes into it. Replacing separate boxed allocations per record with a single exact allocation (and avoiding `Vec::shrink_to_fit` tail waste) boosted cache insert throughput by 13% on its own."
+        ],
+        "pt": [
+          "Depois de expor o arredondamento do alocador e o espalhamento no heap das variantes encaixotadas, uma próxima ideia intuitiva seria guardar a resposta DNS inteira em wire format e apenas remendar campos por cliente (como o ID da mensagem) a cada lookup. A Cloudflare rejeitou explicitamente o cache de mensagens inteiras em wire format por dois motivos concretos. Primeiro, registros DNSSEC só são incluídos quando o cliente marca a flag `DO` (DNSSEC OK): guardar o pacote inteiro obrigaria a armazenar duas versões em cache (com e sem DNSSEC) ou filtrar e remover registros DNSSEC de uma mensagem já montada a cada consulta sem `DO`. Segundo, mensagens inteiras em wire format trazem custo de re-parsing em cada lookup que a abordagem estruturada evitava.",
+          "A Cloudflare encontrou um meio-termo muito superior: manter a entrada de cache e os metadados de cada registro (`owner`, `class`, `ttl`, `rtype`) como campos estruturados em `Box<[Record]>`, substituindo o enum `RecordData` e todas as alocações encaixotadas por um único buffer contíguo `Box<[u8]>` onde cada payload é gravado como um prefixo de tamanho de 2 bytes seguido imediatamente pelos seus bytes crus em wire format DNS. Isso elimina simultaneamente o enum de 24 bytes por registro, todas as alocações individuais de `Box`, o arredondamento por registro no jemalloc e o espalhamento no heap — compactando todos os payloads lado a lado para excelente localidade de cache da CPU. O trade-off deliberado é perder indexação aleatória O(1) nos payloads: a leitura precisa iterar sequencialmente pelo buffer com prefixos de tamanho. Embora isso adicione pequena complexidade a recursos como rotação round-robin de registros `A`/`AAAA`, a contagem de registros por entrada é pequena (1–4 no tráfego típico), tornando o custo da varredura sequencial desprezível.",
+          "O layout híbrido trouxe um ganho expressivo no caminho crítico de leitura. Antes, montar uma resposta DNS de saída exigia serializar cada registro Rust parseado campo por campo de volta para wire format. Com bytes já codificados em `Box<[u8]>`, a Cloudflare copia os bytes diretamente para a mensagem de saída nos tipos `A`, `AAAA`, `TXT` e em todos os tipos DNSSEC — pulando a serialização por completo. Apenas registros cujos payloads contêm nomes de domínio (`CNAME`, `NS`, `MX` e `SOA`) ainda precisam ser parseados na leitura para aplicar compressão de nomes DNS no pacote de saída. Como os tipos elegíveis à cópia direta representam a imensa maioria do tráfego, somar cópia direta com localidade contígua de memória reduziu a latência de busca em 5% nos benchmarks apenas com esta mudança.",
+          "Igualmente engenhosa é a forma como a Cloudflare grava registros de tamanho variável no `Box<[u8]>` imutável sem desperdício no alocador. Como o tamanho total em bytes só é conhecido após serializar todos os registros, construir um `Vec<u8>` novo por entrada e encolhê-lo corre o risco de desperdício no alocador (que frequentemente não consegue reaproveitar a cauda livre de um `Vec<u8>` encolhido) além de realocações repetidas. Em vez disso, a Cloudflare serializa em um buffer scratchspace reutilizável que persiste entre inserções — já crescido por escritas anteriores, raramente precisando realocar. Terminada a serialização no scratchspace, aloca-se um único `Box<[u8]>` do tamanho exato e faz-se `memcpy` dos bytes para dentro dele. Substituir alocações individuais por registro por uma única alocação exata (evitando desperdício de cauda de `Vec<u8>`) elevou a vazão de inserção em 13% isoladamente."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Split Hot Metadata from Contiguous Pre-Encoded Payloads via Scratchspace Allocation", "pt": "Separe Metadados Quentes de Payloads Pré-Codificados Contíguos com Alocação via Scratchspace" },
+        "rule": {
+          "en": "Keep filtering and routing fields structured, pack variable-length payloads into one contiguous length-prefixed `Box<[u8]>` in wire format for direct-copy reads, and assemble them through a persistent scratchspace buffer before a single exact `memcpy`.",
+          "pt": "Mantenha campos de filtragem e roteamento estruturados, empacote payloads de tamanho variável em um único `Box<[u8]>` contíguo em wire format com prefixo de tamanho para leituras por cópia direta e monte-os em um scratchspace persistente antes de um único `memcpy` exato."
+        },
+        "rationale": {
+          "en": "Hybrid representation captures the compactness and zero-serialization speed of wire format without losing per-record metadata filtering (like DNSSEC `DO`), while scratchspace-to-`Box<[u8]>` eliminates both per-item allocations and `Vec` shrink tail waste.",
+          "pt": "A representação híbrida captura a compactação e a velocidade sem serialização do wire format sem perder filtragem por registro (como DNSSEC `DO`), enquanto scratchspace-para-`Box<[u8]>` elimina tanto alocações por item quanto sobras de cauda ao encolher `Vec`."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Full-message wire-format caching fails cleanly because DNSSEC records are included only when clients set the `DO` (DNSSEC OK) flag (forcing two cached variants or filtering an already-built message) and incurs full-message parsing cost on lookups.",
+            "Middle ground: keep cache entry and record metadata (`Box<[Record]>`) structured, and store all record data in a single `Box<[u8]>` where each record is a 2-byte length prefix followed by its raw encoded bytes.",
+            "Trade-off: loses random indexing and requires sequential iteration through the buffer, adding slight complexity for round-robin rotation of `A`/`AAAA` records, but negligible cost because record counts per entry are small.",
+            "Direct copy on lookup: `A`, `AAAA`, `TXT`, and all DNSSEC record types copy encoded bytes directly into outgoing messages; only domain-name-bearing types (`CNAME`, `NS`, `MX`, `SOA`) still require parsing to apply DNS name compression. Combined with better locality, this cut lookup latency by 5% in benchmarks.",
+            "Insertion path: write into a persistent reusable scratchspace buffer across cache insertions (rarely reallocating), then allocate one exact `Box<[u8]>` and `memcpy`—replacing per-boxed-record allocations with one allocation and avoiding `Vec<u8>` shrink tail-reclaim waste; boosted insert throughput by 13% alone."
+          ],
+          "pt": [
+            "Fazer cache da mensagem completa em wire format tem desvantagens porque registros DNSSEC só entram quando o cliente define a flag `DO` (obrigando a duas variantes ou filtragem de pacote já montado) e exige parsing da mensagem completa no lookup.",
+            "Meio-termo: manter entrada e metadados dos registros (`Box<[Record]>`) estruturados e armazenar todos os dados dos registros em um único `Box<[u8]>` onde cada registro tem prefixo de tamanho de 2 bytes seguido de seus bytes crus codificados.",
+            "Trade-off: perde indexação aleatória e exige iteração sequencial no buffer, adicionando pequena complexidade na rotação round-robin de `A`/`AAAA`, mas com custo desprezível devido ao pequeno número de registros por entrada.",
+            "Cópia direta na leitura: `A`, `AAAA`, `TXT` e todos os tipos DNSSEC copiam seus bytes codificados diretamente para a mensagem de saída; apenas tipos contendo nomes de domínio (`CNAME`, `NS`, `MX`, `SOA`) ainda exigem parsing para aplicar compressão de nomes DNS. Somado à melhor localidade, reduziu a latência de busca em 5% nos benchmarks.",
+            "Caminho de inserção: escrever em um buffer scratchspace reutilizável persistente entre inserções (raramente realocando), depois alocar um único `Box<[u8]>` exato e fazer `memcpy` — trocando alocações individuais por uma só alocação e evitando desperdício na cauda de `Vec<u8>` encolhido; elevou a vazão de inserção em 13% isoladamente."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "In multi-threaded Rust caches, the reusable scratchspace buffer is naturally scoped per worker thread (`thread_local!` or passed `&mut Vec<u8>` from the worker loop) so zero locking is needed; capping its retained capacity (e.g., shrinking if an anomalous jumbo response grew it >64 KB) prevents per-thread memory high-water marks from sticking forever.",
+            "Separating structured metadata (`Box<[Record]>`) from raw wire bytes (`Box<[u8]>`) is a classic Structure-of-Arrays (SoA) / data-oriented design split that also lets filters (like skipping DNSSEC records when `DO=0`) inspect only the compact metadata array before touching payloads."
+          ],
+          "pt": [
+            "Em caches Rust multithread, o scratchspace reutilizável fica naturalmente por thread worker (`thread_local!` ou `&mut Vec<u8>` passado pelo loop do worker) sem exigir locks; impor um teto de capacidade retida (ex.: encolher se uma resposta anômala o inflou >64 KB) evita marcas d'água permanentes por thread.",
+            "Separar metadados estruturados (`Box<[Record]>`) de bytes crus (`Box<[u8]>`) é uma divisão clássica de Structure-of-Arrays (SoA) / design orientado a dados que ainda permite que filtros (como pular DNSSEC quando `DO=0`) inspecionem apenas o array compacto de metadados."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Rust scratchspace packer and sequential wire-buffer iterator below are original creations illustrating Cloudflare’s `[u16 len][raw bytes]` `Box<[u8]>` layout and direct-copy vs. domain-compression dispatch.",
+          "pt": "O empacotador com scratchspace e o iterador sequencial do buffer wire abaixo são criações originais ilustrando o layout `[u16 len][bytes crus]` em `Box<[u8]>` e o despacho entre cópia direta e compressão de nomes da Cloudflare."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Scratchspace Packer & Direct-Copy Sequential Reader for `Box<[u8]>`",
+          "pt": "Empacotador com Scratchspace e Leitor Sequencial de Cópia Direta para `Box<[u8]>`"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You need to cache 1–4 variable-length DNS records per entry with 1 exact heap allocation on insert and zero re-serialization for `A`/`AAAA`/`TXT`/DNSSEC on lookup.",
+          "pt": "Você precisa armazenar em cache de 1 a 4 registros DNS de tamanho variável por entrada com 1 alocação exata no heap na inserção e zero re-serialização para `A`/`AAAA`/`TXT`/DNSSEC no lookup."
+        },
+        "implementation": {
+          "en": "Clear a reusable `Vec<u8>` scratch buffer, append `[len: u16][rdata bytes]` for each record, clone the exact slice into `Box<[u8]>` (`scratch.as_slice().into()` -> single exact allocation + `memcpy`), and walk `(meta, bytes)` pairs sequentially on lookup.",
+          "pt": "Limpe um `Vec<u8>` scratch reutilizável, grave `[len: u16][bytes rdata]` para cada registro, copie a fatia exata para `Box<[u8]>` (`scratch.as_slice().into()` -> uma única alocação exata + `memcpy`) e percorra pares `(meta, bytes)` sequencialmente no lookup."
+        },
+        "codeOrBlueprint": "pub fn pack_rdata(scratch: &mut Vec<u8>, raw_records: &[&[u8]]) -> Box<[u8]> {\n    scratch.clear(); // Reuses grown capacity across inserts (rarely reallocates)\n    for rdata in raw_records {\n        let len = u16::try_from(rdata.len()).expect(\"DNS RDATA fits in u16\");\n        scratch.extend_from_slice(&len.to_le_bytes());\n        scratch.extend_from_slice(rdata);\n    }\n    // Single exact-sized heap allocation + memcpy; avoids Vec shrink tail waste\n    scratch.as_slice().into()\n}\n\npub fn iter_packed<'a>(mut buf: &'a [u8]) -> impl Iterator<Item = &'a [u8]> + 'a {\n    std::iter::from_fn(move || {\n        if buf.len() < 2 { return None; }\n        let len = u16::from_le_bytes([buf[0], buf[1]]) as usize;\n        let (payload, rest) = buf[2..].split_at(len);\n        buf = rest;\n        Some(payload)\n    })\n}\n// On lookup: for (meta, raw) in entry.meta.iter().zip(iter_packed(&entry.data)) {\n//   if !do_flag && meta.is_dnssec() { continue; }\n//   match meta.rtype {\n//     Rtype::Cname | Rtype::Ns | Rtype::Mx | Rtype::Soa => write_with_name_compression(out, raw),\n//     _ => out.extend_from_slice(raw), // Direct copy for A, AAAA, TXT, DNSSEC\n//   }\n// }",
+        "outcome": {
+          "en": "Replaces N boxed allocations with 1 exact contiguous allocation, skips field-by-field serialization on the majority of lookups (-5% lookup latency), and lifts insert throughput (+13%) by avoiding repeated heap resizing.",
+          "pt": "Substitui N alocações encaixotadas por 1 alocação contígua exata, elimina serialização campo por campo na maioria das buscas (-5% de latência) e eleva a vazão de inserção (+13%) evitando redimensionamentos repetidos no heap."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Separate fields needed for filtering, TTL/expiry, and routing (keep structured in `Box<[Meta]>`) from variable-length payloads that mostly pass through to wire output.",
+            "Classify payload types into direct-copy (raw bytes safe to `memcpy` straight into responses, e.g., `A`/`AAAA`/`TXT`/DNSSEC) vs. context-dependent rewrite types (e.g., `CNAME`/`NS`/`MX`/`SOA` needing name compression).",
+            "Encode all payloads into one contiguous `Box<[u8]>` using fixed-width length prefixes (`u16` when bounded <=64 KB) and verify sequential iteration cost against typical item counts.",
+            "Build the packed buffer in a thread-local or worker-owned reusable `Vec<u8>` scratchspace (with a high-water shrink cap) and finalize via `scratch.as_slice().into()` (`Box<[u8]>` exact `memcpy`)."
+          ],
+          "pt": [
+            "Separe campos necessários para filtragem, TTL/expiração e roteamento (mantenha estruturados em `Box<[Meta]>`) dos payloads de tamanho variável que seguem quase intactos para a saída de rede.",
+            "Classifique os tipos de payload em cópia direta (bytes seguros para `memcpy` direto na resposta, ex.: `A`/`AAAA`/`TXT`/DNSSEC) vs. tipos dependentes de contexto (ex.: `CNAME`/`NS`/`MX`/`SOA` que exigem compressão de nomes).",
+            "Codifique todos os payloads em um único `Box<[u8]>` contíguo usando prefixos de tamanho fixo (`u16` quando limitados a <=64 KB) e valide o custo de iteração sequencial frente à contagem típica de itens.",
+            "Monte o buffer empacotado em um `Vec<u8>` scratchspace reutilizável por thread/worker (com teto de retenção) e finalize via `scratch.as_slice().into()` (`Box<[u8]>` exato com `memcpy`)."
+          ]
+        },
+        "whereToUse": {
+          "en": "High-throughput network proxies, DNS/HTTP/gRPC/Protobuf caches, and storage engines where payloads are mostly forwarded in wire format while metadata still drives per-client filtering or policy decisions.",
+          "pt": "Proxies de rede de alta vazão, caches DNS/HTTP/gRPC/Protobuf e motores de armazenamento onde os payloads são majoritariamente encaminhados em wire format enquanto metadados ainda guiam filtragem ou políticas por cliente."
+        },
+        "whenToAvoid": {
+          "en": "Entries with hundreds or thousands of records requiring frequent O(1) random access by index, or workloads where nearly every record payload must be deeply mutated or re-parsed on every read.",
+          "pt": "Entradas com centenas ou milhares de registros exigindo acesso aleatório O(1) frequente por índice, ou cargas em que quase todo payload precisa ser mutado ou re-parseado profundamente em toda leitura."
+        },
+        "verificationCheck": {
+          "en": "Verify round-robin `A`/`AAAA` rotation, `DO=0` vs. `DO=1` DNSSEC filtering, and RFC 1035 compression on `CNAME`/`NS`/`MX`/`SOA` responses produce byte-identical wire output to the parsed enum implementation.",
+          "pt": "Verifique se a rotação round-robin de `A`/`AAAA`, a filtragem DNSSEC `DO=0` vs. `DO=1` e a compressão RFC 1035 em respostas `CNAME`/`NS`/`MX`/`SOA` produzem saída de rede byte a byte idêntica à implementação anterior com enums parseados."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Hybrid metadata + wire `Box<[u8]>` vs. full wire-format response caching?", "pt": "Layout híbrido (metadados + `Box<[u8]>` wire) vs. cache da resposta inteira em wire format?" },
+          "analysis": {
+            "en": "Full wire caching saves even metadata bytes on homogeneous traffic, but breaks cleanly when per-client flags like DNSSEC `DO` vary—requiring duplicate cache entries or expensive wire stripping; hybrid caching keeps filtering cheap while preserving direct-copy reads for most types.",
+            "pt": "Fazer cache da resposta inteira em wire format economiza até os metadados em tráfego homogêneo, mas complica quando flags por cliente como DNSSEC `DO` variam — exigindo entradas duplicadas ou filtragem cara no pacote; o modelo híbrido mantém a filtragem barata e ainda entrega cópia direta para a maioria dos tipos."
+          }
+        },
+        {
+          "decision": { "en": "Sequential length-prefixed buffer vs. adding an offset table for O(1) random indexing?", "pt": "Buffer sequencial com prefixo de tamanho vs. tabela de offsets para indexação aleatória O(1)?" },
+          "analysis": {
+            "en": "Sequential scanning requires slightly more care for round-robin `A`/`AAAA` rotation, but avoids storing an extra offset array and is negligible in CPU cost because DNS entries contain very few records (1–4).",
+            "pt": "A varredura sequencial exige um pouco mais de cuidado para rotação round-robin de `A`/`AAAA`, mas evita armazenar um array extra de offsets e tem custo desprezível de CPU porque entradas DNS têm poucos registros (1–4)."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Calling `vec.shrink_to_fit()` after serializing variable-length data into a fresh `Vec<u8>` per entry and assuming the allocator reclaims the unused tail without waste.",
+          "Blindly caching full serialized wire messages without auditing client-dependent conditional sections (like DNSSEC `DO` or header negotiation) that force duplicate cache variants."
+        ],
+        "pt": [
+          "Chamar `vec.shrink_to_fit()` após serializar dados variáveis em um `Vec<u8>` novo por entrada assumindo que o alocador sempre devolve a cauda livre sem desperdício.",
+          "Fazer cache cego de mensagens inteiras serializadas sem auditar seções condicionais dependentes do cliente (como DNSSEC `DO` ou negociação de headers) que forçam duplicação de variantes."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates Ousterhout’s core performance insight: redesigning the fundamental data representation around the critical path yields simultaneous gains in memory, insert speed (+13%), and lookup speed (-5%).",
+            "pt": "Ilustra o insight central de performance de Ousterhout: redesenhar a representação fundamental de dados ao redor do caminho crítico gera ganhos simultâneos em memória, velocidade de inserção (+13%) e velocidade de busca (-5%)."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "decide-what-matters",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reflects APOSD’s principle of separating what matters on the hot path (`A`/`AAAA`/`TXT`/DNSSEC direct copy) from rare special cases (`CNAME`/`NS`/`MX`/`SOA` name compression).",
+            "pt": "Reflete o princípio de APOSD de separar o que domina o caminho quente (cópia direta de `A`/`AAAA`/`TXT`/DNSSEC) dos casos especiais menos frequentes (compressão de nomes em `CNAME`/`NS`/`MX`/`SOA`)."
+          }
+        }
+      ],
+      "searchTerms": "wire format DNSSEC DO flag Box<[u8]> 2-byte length prefix sequential iteration round-robin CNAME NS MX SOA name compression direct copy scratchspace buffer memcpy 13% insert 5% lookup"
+    },
+    {
+      "id": "production-rollout-and-steady-state-results",
+      "num": "6",
+      "sourceHeading": "The results",
+      "title": {
+        "en": "Stepped Production Rollout, Steady-State Plateau Analysis, and Reinvesting Freed RAM",
+        "pt": "Rollout Escalonado em Produção, Análise de Platôs em Regime Permanente e Reinvestimento da RAM Liberada"
+      },
+      "plainIdea": {
+        "en": "Across a stepped seven-week production rollout (May 18 to July 6, 2026), Big Pineapple’s steady-state resident memory dropped 43% at p99 (9.3 GB → 5.3 GB) and 42% at p90 (6.5 GB → 3.8 GB), freeing ~100 TB of fleet RAM (= 130 Gen 13 servers) while benchmarks proved 56% lower per-entry footprint, 58% lower allocations, +43% insert throughput, and -19% lookup latency.",
+        "pt": "Ao longo de um rollout escalonado de sete semanas em produção (18 de maio a 6 de julho de 2026), a memória residente em regime permanente do Big Pineapple caiu 43% no p99 (9,3 GB → 5,3 GB) e 42% no p90 (6,5 GB → 3,8 GB), liberando ~100 TB de RAM na frota (= 130 servidores Gen 13), enquanto os benchmarks comprovaram 56% menos consumo por entrada, 58% menos alocações, +43% de vazão de inserção e -19% de latência de busca."
+      },
+      "fullTheory": {
+        "en": [
+          "To prove that benchmark savings translated to real whole-process memory reductions, Cloudflare rolled out the five optimizations incrementally across Big Pineapple services from May 18, 2026 to July 6, 2026. Because each release shipped one or more of the layout changes, fleet resident memory stepped down in distinct plateaus rather than dropping in one cliff. Critically, interpreting cache memory graphs requires accounting for cold-start refill dynamics: every release restart resets instances to empty caches, creating sharp temporary dips in resident memory before traffic refills the cache to steady state. Cloudflare explicitly notes that the stable plateaus—not the post-restart valleys—represent true steady-state memory usage.",
+          "Comparing steady-state plateaus before May 18 and after July 6 confirmed massive gains across every percentile: p99 per-instance resident memory fell from 9.3 GB to 5.3 GB (a 43% reduction), and p90 fell from 6.5 GB to 3.8 GB (a 42% reduction), with fuller-cache instances capturing the largest absolute savings. Once the rollouts settled, aggregate working-set memory across the global fleet was roughly 100 terabytes lower—equivalent to the RAM installed in 130 of Cloudflare’s Gen 13 servers.",
+          "The controlled benchmark scorecard quantifies the exact micro-level transformation behind those production numbers: per-entry net footprint fell from 953 bytes to 420 bytes (-56%), per-entry allocations dropped from 1.1 KB to 461 bytes (-58%), cache insert throughput climbed from 625,000 to 893,000 entries/s (+43%), and cache lookup latency dropped from 828 ns to 670 ns (-19%). Notice why the production resident memory drop (42%–43%) is smaller than the benchmark cache reduction (56%–58%): process-wide resident memory includes both the DNS cache and all other non-cache process memory, so cache-only savings are diluted by fixed process overhead.",
+          "Finally, Cloudflare treats the freed 100 TB not merely as a hardware cost reduction, but as performance headroom: their plan is to reinvest the freed memory into raising cache entry capacity without increasing total memory usage—directly boosting cache hit rates and cutting upstream authoritative query volume—while continuing to explore further cache optimizations."
+        ],
+        "pt": [
+          "Para comprovar que a economia dos benchmarks se traduzia em queda real de memória de processo inteiro, a Cloudflare fez o rollout das cinco otimizações de forma incremental nos serviços do Big Pineapple entre 18 de maio de 2026 e 6 de julho de 2026. Como cada release introduziu uma ou mais mudanças de layout, a memória residente da frota caiu em degraus sucessivos em vez de despencar de uma vez. De forma crítica, interpretar gráficos de memória de cache exige considerar a dinâmica de recarga pós-cold-start: cada reinício de release zera o cache das instâncias, gerando quedas temporárias abruptas antes de o tráfego preencher o cache de volta ao regime permanente. A Cloudflare ressalta explicitamente que os platôs estáveis — e não os vales logo após o restart — representam o consumo real em estado estacionário.",
+          "Comparar os platôs em regime permanente antes de 18 de maio e depois de 6 de julho confirmou ganhos expressivos em todos os percentis: a memória residente p99 por instância caiu de 9,3 GB para 5,3 GB (redução de 43%), e a p90 caiu de 6,5 GB para 3,8 GB (redução de 42%), com instâncias de caches mais cheios colhendo a maior economia absoluta. Após a estabilização dos rollouts, o working-set agregado na frota global ficou cerca de 100 terabytes menor — equivalente à RAM de 130 servidores Gen 13 da Cloudflare.",
+          "O placar do benchmark controlado quantifica a transformação exata por trás desses números de produção: o footprint líquido por entrada caiu de 953 para 420 bytes (-56%), as alocações por entrada caíram de 1,1 KB para 461 bytes (-58%), a vazão de inserção saltou de 625.000 para 893.000 entradas/s (+43%) e a latência de busca caiu de 828 ns para 670 ns (-19%). Repare por que a queda de memória residente em produção (42%–43%) é menor que a queda do cache no benchmark (56%–58%): a memória residente total do processo soma o cache DNS com toda a memória fora do cache, diluindo o percentual pela base fixa do processo.",
+          "Por fim, a Cloudflare encara os 100 TB liberados não apenas como corte de custo de hardware, mas como margem de performance: o plano é reinvestir a memória liberada para aumentar a capacidade de entradas do cache sem elevar o consumo total de RAM — elevando diretamente a taxa de acertos (hit rate) e reduzindo o volume de consultas enviadas a servidores autoritativos upstream — enquanto segue explorando novas otimizações no cache."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Evaluate Cache Memory Rollouts on Steady-State Plateaus, Not Cold-Start Dips", "pt": "Avalie Rollouts de Memória de Cache nos Platôs de Regime Permanente, Não nos Vales de Cold Start" },
+        "rule": {
+          "en": "Measure fleet memory optimizations by comparing post-warmup steady-state RSS plateaus across percentiles (p90/p98/p99), accounting for non-cache baseline RSS, and decide deliberately whether to bank freed RAM or reinvest it into higher cache capacity.",
+          "pt": "Meça otimizações de memória na frota comparando platôs de RSS após o aquecimento completo em múltiplos percentis (p90/p98/p99), descontando o RSS fora do cache, e decida deliberadamente entre economizar a RAM liberada ou reinvesti-la em maior capacidade de cache."
+        },
+        "rationale": {
+          "en": "Deploy restarts create misleadingly deep memory drops while caches refill; steady-state plateaus reveal true working-set savings and accurately size safe capacity increases.",
+          "pt": "Reinícios de deploy criam quedas enganosamente profundas enquanto os caches recarregam; platôs estáveis revelam a economia real de working-set e permitem dimensionar aumentos de capacidade com segurança."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Rollout started May 18, 2026 and completed across all Big Pineapple services on July 6, 2026; stepped releases caused multi-step drops; stable plateaus (not initial empty-cache restart dips) represent steady-state usage.",
+            "Production resident memory: p99 dropped 9.3 GB → 5.3 GB (-43%); p90 dropped 6.5 GB → 3.8 GB (-42%); fuller-cache instances saw the largest absolute savings; aggregate fleet working-set dropped ~100 TB (= RAM in 130 Gen 13 servers).",
+            "Benchmark table: per-entry net footprint 953 B → 420 B (-56%); per-entry allocations 1.1 KB → 461 B (-58%); cache insert throughput 625,000 → 893,000 entries/s (+43%); cache lookup latency 828 ns → 670 ns (-19%).",
+            "Production % drop is smaller than benchmark % drop because process resident memory includes both the cache and all other process data.",
+            "Next step: reinvest freed memory into increasing cache capacity without raising memory usage to improve hit rates and lower upstream query volume."
+          ],
+          "pt": [
+            "O rollout começou em 18 de maio de 2026 e terminou em todos os serviços do Big Pineapple em 6 de julho de 2026; releases escalonados geraram quedas em degraus; platôs estáveis (não os vales iniciais pós-restart com cache vazio) representam o uso em regime permanente.",
+            "Memória residente em produção: p99 caiu de 9,3 GB para 5,3 GB (-43%); p90 caiu de 6,5 GB para 3,8 GB (-42%); instâncias com caches mais cheios tiveram a maior economia absoluta; working-set agregado da frota caiu ~100 TB (= RAM de 130 servidores Gen 13).",
+            "Tabela do benchmark: footprint líquido por entrada 953 B → 420 B (-56%); alocações por entrada 1,1 KB → 461 B (-58%); vazão de inserção 625.000 → 893.000 entradas/s (+43%); latência de busca 828 ns → 670 ns (-19%).",
+            "A queda percentual em produção é menor que no benchmark porque a memória residente do processo inclui o cache e todos os outros dados do processo.",
+            "Próximo passo: reinvestir a memória liberada para aumentar a capacidade do cache sem elevar o consumo de memória, melhorando hit rates e reduzindo o volume de consultas upstream."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Using the 56% per-entry footprint cut (953 B → 420 B), reinvesting the freed memory back to the original cache RAM ceiling can theoretically support >2× as many cached entries (~2.27× at constant cache bytes), which yields an asymmetric latency and egress win on long-tail queries and ECS-heavy PoPs.",
+            "Rolling out the five changes across multiple releases over 7 weeks rather than one monolithic drop isolates any subtle protocol correctness or allocator regression to a single small diff."
+          ],
+          "pt": [
+            "Com a redução de 56% por entrada (953 B → 420 B), reinvestir a memória liberada até o teto original de RAM do cache permite teoricamente comportar >2× mais entradas (~2,27× mantendo os mesmos bytes de cache), trazendo ganho assimétrico de latência e redução de consultas upstream em cauda longa e PoPs pesados em ECS.",
+            "Distribuir as cinco mudanças em múltiplos releases ao longo de 7 semanas em vez de um único deploy monolítico isola qualquer regressão sutil de protocolo ou alocador em um diff pequeno e fácil de reverter."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The rollout verification scorecard below is an original template showing how to reconcile benchmark per-entry deltas with production steady-state RSS plateaus and capacity reinvestment math.",
+          "pt": "O scorecard de verificação de rollout abaixo é um modelo original mostrando como reconciliar deltas por entrada do benchmark com platôs de RSS em regime permanente na produção e o cálculo de reinvestimento de capacidade."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Reconciling Benchmark Savings with Steady-State Production RSS & Capacity Reinvestment",
+          "pt": "Reconciliando Economia do Benchmark com RSS em Regime Permanente e Reinvestimento de Capacidade"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "After shipping a stepped cache optimization rollout, leadership asks why p99 process RSS fell 43% when your benchmark promised 56%, and how safely you can raise `max_entries`.",
+          "pt": "Após um rollout escalonado de otimização de cache, a liderança pergunta por que o RSS p99 caiu 43% se o benchmark prometeu 56%, e com quanta segurança dá para subir `max_entries`."
+        },
+        "implementation": {
+          "en": "Model `RSS_steady = RSS_non_cache + (entries × bytes_per_entry)` on post-warmup plateaus (ignoring deploy restart windows), verify the implied `RSS_non_cache`, and compute the safe new `max_entries` cap with headroom.",
+          "pt": "Modele `RSS_estavel = RSS_nao_cache + (entradas × bytes_por_entrada)` nos platôs pós-aquecimento (ignorando janelas de restart), valide o `RSS_nao_cache` implícito e calcule o novo teto seguro de `max_entries` com margem."
+        },
+        "codeOrBlueprint": "STEADY-STATE ROLLOUT RECONCILIATION (EXAMPLE AT p99):\n  Pre-rollout steady plateau  : 9.3 GB RSS  (953 B/entry benchmark)\n  Post-rollout steady plateau : 5.3 GB RSS  (420 B/entry benchmark)\n  Observed RSS reduction      : -4.0 GB (-43.0%)\n\n  Implied cache share before  : 4.0 GB / 0.56 ≈ 7.14 GB cache + ~2.16 GB non-cache RSS\n  Implied cache share after   : ~3.14 GB cache + ~2.16 GB non-cache RSS = 5.3 GB\n\n  CAPACITY REINVESTMENT GATE:\n  - Wait until cache occupancy >= 95% (past cold-start sawtooth refill)\n  - Raise max_entries in +25% steps while tracking p99 RSS <= 8.5 GB safety budget\n  - Verify cache hit rate climbs and upstream query QPS drops per step",
+        "outcome": {
+          "en": "Explains the benchmark-vs-RSS gap quantitatively to stakeholders and converts freed memory into measured cache hit-rate gains without risking OOMs.",
+          "pt": "Explica quantitativamente a diferença entre benchmark e RSS para stakeholders e converte a memória liberada em ganho medido de hit rate sem risco de OOM."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Ship memory layout changes in incremental releases (one optimization per release) so each plateau step is attributable and independently rollbackable.",
+            "Annotate fleet RSS dashboards (`p90`, `p98`, `p99`) with release markers and wait for full cache refill before reading steady-state deltas.",
+            "Reconcile benchmark cache % reductions against total process RSS by separating non-cache baseline memory from cache working set.",
+            "Decide explicitly whether to harvest freed RAM (fewer servers / smaller instances) or reinvest it into higher `max_entries` to improve hit rates and lower upstream load."
+          ],
+          "pt": [
+            "Entregue mudanças de layout de memória em releases incrementais (uma otimização por release) para que cada degrau de platô seja atribuível e reversível de forma independente.",
+            "Anote dashboards de RSS da frota (`p90`, `p98`, `p99`) com marcadores de release e aguarde o preenchimento completo do cache antes de medir os deltas em regime permanente.",
+            "Reconcilie reduções percentuais do cache no benchmark com o RSS total do processo separando a memória base fora do cache do working-set do cache.",
+            "Decida explicitamente se vai colher a RAM liberada (menos servidores / instâncias menores) ou reinvesti-la em um `max_entries` maior para elevar hit rates e reduzir carga upstream."
+          ]
+        },
+        "whereToUse": {
+          "en": "Production rollouts of any high-memory caching or indexing optimization across distributed fleets.",
+          "pt": "Rollouts em produção de qualquer otimização de cache ou indexação de alto consumo de memória em frotas distribuídas."
+        },
+        "whenToAvoid": {
+          "en": "Avoid drawing conclusions from single-hour post-deploy graphs on large caches whose warmup/fill time spans hours or days.",
+          "pt": "Evite tirar conclusões de gráficos de apenas uma hora após o deploy em caches grandes cujo tempo de aquecimento/preenchimento leva horas ou dias."
+        },
+        "verificationCheck": {
+          "en": "Confirm that p90, p98, and p99 RSS plateaus remain stable for at least one full cache eviction cycle after the final release, with zero increase in lookup p99 latency or error rates.",
+          "pt": "Confirme que os platôs de RSS p90, p98 e p99 permanecem estáveis por pelo menos um ciclo completo de expulsão do cache após o release final, sem aumento na latência p99 de busca nem na taxa de erros."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Bank freed 100 TB as hardware savings vs. reinvest into larger cache capacity?", "pt": "Colher os 100 TB como economia de hardware vs. reinvestir em maior capacidade de cache?" },
+          "analysis": {
+            "en": "Banking RAM reduces fleet CapEx immediately, whereas reinvesting into higher `max_entries` on existing servers raises cache hit rates and reduces upstream authoritative traffic and tail latency—Cloudflare chose reinvestment.",
+            "pt": "Colher a RAM reduz CapEx da frota imediatamente, enquanto reinvestir em maior `max_entries` nos mesmos servidores eleva o hit rate e reduz tráfego upstream autoritativo e latência de cauda — caminho escolhido pela Cloudflare."
+          }
+        },
+        {
+          "decision": { "en": "Stepped multi-week rollout vs. single big-bang optimization release?", "pt": "Rollout escalonado em várias semanas vs. um único release big-bang?" },
+          "analysis": {
+            "en": "Stepped releases take longer (May 18 → July 6) and produce multiple cold-start cache refill dips, but provide clean attribution per optimization and dramatically lower blast radius on critical DNS infrastructure.",
+            "pt": "Releases escalonados levam mais tempo (18/05 → 06/07) e geram múltiplos ciclos de recarga pós-cold-start, mas entregam atribuição limpa por otimização e reduzem drasticamente o raio de impacto em infraestrutura DNS crítica."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Declaring victory from the post-restart empty-cache RSS trough instead of waiting for steady-state plateaus after caches refill.",
+          "Expecting whole-process RSS percentage drops to equal cache-only benchmark percentages while ignoring fixed non-cache process memory."
+        ],
+        "pt": [
+          "Declarar vitória olhando para o vale de RSS logo após o reinício com cache vazio em vez de aguardar os platôs estáveis depois que os caches recarregam.",
+          "Esperar que a queda percentual do RSS do processo inteiro iguale o percentual do benchmark isolado do cache, ignorando a memória fixa fora do cache."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Demonstrates real-world governance of memory and latency characteristics: multi-percentile steady-state production telemetry (`p90`/`p98`/`p99`) validating controlled benchmarks.",
+            "pt": "Demonstra governança real de características de memória e latência: telemetria de produção em regime permanente em múltiplos percentis (`p90`/`p98`/`p99`) validando benchmarks controlados."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Stepped multi-release rollout over 7 weeks embodies pragmatic risk containment on tier-0 global internet infrastructure.",
+            "pt": "O rollout escalonado em múltiplos releases ao longo de 7 semanas encarna contenção pragmática de risco em infraestrutura global crítica da internet."
+          }
+        }
+      ],
+      "searchTerms": "May 18 July 6 2026 p90 p98 p99 resident memory 9.3 GB 5.3 GB 6.5 GB 3.8 GB 953 bytes 420 bytes 1.1 KB 461 bytes 625000 893000 828 ns 670 ns 100 terabytes 130 Gen 13 servers steady-state plateau"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-hybrid-wire-buffer",
+      "figRef": "Figure 8 (Inspected Diagram — 8.png)",
+      "sourceContext": "Original diagram in 'Storing records in wire format' showing structured record metadata Box<[Record]> mapped sequentially to contiguous record data Box<[u8]>",
+      "title": {
+        "en": "Hybrid Structured Metadata (`Box<[Record]>`) + Contiguous Wire-Format Buffer (`Box<[u8]>`)",
+        "pt": "Layout Híbrido de Metadados Estruturados (`Box<[Record]>`) + Buffer Contíguo em Wire Format (`Box<[u8]>`)"
+      },
+      "whatItShows": {
+        "en": "A two-tier memory layout where per-record structured metadata (`owner`, `class`, `ttl`, `rtype`) lives in a compact `Box<[Record]>` array while all variable-length record payloads sit sequentially inside one contiguous `Box<[u8]>` buffer, each preceded by a 2-byte length prefix.",
+        "pt": "Um layout de memória em duas camadas onde metadados estruturados por registro (`owner`, `class`, `ttl`, `rtype`) vivem em um array compacto `Box<[Record]>`, enquanto todos os payloads de tamanho variável ficam sequencialmente dentro de um único buffer contíguo `Box<[u8]>`, cada um precedido por um prefixo de tamanho de 2 bytes."
+      },
+      "howToRead": {
+        "en": "Match each structured `Record[i]` box on top vertically to its corresponding `[len 2B | encoded bytes]` slice in the contiguous `Box<[u8]>` strip below, reading left-to-right via sequential iteration (no per-record pointers or boxed heap allocations).",
+        "pt": "Associe cada caixa estruturada `Record[i]` no topo verticalmente à sua fatia `[len 2B | bytes codificados]` na tira contígua `Box<[u8]>` abaixo, lendo da esquerda para a direita por iteração sequencial (sem ponteiros por registro nem alocações encaixotadas no heap)."
+      },
+      "keyInsight": {
+        "en": "Separating structured metadata from a single contiguous length-prefixed wire buffer eliminates both 144-byte enum padding and jemalloc/cache-miss boxing penalties, while unlocking direct-copy lookups (-5% latency) and single-allocation scratchspace inserts (+13% throughput).",
+        "pt": "Separar metadados estruturados de um único buffer wire contíguo com prefixo de tamanho elimina tanto o padding de 144 bytes do enum quanto as penalidades de jemalloc/cache-miss do boxing, destravando leituras por cópia direta (-5% de latência) e inserções com alocação única via scratchspace (+13% de vazão)."
+      },
+      "asciiDiagram": "record metadata: Box<[Record]>  (structured fields for filtering, TTL, rtype)\n+--------------------+  +--------------------+  +-----------------------+\n| Record[0]          |  | Record[1]          |  | Record[2]             |\n| owner: None        |  | owner: None        |  | owner: Some(...)      |\n| class: IN          |  | class: IN          |  | class: IN             |\n| ttl:   300         |  | ttl:   300         |  | ttl:   300            |\n| rtype: A           |  | rtype: TXT         |  | rtype: CNAME          |\n+---------+----------+  +---------+----------+  +-----------+-----------+\n          |                       |                         |\n          v                       v                         v\nrecord data: Box<[u8]>  (single exact heap allocation via reusable scratchspace)\n+------+-------------+------+-----------------+------+------------------+\n| len  | A           | len  | TXT             | len  | CNAME            |\n| 2 B  | 4 enc bytes | 2 B  | encoded bytes   | 2 B  | encoded bytes    |\n+------+-------------+------+-----------------+------+------------------+\n  [direct memcpy]         [direct memcpy]       [parse for compression]\n----------------------> sequential iteration (1 contiguous buffer) ----->"
+    },
+    {
+      "id": "fig-production-rollout-memory",
+      "figRef": "Figure 9 (Inspected Chart — 9.png)",
+      "sourceContext": "Production Grafana chart 'Big Pineapple resident memory (p90/p98/p99)' from April 20 to July 19, 2026 with rollout markers at May 18 and July 6, 2026",
+      "title": {
+        "en": "Big Pineapple Production Resident Memory Stepped Rollout (p90 / p98 / p99)",
+        "pt": "Rollout Escalonado da Memória Residente do Big Pineapple em Produção (p90 / p98 / p99)"
+      },
+      "whatItShows": {
+        "en": "Three months (Apr 20 – Jul 19, 2026) of Big Pineapple resident memory at p90, p98, and p99, framed by vertical dashed markers at rollout start (May 18) and full-fleet completion (July 6), illustrating stepped steady-state plateau reductions punctuated by brief cold-start restart dips.",
+        "pt": "Três meses (20/04 a 19/07/2026) de memória residente do Big Pineapple nos percentis p90, p98 e p99, delimitados por marcadores verticais pontilhados no início do rollout (18/05) e na conclusão em toda a frota (06/07), ilustrando quedas em degraus dos platôs de regime permanente pontuadas por breves vales de restart em cold start."
+      },
+      "howToRead": {
+        "en": "Compare the flat upper plateaus before May 18 against the settled plateaus after July 6 (ignoring the sharp downward spikes when restarted instances start with empty caches and refill). Note p99 dropping 9.3 GB → 5.3 GB (-43%) and p90 dropping 6.5 GB → 3.8 GB (-42%).",
+        "pt": "Compare os platôs superiores estáveis antes de 18/05 com os platôs estabilizados após 06/07 (ignorando os mergulhos bruscos quando instâncias reiniciadas começam com cache vazio e recarregam). Observe o p99 caindo de 9,3 GB para 5,3 GB (-43%) e o p90 caindo de 6,5 GB para 3,8 GB (-42%)."
+      },
+      "keyInsight": {
+        "en": "Steady-state RSS plateaus—not transient post-deploy empty-cache troughs—prove ~100 TB of real fleet working-set savings across 130 Gen 13 servers’ worth of RAM.",
+        "pt": "Os platôs estáveis de RSS — e não os vales transitórios pós-deploy com cache vazio — comprovam ~100 TB de economia real de working-set na frota, equivalentes à RAM de 130 servidores Gen 13."
+      },
+      "asciiDiagram": "RSS (GiB)   Big Pineapple Resident Memory (p90 / p98 / p99)\n10.0 |                     | May 18 (Start)                     | Jul 6 (Done)\n 9.3 |..____   ____        :                                    :\n 8.5 |     \\_/    \\___    :  p99 (~9.3 -> 5.3 GB, -43%)        :\n 7.5 |  ____   ____   \\   :  /\\    ___                         :\n 6.5 | /    \\_/    \\   \\__:_/  \\__/   \\___   ____   ____       :\n 5.3 |/ p90 (~6.5 GB)\\     :              \\_/    \\_/    \\___    :  ____  p99 ~5.3 GB\n 4.5 |                \\____:      ___   ___   ___   ___     \\___:_/    \\ p98 ~4.8 GB\n 3.8 |                     :_____/   \\_/   \\_/   \\_/   \\_______ :  ____  p90 ~3.8 GB\n 2.5 |  (cold-start dips)  :  (stepped multi-release plateaus)  : (steady state)\n     +---------------------+------------------------------------+-----------> Date\n    04/20                05/18                                07/06       07/19"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Five Successive DNS Cache Memory Layout Optimizations in Big Pineapple",
+      "pt": "As Cinco Otimizações Sucessivas de Layout de Memória no Cache DNS Big Pineapple"
+    },
+    "columns": {
+      "en": ["Stage", "Change", "Waste Eliminated", "Measured Impact", "Key Trade-Off"],
+      "pt": ["Etapa", "Mudança", "Desperdício Eliminado", "Impacto Medido", "Principal Trade-Off"]
+    },
+    "rows": [
+      {
+        "en": ["1. Freeze Collections", "`Vec<T>`/`String` → `Box<[T]>`/`Box<str>` (8 fields/entry)", "8 B capacity word/field + over-allocated heap slots", "64 B/entry struct + heap slack; >15 TB fleet-wide", "Entries become immutable after creation (already true in cache)"],
+        "pt": ["1. Congelar Coleções", "`Vec<T>`/`String` → `Box<[T]>`/`Box<str>` (8 campos/entrada)", "Campo capacity de 8 B/campo + slots sobrando no heap", "64 B/entrada na struct + folga no heap; >15 TB na frota", "Entradas ficam imutáveis após criação (já era verdade no cache)"]
+      },
+      {
+        "en": ["2. Flatten Lists & Pack", "3 section lists → 1 list + two `u16` offsets + bitflag bools", "Two 16 B `Box<[T]>` headers + Rust alignment padding", "28 B/entry from offsets + bonus padding reduction", "Requires ordered section construction & `u16` length bounds"],
+        "pt": ["2. Achatar Listas e Alinhar", "3 listas de seção → 1 lista + dois offsets `u16` + bitflag", "Dois cabeçalhos `Box<[T]>` de 16 B + padding de alinhamento", "28 B/entrada pelos offsets + bônus de redução de padding", "Exige construção ordenada das seções e limite de `u16`"]
+      },
+      {
+        "en": ["3. Drop Owner", "`Record.owner` → `Option<Box<Name>>` (`None` = `CacheKey.qname`)", "Duplicate full domain heap allocations on matching records", "Zero owner heap alloc for most cached records", "`Record` is no longer self-contained (needs `CacheKey` on read)"],
+        "pt": ["3. Omitir Owner", "`Record.owner` → `Option<Box<Name>>` (`None` = `CacheKey.qname`)", "Alocações duplicadas de domínio completo no heap", "Zero alocação de owner para a maioria dos registros", "`Record` deixa de ser autocontido (depende da `CacheKey` na leitura)"]
+      },
+      {
+        "en": ["4. Box Large Enum Variants", "Keep `A`/`AAAA` inline; `Box` `Txt`/`Naptr`/`Svcb`", "136 B `NAPTR` inflating enum to 144 B on >80% `A`/`AAAA` traffic", "`RecordData` 144 B → 24 B (-120 B per `A`/`AAAA`)", "Introduces jemalloc bin rounding (40→48 B `MX`) & heap scatter"],
+        "pt": ["4. Boxing de Variantes Grandes", "Manter `A`/`AAAA` inline; `Box` em `Txt`/`Naptr`/`Svcb`", "`NAPTR` de 136 B inflando enum para 144 B em >80% do tráfego", "`RecordData` 144 B → 24 B (-120 B por `A`/`AAAA`)", "Introduz arredondamento jemalloc (40→48 B `MX`) e dispersão no heap"]
+      },
+      {
+        "en": ["5. Hybrid Wire + Scratchspace", "`Box<[Record]>` meta + 1 `Box<[u8]>` `[2B len][raw]` via scratchspace", "Enum overhead, boxed allocs, jemalloc rounding, `Vec` shrink waste", "-5% lookup latency (direct copy), +13% insert throughput; total -56% footprint / ~100 TB", "Loses O(1) random indexing (sequential scan for round-robin); still parses `CNAME`/`NS`/`MX`/`SOA`"],
+        "pt": ["5. Wire Híbrido + Scratchspace", "Metadados `Box<[Record]>` + 1 `Box<[u8]>` `[2B len][cru]` via scratchspace", "Overhead de enum, alocações `Box`, arredondamento jemalloc, cauda de `Vec`", "-5% latência de busca (cópia direta), +13% inserção; total -56% footprint / ~100 TB", "Perde indexação O(1) (varredura sequencial no round-robin); ainda faz parsing de `CNAME`/`NS`/`MX`/`SOA`"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "designing-for-performance",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout’s thesis with 2026 fleet-scale Rust evidence: redesigning fundamental data representations around the critical path (eliminating capacity fields, enum bloat, and scattered heap boxes in favor of contiguous wire buffers) wins space (-56% footprint, ~100 TB) and speed (+43% insert, -19% lookup) simultaneously rather than trading one for the other.",
+        "pt": "Confirma a tese de Ousterhout com evidência Rust em escala de frota em 2026: redesenhar representações fundamentais de dados em torno do caminho crítico (eliminando campos de capacidade, inchaço de enums e boxes espalhados em favor de buffers contíguos) ganha espaço (-56%, ~100 TB) e velocidade (+43% inserção, -19% busca) simultaneamente em vez de trocar um pelo outro."
+      },
+      "evidenceDate": "2026-08-27"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "better-together-or-better-apart",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates cohesion guidance for billion-entry caches: deliberately breaking strict child self-containment (`Record.owner: Option<Box<Name>>` resolved via `CacheKey`) and splitting metadata from raw wire bytes (`Box<[Record]>` + `Box<[u8]>`) eliminates massive heap overhead whenever lookup context is guaranteed on every read.",
+        "pt": "Atualiza a diretriz de coesão para caches de bilhões de entradas: abrir mão deliberadamente da autonomia estrita de objetos filhos (`Record.owner: Option<Box<Name>>` resolvido via `CacheKey`) e separar metadados de bytes crus (`Box<[Record]>` + `Box<[u8]>`) elimina overhead massivo de heap sempre que o contexto da chave é garantido em toda leitura."
+      },
+      "evidenceDate": "2026-08-27"
+    },
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "measuring-and-governing-architecture-characteristics",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms FSA2’s measurement discipline: combining a production-weighted custom-allocator microbenchmark with multi-percentile (`p90`/`p98`/`p99`) steady-state production RSS plateaus prevents being misled by `size_of`, non-cache baseline memory, or post-restart cold-start valleys.",
+        "pt": "Confirma a disciplina de medição de FSA2: combinar microbenchmark ponderado com alocador customizado e platôs de RSS em produção em múltiplos percentis (`p90`/`p98`/`p99`) evita enganos causados por `size_of`, memória fixa fora do cache ou vales de cold start pós-restart."
+      },
+      "evidenceDate": "2026-08-27"
+    },
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "build-your-own-trade-off-analysis",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms SAHP’s iterative trade-off methodology: boxing large enum variants solved 144-byte `NAPTR` padding (-120 B on `A`/`AAAA`) but surfaced second-order jemalloc size-class rounding and cache-line scatter—which directly drove the superior hybrid wire-format + scratchspace architecture.",
+        "pt": "Confirma a metodologia iterativa de trade-offs de SAHP: encaixotar variantes grandes do enum resolveu o padding de 144 bytes do `NAPTR` (-120 B em `A`/`AAAA`), mas revelou custos de segunda ordem de arredondamento de bins do jemalloc e dispersão em cache — conduzindo diretamente à arquitetura híbrida superior com wire format e scratchspace."
+      },
+      "evidenceDate": "2026-08-27"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/26-cloudflare-dns-cache-100tb-memory.ledger.json",
+    "ledgerStats": { "total": 17, "extracted": 15, "merged": 0, "skipped": 2 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Big Pineapple platform, hosted DNS services, fleet entry scale, ECS memory impact, and total RAM/Gen 13 server savings",
+        "passed": true,
+        "note": "Exact match: Big Pineapple (1.1.1.1, Gateway DNS, DNS Firewall, AS112, etc.), >250B entries (>250 GB per wasted byte), ECS multi-variant amplification, ~100 TB freed (= 130 Gen 13 servers)."
+      },
+      {
+        "num": 2,
+        "question": "Benchmark traffic mix, record sizing, custom allocator instrumentation, and why production RSS deltas differed",
+        "passed": true,
+        "note": "Exact match: 56% A / 25% AAAA / 19% TXT (64-224 B stand-in for non-A/AAAA), 1-4 records/entry, custom allocator wrapping Rust System allocator + insert throughput & lookup latency, and non-cache RSS/traffic/occupancy/allocator differences."
+      },
+      {
+        "num": 3,
+        "question": "Vec<T>/String waste on immutable cache entries, field count, Box<[T]>/Box<str> savings per entry and fleet-wide",
+        "passed": true,
+        "note": "Exact match: 8-byte capacity + over-allocated heap slots (e.g., cap 8 vs len 5), 8 Vec/String fields per entry, 8 B/field (64 B/entry) struct savings + heap slack, >15 TB across >250B entries."
+      },
+      {
+        "num": 4,
+        "question": "Merging answer/authority/additional lists with u16 offsets, byte savings, and Rust alignment padding with bitflags",
+        "passed": true,
+        "note": "Exact match: single list + two 2-byte u16 offsets (DNS section counts fit u16), removing two 16-byte Box<[T]> headers saves 28 B/entry, and packing booleans into a bitflag shrank the struct by more than the raw boolean bytes via alignment padding removal."
+      },
+      {
+        "num": 5,
+        "question": "Avoiding RFC 1035 compression in cache, Option<Box<Name>> handling for matching vs differing owners, and self-containment tradeoff",
+        "passed": true,
+        "note": "Exact match: RFC 1035 2-byte pointer dereferencing too costly on hot path; None reconstructs matching owner from CacheKey without heap alloc while Some stores differing owners (e.g., CNAME chains); Record is no longer self-contained."
+      },
+      {
+        "num": 6,
+        "question": "Cause of 144-byte RecordData enum, A/AAAA padding waste, and post-boxing sizes across A/AAAA, TXT/CNAME, and NAPTR",
+        "passed": true,
+        "note": "Exact match: 136-byte NAPTR (3 text fields, domain name, 2 ints) -> 144-byte enum; A (4 B) & AAAA (16 B) (>80% traffic) wasted >120 B; boxed enum shrank to 24 B (-120 B for A/AAAA, net win for TXT/CNAME, slight overhead on rare NAPTR)."
+      },
+      {
+        "num": 7,
+        "question": "Two costs of boxing RecordData variants, allocator used, and exact size-class rounding example",
+        "passed": true,
+        "note": "Exact match: jemalloc size-class rounding (32 B TXT -> 32 B bin with 0 waste vs 40 B MX -> 48 B bin wasting 8 B) and poor CPU cache locality from heap-scattered allocations and pointer chasing."
+      },
+      {
+        "num": 8,
+        "question": "Rejecting full wire-format caching, hybrid Box<[u8]> layout, direct-copy vs parsed record types, indexing tradeoff, and latency win",
+        "passed": true,
+        "note": "Exact match: DNSSEC DO flag & full-message parse overhead; structured metadata + single Box<[u8]> with 2-byte length prefixes; direct copy for A/AAAA/TXT/DNSSEC vs parsing CNAME/NS/MX/SOA for name compression; sequential scan tradeoff for round-robin; -5% lookup latency."
+      },
+      {
+        "num": 9,
+        "question": "Reusable scratchspace construction of Box<[u8]>, unknown upfront size, Vec<u8> shrink allocator caveat, and insert throughput gain",
+        "passed": true,
+        "note": "Exact match: unknown total size upfront; persistent reusable scratchspace + single exact Box<[u8]> memcpy replaces multiple boxed allocations and avoids un-reclaimed Vec<u8> shrink tail waste; +13% insert throughput."
+      },
+      {
+        "num": 10,
+        "question": "Rollout dates, steady-state plateaus vs cold-start dips, production & benchmark before/after metrics, and future RAM use",
+        "passed": true,
+        "note": "Exact match: May 18 - July 6, 2026 stepped rollout; empty-cache restart dips vs steady-state plateaus; p99 9.3->5.3 GB (-43%), p90 6.5->3.8 GB (-42%), ~100 TB; benchmark 953->420 B (-56%), 1.1 KB->461 B (-58%), 625k->893k/s (+43%), 828->670 ns (-19%); reinvesting freed RAM into larger cache capacity."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "rust-cache-memory-layout-optimization",
+      "domain": "performance-engineering",
+      "sectionIds": [
+        "scale-economics-and-measurement-harness",
+        "immutable-collections-and-struct-packing",
+        "context-inferred-record-owners",
+        "enum-sizing-and-boxing-tradeoffs",
+        "hybrid-wire-format-and-scratchspace",
+        "production-rollout-and-steady-state-results"
+      ],
+      "title": {
+        "en": "High-Cardinality Rust Cache Memory Layout Optimization",
+        "pt": "Otimização de Layout de Memória para Caches Rust de Alta Cardinalidade"
+      },
+      "description": "Use when optimizing RAM footprint, allocation count, or CPU cache locality of a high-cardinality in-memory cache in Rust (or similar systems languages). Guides a five-stage measurement-backed compaction workflow: custom-allocator production-mix benchmarking, freezing immutable `Vec`/`String` to `Box<[T]>`/`Box<str>`, flattening multi-section lists with compact offsets and bitflags, key-context field elision (`Option<Box<T>>`), diagnosing enum size skew and jemalloc bin rounding, and packing payloads into a contiguous wire-format `Box<[u8]>` via reusable scratchspace.",
+      "descriptionPt": "Use ao otimizar consumo de RAM, contagem de alocações ou localidade de cache de CPU em um cache em memória de alta cardinalidade em Rust (ou linguagens de sistemas equivalentes). Guia um fluxo de compactação em cinco etapas ancorado em medições: benchmark com alocador customizado e mix de produção, congelamento de `Vec`/`String` imutáveis para `Box<[T]>`/`Box<str>`, achatamento de múltiplas listas com offsets compactos e bitflags, elisão de campos redundantes com a chave (`Option<Box<T>>`), diagnóstico de assimetria de enums e arredondamento de bins do jemalloc, e empacotamento de payloads em um `Box<[u8]>` contíguo em wire format via scratchspace reutilizável.",
+      "defaultRule": "Measure allocations, footprint, insert throughput, and lookup latency together first, then eliminate unused capacity, alignment padding, key duplication, enum bloat, and scattered heap boxes in order before validating on steady-state production RSS plateaus.",
+      "defaultRulePt": "Meça primeiro alocações, footprint, vazão de inserção e latência de busca juntos; depois elimine em sequência capacidade ociosa, padding de alinhamento, duplicação com a chave, inchaço de enums e boxes espalhados no heap antes de validar nos platôs de RSS em produção.",
+      "checklist": {
+        "en": [
+          "Compute fleet byte leverage (`entries × 1 byte`) and build a production-weighted benchmark wrapped in a counting `GlobalAlloc` that logs net bytes/entry, allocated bytes/entry, allocation count/entry, insert ops/s, and lookup ns.",
+          "Convert every post-write-immutable `Vec<T>` and `String` in cached entries to `Box<[T]>` and `Box<str>` to drop 8-byte capacity words and spare heap slots.",
+          "Merge bounded sibling lists into one contiguous `Box<[T]>` with `u16`/`u32` offsets, pack booleans into a bitflag, and lock struct sizes with `size_of` unit tests to catch Rust alignment padding.",
+          "Elide child fields that usually match the parent lookup key using `Option<Box<T>>` (`None` = reconstruct from key on read, zero heap allocation, zero extra tag byte via niche optimization).",
+          "Audit every cached enum’s `size_of` against traffic frequency; box rare giant variants first, then check whether jemalloc size-class rounding and heap-scatter cache misses justify moving to a packed byte buffer.",
+          "For wire-forwarded payloads with metadata filtering (e.g., DNSSEC `DO`), split structured `Box<[Meta]>` from one contiguous length-prefixed `Box<[u8]>` built in a reusable scratchspace buffer (`scratch.as_slice().into()`) so hot types direct-copy on lookup.",
+          "Roll out changes in stepped releases and verify steady-state `p90`/`p98`/`p99` production RSS plateaus (ignoring cold-start refill dips) before harvesting RAM or raising `max_entries`."
+        ],
+        "pt": [
+          "Calcule o multiplicador de bytes da frota (`entradas × 1 byte`) e construa um benchmark ponderado pela produção com `GlobalAlloc` contador registrando bytes líquidos/entrada, bytes alocados/entrada, alocações/entrada, inserções/s e latência de busca em ns.",
+          "Converta todo `Vec<T>` e `String` imutável após escrita nas entradas em cache para `Box<[T]>` e `Box<str>` para eliminar palavras de capacidade de 8 bytes e slots sobrando no heap.",
+          "Unifique listas irmãs limitadas em um único `Box<[T]>` contíguo com offsets `u16`/`u32`, empacote booleanos em bitflag e trave tamanhos de struct com testes de `size_of` para capturar padding de alinhamento do Rust.",
+          "Omita campos filhos que normalmente coincidem com a chave pai usando `Option<Box<T>>` (`None` = reconstruir da chave na leitura, zero alocação no heap e zero byte extra de tag via otimização de nicho).",
+          "Audite `size_of` de todo enum em cache frente à frequência de tráfego; faça `Box` nas variantes gigantes raras primeiro e avalie se arredondamento de size-classes do jemalloc e cache misses justificam migrar para buffer compactado.",
+          "Para payloads encaminhados em wire format com filtragem por metadados (ex.: flag `DO` de DNSSEC), separe `Box<[Meta]>` estruturado de um único `Box<[u8]>` contíguo com prefixo de tamanho montado via scratchspace reutilizável (`scratch.as_slice().into()`) para cópia direta na leitura.",
+          "Faça o rollout em releases escalonados e valide os platôs estáveis de RSS `p90`/`p98`/`p99` em produção (ignorando vales de recarga pós-cold-start) antes de colher RAM ou aumentar `max_entries`."
+        ]
+      },
+      "blueprint": "STAGE 0: Benchmark Harness (Custom GlobalAlloc + Prod Traffic Mix)\n  └─ Tracks: net B/entry | alloc B/entry | alloc count | insert ops/s | lookup ns\nSTAGE 1: Freeze Containers\n  └─ Vec<T> -> Box<[T]>, String -> Box<str>  (drops 8 B cap + heap slack)\nSTAGE 2: Flatten & Pack Structs\n  └─ N sibling lists -> 1 Box<[T]> + u16 offsets; bools -> bitflag; assert size_of\nSTAGE 3: Context Field Elision\n  └─ child.owner -> Option<Box<Name>>  (None => borrow key.qname, 0 heap alloc)\nSTAGE 4: Enum Skew & Allocator Audit\n  └─ Check largest variant vs traffic % -> Box rare giants -> inspect jemalloc bins & cache locality\nSTAGE 5: Hybrid Metadata + Contiguous Wire Buffer\n  ├─ Box<[Meta]> (structured filtering/TTL/rtype)\n  ├─ Box<[u8]>   ([2B len][raw wire bytes]... built via reusable scratchspace -> 1 exact memcpy)\n  └─ Lookup fast path: direct memcpy for raw-safe types; parse only context-compressed types\nSTAGE 6: Stepped Prod Rollout\n  └─ Compare steady-state p90/p98/p99 RSS plateaus -> bank RAM or raise max_entries",
+      "gotchas": {
+        "en": [
+          "Judging memory savings from `size_of::<Entry>()` alone while missing indirect heap allocations, over-allocated `Vec` tails, and jemalloc size-class rounding.",
+          "Calling `Vec::shrink_to_fit()` per entry instead of copying from a persistent scratchspace into an exact `Box<[u8]>`, leaving un-reclaimed tail memory in the allocator.",
+          "Stopping at `Box<Variant>` without realizing that boxed mid-frequency variants still incur jemalloc bin rounding (e.g., 40 B → 48 B) and L1/L2 cache misses from scattered pointers.",
+          "Caching full serialized wire responses blindly when conditional client flags (like DNSSEC `DO`) require storing duplicate variants or parsing/stripping packets on every lookup.",
+          "Reading post-restart cold-start RSS dips as steady-state memory savings or forgetting that fixed non-cache process memory dilutes whole-process RSS % drops compared to isolated cache benchmarks.",
+          "Letting a thread-local reusable scratchspace buffer grow unboundedly after a single rare jumbo payload without resetting/capping its retained capacity."
+        ],
+        "pt": [
+          "Julgar economia de memória apenas por `size_of::<Entry>()` ignorando alocações indiretas no heap, caudas sobrando de `Vec` e arredondamento de size-classes do jemalloc.",
+          "Chamar `Vec::shrink_to_fit()` por entrada em vez de copiar de um scratchspace persistente para um `Box<[u8]>` exato, deixando cauda não reaproveitada no alocador.",
+          "Parar em `Box<Variant>` sem perceber que variantes encaixotadas de frequência média ainda pagam arredondamento de bins do jemalloc (ex.: 40 B → 48 B) e misses de cache L1/L2 por ponteiros espalhados.",
+          "Fazer cache de respostas inteiras serializadas em wire format cegamente quando flags condicionais do cliente (como DNSSEC `DO`) exigem variantes duplicadas ou filtragem de pacotes a cada busca.",
+          "Interpretar vales de RSS pós-restart em cold start como economia em regime permanente ou esquecer que memória fixa fora do cache dilui o percentual de queda no RSS total frente ao benchmark isolado.",
+          "Deixar um buffer scratchspace reutilizável por thread crescer sem limite após um único payload gigante raro sem limitar ou resetar a capacidade retida."
+        ]
+      },
+      "validation": {
+        "en": "Confirm `size_of` regression tests pass, differential serialization tests verify byte-identical wire output across all record types and conditional flags (including round-robin and name compression), custom-allocator benchmark shows lower net bytes, lower allocation bytes, higher or equal insert throughput, and lower or equal lookup latency, and production steady-state `p90`/`p99` RSS plateaus drop as predicted.",
+        "pt": "Confirme que testes de regressão de `size_of` passam, testes diferenciais de serialização validam saída wire byte a byte idêntica em todos os tipos de registro e flags condicionais (incluindo round-robin e compressão de nomes), o benchmark com alocador customizado comprova menos bytes líquidos, menos bytes alocados, vazão de inserção maior ou igual e latência de busca menor ou igual, e os platôs estáveis de RSS `p90`/`p99` em produção caem conforme previsto."
+      },
+      "aiEraTip": {
+        "en": "When delegating Rust struct compaction to an AI coding agent, always require it to write the counting `GlobalAlloc` benchmark and `assert_eq!(size_of::<T>(), ...)` tests BEFORE editing structs, and instruct it to output a table of every variant’s `size_of` alongside production traffic shares so it never proposes naive `Box<T>` everywhere or breaks wire-format equivalence.",
+        "pt": "Ao delegar compactação de structs Rust para um agente de código de IA, exija sempre que ele escreva o benchmark com `GlobalAlloc` contador e testes `assert_eq!(size_of::<T>(), ...)` ANTES de editar as structs, e instrua-o a imprimir uma tabela com o `size_of` de cada variante ao lado das fatias de tráfego real para que ele nunca saia colocando `Box<T>` em tudo nem quebre a equivalência em wire format."
+      }
+    }
+  ]
+}

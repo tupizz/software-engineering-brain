@@ -1,0 +1,914 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ART-25 · Boosting multimodal inference performance by &gt;10% with a single Python dictionary · Software Engineering Brain</title>
+  <meta name="description" content="How a 30-second py-spy flamegraph caught PyTorch CUDA IPC book-keeping stalling SGLang's single-threaded scheduler—and how a 16-line dict cache lifted H100 throughput by 16.2% and cut decode latency by 17.2%.">
+  <link rel="canonical" href="https://software-engineering-brain.vercel.app/articles/modal-multimodal-inference-python-dict">
+  <link rel="alternate" hreflang="en" href="https://software-engineering-brain.vercel.app/articles/modal-multimodal-inference-python-dict">
+  <link rel="alternate" hreflang="pt-BR" href="https://software-engineering-brain.vercel.app/pt/articles/modal-multimodal-inference-python-dict">
+  <link rel="alternate" hreflang="x-default" href="https://software-engineering-brain.vercel.app/articles/modal-multimodal-inference-python-dict">
+  <link rel="alternate" type="text/markdown" href="https://software-engineering-brain.vercel.app/articles/modal-multimodal-inference-python-dict.md">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M8 9.5h12M8 14h8M8 18.5h12' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='19.5' cy='14' r='2.4' fill='%23fb923c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <div class="reading-rail" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="24" height="24" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <path d="M8 9.5h12M8 14h8M8 18.5h12" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="19.5" cy="14" r="2.2" fill="#fb923c"/>
+  </svg>
+        <span>SE·BRAIN</span>
+        <span class="brand-tag">6 BOOKS · 2026 · LLMs</span>
+      </a>
+      <nav class="main-nav" aria-label="Primary navigation">
+        <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cmd-trigger" type="button" data-open-palette aria-label="Open command search">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+          <span class="cmd-label">Search…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="icon-btn" href="/pt/articles/modal-multimodal-inference-python-dict" data-lang-switch="pt" aria-label="Mudar para Português">PT</a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Toggle dark mode"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+  </nav>
+
+  <main class="shell">
+    
+    <div class="reader-layout">
+      <aside class="reader-left" aria-label="Article sections">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
+          <span>ART-25</span>
+          <span data-chapter-count>4 / 4</span>
+        </div>
+        <input class="toc-filter" type="search" data-toc-filter placeholder="Filter sections…" aria-label="Filter sections in this article">
+        <nav><div class="toc-part-lbl">ART-25 · Sections</div><a class="toc-link" href="#host-overhead-single-threaded-scheduler"><span class="toc-num">01</span><span>The Golden Rule: Never Block the GPU with Host Scheduler Overhead</span></a><a class="toc-link" href="#py-spy-flamegraph-triage"><span class="toc-num">02</span><span>Pinpointing Hidden Multimodal Overhead with `py-spy` Flamegraphs</span></a><a class="toc-link" href="#cuda-ipc-pool-handle-caching"><span class="toc-num">03</span><span>Eliminating Per-Tensor CUDA IPC Book-Keeping with a 16-Line Python `dict` Cache</span></a><a class="toc-link" href="#end-to-end-gains-and-decode-coupling"><span class="toc-num">04</span><span>End-to-End H100 Benchmarks, Input-to-Decode Coupling, and SGLang v0.5.10 Rollout</span></a><a class="toc-link" href="#diagrams"><span class="toc-num">VG</span><span>Diagrams & Visuals</span></a><a class="toc-link" href="#book-bridges"><span class="toc-num">26</span><span>2026 Book Bridges</span></a><a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>Verification Proof</span></a></nav>
+      </aside>
+
+      <div class="reader-main">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Brain</a><span>/</span>
+          <a href="/articles">Articles 2026</a><span>/</span>
+          <span>ART-25</span>
+        </nav>
+
+        <div class="book-header-row">
+          <div>
+            <div class="book-meta" style="margin-bottom:10px">
+              <span class="tag tag-accent">ART-25</span>
+              <span class="tag">Modal</span>
+              <span class="tag">Performance Engineering</span>
+              <span class="tag">2026-05-04</span>
+              <span class="tag tag-ok">Verified 10/10</span>
+            </div>
+            <h1>Boosting multimodal inference performance by &gt;10% with a single Python dictionary</h1>
+            <p style="margin:8px 0 0;font-size:16.5px;color:var(--ink-muted)">How a 30-second py-spy flamegraph caught PyTorch CUDA IPC book-keeping stalling SGLang's single-threaded scheduler—and how a 16-line dict cache lifted H100 throughput by 16.2% and cut decode latency by 17.2%.</p>
+            <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-faint)">
+              Saatwik Nagpal &amp; Charles Frye (Members of Technical Staff) · <a href="https://modal.com/blog/boosting-multimodal-inference-performance-by-greater-than-10-with-a-single-python-dictionary" target="_blank" rel="noopener">Read original primary source ↗</a>
+            </p>
+          </div>
+          <div class="copy-bar">
+            <button class="btn btn-secondary btn-sm" type="button" data-copy-url="/articles/modal-multimodal-inference-python-dict.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg> Copy .md</button>
+            <a class="btn btn-ghost btn-sm" href="/articles/modal-multimodal-inference-python-dict.md" download="modal-multimodal-inference-python-dict-en.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/></svg> Download .md</a>
+          </div>
+        </div>
+
+        
+          <div class="metrics-strip" style="border:1px solid var(--rule);border-radius:var(--r-md);margin-bottom:22px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">22.2 → 25.7 req/s (+16.2%)</span>
+                <span class="metric-lbl">Request Throughput (Single H100)</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">72 → 60 ms (-17.2%)</span>
+                <span class="metric-lbl">Mean Decode Latency (TPOT)</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">Mean -13.2% · p99 -11.6%</span>
+                <span class="metric-lbl">Time to First Token (TTFT)</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">E2E p99 -14.9% · ITL p99 -11.4%</span>
+                <span class="metric-lbl">End-to-End &amp; Tail Inter-Token Latency</span>
+              </div>
+            
+          </div>
+        
+
+        <!-- Step 2 Understanding & Pedagogy Tabs -->
+        <div class="pedagogy-tabs" data-tabs>
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn" type="button" role="tab" aria-selected="true">Central Argument & Problem</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How to Explain to Humans</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How LLMs Should Use This</button>
+          </div>
+          <div class="tab-panel" role="tabpanel">
+            <p><strong>Problem solved:</strong> Multimodal vision-language models (VLMs) like Qwen2.5-VL-3B-Instruct often plateau far below GPU hardware capacity on open-source serving engines such as SGLang because unoptimized host-side Python paths—specifically reopening shared CUDA IPC memory pool handles on every image tensor inside the single-threaded scheduler—stall GPU batch dispatch for both prefill and decode.</p>
+            <p><strong>Central argument:</strong> The golden rule of inference performance engineering is 'never block the GPU.' Before reaching for Nsight Compute or kernel-level CUDA profiling, profile the host-side Python scheduler with low-overhead sampling (<code>py-spy</code>). Eliminating repeated PyTorch wrapper book-keeping (<code>torch.UntypedStorage._new_shared_cuda</code>) with a single Python dictionary cache changes per-tensor IPC work from O(entries × iterations) to O(pools), delivering double-digit throughput and latency gains across both prefill and decode.</p>
+            <p style="margin-bottom:0"><strong>Audience:</strong> ML infrastructure engineers, inference serving teams operating SGLang or vLLM on GPUs, performance engineers troubleshooting low GPU utilization, and AI platform architects deploying multimodal VLMs in production.</p>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>Think of an H100 GPU as a Michelin-star kitchen and SGLang's single-threaded scheduler as the lone expediter calling tickets. Every time a photo order arrived from the prep station (tokenizer), the expediter spent precious milliseconds filling out brand-new kitchen-access paperwork for the exact same shared fridge instead of reading the shelf number off a sticky note—stalling every diner's meal, even appetizers already cooking.</div>
+          <div class="tab-panel" role="tabpanel" hidden>Apply this diagnostic sequence whenever GPU inference throughput plateaus below hardware capacity—especially on newly added multimodal or custom input paths: (1) check host CPU scheduler overhead with <code>py-spy</code> before touching CUDA kernel profilers; (2) inspect flamegraph plateaus ('mesas') in request preparation or feature hashing; (3) audit cross-process CUDA IPC tensor reconstruction for repeated PyTorch wrapper allocations (<code>StorageImpl</code>, event recording, GIL, allocator book-keeping) scaling per tensor instead of per pool; (4) cache immutable pool handles in a Python dict with lock-free reads and double-checked locking; and (5) verify end-to-end throughput, TTFT, TPOT, ITL, and E2E p99 rather than trusting flamegraph deltas alone.</div>
+        </div>
+
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>inference-host-overhead-profiling</code>
+            <a href="/skills/inference-host-overhead-profiling">Open Agent Skill →</a>
+            <a href="/skills/inference-host-overhead-profiling/SKILL.md">SKILL.md</a>
+            <a href="/skills/inference-host-overhead-profiling/references/article.md">article.md</a>
+          </div>
+        
+
+        <div class="chapter-sub">Core Principles (4)</div>
+        <div class="principles-list" style="margin-bottom:28px">
+          
+            <div class="principle-row">
+              <div class="principle-name">Never Block the GPU (Profile Host Before Kernels)</div>
+              <div class="principle-rule">When GPU inference throughput plateaus below hardware limits, check host-side CPU scheduling overhead with low-overhead sampling before diving into Nsight Compute warp stalls or kernel micro-optimization.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Slowness Anywhere in a Single-Threaded Scheduler Means Slowness Everywhere</div>
+              <div class="principle-rule">Every millisecond consumed by CPU book-keeping inside a single-threaded inference scheduler stalls prefill and decode dispatch for every in-flight request—turning a ~3% CPU hotspot into a &gt;16% end-to-end throughput win.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Amortize Cross-Process Handle Setup Per Pool, Not Per Tensor</div>
+              <div class="principle-rule">Even when the underlying OS or CUDA API reference-counts repeated opens cheaply, framework wrappers (<code>StorageImpl</code>, event recording, GIL, allocator tracking) make per-object reopening expensive; cache immutable pool handles once per pool.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Treat Flamegraphs as Diagnostic Leads, Not Proof of Outcome</div>
+              <div class="principle-rule">Removing a flamegraph hotspot confirms local CPU savings, but only end-to-end benchmarks covering throughput, mean latency, and p99 tails (TTFT, TPOT, ITL, E2E) prove that the bottleneck actually shifted the system.</div>
+            </div>
+          
+        </div>
+
+        
+      <article class="chapter" id="host-overhead-single-threaded-scheduler" data-search="1 The Golden Rule: Never Block the GPU with Host Scheduler Overhead A Regra de Ouro: Nunca Bloqueie a GPU com Overhead no Scheduler do Host When a multimodal model plateaus well below what an H100 can deliver, resist the reflex to inspect CUDA warp stalls first. In engines like SGLang, a single-threaded Python scheduler process sits between all CPU workers and the GPU—so every wasted millisecond on the host stalls prefill and decode for every request in flight. Quando um modelo multimodal estagna bem abaixo do que uma H100 consegue entregar, resista ao reflexo de inspecionar warp stalls em CUDA primeiro. Em motores como o SGLang, um processo Python single-threaded de scheduler fica entre todos os workers de CPU e a GPU — então cada milissegundo desperdiçado no host trava prefill e decode de todas as requisições em voo. never block the GPU host overhead SGLang single-threaded scheduler process Server I/O Tokenizer Detokenizer Model Forward Passes Qwen2.5-VL-3B-Instruct H100 Nsight Compute Torch Profiler gargalo host inferência multimodal">
+        <div class="marker">
+          <span class="marker-num">[SEC 01 / 4]</span>
+          <span class="marker-sep">·</span>
+          <span>Identifying host overhead</span>
+        </div>
+        <h2>The Golden Rule: Never Block the GPU with Host Scheduler Overhead</h2>
+        <div class="chapter-core">When a multimodal model plateaus well below what an H100 can deliver, resist the reflex to inspect CUDA warp stalls first. In engines like SGLang, a single-threaded Python scheduler process sits between all CPU workers and the GPU—so every wasted millisecond on the host stalls prefill and decode for every request in flight.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Multimodal vision-language models (VLMs) have expanded rapidly in production—Modal reports users deploying smaller VLMs to parse unstructured documents efficiently and larger VLMs to power multimodal coding agents that can visually inspect the apps they design. However, open-source inference engines like SGLang and vLLM were originally battle-hardened for text-only LLMs, leaving newer multimodal input paths far less tuned.</p><p>While benchmarking <code>Qwen2.5-VL-3B-Instruct</code> on H100 GPUs for a customer, Modal engineers observed that SGLang's request throughput plateaued well below what the H100 hardware could sustain. Rather than immediately entering 'CUDA MODE'—inspecting warp stall reasons in Nsight Compute or even launching the heavy Torch Profiler—they applied the foundational rule of inference performance engineering: check the easy host-side things first, because host overhead kills GPU inference efficiency.</p><p>SGLang splits inference serving across multiple OS processes on the CPU: a <code>Server I/O Process</code>, multiple parallel <code>Tokenizer Processes</code> (preprocessing raw inputs into tensors), a <code>Detokenizer Process</code>, and a single <code>Scheduler Process</code>, all exchanging data over Interprocess Communication (IPC). Critically, the <code>Scheduler Process</code> is the sole bridge across the CPU/GPU boundary driving <code>Model Forward Passes</code>, and it runs as a single-threaded loop. Every millisecond that loop spends on CPU book-keeping directly blocks GPU batch submission and stalls both prefill and decode iterations for all in-flight requests.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Inspect the Host Gatekeeper Before Profiling GPU Kernels</div>
+              <div class="principle-rule">Whenever GPU serving throughput plateaus below hardware capacity, verify CPU scheduler saturation and host dispatch latency before investigating CUDA kernels or warp stalls.</div>
+              <div class="principle-why">A single-threaded host scheduler gates every GPU forward pass; idle GPU bubbles caused by Python CPU overhead cannot be cured by faster CUDA kernels.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Modal users deploy smaller VLMs for efficient parsing of unstructured documents and larger VLMs to power multimodal coding agents that can see the apps they are designing.</li><li>While benchmarking <code>Qwen2.5-VL-3B-Instruct</code> on H100s with a customer, SGLang's throughput plateaued well below what the GPU could handle.</li><li>The 'golden rule' of inference performance engineering is: never block the GPU; before using Nsight Compute (warp stall reasons) or even the Torch Profiler, check what is happening on the host.</li><li>SGLang's architecture (per inspected process diagram) runs <code>Server I/O Process</code>, parallel <code>Tokenizer Processes</code>, <code>Detokenizer Process</code>, and <code>Scheduler Process</code> on CPU connected via IPC, with <code>Scheduler Process</code> solely driving GPU <code>Model Forward Passes</code>.</li><li>SGLang's scheduler is a single-threaded loop gating GPU work submission; every millisecond spent in it stalls prefill and decode iterations for all in-flight requests.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Smaller models (such as 3B-parameter VLMs) running on very fast accelerators (such as H100s) are disproportionately vulnerable to host overhead because each GPU forward pass finishes so quickly that even a few milliseconds of Python scheduler work creates large GPU idle bubbles.</li><li>Any newly added modality (images, audio, video, structured tool payloads) introduced into an originally text-centric inference engine should be treated as a prime suspect for unoptimized host-side preprocessing and scheduling overhead.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The GPU-vs-host triage checklist and shell one-liner below are original creations translating Modal's 'check host before Nsight Compute' rule into a fast first-5-minute diagnostic routine.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>5-Minute Host-First Inference Bottleneck Triage</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Your 3B multimodal VLM service on an H100 plateaus at ~22 req/s while <code>nvidia-smi</code> shows bursty GPU utilization well under 100%.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Before opening Nsight Compute or enabling Torch Profiler (which adds heavy overhead), verify whether the scheduler PID is pegged near 100% of one CPU core while GPU SM activity dips between batches.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-host-overhead-single-threaded-scheduler">Copy</button>
+                </div>
+                <pre id="ex-host-overhead-single-threaded-scheduler"><code># Step 1: Locate the SGLang scheduler process and check single-core CPU saturation
+SCHED_PID=$(pgrep -f 'sglang::scheduler' | head -n 1)
+pidstat -u -p "$SCHED_PID" 1 10 &amp;
+
+# Step 2: Watch GPU compute duty-cycle concurrently
+nvidia-smi dmon -s u -d 1 -c 10
+
+# Interpretation:
+# - Scheduler CPU ~90-100% of 1 core + GPU SM utilization oscillating/low
+#   =&gt; HOST-BOUND (profile Python scheduler with py-spy immediately!)
+# - Scheduler CPU low + GPU SM pegged ~95-100%
+#   =&gt; GPU-BOUND (now inspect kernels / quantization / batching)</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> In under 60 seconds, confirms whether the GPU is waiting on the single-threaded Python scheduler—preventing days of wasted kernel-level tuning.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Map the exact process topology of your inference server and identify which process owns the GPU batch-submission loop.</li><li>Measure scheduler single-core CPU utilization alongside GPU SM utilization under sustained target traffic.</li><li>If GPU utilization plateaus below hardware capacity while the scheduler thread is hot, prioritize host CPU profiling before CUDA kernel tools.</li><li>Audit newly added input paths (multimodal images, audio, custom tokenizers) first, as they receive less historical optimization than text-only paths.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Any GPU inference serving deployment (SGLang, vLLM, TensorRT-LLM Python frontends) experiencing throughput plateaus, especially with small/medium models on fast GPUs or multimodal workloads.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Workloads already confirmed to be 98%+ GPU compute- or memory-bandwidth-bound with negligible scheduler CPU time (e.g., massive batch sizes on 70B+ text-only models).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Confirm you have paired CPU single-core utilization of the scheduler PID with GPU SM duty-cycle logs before opening any GPU kernel profiler.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Host-side sampling profiler first vs. Torch Profiler / Nsight Compute first?</div>
+                <p class="tradeoff-a">Host sampling takes 30 seconds with near-zero perturbation and catches Python/IPC dispatch stalls immediately, whereas Torch Profiler and Nsight Compute are heavier, distort timing on tight loops, and only shine once the GPU is actually kept fed.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Single-threaded scheduler loop vs. multi-threaded scheduler architecture?</div>
+                <p class="tradeoff-a">A single-threaded scheduler keeps KV-cache accounting, batch formation, and state transitions simple and race-free, but makes every millisecond of stray host work a global stall across all requests.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Jumping straight to Nsight Compute warp-stall analysis ('CUDA MODE') when the real culprit is Python host overhead starving the GPU.</li><li>Assuming a text-optimized inference engine's multimodal code paths have comparable host efficiency without profiling them under real multimodal traffic.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Updates (2026)</span>
+                    <a href="/books/ai-engineering#inference-optimization">AIE · AI Engineering: Building Applications with Foundation Models</a>
+                  </div>
+                  <p class="tradeoff-a">Extends AIE's inference optimization playbook beyond model quantization and GPU batching to emphasize host-side Python scheduler bottlenecks in multimodal engines.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms Ousterhout's rule to locate the true critical path via measurement before optimizing expensive low-level components.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="py-spy-flamegraph-triage" data-search="2 Pinpointing Hidden Multimodal Overhead with `py-spy` Flamegraphs Localizando Overhead Multimodal Oculto com Flamegraphs do `py-spy` Attaching `py-spy` for 30 seconds (~3,000 samples) exposed a flat ~13% CPU 'mesa' in `process_input_requests`, leading straight into `hash_feature` (multimodal image hashing for KV cache lookup) and revealing that &gt;3% of total scheduler runtime burned inside `reconstruct_on_target_device -&gt; torch.UntypedStorage._new_shared_cuda`. Anexar o `py-spy` por 30 segundos (~3.000 amostras) expôs um platô ('mesa') de ~13% da CPU em `process_input_requests`, levando direto para `hash_feature` (hashing de imagens multimodais para consulta ao KV cache) e revelando que &gt;3% do tempo total do scheduler queimava em `reconstruct_on_target_device -&gt; torch.UntypedStorage._new_shared_cuda`. py-spy record flamegraph mesa process_input_requests hash_feature KV cache image hash reconstruct_on_target_device torch.UntypedStorage._new_shared_cuda 13% CPU 25% 3% 3000 samples profiling Python">
+        <div class="marker">
+          <span class="marker-num">[SEC 02 / 4]</span>
+          <span class="marker-sep">·</span>
+          <span>Introspecting overhead with py-spy &amp; Spot-checking the fix with another flamegraph</span>
+        </div>
+        <h2>Pinpointing Hidden Multimodal Overhead with `py-spy` Flamegraphs</h2>
+        <div class="chapter-core">Attaching <code>py-spy</code> for 30 seconds (~3,000 samples) exposed a flat ~13% CPU 'mesa' in <code>process_input_requests</code>, leading straight into <code>hash_feature</code> (multimodal image hashing for KV cache lookup) and revealing that &gt;3% of total scheduler runtime burned inside <code>reconstruct_on_target_device -&gt; torch.UntypedStorage._new_shared_cuda</code>.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>To inspect the live SGLang scheduler without perturbing serving latency, Modal attached <code>py-spy</code> directly to the running process using <code>py-spy record --pid ${scheduler_pid} --duration 30</code>. Because <code>py-spy</code> samples call stacks out-of-process with minimal overhead, 30 seconds of sustained multimodal traffic produced roughly 3,000 stack samples—plenty to render a high-signal flamegraph.</p><p>In the resulting flamegraph, a wide, flat band ('mesa') on the left immediately stood out: <code>process_input_requests</code>, the function responsible for preparing incoming multimodal requests so the scheduler can form a batch and dispatch it to the GPU. It consumed approximately 13% of total scheduler CPU time. Drilling into <code>process_input_requests</code> showed that the majority of that time was spent in <code>hash_feature</code>.</p><p>Why does <code>hash_feature</code> exist only for multimodal inputs? Text tokens arrive with a natural integer identifier—their vocabulary index—making prefix/KV-cache lookup trivial. Input images have no vocabulary index, so <code>hash_feature</code> maps image features to hash-based IDs for cheap KV cache lookups. Because this multimodal code path was relatively new, it had received far less optimization scrutiny. Zooming further into <code>hash_feature</code> uncovered the smoking gun: roughly 25% of <code>hash_feature</code> (just over 3% of total scheduler runtime) was spent inside <code>reconstruct_on_target_device</code>, specifically calling <code>torch.UntypedStorage._new_shared_cuda</code>.</p><p>After implementing the cache fix, Modal ran <code>py-spy</code> again under the exact same workload as a fast spot-check. The <code>_new_shared_cuda</code> hotspot vanished completely from the flamegraph, and the total sample count in input processing was cut by more than half—confirming the targeted host bottleneck had been eliminated before moving to full end-to-end benchmarking.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Hunt Flamegraph 'Mesas' in Newly Added Code Paths</div>
+              <div class="principle-rule">Attach a low-overhead sampling profiler (<code>py-spy</code>) under sustained production-like load for 30 seconds, inspect wide flat call-stack plateaus, and zoom into recently added paths before touching mature core loops.</div>
+              <div class="principle-why">New feature paths (like multimodal image hashing in a text-born engine) disproportionately harbor accidental O(N) book-keeping that even a 3% share of a single-threaded hot loop amplifies into double-digit end-to-end latency.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Command used: <code>py-spy record --pid ${scheduler_pid} --duration 30</code>.</li><li>30 seconds of sustained multimodal traffic yielded ~3k samples and a usable flamegraph with minimal overhead.</li><li><code>process_input_requests</code> consumed ~13% of total scheduler CPU time and appeared as a suspicious 'mesa' on the left of the flamegraph.</li><li>Most of <code>process_input_requests</code> time was spent in <code>hash_feature</code>, which maps input images to hash-based IDs for cheap KV cache lookups (unlike text tokens, which already have natural vocab-index IDs).</li><li>Inside <code>hash_feature</code>, ~25% of time (a bit over 3% of total scheduler runtime) was spent in <code>reconstruct_on_target_device</code> -&gt; <code>torch.UntypedStorage._new_shared_cuda</code>.</li><li>After enabling the cache under the same load, the <code>_new_shared_cuda</code> hotspot disappeared from the <code>py-spy</code> profile and total samples in input processing were cut by more than half.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>The fact that removing a &gt;3% total-scheduler-CPU hotspot cut total input-processing samples by more than half (and boosted throughput by +16.2%) indicates secondary amplification—such as GIL contention, CUDA synchronization/event recording stalls, and queue-buildup feedback loops—that CPU-sample percentage alone understates.</li><li>Always capture paired before-and-after flamegraphs at identical load and duration so you can verify both that the targeted stack disappeared and that no hidden secondary bottleneck immediately took its place.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The repeatable before/after <code>py-spy</code> capture-and-diff workflow below is an original creation built directly around Modal's exact <code>py-spy record</code> command and verification loop.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Before/After `py-spy` Flamegraph Capture &amp; Sample Diff for Scheduler Triage</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>You suspect a new multimodal preprocessing or caching hook is slowing down your Python inference scheduler under steady traffic and want quantitative before/after call-stack proof.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Record both an SVG flamegraph and raw speedscope/collapsed stacks for 30 seconds under identical steady-state load before and after the change, then compare exact sample shares for the target function.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-py-spy-flamegraph-triage">Copy</button>
+                </div>
+                <pre id="ex-py-spy-flamegraph-triage"><code># 1. Baseline capture under steady multimodal traffic (Modal's command + raw stacks)
+py-spy record --pid "${scheduler_pid}" --duration 30 -o before.svg
+py-spy record --pid "${scheduler_pid}" --duration 30 --format raw -o before.raw
+
+# 2. Apply fix / enable flag and warm up under identical traffic
+py-spy record --pid "${scheduler_pid}" --duration 30 -o after.svg
+py-spy record --pid "${scheduler_pid}" --duration 30 --format raw -o after.raw
+
+# 3. Quantify sample reduction for target call path
+for f in before.raw after.raw; do
+  echo "=== $f ==="
+  awk 'BEGIN{tot=0; inp=0; ipc=0} {n=$NF; tot+=n; if($0~/process_input_requests/) inp+=n; if($0~/_new_shared_cuda/) ipc+=n} END{printf "total=%d input=%.1f%% _new_shared_cuda=%.1f%%\n", tot, 100*inp/tot, 100*ipc/tot}' "$f"
+done</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Produces an objective before/after sample diff confirming the hotspot vanished and quantifying input-processing CPU reduction before running full latency benchmarks.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Warm up the inference server under realistic sustained traffic (avoiding cold-start model loading noise).</li><li>Run <code>py-spy record --pid ${scheduler_pid} --duration 30</code> (collecting ~3k samples) to generate a flamegraph of the scheduler process.</li><li>Scan for wide flat 'mesas'—especially in request ingestion, multimodal feature hashing, or serialization paths—and zoom down to the leaf framework call.</li><li>After patching, rerun <code>py-spy</code> under identical traffic to verify the hotspot disappeared and check the next-largest band.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Live or staging Python services (inference schedulers, tokenizers, orchestrators, data loaders) where intrusive tracing profilers (<code>cProfile</code>, Torch Profiler) would distort tight scheduling loops.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Pure C++/CUDA kernel hotspots where Python frames only show a single opaque <code>forward()</code> call blocked waiting on GPU streams (use Nsight Systems/Compute once host time is proven tiny).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Verify the post-fix <code>py-spy</code> profile collected a comparable sample count under identical load and that the target hotspot leaf is gone from the flamegraph.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q"><code>py-spy</code> sampling vs. deterministic Python profiling (<code>cProfile</code>)?</div>
+                <p class="tradeoff-a"><code>py-spy</code> attaches to live processes externally with minimal overhead and preserves realistic concurrency/IPC timing, whereas <code>cProfile</code> instruments every Python call and heavily inflates small wrapper functions.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">30-second sampling window vs. multi-minute profile?</div>
+                <p class="tradeoff-a">30 seconds at ~100 Hz yields ~3k samples—fast enough for rapid hypothesis iteration while dense enough to resolve &gt;1% CPU bands; longer windows help only for rare periodic stalls (like GC pauses or checkpointing).</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Dismissing a 3% CPU hotspot in a single-threaded scheduler flamegraph as 'too small to matter' without checking whether it triggers GIL contention, CUDA syncs, or queue amplification.</li><li>Profiling an idle or cold-starting inference server, polluting the flamegraph with weight loading and JIT compilation instead of steady-state request scheduling.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Directly illustrates Ousterhout's empirical measurement discipline: profile before guessing, isolate the specific hot call path, and re-measure after the targeted fix.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#the-basic-tools">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Reinforces PRAG's principle of keeping simple, sharp diagnostic CLI tools (<code>py-spy</code>) at your fingertips for rapid root-cause discovery.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="cuda-ipc-pool-handle-caching" data-search="3 Eliminating Per-Tensor CUDA IPC Book-Keeping with a 16-Line Python `dict` Cache Eliminando Book-Keeping de CUDA IPC por Tensor com um Cache `dict` Python de 16 Linhas SGLang's tokenizer workers share image tensors with the scheduler via zero-copy CUDA IPC slices of fixed per-worker GPU memory pools. Calling `_new_shared_cuda` on every tensor forced PyTorch to recreate `StorageImpl`, record CUDA events, touch the GIL, and run allocator book-keeping on every iteration—fixed by caching each immutable pool handle once in a Python `dict` with lock-free reads. Os workers de tokenizer do SGLang compartilham tensores de imagem com o scheduler via fatias zero-copy de CUDA IPC em pools fixos de memória GPU por worker. Chamar `_new_shared_cuda` em todo tensor forçava o PyTorch a recriar `StorageImpl`, registrar eventos CUDA, interagir com o GIL e fazer book-keeping de alocador a cada iteração — resolvido cacheando cada handle imutável de pool uma única vez em um `dict` Python com leituras sem lock. CUDA IPC Pool Handle Cache torch.UntypedStorage._new_shared_cuda StorageImpl CUDA event recording GIL allocator book-keeping Python dict double-checked locking _pool_storage_cache _pool_cache_lock handle offset pool">
+        <div class="marker">
+          <span class="marker-num">[SEC 03 / 4]</span>
+          <span class="marker-sep">·</span>
+          <span>Avoiding book-keeping in the hot path with a Python dict</span>
+        </div>
+        <h2>Eliminating Per-Tensor CUDA IPC Book-Keeping with a 16-Line Python `dict` Cache</h2>
+        <div class="chapter-core">SGLang's tokenizer workers share image tensors with the scheduler via zero-copy CUDA IPC slices of fixed per-worker GPU memory pools. Calling <code>_new_shared_cuda</code> on every tensor forced PyTorch to recreate <code>StorageImpl</code>, record CUDA events, touch the GIL, and run allocator book-keeping on every iteration—fixed by caching each immutable pool handle once in a Python <code>dict</code> with lock-free reads.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Just like CPU virtual memory, CUDA device memory allocations belong to a single OS process by default. Because SGLang runs parallel tokenizer workers in separate processes to preprocess multimodal inputs into tensors while the scheduler orchestrates GPU inference in its own process, large on-device tensors must cross process boundaries without expensive memory copies. SGLang solves this with CUDA Interprocess Communication (IPC): each tokenizer worker allocates its own GPU memory pool, every tensor is a slice of that pool, and metadata sent to the scheduler identifies each tensor by its pool's IPC handle plus an offset within the pool.</p><p>Inspecting the code alongside the flamegraph exposed a classic scaling mistake. During multimodal feature hashing, the scheduler called <code>torch.UntypedStorage._new_shared_cuda</code> for every single tensor received—reopening the exact same small set of worker pool handles over and over on every scheduler iteration, only to discard the storage handle at the end of the iteration. Host-side work therefore scaled with <code>entries × iterations</code> rather than the constant number of worker memory pools (<code>one call per pool</code>).</p><p>Crucially, the overhead was not inside the low-level CUDA driver API itself: at the CUDA API level, repeated IPC handle opens are cheap because they are reference-counted. Instead, the wasted milliseconds came from the PyTorch wrapper around <code>_new_shared_cuda</code>: constructing a fresh <code>StorageImpl</code>, CUDA event recording, Python GIL interaction, and PyTorch allocator book-keeping—all executed right inside the scheduler's hot path.</p><p>The fix—grandly dubbed the 'CUDA IPC Pool Handle Cache'—is a 16-line Python <code>dict</code> (<code>_pool_storage_cache</code>) paired with a <code>threading.Lock()</code> (<code>_pool_cache_lock</code>). Because worker GPU memory pools are never reallocated, cache invalidation is completely unnecessary. Lookups key on <code>(pool_device_index, tuple(pool_handle))</code> using double-checked locking: the fast read path executes <code>_pool_storage_cache.get(cache_key)</code> with zero lock acquisition, and the lock is acquired only on the ultra-rare cache miss to call <code>torch.UntypedStorage._new_shared_cuda(*pool_handle)</code> once and populate the cache.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Do Pool-Level Initialization Once, Never Per Slice</div>
+              <div class="principle-rule">When tensors or buffers are slices of long-lived shared memory pools, memoize the opened pool storage keyed by immutable pool identity using lock-free reads and double-checked locking.</div>
+              <div class="principle-why">Separating O(pools) resource binding from O(tensors) offset slicing eliminates repeated framework wrapper allocations, GIL trips, and event-recording overhead from the hot loop.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>CUDA device memory allocations are by default associated with a single process; SGLang splits tokenizer workers and the scheduler across processes and uses CUDA IPC to share large on-device tensors without copies.</li><li>Each worker has its own GPU memory pool; every tensor is a slice identified by the pool's handle and an offset.</li><li>Previously, the scheduler called <code>_new_shared_cuda</code> on every tensor and discarded it at the end of the iteration—work scaling with number of pool entries and iterations instead of one call per pool ('Do it once, but don't do it again!').</li><li>At the CUDA API level, repeated opens are cheap (reference-counted); most overhead comes from the PyTorch wrapper: fresh <code>StorageImpl</code>, CUDA event recording, GIL interaction, and allocator book-keeping.</li><li>Pools are never reallocated, so cache invalidation is unnecessary; writes are very rare and only writes acquire <code>_pool_cache_lock</code>.</li><li>Exact code uses <code>_pool_storage_cache: dict = {}</code>, <code>_pool_cache_lock = threading.Lock()</code>, key <code>(pool_device_index, tuple(pool_handle))</code>, double-checked locking, and <code>torch.UntypedStorage._new_shared_cuda(*pool_handle)</code>.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>If a future serving architecture dynamically resizes, restarts, or reallocates tokenizer worker pools (e.g., autoscaling workers or handling worker crashes), the 'no invalidation needed' invariant breaks—requiring either pool generation epochs in the cache key or an LRU/eviction hook on worker teardown to avoid leaked stale IPC mappings.</li><li>The same 'cheap C/OS API wrapped in an expensive Python object lifecycle' trap appears frequently in PyTorch/NumPy/Arrow/FFI pipelines (e.g., repeatedly wrapping mmap regions, pinned memory buffers, or file descriptors inside inner loops).</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The code below reproduces Modal's exact 16-line <code>_pool_handle_cache_get</code> implementation from the article alongside an original usage sketch showing how per-tensor slicing reuses the cached pool storage without calling <code>_new_shared_cuda</code> again.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example</div>
+          <div class="example-box">
+            <h4>Modal's CUDA IPC Pool Handle Cache (`_pool_handle_cache_get`) &amp; Slice Reuse</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Multiple tokenizer workers stream thousands of multimodal image tensor descriptors <code>(pool_device_index, pool_handle, byte_offset, shape, dtype)</code> per second to SGLang's scheduler.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Open each worker's CUDA IPC pool handle once via double-checked locking into <code>_pool_storage_cache</code> (lock-free on hits), then build each incoming tensor view directly from the cached <code>UntypedStorage</code> at its slice offset.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-cuda-ipc-pool-handle-caching">Copy</button>
+                </div>
+                <pre id="ex-cuda-ipc-pool-handle-caching"><code>import threading
+import torch
+
+# Exact implementation from Modal's article (merged in sgl-project/sglang#21418)
+_pool_storage_cache: dict = {}
+_pool_cache_lock = threading.Lock()
+
+def _pool_handle_cache_get(pool_device_index, pool_handle):
+    """Open a pool IPC handle once, return cached storage."""
+    cache_key = (pool_device_index, tuple(pool_handle))
+    storage = _pool_storage_cache.get(cache_key)
+    if storage is None:
+        with _pool_cache_lock:
+            storage = _pool_storage_cache.get(cache_key)
+            if storage is None:
+                storage = torch.UntypedStorage._new_shared_cuda(
+                    *pool_handle
+                )
+                _pool_storage_cache[cache_key] = storage
+    return storage
+
+# Conceptual caller sketch: O(1) dict hit per tensor instead of reopening IPC handle
+def view_shared_tensor(pool_device_index, pool_handle, storage_offset, size, stride, dtype):
+    storage = _pool_handle_cache_get(pool_device_index, pool_handle)
+    return torch.empty(0, dtype=dtype, device=f'cuda:{pool_device_index}').set_(
+        storage, storage_offset, size, stride
+    )</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Reduces <code>_new_shared_cuda</code> invocations from one per tensor per scheduler iteration to one per worker GPU memory pool over the lifetime of the server.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Audit every cross-process tensor/buffer reconstruction call (<code>_new_shared_cuda</code>, <code>frombuffer</code>, <code>mmap</code> views) inside hot serving loops to check whether it scales with items or with pools.</li><li>Verify the lifetime invariant of the backing pool: confirm whether pools are statically allocated for process lifetime or can be recycled/freed.</li><li>Introduce a hashable composite cache key (e.g., <code>(device_index, tuple(pool_handle))</code>) backed by a Python <code>dict</code> with lock-free reads and double-checked locking on misses.</li><li>If worker pools can ever restart or reallocate in your system, add a generation ID or bounded eviction policy so stale GPU mappings cannot leak memory.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Multi-process PyTorch/CUDA pipelines sharing tensors from fixed GPU memory pools (multimodal tokenizers, distributed dataloaders, RL rollout workers, vision/audio preprocessing pools).</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Ephemeral per-tensor CUDA allocations that are freed after every request (caching handles to freed memory causes dangling handles or prevents CUDA memory reclamation).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Assert via unit test or telemetry counter that <code>_new_shared_cuda</code> is invoked at most once per unique <code>(pool_device_index, pool_handle)</code> across thousands of reconstructed tensor slices.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Unbounded dict cache with zero invalidation vs. bounded LRU / explicit pool teardown?</div>
+                <p class="tradeoff-a">Zero invalidation keeps the hot path to a single C-speed <code>dict.get()</code> lookup and is completely safe when worker pools live for the server's lifetime, but requires explicit eviction if workers dynamically scale down or crash-restart.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Lock-free read + double-checked locking vs. always acquiring <code>threading.Lock()</code>?</div>
+                <p class="tradeoff-a">In CPython, <code>dict.get()</code> is atomic under the GIL, so skipping the lock on the 99.9999% cache-hit path avoids lock-acquire overhead on every tensor while preserving thread safety on the rare first-seen pool write.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Assuming a C/CUDA primitive is free in Python simply because the underlying driver call is reference-counted—ignoring Python wrapper allocation (<code>StorageImpl</code>), GIL interaction, and event recording.</li><li>Applying an unbounded handle cache blindly to ephemeral per-request GPU allocations instead of static long-lived memory pools, causing VRAM leaks.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#while-you-are-coding">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms PRAG's algorithmic-complexity mindfulness: collapsing O(entries × iterations) host work into O(pools) with a 16-line dict beats complex micro-optimizations.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#modules-should-be-deep">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Shows a deep, tiny internal optimization: <code>_pool_handle_cache_get</code> hides concurrency and IPC handle reuse behind a two-argument helper with zero API surface change for callers.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="end-to-end-gains-and-decode-coupling" data-search="4 End-to-End H100 Benchmarks, Input-to-Decode Coupling, and SGLang v0.5.10 Rollout Benchmarks Ponta a Ponta na H100, Acoplamento Input-Decode e Adoção no SGLang v0.5.10 Flamegraphs alone never prove an end-to-end win—so Modal re-benchmarked `Qwen2.5-VL-3B-Instruct` on a single H100 and measured +16.2% throughput, -13.2% mean TTFT, -14.9% E2E p99, and a surprising -17.2% drop in decode TPOT caused by mixed-chunk batching and SGLang's single-threaded scheduler. The fix shipped upstream in SGLang v0.5.10 (`sgl-project/sglang#21418`). Flamegraphs sozinhos nunca provam ganho ponta a ponta — então a Modal refez o benchmark do `Qwen2.5-VL-3B-Instruct` em uma única H100 e mediu +16,2% de vazão, -13,2% no TTFT médio, -14,9% no E2E p99 e uma queda surpreendente de -17,2% no TPOT de decode causada por mixed-chunk scheduling e pelo scheduler single-threaded. A correção entrou no SGLang v0.5.10 (`sgl-project/sglang#21418`). Qwen2.5-VL-3B-Instruct H100 22.2 25.7 req/s +16.2% TTFT 965 838 2058 1819 TPOT 72 60 -17.2% ITL 627 556 E2E 1979 1768 4309 3666 mixed-chunk scheduling sglang#21418 v0.5.10 SGLANG_USE_IPC_POOL_HANDLE_CACHE">
+        <div class="marker">
+          <span class="marker-num">[SEC 04 / 4]</span>
+          <span class="marker-sep">·</span>
+          <span>Measuring end-to-end outcomes, Decode latency improved too! &amp; Released in SGLang</span>
+        </div>
+        <h2>End-to-End H100 Benchmarks, Input-to-Decode Coupling, and SGLang v0.5.10 Rollout</h2>
+        <div class="chapter-core">Flamegraphs alone never prove an end-to-end win—so Modal re-benchmarked <code>Qwen2.5-VL-3B-Instruct</code> on a single H100 and measured +16.2% throughput, -13.2% mean TTFT, -14.9% E2E p99, and a surprising -17.2% drop in decode TPOT caused by mixed-chunk batching and SGLang's single-threaded scheduler. The fix shipped upstream in SGLang v0.5.10 (<code>sgl-project/sglang#21418</code>).</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Modal emphasizes a core performance-engineering discipline: flamegraphs are great for debugging, but they never guarantee an end-to-end system win. Returning to the customer benchmark (<code>Qwen2.5-VL-3B-Instruct</code> on a single H100 GPU), enabling the CUDA IPC Pool Handle Cache delivered broad, double-digit gains across throughput, mean latency, and p99 tails: throughput rose from 22.2 to 25.7 req/s (+16.2%); TTFT mean fell from 965 to 838 ms (-13.2%) and TTFT p99 from 2058 to 1819 ms (-11.6%); TPOT mean dropped from 72 to 60 ms (-17.2%) and ITL p99 from 627 to 556 ms (-11.4%); and end-to-end latency fell from 1979 to 1768 ms mean (-10.6%) and from 4309 to 3666 ms at p99 (-14.9%).</p><p>One result looks paradoxical at first glance: average time-per-output-token (TPOT) dropped by 17.2% (72 ms → 60 ms) even though the cache lives 100% inside the input/prefill path (<code>process_input_requests -&gt; hash_feature</code>). Modal explains two coupled mechanisms behind this cross-phase speedup. First, with mixed-chunk scheduling enabled, prefill tokens and decode tokens share the same GPU batch—so slowing down the setup of prefill batch elements directly delays the decode tokens riding in that batch.</p><p>Second—and deeper—SGLang's scheduler runs everything on a single thread: receiving and preparing incoming requests, forming batches, and dispatching batches to the GPU. In a single-threaded event/dispatch loop, 'slowness anywhere means slowness everywhere.' Every millisecond the thread burns inside <code>process_input_requests</code> is a millisecond it is not dispatching the next decode batch to the GPU, inflating inter-token latency (ITL) and TPOT for every active generation stream.</p><p>Although benchmarked on <code>Qwen2.5-VL-3B-Instruct</code>, Modal notes the optimization applies to any multimodal model served through SGLang's CUDA IPC transport, and its benefits scale with the total volume of multimodal inputs processed. The patch was upstreamed in PR <code>sgl-project/sglang#21418</code>, released in SGLang <code>v0.5.10</code>, and can be activated when using CUDA IPC by setting <code>export SGLANG_USE_IPC_POOL_HANDLE_CACHE=1</code>.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Measure Full Serving SLIs—Input Fixes Often Unlock Decode Gains</div>
+              <div class="principle-rule">Always validate inference optimizations end-to-end across throughput, prefill (TTFT), decode (TPOT/ITL), and p99 tail latency, because shared batching and single-threaded schedulers couple seemingly unrelated serving phases.</div>
+              <div class="principle-why">Micro-metrics like CPU sample share cannot predict queueing dynamics or cross-phase dispatch delays; end-to-end SLI suites capture both direct prefill gains and indirect decode/tail-latency relief.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Flamegraphs are useful for debugging but do not guarantee an end-to-end win; validated on <code>Qwen2.5-VL-3B-Instruct</code> on a single H100.</li><li>Exact benchmark results (Handle Cache OFF → ON): Throughput 22.2 → 25.7 req/s (+16.2%), TTFT mean 965 → 838 ms (-13.2%), TTFT p99 2058 → 1819 ms (-11.6%), TPOT mean 72 → 60 ms (-17.2%), ITL p99 627 → 556 ms (-11.4%), E2E mean 1979 → 1768 ms (-10.6%), E2E p99 4309 → 3666 ms (-14.9%).</li><li>Decode latency (TPOT) dropped 17% despite an input/prefill-only fix for two reasons: (1) mixed-chunk scheduling shares batches between prefill and decode tokens, and (2) SGLang's single-threaded scheduler means 'slowness anywhere means slowness everywhere'—time in <code>process_input_requests</code> delays dispatching the next batch.</li><li>Applies to any multimodal model using SGLang's CUDA IPC transport; benefits scale with total number of multimodal inputs.</li><li>Upstreamed via <code>sgl-project/sglang#21418</code>, included in SGLang <code>v0.5.10</code>, enabled via <code>export SGLANG_USE_IPC_POOL_HANDLE_CACHE=1</code>.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Because SGLang gated the feature behind an opt-in environment variable (<code>SGLANG_USE_IPC_POOL_HANDLE_CACHE=1</code>) in <code>v0.5.10</code>, production teams upgrading SGLang for VLM serving must explicitly verify that the flag is set in their deployment manifests—upgrading the package version alone will not activate the optimization if it remains opt-in.</li><li>When diagnosing sudden TPOT/ITL spikes in production mixed-chunk serving clusters, engineers should correlate spikes with bursts of incoming multimodal requests (image/document batches) rather than looking only at active decode concurrency or KV-cache eviction.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The rollout and A/B verification script below is an original operational blueprint wrapping SGLang v0.5.10's exact environment variable (<code>SGLANG_USE_IPC_POOL_HANDLE_CACHE=1</code>) with an end-to-end 7-metric SLI gate.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Enabling &amp; A/B-Benchmarking `SGLANG_USE_IPC_POOL_HANDLE_CACHE` in SGLang v0.5.10+</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>You are upgrading a production VLM cluster (<code>Qwen2.5-VL-3B-Instruct</code> or another multimodal model on H100s) to SGLang <code>v0.5.10+</code> and want controlled proof across all seven serving SLIs before fleet-wide rollout.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Run identical multimodal traffic against the same SGLang <code>v0.5.10</code> build with <code>SGLANG_USE_IPC_POOL_HANDLE_CACHE=0</code> (baseline) vs. <code>=1</code> (candidate), capturing throughput, TTFT mean/p99, TPOT mean, ITL p99, and E2E mean/p99.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-end-to-end-gains-and-decode-coupling">Copy</button>
+                </div>
+                <pre id="ex-end-to-end-gains-and-decode-coupling"><code># Production rollout flag (requires SGLang &gt;= v0.5.10, PR sgl-project/sglang#21418)
+export SGLANG_USE_IPC_POOL_HANDLE_CACHE=1
+
+# Launch SGLang server with CUDA IPC transport enabled
+python3 -m sglang.launch_server \
+  --model-path Qwen/Qwen2.5-VL-3B-Instruct \
+  --host 0.0.0.0 --port 30000
+
+# Controlled A/B Verification Gate (compare OFF=0 vs ON=1 on identical VLM traffic):
+# [1] Throughput (req/s) : expect significant gain on image-heavy workloads (Modal: +16.2%)
+# [2] TTFT mean &amp; p99    : verify prefill dispatch relief (Modal: -13.2% / -11.6%)
+# [3] TPOT mean &amp; ITL p99: verify cross-phase decode relief (Modal: -17.2% / -11.4%)
+# [4] E2E mean &amp; p99     : verify user-perceived latency win (Modal: -10.6% / -14.9%)
+# [5] Output correctness : confirm identical image hashes / KV cache hit parity</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Confirms real end-to-end serving gains on your exact VLM traffic mix and prevents silent misconfiguration where the flag was omitted after upgrading to <code>v0.5.10</code>.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Upgrade SGLang to <code>v0.5.10</code> or newer (containing PR <code>sgl-project/sglang#21418</code>) when serving multimodal models over CUDA IPC.</li><li>Explicitly set <code>export SGLANG_USE_IPC_POOL_HANDLE_CACHE=1</code> in container startup / deployment manifests.</li><li>Benchmark OFF vs. ON under your exact multimodal request distribution (image counts, resolutions, concurrency), measuring all 7 SLIs: throughput, TTFT mean/p99, TPOT mean, ITL p99, and E2E mean/p99.</li><li>Verify KV cache hit rate and output parity before rolling out across all serving replicas.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Any SGLang <code>v0.5.10+</code> deployment serving multimodal VLMs over CUDA IPC, especially workloads with high image/frame arrival rates per second.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Text-only LLM deployments (which bypass multimodal image <code>hash_feature</code> CUDA IPC reconstruction) or setups not using CUDA IPC transport.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Verify <code>SGLANG_USE_IPC_POOL_HANDLE_CACHE=1</code> is present in the live scheduler environment (<code>/proc/${scheduler_pid}/environ</code>) and confirm end-to-end improvements on both prefill (TTFT) and decode (TPOT/ITL) metrics.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Opt-in environment flag vs. enabled-by-default on initial release?</div>
+                <p class="tradeoff-a">Shipping behind <code>SGLANG_USE_IPC_POOL_HANDLE_CACHE=1</code> in <code>v0.5.10</code> de-risks edge-case CUDA IPC lifecycle bugs for existing users, at the cost of requiring operators to explicitly enable it to capture the &gt;10% performance win.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Mixed-chunk scheduling (shared prefill+decode batches) vs. disaggregated prefill/decode?</div>
+                <p class="tradeoff-a">Mixed-chunk scheduling maximizes single-node GPU utilization without cross-node KV transfer overhead, but tightly couples input/prefill scheduler stalls to decode TPOT and ITL—making host-side prefill efficiency doubly critical.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Stopping performance validation after seeing a cleaner flamegraph without measuring end-to-end throughput, TTFT, TPOT, ITL, and p99 tail latencies.</li><li>Assuming a decode latency (TPOT/ITL) regression can only be caused by decode-path code while ignoring single-threaded scheduler stalls and mixed-chunk prefill coupling.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/fundamentos-arq#architecture-characteristics-defined">FSA2 · Fundamentals of Software Architecture</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms FSA2's systems perspective on performance characteristics: bottlenecks in one component propagate across latency percentiles (TTFT, TPOT, ITL, E2E p99) when components share a single-threaded critical path.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Updates (2026)</span>
+                    <a href="/books/ai-engineering#inference-optimization">AIE · AI Engineering: Building Applications with Foundation Models</a>
+                  </div>
+                  <p class="tradeoff-a">Provides concrete 2026 H100 multimodal serving benchmarks showing that fixing a single host-side IPC caching bug moves both TTFT (-13.2%) and TPOT (-17.2%) simultaneously.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+
+        
+          <section class="chapter" id="diagrams">
+            <div class="marker"><span class="marker-num">[VISUALS]</span><span class="marker-sep">·</span><span>INSPECTED FIGURES & ORIGINAL REDRAWS</span></div>
+            <h2>Diagrams & Architectural Schematics</h2>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 1 (Inspected Process Architecture Diagram) — SGLang Multi-Process Topology: Single-Threaded Scheduler Gating GPU Forward Passes</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-0">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-0"><code>CPU
++--------------------+         IPC         +----------------------+
+| Server I/O Process |&lt;-------------------&gt;| Tokenizer Processes  |
++--------------------+                     |  (parallel workers)  |
+          ^                                +----------+-----------+
+          |                                           |
+          | IPC                                   IPC | (CUDA IPC handle+offset)
+          v                                           v
++--------------------+         IPC         +----------------------+
+|Detokenizer Process |&lt;-------------------&gt;|  Scheduler Process   | &lt;-- SINGLE-THREADED
++--------------------+                     | (process_input_reqs) |     BOTTLENECK!
+- - - - - - - - - - - - - - - - - - - - - - - - - - - | - - - - - - - - - - - - - CPU/GPU
+GPU                                                   |
+                                                      v
+                                           +----------------------+
+                                           | Model Forward Passes |
+                                           |  (Prefill &amp; Decode)  |
+                                           +----------------------+</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>Four CPU process groups—<code>Server I/O Process</code>, stacked parallel <code>Tokenizer Processes</code>, <code>Detokenizer Process</code>, and <code>Scheduler Process</code>—connected in a ring over <code>IPC</code>, with a dashed CPU/GPU boundary below which <code>Model Forward Passes</code> are fed exclusively by <code>Scheduler Process</code>.</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Trace incoming requests from <code>Server I/O Process</code> → parallel <code>Tokenizer Processes</code> (which place multimodal tensors into per-worker GPU memory pools) → over <code>IPC</code> into the single-threaded <code>Scheduler Process</code> → across the CPU/GPU boundary into <code>Model Forward Passes</code>, then back through <code>Detokenizer Process</code> to <code>Server I/O Process</code>. — <strong>Even with parallel tokenizer workers and a fast H100 GPU, the single-threaded <code>Scheduler Process</code> is the sole choke point gating every GPU forward pass—so any CPU stall inside it blocks both prefill and decode for all in-flight requests.</strong></dd></div>
+                </dl>
+              </div>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 2 (Inspected Before vs. After CUDA IPC Diagrams) — CUDA IPC Handle Opening: O(tensors × iterations) Before vs. O(pools) After</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-1">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-1"><code>BEFORE (scales with tensors x iterations):
++-------------------+   Handle + offset #1  +---------------------------+
+|                   |----------------------&gt;| _new_shared_cuda() [slow] |
+| Tokenizer Process |   Handle + offset #2  | _new_shared_cuda() [slow] |  Scheduler
+| (1 GPU Mem Pool)  |----------------------&gt;| _new_shared_cuda() [slow] |  Process
+|                   |   Handle + offset #N  | _new_shared_cuda() [slow] |
++-------------------+----------------------&gt;+---------------------------+
+  (Each call pays: fresh StorageImpl + CUDA event + GIL + allocator book-keeping)
+
+AFTER (scales with # of pools = 1 per worker):
++-------------------+   Handle + offset #1..N  +----------------------------------+
+| Tokenizer Process |=========================&gt;| _pool_storage_cache.get(key)     |
+| (1 GPU Mem Pool)  |                          |  ├─ Miss (1x): _new_shared_cuda()|
++-------------------+                          |  └─ Hit  (Nx): O(1) lock-free    |
+                                               +----------------------------------+</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>Contrasts the pre-fix design—where each <code>Handle + offset</code> tensor message from <code>Tokenizer Process</code> triggers a fresh <code>_new_shared_cuda()</code> call in <code>Scheduler Process</code>—against the cached design where <code>_pool_storage_cache</code> opens each worker pool handle once and serves every subsequent tensor slice via O(1) dict lookup.</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Compare the number of <code>_new_shared_cuda()</code> invocations on the right: in BEFORE, 5 tensor offsets cause 5 PyTorch wrapper reconstructions (<code>StorageImpl</code> + event recording + GIL + allocator tracking); in AFTER, N tensor offsets share 1 cached pool handle open per worker pool. — <strong>Pool handles are static per worker process while tensor offsets arrive on every image; caching by <code>(pool_device_index, tuple(pool_handle))</code> turns repeated per-tensor PyTorch wrapper overhead into a one-time O(pools) setup.</strong></dd></div>
+                </dl>
+              </div>
+            
+          </section>
+        
+
+        
+          <section class="chapter">
+            <div class="chapter-sub">SGLang Multimodal Benchmark &amp; Behavior: Handle Cache OFF vs. Handle Cache ON (Qwen2.5-VL-3B-Instruct, 1× H100)</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Metric / Dimension</th><th>Handle Cache OFF</th><th>Handle Cache ON</th><th>Measured Delta / Effect</th></tr></thead>
+                <tbody>
+                  <tr><td>Throughput (req/s)</td><td>22.2 req/s</td><td>25.7 req/s</td><td>+16.2% higher request throughput</td></tr><tr><td>TTFT (mean / p99)</td><td>965 ms / 2058 ms</td><td>838 ms / 1819 ms</td><td>-13.2% mean / -11.6% p99</td></tr><tr><td>Decode Latency (TPOT mean / ITL p99)</td><td>72 ms / 627 ms</td><td>60 ms / 556 ms</td><td>-17.2% TPOT / -11.4% ITL p99</td></tr><tr><td>E2E Latency (mean / p99)</td><td>1979 ms / 4309 ms</td><td>1768 ms / 3666 ms</td><td>-10.6% mean / -14.9% p99</td></tr><tr><td><code>_new_shared_cuda</code> call complexity &amp; profile</td><td>O(entries × iterations); &gt;3% total scheduler CPU (~25% of <code>hash_feature</code>)</td><td>O(pools) (1× per pool); lock-free <code>dict.get()</code> on hit</td><td>Hotspot vanished; input-processing samples cut &gt;50%</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="book-bridges">
+            <div class="marker"><span class="marker-num">[2026 EVIDENCE]</span><span class="marker-sep">·</span><span>IMPACT ON FOUNDATIONAL BOOKS</span></div>
+            <h2>Where This 2026 Evidence Confirms or Updates the Books</h2>
+            <div class="tradeoff-list">
+              
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Updates (2026)</span>
+                      <a href="/books/ai-engineering#inference-optimization">AIE · AI Engineering: Building Applications with Foundation Models</a>
+                      <span class="tag">2026-05-04</span>
+                    </div>
+                    <p class="tradeoff-a">Updates AIE's inference optimization playbook with 2026 multimodal serving evidence: host-side Python scheduler overhead in newly added VLM paths (<code>hash_feature</code> → PyTorch CUDA IPC wrapper book-keeping) can cap H100 throughput and inflate both TTFT (-13.2%) and TPOT (-17.2%) until amortized with a simple pool-handle cache.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                      <span class="tag">2026-05-04</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms Ousterhout's measure-before-optimizing and critical-path principles: a 30-second <code>py-spy</code> flamegraph exposed a &gt;3% host wrapper bottleneck inside SGLang's critical dispatch loop whose 16-line fix yielded +16.2% throughput—proving cheap profiling beats speculative kernel tuning.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/fundamentos-arq#architecture-characteristics-defined">FSA2 · Fundamentals of Software Architecture</a>
+                      <span class="tag">2026-05-04</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms FSA2's holistic view of performance characteristics: when prefill and decode share a single-threaded scheduler and mixed-chunk batches, host stalls in input hashing degrade decode TPOT (-17.2%) and E2E p99 (-14.9%), requiring end-to-end SLI validation.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/pragmatic-programmer#while-you-are-coding">PRAG · The Pragmatic Programmer</a>
+                      <span class="tag">2026-05-04</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms Pragmatic Programmer's algorithmic-complexity discipline: collapsing repeated cross-process IPC handle reopening from O(entries × iterations) to O(pools) with a single Python <code>dict</code> and double-checked locking delivers outsized wins without architectural bloat.</p>
+                  </div>
+                
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="verification">
+            <div class="marker"><span class="marker-num">[STEP 4 PROOF]</span><span class="marker-sep">·</span><span>INDEPENDENT VERIFICATION AUDIT</span></div>
+            <h2>Nothing-Lost Proof Report</h2>
+            <div class="apply-grid">
+              <div class="apply-box">
+                <strong>Source Inventory Ledger</strong>
+                18 items mapped: 14 extracted, 1 merged, 3 skipped with explicit reasons.
+              </div>
+              <div class="apply-box">
+                <strong>Independent 10-Question Test</strong>
+                Final score: 10/10 (verified 2026-12-31, pass 1: 10/10 -> remediated).
+              </div>
+            </div>
+            
+          </section>
+        
+      </div>
+
+      <aside class="reader-right" aria-label="Article metadata and skills">
+        
+          <div class="rail-box">
+            <div class="rail-title">Verification Proof</div>
+            <div class="rail-link">
+              <strong>10/10 Q&A Test Passed</strong>
+              <small>14/18 ledger items extracted</small>
+            </div>
+          </div>
+        
+        
+          <div class="rail-box">
+            <div class="rail-title">Agent Skills (1)</div>
+            
+              <a class="rail-link" href="/skills/inference-host-overhead-profiling">
+                <strong>Host-First GPU Inference Profiling &amp; CUDA IPC Handle Caching</strong>
+                <small>inference-host-overhead-profiling</small>
+              </a>
+            
+          </div>
+        
+        <div class="rail-box">
+          <div class="rail-title">LLM & Raw Exports</div>
+          <a class="rail-link" href="/articles/modal-multimodal-inference-python-dict.md"><strong>modal-multimodal-inference-python-dict.md</strong><small>Clean Markdown twin</small></a>
+          <a class="rail-link" href="https://modal.com/blog/boosting-multimodal-inference-performance-by-greater-than-10-with-a-single-python-dictionary" target="_blank" rel="noopener"><strong>Original Source ↗</strong><small>Modal · 2026-05-04</small></a>
+          <a class="rail-link" href="/articles"><strong>All 50 Articles (2026)</strong><small>Back to field reports hub</small></a>
+        </div>
+      </aside>
+    </div>
+  
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h4>SE·BRAIN</h4>
+        <p>Bilingual software engineering knowledge brain built for both humans and LLMs — distilled from 6 foundational books with inspected diagrams, worked examples, HyperFrames explainers, and agentskills.io skills.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Books</h4>
+        <ul>
+          <li><a href="/books/fundamentos-arq">FSA2 · Fundamentals of Software Architecture 2e</a></li>
+          <li><a href="/books/arch-hard-parts">SAHP · Software Architecture: The Hard Parts</a></li>
+          <li><a href="/books/ai-engineering">AIE · AI Engineering</a></li>
+          <li><a href="/books/philosophy-design">APOSD · A Philosophy of Software Design 2e</a></li>
+          <li><a href="/books/pragmatic-programmer">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
+          <li><a href="/books/legacy-code">WELC · Working Effectively with Legacy Code</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Workbench</h4>
+        <ul>
+          <li><a href="/articles">2026 Engineering Articles (Top 50)</a></li>
+          <li><a href="/concepts">Principles & Concept Graph</a></li>
+          <li><a href="/skills">Installable Agent Skills</a></li>
+          <li><a href="/workbench">Interactive Decision Workbench</a></li>
+          <li><a href="/pt/articles/modal-multimodal-inference-python-dict" data-lang-switch="pt">Ler em Português (PT-BR)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>For LLMs & Agents</h4>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a></li>
+          <li><a href="/skills/manifest.json">/skills/manifest.json</a></li>
+          <li><a href="/search-index.json">/search-index.json</a></li>
+          <li><a href="/knowledge/brain.json">/knowledge/brain.json</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>Synthesized original notes, diagrams & skills with exact book/page citations. MIT License.</span>
+      <span><kbd>⌘K</kbd> Search anywhere</span>
+    </div>
+  </footer>
+
+  <script src="/client.js"></script>
+  <script src="/palette.js"></script>
+  
+</body>
+</html>

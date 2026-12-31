@@ -1,0 +1,1040 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "blender-lineart-optimizations",
+    "num": 28,
+    "code": "ART-28",
+    "track": "performance-engineering",
+    "title": {
+      "en": "Blender LineArt optimizations",
+      "pt": "Otimizações do LineArt no Blender"
+    },
+    "subtitle": {
+      "en": "How unglamorous profiling-led fixes cut Blender 5.4 LineArt time by 2.7× across standard scenes (175 → 65 ms) and 75.8× on a many-objects shadow scene (39.6 s → 0.52 s)—while using less memory and less code.",
+      "pt": "Como correções simples guiadas por profiling reduziram o tempo do LineArt no Blender 5.4 em 2,7× nas cenas padrão (175 → 65 ms) e 75,8× em uma cena com muitos objetos e sombras (39,6 s → 0,52 s) — usando menos memória e menos código."
+    },
+    "author": "Aras Pranckevičius",
+    "org": "Aras Pranckevičius",
+    "publishedDate": "2026-12-16",
+    "sourceUrl": "https://www.aras-p.info/blog/2026/12/16/Blender-LineArt-optimizations/",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#10b981",
+    "understanding": {
+      "problemSolved": {
+        "en": "Blender's CPU-based LineArt modifier (which generates 2D Grease Pencil strokes from 3D scene geometry, occlusion depth, and optional light-space shadow boundaries) was taking up most of export time on a test file and collapsing to ~40 seconds per frame on scenes combining many objects with shadow-boundary lines—due to hidden quadratic O(n²) object lookups and mutex/allocator contention designed for 4-thread CPUs rather than modern 16+ thread hardware.",
+        "pt": "O modificador LineArt baseado em CPU do Blender (que gera traços 2D de Grease Pencil a partir da geometria 3D da cena, profundidade de oclusão e contornos opcionais de sombra na perspectiva da luz) consumia a maior parte do tempo de exportação em um arquivo de teste e colapsava para ~40 segundos por quadro em cenas combinando muitos objetos com linhas de contorno de sombra — devido a buscas quadráticas O(n²) ocultas por objeto e contenção de mutex/alocação projetada para CPUs de 4 threads em vez de hardware moderno com 16+ threads."
+      },
+      "targetAudience": {
+        "en": "Performance engineers, graphics/DCC/game-engine developers working on CPU geometry pipelines, systems engineers debugging multi-core scaling bottlenecks, and maintainers of long-lived C/C++ codebases.",
+        "pt": "Engenheiros de performance, desenvolvedores de gráficos, DCCs e motores de jogos que operam pipelines de geometria em CPU, engenheiros de sistemas depurando gargalos de escala multicore e mantenedores de bases C/C++ maduras."
+      },
+      "centralArgument": {
+        "en": "Major performance breakthroughs in mature CPU pipelines rarely require exotic algorithms—they come from profiling representative and combinatorial stress scenes before forming hypotheses. Fixing untested O(n²) scaling (Dawson's First Law) and replacing legacy mutex/shared-free-list bottlenecks that break down on 16+ thread CPUs beat rewriting the spatial acceleration structure that codebase experts assumed was the culprit—delivering 2.7× to 75.8× speedups alongside lower memory usage and smaller code.",
+        "pt": "Grandes saltos de performance em pipelines maduros de CPU raramente exigem algoritmos exóticos — eles vêm de fazer profiling em cenas representativas e combinações de estresse antes de formular hipóteses. Corrigir escala O(n²) não testada (Primeira Lei de Dawson) e eliminar gargalos legados de mutex e listas livres compartilhadas que quebram em CPUs de 16+ threads rendeu muito mais do que reescrever a estrutura espacial que especialistas da base presumiam ser a vilã — entregando ganhos de 2,7× a 75,8× com menos memória e menos código."
+      },
+      "progression": {
+        "en": "The article moves from an accidental profiling discovery during FBX exporter work, to an architectural overview of Blender's NPR line systems and LineArt's 7-stage CPU pipeline, to two incremental 12-step Apple M4 Max benchmark waterfalls (4-scene geomean and a many-objects shadow stress scene) illustrating Dawson's First Law, to three durable performance-engineering lessons (measure instead of guessing, core-count scaling, triple-win stopping criteria), closing with an honest end-of-2026 reflection on maintaining mature projects in the era of LLM ('lollum') agent swarms.",
+        "pt": "O artigo avança de uma descoberta acidental durante o profiling de um novo exportador FBX, para a visão arquitetural das ferramentas NPR do Blender e do pipeline CPU de 7 estágios do LineArt, para duas cascatas incrementais de 12 otimizações medidas no Apple M4 Max (média geométrica de 4 cenas e cena de estresse com muitos objetos e sombras) ilustrando a Primeira Lei de Dawson, para três lições duradouras de engenharia de performance (medir em vez de adivinhar, escalabilidade por contagem de núcleos e critério de parada com ganho triplo), encerrando com uma reflexão honesta do fim de 2026 sobre manter projetos maduros na era dos enxames de agentes LLM ('lollum')."
+      },
+      "prerequisites": {
+        "en": [
+          "Basic understanding of 3D-to-2D projection pipelines, spatial acceleration structures (quad-trees / screen tiles), and algorithmic time complexity (O(n) vs. O(n²)).",
+          "Familiarity with multi-threaded CPU contention patterns (mutexes, shared free lists, per-thread allocators, and batch allocation).",
+          "Awareness of CPU profiling methodology and geometric-mean benchmarking across heterogeneous workloads."
+        ],
+        "pt": [
+          "Entendimento básico de pipelines de projeção 3D para 2D, estruturas de aceleração espacial (quad-trees / tiles de tela) e complexidade algorítmica (O(n) vs. O(n²)).",
+          "Familiaridade com padrões de contenção em CPU multithread (mutexes, listas livres compartilhadas, alocadores por thread e alocação em lote).",
+          "Noção prática de metodologia de profiling de CPU e benchmarks com média geométrica em cargas heterogêneas."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Imagine trying to speed up a busy drafting studio where everyone swears the bottleneck is the blueprint filing cabinet (the quad-tree). Instead of rebuilding the cabinet first, you time the studio with a stopwatch—and discover two much sillier problems: when a project has lots of rooms and shadows, every drafter re-checks every single room against every other room (O(n²)), and 16 drafters are standing in line for one shared eraser box (mutex contention). Replacing the room scan with an index map and giving each drafter their own tray makes normal jobs 2.7× faster and worst-case jobs 76× faster—before you even touch the filing cabinet.",
+        "pt": "Imagine tentar acelerar um estúdio de desenho técnico onde todos juram que o gargalo é o arquivo de plantas (a quad-tree). Em vez de reconstruir o arquivo primeiro, você mede o estúdio com um cronômetro — e descobre dois problemas muito mais simples: quando o projeto tem muitas salas e sombras, cada desenhista confere todas as salas contra todas as outras (O(n²)), e 16 desenhistas fazem fila por uma única caixa compartilhada de borrachas (contenção de mutex). Trocar a varredura por um mapa indexado e dar uma bandeja própria para cada desenhista deixa projetos comuns 2,7× mais rápidos e o pior caso 76× mais rápido — antes mesmo de encostar no arquivo de plantas."
+      },
+      "forLLMs": {
+        "en": "Operationalize this article when optimizing mature multi-threaded CPU pipelines: (1) always pair typical-workload geomean benchmarks with combinatorial stress tests (high entity count × optional flags like shadows) to expose hidden O(n²) loops per Dawson's First Law; (2) never rely on domain-expert intuition about which stage is slowest—profile end-to-end and rank optimizations by measured impact; (3) eliminate quadratic lookups first (`Map lookups`), then remove cross-core contention (`Per-thread free lists`, `Batch allocation`, `Per-thread markers`) written for ~4-thread CPUs that stall on 16+ threads, and only touch spatial acceleration structures (`Tile limit`, `Change tree build`) once larger, simpler wins are exhausted; (4) treat faster + less memory + smaller code as an ideal pragmatic stopping bar.",
+        "pt": "Operacionalize este artigo ao otimizar pipelines CPU multithread maduros: (1) combine sempre benchmarks de média geométrica em cargas típicas com testes de estresse combinatórios (alta contagem de entidades × flags opcionais como sombras) para expor loops O(n²) ocultos conforme a Primeira Lei de Dawson; (2) nunca confie na intuição de especialistas da base sobre qual estágio é mais lento — faça profiling ponta a ponta e ordene otimizações pelo impacto medido; (3) elimine primeiro buscas quadráticas (`Map lookups`), depois remova contenção entre núcleos (`Per-thread free lists`, `Batch allocation`, `Per-thread markers`) escrita para CPUs de ~4 threads que trava em 16+ threads, mexendo em estruturas espaciais (`Tile limit`, `Change tree build`) apenas depois dos ganhos maiores e mais simples; (4) trate mais rápido + menos memória + menos código como critério pragmático ideal de parada."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "4-Scene Geomean Speedup (Apple M4 Max)", "pt": "Ganho na Média Geométrica de 4 Cenas (Apple M4 Max)" },
+        "value": { "en": "175 → 65 ms (2.69× faster)", "pt": "175 → 65 ms (2,69× mais rápido)" },
+        "context": {
+          "en": "Combined result of 12 incremental optimizations merged for Blender 5.4 across 4 standard scenes (author summarizes as ~2.5× faster).",
+          "pt": "Resultado combinado de 12 otimizações incrementais integradas para o Blender 5.4 em 4 cenas padrão (o autor resume como ~2,5× mais rápido)."
+        }
+      },
+      {
+        "label": { "en": "Many-Objects + Shadows Speedup", "pt": "Ganho na Cena com Muitos Objetos + Sombras" },
+        "value": { "en": "39,577 → 522 ms (75.8× faster)", "pt": "39.577 → 522 ms (75,8× mais rápido)" },
+        "context": {
+          "en": "Went from ~40 seconds per frame to ~0.5 seconds per frame on the stress scene with many LineArt objects and shadow boundaries enabled.",
+          "pt": "Caiu de ~40 segundos por quadro para ~0,5 segundo por quadro na cena de estresse com muitos objetos LineArt e linhas de contorno de sombra ativadas."
+        }
+      },
+      {
+        "label": { "en": "Single Biggest Step: O(n²) Map Lookups", "pt": "Maior Passo Isolado: Map Lookups (O(n²))" },
+        "value": { "en": "39,577 → 1,900 ms (20.8×) · 175 → 138 ms", "pt": "39.577 → 1.900 ms (20,8×) · 175 → 138 ms" },
+        "context": {
+          "en": "Fixing quadratic object-count lookups alone eliminated 95.2% of runtime on the many-objects scene and 21.1% on the 4-scene geomean.",
+          "pt": "Corrigir apenas as buscas quadráticas por contagem de objetos eliminou 95,2% do tempo na cena com muitos objetos e 21,1% na média geométrica de 4 cenas."
+        }
+      },
+      {
+        "label": { "en": "Expected vs. Actual Bottleneck (Tree Build)", "pt": "Gargalo Esperado vs. Real (Árvore Espacial)" },
+        "value": { "en": "76 → 69 ms (-7 ms) · 2nd-to-last step", "pt": "76 → 69 ms (-7 ms) · penúltimo passo" },
+        "context": {
+          "en": "Experts expected the quad-tree acceleration build to dominate, yet Change tree build saved only 7 ms on geomean (10 ms on many-objects), dwarfed by map lookups and lock contention.",
+          "pt": "Especialistas achavam que construir a quad-tree dominava o tempo, mas Change tree build economizou só 7 ms na média geométrica (10 ms em muitos objetos), muito abaixo de map lookups e contenção de locks."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "measure-never-guess-bottlenecks",
+        "name": { "en": "Profile Before Optimizing—Never Trust Bottleneck Intuition", "pt": "Faça Profiling Antes de Otimizar — Nunca Confie na Intuição de Gargalos" },
+        "statement": {
+          "en": "Even engineers deeply familiar with a codebase routinely misidentify the primary bottleneck; measure real workloads before rewriting complex structures like spatial trees.",
+          "pt": "Mesmo engenheiros que conhecem profundamente uma base costumam errar o gargalo principal; meça cargas reais antes de reescrever estruturas complexas como árvores espaciais."
+        }
+      },
+      {
+        "id": "dawsons-first-law-combinatorial-testing",
+        "name": { "en": "Hunt Untested O(n²) Feature Combinations (Dawson's First Law)", "pt": "Cace Combinações O(n²) Não Testadas (Primeira Lei de Dawson)" },
+        "statement": {
+          "en": "Quadratic algorithms slip past small test scenes into production and collapse at scale; explicitly benchmark high-entity counts combined with optional feature flags.",
+          "pt": "Algoritmos quadráticos passam despercebidos em cenas pequenas de teste até chegarem à produção e colapsarem em escala; teste explicitamente alta contagem de entidades combinada com flags opcionais."
+        }
+      },
+      {
+        "id": "re-audit-locks-for-modern-core-counts",
+        "name": { "en": "Re-Audit Legacy Synchronization for Modern Core Counts", "pt": "Reaudite Sincronização Legada para Contagens Modernas de Núcleos" },
+        "statement": {
+          "en": "Mutexes and shared allocators that scaled adequately on 4-thread CPUs ten years ago turn into primary bottlenecks on 16+ thread CPUs and should be replaced with thread-local structures and batching.",
+          "pt": "Mutexes e alocadores compartilhados que escalavam bem em CPUs de 4 threads há dez anos viram gargalos primários em CPUs de 16+ threads e devem dar lugar a estruturas locais por thread e alocação em lote."
+        }
+      },
+      {
+        "id": "triple-win-stopping-criterion",
+        "name": { "en": "Stop at the Triple Win: Faster, Less Memory, Less Code", "pt": "Pare no Ganho Triplo: Mais Rápido, Menos Memória e Menos Código" },
+        "statement": {
+          "en": "Optimization work does not need exotic complexity to be complete; landing a PR that improves speed while simultaneously reducing memory footprint and code size is an ideal pragmatic stopping point.",
+          "pt": "Trabalho de otimização não precisa de complexidade exótica para ficar completo; entregar um PR que acelera a execução enquanto reduz simultaneamente o uso de memória e o tamanho do código é um ponto pragmático ideal de parada."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "lineart-cpu-pipeline-architecture",
+      "num": "1",
+      "sourceHeading": "Introduction & Line Art in Blender",
+      "title": {
+        "en": "Why Blender LineArt Runs on CPU and How Its 7-Stage Geometry Pipeline Works",
+        "pt": "Por Que o LineArt do Blender Roda na CPU e Como Funciona Seu Pipeline de Geometria em 7 Estágios"
+      },
+      "plainIdea": {
+        "en": "While profiling a new FBX exporter, Aras discovered that LineArt calculation was consuming most of the export time. Unlike screen-space GPU shaders, LineArt runs on the CPU because it produces real editable geometry—including hidden occluded lines—through a 7-stage projection, quad-tree tiling, intersection, occlusion, and chaining pipeline.",
+        "pt": "Enquanto fazia profiling de um novo exportador FBX, Aras descobriu que o cálculo do LineArt consumia a maior parte do tempo de exportação. Diferente de shaders GPU em espaço de imagem, o LineArt roda na CPU porque gera geometria editável real — incluindo linhas oclusas — por meio de um pipeline de 7 estágios com projeção, tiling em quad-tree, interseção, oclusão e encadeamento."
+      },
+      "fullTheory": {
+        "en": [
+          "The optimization effort began serendipitously—fitting Aras Pranckevičius's self-described habit of diving into off-tangent problems (his Blender contributions since 2022 originally started partly from a tweet by Arseny and partly while he was building a house). While developing a new FBX exporter and profiling export times on a test file, he noticed that 'Line Art calculation' accounted for most of the total export time.",
+          "Blender offers three main non-photorealistic (NPR) line-drawing systems, each from a different architectural era: (1) Grease Pencil, introduced in 2008 (Blender 2.48) as a simple viewport annotation tool ('scribble little notes over viewport') that evolved into a full production drawing toolset (highlighted by the 2023 *Inklines Across the Spider-Verse* talk); (2) FreeStyle, introduced in 2013 (Blender 2.67) as a separate render-engine-style system that computes 2D strokes from scene geometry with rich procedural rendering and compositing control; and (3) LineArt, introduced in 2021 (Blender 2.93) as a Grease Pencil modifier rather than a standalone render engine, generating stroke geometry that feeds directly into Grease Pencil—and since 2024 (Blender 4.3), directly into Geometry Nodes for procedural control and custom tooling.",
+          "Both FreeStyle and LineArt execute on the CPU for fundamental architectural reasons: they are not render-time image-space edge filters. Instead, they synthesize actual stroke geometry, including potentially occluded lines, so downstream tools can join, smooth, restyle, or transform those strokes—all operations that currently live on the CPU. Blender 3.3 (2022) previously delivered an earlier wave of LineArt optimizations by multi-threading parts of the computation and simplifying portions of the code.",
+          "LineArt's CPU computation follows seven sequential stages: (1) Load geometry—iterate scene objects to gather vertices, triangles, edges, and metadata; (2) Project—project geometry into active camera clip space and cull irrelevant elements; (3) Build acceleration structure—partition the screen into tiles, bin triangles into tiles, and recursively subdivide crowded tiles into a quad-tree; (4) Intersect triangles—while building tiles, compute triangle-triangle intersections and record intersection lines; (5) Line occlusion—query the tile structure to determine which lines are occluded by triangles, split partially occluded lines, and record 'occlusion depth' (how many surfaces cover a segment) so different drawing styles can target different depths; (6) Chain lines—connect lines sharing endpoints into continuous strips/chains; and (7) Convert chains into Grease Pencil strokes. When shadows are enabled, a very similar pass also runs from the perspective of the light."
+        ],
+        "pt": [
+          "O esforço de otimização começou por acaso — alinhado ao hábito assumido de Aras Pranckevičius de mergulhar em tangentes técnicas (suas contribuições ao Blender desde 2022 começaram em parte por um tweet de Arseny e em parte enquanto construía uma casa). Ao desenvolver um novo exportador FBX e fazer profiling do tempo de exportação em um arquivo de teste, ele notou que o 'Line Art calculation' respondia pela maior parte do tempo total de exportação.",
+          "O Blender oferece três grandes sistemas de desenho não fotorrealista (NPR) baseado em linhas, cada um nascido em uma era arquitetural distinta: (1) Grease Pencil, adicionado em 2008 (Blender 2.48) para rabiscar anotações simples sobre a viewport, que evoluiu para uma ferramenta completa de desenho em produção (como na palestra *Inklines Across the Spider-Verse* de 2023); (2) FreeStyle, adicionado em 2013 (Blender 2.67) como uma espécie de motor de renderização separado que calcula traços 2D da geometria com amplo controle procedural de render e composição; e (3) LineArt, adicionado em 2021 (Blender 2.93) como um modificador do Grease Pencil — não um render engine separado — produzindo geometria de entrada para o Grease Pencil e, desde 2024 (Blender 4.3), combinável com Geometry Nodes para controle procedural e ferramentas customizadas.",
+          "Tanto o FreeStyle quanto o LineArt rodam na CPU por motivos arquiteturais fundamentais: eles não são efeitos de pós-processamento em espaço de imagem na hora do render. Eles geram geometria real, incluindo inclusive geometria oclusa, para que etapas posteriores possam unir, suavizar ou modificar esses traços — operações que hoje vivem todas na CPU. O Blender 3.3 (2022) já havia entregue uma primeira rodada de otimizações no LineArt ao paralelizar partes dos cálculos em múltiplas threads e simplificar alguns trechos.",
+          "O cálculo CPU do LineArt percorre sete estágios principais: (1) Carregar geometria — percorrer os objetos coletando vértices, triângulos, arestas e dados relevantes; (2) Projetar — projetar para o espaço de clip da câmera ativa e descartar o irrelevante (culling); (3) Construir estrutura de aceleração — dividir a tela em tiles, distribuir triângulos nos tiles e subdividir recursivamente tiles com muitos triângulos formando uma quad-tree; (4) Intersectar triângulos — durante a montagem dos tiles, intersectar triângulos entre si e registrar linhas de interseção; (5) Oclusão de linhas — usar os tiles para descobrir quais linhas estão oclusas por triângulos, quebrar linhas parcialmente oclusas e registrar quantas superfícies ocluem cada segmento ('profundidade de oclusão') para aplicar estilos distintos depois; (6) Encadear linhas — unir segmentos que compartilham extremidades em cadeias/tiras maiores; e (7) Converter as cadeias em traços de Grease Pencil. Quando sombras estão ativadas, um processo muito parecido roda também na perspectiva da luz."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Understand Pipeline Output Contracts Before Proposing Architectural Rewrites", "pt": "Entenda o Contrato de Saída do Pipeline Antes de Propor Reescritas Arquiteturais" },
+        "rule": {
+          "en": "Before asking 'why isn't this on the GPU?', map what downstream consumers require (exact topology, occluded segments, occlusion-depth counts, endpoint chains) and profile the actual stages on the current execution model.",
+          "pt": "Antes de perguntar 'por que isso não está na GPU?', mapeie o que os consumidores a jusante exigem (topologia exata, segmentos oclusos, contagem de profundidade de oclusão, cadeias de extremidades) e faça profiling dos estágios reais no modelo atual."
+        },
+        "rationale": {
+          "en": "Jumping straight to a GPU rewrite breaks downstream CPU geometry contracts (like Grease Pencil/Geometry Nodes chaining and occlusion depth), whereas understanding the 7-stage pipeline reveals orders-of-magnitude CPU wins with zero behavioral breakage.",
+          "pt": "Pular direto para uma reescrita em GPU quebra contratos de geometria na CPU a jusante (como encadeamento no Grease Pencil/Geometry Nodes e profundidade de oclusão), enquanto entender o pipeline de 7 estágios revela ganhos de ordens de grandeza na CPU sem alterar o comportamento."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Aras started contributing to Blender in 2022 partly because of a tweet by Arseny and partly because he was building a house; he stumbled into LineArt while profiling export times on a test file for a new FBX exporter.",
+            "Blender's 3 NPR line tools: Grease Pencil (2008, Blender 2.48; 2023 'Inklines Across the Spider-Verse' talk), FreeStyle (2013, Blender 2.67, separate render engine), LineArt modifier (2021, Blender 2.93; combinable with Geometry Nodes since 2024, Blender 4.3).",
+            "FreeStyle and LineArt run on CPU because they are not image-space render features; they generate actual geometry including potentially occluded geometry that can be joined, smoothed, or altered on the CPU.",
+            "7 stages: (1) Load geometry, (2) Project to camera clip space & cull, (3) Screen-tile quad-tree acceleration structure, (4) Triangle-triangle intersection during tile build, (5) Tile-based line occlusion splitting + occlusion-depth count, (6) Chain lines sharing endpoints, (7) Convert to Grease Pencil strokes. Shadows run a very similar pass from the light's perspective. Blender 3.3 (2022) previously multi-threaded parts of LineArt."
+          ],
+          "pt": [
+            "Aras começou a contribuir com o Blender em 2022 em parte por um tweet de Arseny e em parte enquanto construía uma casa; esbarrou no LineArt ao fazer profiling de tempos de exportação em um arquivo de teste do novo exportador FBX.",
+            "As 3 ferramentas NPR de linha do Blender: Grease Pencil (2008, Blender 2.48; palestra 'Inklines Across the Spider-Verse' de 2023), FreeStyle (2013, Blender 2.67, motor de render separado) e modificador LineArt (2021, Blender 2.93; combinável com Geometry Nodes desde 2024, Blender 4.3).",
+            "FreeStyle e LineArt rodam na CPU porque não são recursos de espaço de imagem em tempo de render; geram geometria real incluindo geometria potencialmente oclusa que pode ser unida, suavizada ou alterada na CPU.",
+            "7 estágios: (1) Carregar geometria, (2) Projetar no clip space da câmera e fazer culling, (3) Estrutura de aceleração em tiles/quad-tree na tela, (4) Interseção triângulo-triângulo durante a montagem dos tiles, (5) Oclusão de linhas com quebra parcial + contagem de profundidade de oclusão, (6) Encadear linhas com extremidades compartilhadas, (7) Converter em traços Grease Pencil. Sombras rodam um passo similar na perspectiva da luz. O Blender 3.3 (2022) já havia paralelizado partes do LineArt."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because export pipelines (such as FBX export) evaluate scene dependency graphs including active modifiers, slow viewport/modifier code silently degrades unrelated workflows—making end-to-end profiling across adjacent tools a high-leverage bug finder.",
+            "Adding a light-perspective shadow pass effectively doubles the geometry pipeline work and multiplies cross-object state interactions, creating an especially fertile surface for untested performance regressions."
+          ],
+          "pt": [
+            "Como pipelines de exportação (como o exportador FBX) avaliam o grafo de dependências da cena incluindo modificadores ativos, um modificador lento degrada silenciosamente fluxos aparentemente não relacionados — tornando o profiling ponta a ponta em ferramentas vizinhas um ótimo detector de gargalos.",
+            "Adicionar um passo de sombras na perspectiva da luz praticamente dobra o trabalho do pipeline de geometria e multiplica interações entre objetos, criando uma superfície fértil para regressões de performance não testadas."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The instrumented 7-stage CPU pipeline profiler harness below is an original blueprint illustrating how to instrument each LineArt-style stage (plus optional shadow pass) so profiling exposes real stage dominance before changing architecture.",
+          "pt": "O blueprint de instrumentação do pipeline CPU de 7 estágios abaixo é uma criação original ilustrando como medir cada estágio no estilo do LineArt (mais o passo opcional de sombras) para expor qual fase realmente domina antes de mudar a arquitetura."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Stage-Level Scoped Timing Harness for a Multi-Stage CPU Geometry Pipeline",
+          "pt": "Harness de Medição por Estágio para um Pipeline de Geometria CPU Multiestágio"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An exporter or CAD/DCC evaluation step feels unexpectedly slow, and teammates debate whether to port stroke generation to GPU compute shaders or rewrite the quad-tree.",
+          "pt": "Uma etapa de exportação ou avaliação em um software CAD/DCC fica inesperadamente lenta, e o time debate entre portar a geração de traços para compute shaders na GPU ou reescrever a quad-tree."
+        },
+        "implementation": {
+          "en": "Wrap each of the 7 logical stages (plus the optional light-perspective shadow pass) in zero-overhead scoped timers alongside object/triangle counters so wall-clock time is attributed accurately across both typical and stress scenes.",
+          "pt": "Envolva cada um dos 7 estágios lógicos (mais o passo opcional de sombra na perspectiva da luz) em temporizadores de escopo sem overhead junto de contadores de objetos/triângulos para atribuir o tempo real tanto em cenas típicas quanto de estresse."
+        },
+        "codeOrBlueprint": "struct PipelineTimings {\n  double load_geom_ms = 0, project_cull_ms = 0, quadtree_build_ms = 0;\n  double tri_intersect_ms = 0, line_occlusion_ms = 0, chain_lines_ms = 0;\n  double emit_strokes_ms = 0, shadow_pass_ms = 0;\n  size_t objects = 0, triangles = 0, edges = 0;\n};\n\nvoid evaluate_line_pipeline(Scene& scene, bool shadows, PipelineTimings& t) {\n  SCOPED_MS(t.load_geom_ms)      load_objects_and_meshes(scene, t);\n  SCOPED_MS(t.project_cull_ms)   project_clip_space_and_cull(scene);\n  SCOPED_MS(t.quadtree_build_ms) build_screen_tile_quadtree(scene);\n  SCOPED_MS(t.tri_intersect_ms)  intersect_tile_triangles(scene);\n  SCOPED_MS(t.line_occlusion_ms) split_occluded_and_count_depth(scene);\n  if (shadows) {\n    SCOPED_MS(t.shadow_pass_ms)  run_light_space_shadow_pipeline(scene);\n  }\n  SCOPED_MS(t.chain_lines_ms)    chain_shared_endpoints(scene);\n  SCOPED_MS(t.emit_strokes_ms)   convert_chains_to_strokes(scene);\n}",
+        "outcome": {
+          "en": "Exposes exact per-stage wall-clock percentages and scaling exponents across object counts before anyone invests weeks in an unnecessary GPU port or wrong-stage rewrite.",
+          "pt": "Expõe os percentuais exatos de tempo por estágio e os expoentes de escala com o número de objetos antes que alguém invista semanas em um port desnecessário para GPU ou reescrita do estágio errado."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit downstream consumers of the pipeline (editable geometry, occluded topology, occlusion depth, procedural nodes) to confirm which execution constraints are non-negotiable.",
+            "Map the pipeline into crisp logical stages (ingest, transform/cull, spatial index, intersections, visibility/occlusion, chaining, output) plus optional modes like shadow passes.",
+            "Profile the full caller workflow (e.g., export or frame evaluation) rather than only isolated microbenchmarks so unexpected modifier dominance surfaces immediately.",
+            "Record both runtime per stage and entity counts (objects, triangles, threads) to establish a repeatable baseline before editing any algorithm."
+          ],
+          "pt": [
+            "Audite os consumidores a jusante do pipeline (geometria editável, topologia oclusa, profundidade de oclusão, nós procedurais) para confirmar quais restrições de execução são inegociáveis.",
+            "Mapeie o pipeline em estágios lógicos claros (ingestão, projeção/culling, índice espacial, interseções, visibilidade/oclusão, encadeamento, saída) mais modos opcionais como passos de sombra.",
+            "Faça profiling do fluxo completo do chamador (ex.: exportação ou avaliação de quadro) em vez de apenas microbenchmarks isolados para flagrar modificadores dominando o tempo.",
+            "Registre tempo por estágio e contagens de entidades (objetos, triângulos, threads) para estabelecer uma linha de base reprodutível antes de editar qualquer algoritmo."
+          ]
+        },
+        "whereToUse": {
+          "en": "CPU-bound geometry, CAD, vector-graphics, compiler, or ETL pipelines where downstream stages require exact structured topology rather than approximate raster output.",
+          "pt": "Pipelines limitados por CPU de geometria, CAD, gráficos vetoriais, compiladores ou ETL onde etapas a jusante exigem topologia estruturada exata em vez de saída rasterizada aproximada."
+        },
+        "whenToAvoid": {
+          "en": "Pure screen-space visual effects (such as Sobel/depth-normal edge shaders) where no downstream tool needs vector topology or occluded-line depth metadata.",
+          "pt": "Efeitos visuais puramente em espaço de tela (como shaders de borda via Sobel/depth-normal) onde nenhuma ferramenta posterior precisa de topologia vetorial ou metadados de profundidade oclusa."
+        },
+        "verificationCheck": {
+          "en": "Confirm that generated output geometry (visible strokes, occluded segments, occlusion-depth values, and chained strips) remains bit-for-bit or geometrically equivalent across all test scenes after pipeline changes.",
+          "pt": "Confirme que a geometria de saída gerada (traços visíveis, segmentos oclusos, valores de profundidade de oclusão e tiras encadeadas) permanece idêntica ou geometricamente equivalente em todas as cenas de teste após as mudanças."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "CPU topological stroke generation vs. GPU image-space NPR edge detection?", "pt": "Geração topológica de traços na CPU vs. detecção de bordas NPR em espaço de imagem na GPU?" },
+          "analysis": {
+            "en": "GPU image-space filters are much faster for pure final-pixel outlines, but cannot natively yield editable vector geometry, occluded hidden lines with occlusion-depth counts, or Geometry Nodes modifier inputs the way CPU LineArt does.",
+            "pt": "Filtros em espaço de imagem na GPU são muito mais rápidos para contornos finais em pixel, mas não entregam nativamente geometria vetorial editável, linhas oclusas com contagem de profundidade nem entrada para Geometry Nodes como o LineArt na CPU."
+          }
+        },
+        {
+          "decision": { "en": "Embedded modifier (LineArt -> Grease Pencil) vs. standalone render engine (FreeStyle)?", "pt": "Modificador embutido (LineArt -> Grease Pencil) vs. motor de render separado (FreeStyle)?" },
+          "analysis": {
+            "en": "Embedding LineArt as a modifier unlocks composability with Grease Pencil and Geometry Nodes, but couples its calculation latency directly into interactive scene evaluation and exporters like FBX.",
+            "pt": "Embutir o LineArt como modificador destrava composição com Grease Pencil e Geometry Nodes, mas acopla sua latência de cálculo diretamente à avaliação interativa da cena e a exportadores como FBX."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming 'CPU = inherently slow, must rewrite on GPU' before measuring whether algorithmic bugs and lock contention explain 95%+ of CPU runtime.",
+          "Benchmarking a modifier only in isolation while ignoring how callers like exporters invoke it across complex multi-object dependency graphs."
+        ],
+        "pt": [
+          "Presumir que 'CPU = inerentemente lento, precisa reescrever na GPU' antes de medir se bugs algorítmicos e contenção de locks explicam mais de 95% do tempo na CPU.",
+          "Fazer benchmark de um modificador apenas isolado ignorando como chamadores como exportadores o acionam em grafos de dependência com muitos objetos."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "pipeline-architecture",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates FSA2's Pipeline Architecture in a graphics engine: each discrete filter stage (load, project, tile, intersect, occlude, chain, emit) transforms geometry cleanly, making stage-level instrumentation straightforward.",
+            "pt": "Ilustra a Arquitetura em Pipeline de FSA2 em um motor gráfico: cada estágio discreto (carregar, projetar, dividir em tiles, intersectar, ocluir, encadear, emitir) transforma a geometria de forma limpa, facilitando instrumentação por estágio."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Aligns with APOSD Ch. 20: before making invasive architectural changes, measure the real critical path end-to-end.",
+            "pt": "Alinha-se ao Cap. 20 de APOSD: antes de fazer mudanças arquiteturais invasivas, meça o caminho crítico real ponta a ponta."
+          }
+        }
+      ],
+      "searchTerms": "Blender LineArt Grease Pencil FreeStyle Geometry Nodes FBX exporter CPU geometry pipeline quad-tree occlusion depth chain lines shadow pass Blender 2.48 2.67 2.93 3.3 4.3 5.4"
+    },
+    {
+      "id": "quadratic-scaling-dawsons-law",
+      "num": "2",
+      "sourceHeading": "Let's speed it up some more then! — Quadratic Scaling & Dawson's First Law",
+      "title": {
+        "en": "Dawson's First Law of Computing: Untested O(n²) Combinations and the 76× Many-Objects Fix",
+        "pt": "Primeira Lei de Dawson: Combinações O(n²) Não Testadas e o Ganho de 76× com Muitos Objetos"
+      },
+      "plainIdea": {
+        "en": "Why did one test scene take 40 seconds per frame while four standard scenes averaged 175 ms? Combining many LineArt objects with shadow-boundary lines hit untested O(n²) object-count scaling—proving Dawson's First Law of Computing. Fixing just the quadratic map lookups dropped that scene from 39,577 ms to 1,900 ms (20.8×) in one step, and the full PR brought it to 522 ms (75.8×).",
+        "pt": "Por que uma cena de teste levava 40 segundos por quadro enquanto quatro cenas padrão tinham média de 175 ms? Combinar muitos objetos LineArt com linhas de contorno de sombra ativou uma escala O(n²) não testada por número de objetos — confirmando a Primeira Lei de Dawson. Corrigir apenas as buscas quadráticas via mapa derrubou essa cena de 39.577 ms para 1.900 ms (20,8×) em um único passo, e o PR completo levou a 522 ms (75,8×)."
+      },
+      "fullTheory": {
+        "en": [
+          "Aras followed a classic, disciplined optimization loop—gather several test scenes, profile, inspect what is slow, and fix it—resulting in a pull request already merged for upcoming Blender 5.4. Yet when presenting his benchmark charts on an Apple M4 Max, he deliberately separated one custom scene from the 4-scene geometric mean: the 4 standard scenes improved from 175 ms to 65 ms (2.69× faster, summarized by Aras as ~2.5×), whereas the excluded scene started at an astonishing 39,577 ms (~40 seconds per frame).",
+          "The culprit was a classic combinatorial testing blind spot: the excluded scene combined many objects having LineArt applied with the 'plz lines on shadow boundaries' option enabled. Because that specific combination had never been performance-tested at scale, quadratic O(n²) complexity with respect to object count survived in several places throughout the code.",
+          "Aras invokes Dawson's First Law of Computing verbatim: 'O(n^2) is the sweet spot of badly scaling algorithms: fast enough to make it into production, but slow enough to make things fall down once it gets there.' In small developer test files with a handful of objects, linear scans inside per-object loops finish in milliseconds and never raise alarms. Once a real user scene has hundreds or thousands of objects plus shadow boundaries enabled, n² explodes into 40-second stalls.",
+          "The empirical chart for the many-objects scene makes the impact unmistakable: the very first optimization step—'Map lookups'—collapsed frame time from 39,577 ms straight down to 1,900 ms, a 20.8× speedup (95.2% runtime reduction) from eliminating quadratic lookups alone, while also cutting the 4-scene geometric mean by 21.1% (175 ms → 138 ms). Subsequent unglamorous improvements across contention, object loading, allocation, shadows, and chaining drove the many-objects scene all the way down to 522 ms (~0.5 seconds per frame, a 75.8× total speedup)."
+        ],
+        "pt": [
+          "Aras seguiu um ciclo clássico e disciplinado de otimização — reunir várias cenas de teste, fazer profiling, ver o que está lento e corrigir — resultando em um pull request já integrado para o futuro Blender 5.4. Contudo, ao apresentar os gráficos de benchmark em um Apple M4 Max, ele separou deliberadamente uma cena específica da média geométrica das outras 4 cenas: as 4 cenas padrão caíram de 175 ms para 65 ms (2,69× mais rápido, resumido por Aras como ~2,5×), enquanto a cena separada começava em impressionantes 39.577 ms (~40 segundos por quadro).",
+          "O vilão era um ponto cego clássico de testes combinatórios: a cena excluída combinava muitos objetos com LineArt aplicado e a opção de gerar linhas em contornos de sombra ('plz lines on shadow boundaries') ativada. Como essa combinação específica nunca havia sido testada para performance em escala, complexidade quadrática O(n²) em relação à quantidade de objetos sobreviveu em vários pontos do código.",
+          "Aras cita literalmente a Primeira Lei da Computação de Dawson: 'O(n^2) é o ponto ideal dos algoritmos que escalam mal: rápido o suficiente para chegar à produção, mas lento o suficiente para fazer tudo cair quando chega lá.' Em arquivos pequenos de teste de desenvolvedores com poucos objetos, varreduras lineares dentro de loops por objeto terminam em milissegundos e nunca disparam alertas. Quando uma cena real junta centenas ou milhares de objetos com contornos de sombra, n² explode em travamentos de 40 segundos.",
+          "O gráfico empírico da cena com muitos objetos torna o impacto inequívoco: o primeiríssimo passo de otimização — 'Map lookups' — derrubou o tempo por quadro de 39.577 ms direto para 1.900 ms, uma aceleração de 20,8× (redução de 95,2% no tempo) apenas eliminando buscas quadráticas, além de reduzir em 21,1% a média geométrica das 4 cenas padrão (175 ms → 138 ms). Melhorias subsequentes em contenção, carregamento de objetos, alocação, sombras e encadeamento levaram a cena com muitos objetos até 522 ms (~0,5 segundo por quadro, um ganho total de 75,8×)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Test Scaling Exponents Across Feature Combinations, Not Just Typical Inputs", "pt": "Teste Expoentes de Escala em Combinações de Features, Não Só em Entradas Típicas" },
+        "rule": {
+          "en": "Always pair representative geometric-mean benchmarks with high-N combinatorial stress tests (large entity counts × optional feature flags) so O(n²) loops fail loudly in development instead of production.",
+          "pt": "Combine sempre benchmarks de média geométrica representativos com testes de estresse combinatórios com N alto (grande contagem de entidades × flags opcionais) para que loops O(n²) falhem alto no desenvolvimento em vez da produção."
+        },
+        "rationale": {
+          "en": "By Dawson's First Law, O(n²) algorithms hide effortlessly behind small N or default flags; separating outlier scaling benchmarks from the geomean keeps both everyday performance and catastrophic scaling cliffs visible.",
+          "pt": "Pela Primeira Lei de Dawson, algoritmos O(n²) escondem-se com facilidade atrás de N pequeno ou flags padrão; separar benchmarks de escala extremos da média geométrica mantém visíveis tanto a performance cotidiana quanto os penhascos catastróficos de escala."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Pull request is already merged for upcoming Blender 5.4; Aras describes the optimizations as 'nothing fancy or very interesting, to be honest.'",
+            "On 4 test scenes (geomean, Apple M4 Max): Initial 175 ms -> Final 65 ms (~2.5× faster; exact ratio 2.69×).",
+            "Excluded scene had many objects with LineArt applied + 'plz lines on shadow boundaries' enabled; untested combination had quadratic complexity with object count in several places.",
+            "Quotes Dawson's First Law of Computing: 'O(n^2) is the sweet spot of badly scaling algorithms: fast enough to make it into production, but slow enough to make things fall down once it gets there.'",
+            "On many-objects scene (Apple M4 Max): Initial 39,577 ms -> Map lookups 1,900 ms -> Final Endpoint link 522 ms ('40 seconds per frame -> half a second per frame')."
+          ],
+          "pt": [
+            "O pull request já foi integrado para o futuro Blender 5.4; Aras descreve as otimizações como 'nada sofisticado ou muito interessante, para ser honesto'.",
+            "Nas 4 cenas de teste (média geométrica, Apple M4 Max): Inicial 175 ms -> Final 65 ms (~2,5× mais rápido; razão exata 2,69×).",
+            "A cena excluída tinha muitos objetos com LineArt aplicado + opção de linhas nos contornos de sombra ('plz lines on shadow boundaries') ativada; combinação não testada tinha complexidade quadrática com a contagem de objetos em vários lugares.",
+            "Cita a Primeira Lei de Dawson: 'O(n^2) is the sweet spot of badly scaling algorithms: fast enough to make it into production, but slow enough to make things fall down once it gets there.'",
+            "Na cena com muitos objetos (Apple M4 Max): Inicial 39.577 ms -> Map lookups 1.900 ms -> Final Endpoint link 522 ms ('40 segundos por quadro -> meio segundo por quadro')."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Reporting a single aggregate metric across mixed scenes would either hide a 40-second cliff (if weighted lightly) or drown out subtle 5–10% improvements on normal scenes (if weighted heavily); reporting a standard-scene geomean alongside dedicated stress-scene charts is a superior benchmarking practice.",
+            "Automated complexity regression checks (running the same feature-flag matrix at N=100 and N=1,000 and flagging any runtime ratio >25× instead of ~10×) catch Dawson's First Law violations before code ever merges."
+          ],
+          "pt": [
+            "Reportar uma única métrica agregada misturando todas as cenas esconderia um penhasco de 40 segundos (se com pouco peso) ou afogaria ganhos sutis de 5–10% em cenas normais (se com peso alto); reportar a média geométrica de cenas padrão ao lado de gráficos dedicados de estresse é uma prática superior de benchmark.",
+            "Checagens automáticas de regressão de complexidade (rodar a mesma matriz de flags em N=100 e N=1.000 e alertar qualquer razão de tempo >25× em vez de ~10×) pegam violações da Primeira Lei de Dawson antes do merge."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The C++ linear-scan-to-hash-map refactor and 10× scaling-exponent CI check below are original creations illustrating how to eliminate and prevent Dawson's First Law O(n²) object lookups.",
+          "pt": "A refatoração em C++ de varredura linear para hash map e o teste de expoente de escala 10× abaixo são criações originais ilustrando como eliminar e prevenir buscas O(n²) da Primeira Lei de Dawson."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Replacing O(n²) Object Lookups with O(1) Map Lookups + Scaling-Exponent Guard",
+          "pt": "Substituindo Buscas O(n²) por Objeto por Map Lookups O(1) + Guarda de Expoente de Escala"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A shadow-boundary pass resolves each generated edge back to its source object metadata. With 10 objects it takes <1 ms, but with 2,000 objects linear search across the object list creates a 40-second quadratic cliff.",
+          "pt": "Um passo de contorno de sombra resolve cada aresta gerada de volta aos metadados do objeto de origem. Com 10 objetos leva <1 ms, mas com 2.000 objetos a busca linear na lista de objetos cria um penhasco quadrático de 40 segundos."
+        },
+        "implementation": {
+          "en": "Build a flat hash map (`ObjectKey -> ObjectIndex`) once during object loading so shadow and edge passes perform O(1) lookups instead of O(n) scans inside per-object/per-edge loops, then enforce a scaling-ratio check at N and 10×N.",
+          "pt": "Construa um hash map plano (`ObjectKey -> ObjectIndex`) uma única vez no carregamento dos objetos para que os passos de sombra e arestas façam consultas O(1) em vez de varreduras O(n) dentro de loops, e aplique um teste de razão de escala entre N e 10×N."
+        },
+        "codeOrBlueprint": "// BEFORE: O(N_objects * N_edges) — passes tiny tests, collapses at scale\nObjectInfo* find_object_linear(Span<ObjectInfo> objs, ObjectID id) {\n  for (ObjectInfo& o : objs) { if (o.id == id) return &o; } // O(n) per lookup!\n  return nullptr;\n}\n\n// AFTER: O(N_objects) build once + O(1) map lookup per edge/shadow check\nMap<ObjectID, int> build_object_index(Span<ObjectInfo> objs) {\n  Map<ObjectID, int> index;\n  index.reserve(objs.size());\n  for (int i = 0; i < objs.size(); ++i) index.add_new(objs[i].id, i);\n  return index;\n}\n\n// CI Dawson's First Law Guard (feature flag matrix: shadows=ON/OFF):\n// Measure t(N=200) vs t(N=2000). Linear ~10x; O(n log n) ~13x; O(n^2) ~100x.\n// FAIL if t(2000) / t(200) > 25.0",
+        "outcome": {
+          "en": "Eliminates quadratic object-count explosions immediately (mirroring Aras's 39,577 → 1,900 ms drop) and prevents future PRs from silently reintroducing O(n²) loops under optional feature flags.",
+          "pt": "Elimina explosões quadráticas por número de objetos na hora (espelhando a queda de 39.577 → 1.900 ms de Aras) e impede futuros PRs de reintroduzir silenciosamente loops O(n²) sob flags opcionais."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "List every optional mode or modifier flag (e.g., shadow boundaries, occlusion depth, multi-collection filtering) and build at least one high-entity-count stress scene testing non-default combinations.",
+            "Keep stress-outlier benchmarks separate from your typical-scene geometric mean so catastrophic cliffs neither hide nor distort everyday gains.",
+            "Inspect profiles on the stress scene for inner-loop linear scans (`find`, linked-list walks, repeated array searches over object/edge lists) and replace them with pre-indexed hash maps or direct integer IDs.",
+            "Add an automated scaling-exponent test comparing N vs. 10×N runtime so any O(n²) regression is caught before release."
+          ],
+          "pt": [
+            "Liste cada modo opcional ou flag de modificador (ex.: contornos de sombra, profundidade de oclusão, filtros multi-coleção) e construa ao menos uma cena de estresse com alta contagem de entidades testando combinações não padrão.",
+            "Mantenha benchmarks de estresse extremo separados da média geométrica das cenas típicas para que penhascos catastróficos não fiquem escondidos nem distorçam ganhos cotidianos.",
+            "Inspecione perfis na cena de estresse procurando varreduras lineares em loops internos (`find`, travessia de listas encadeadas, buscas repetidas em arrays de objetos/arestas) e substitua por hash maps pré-indexados ou IDs inteiros diretos.",
+            "Adicione um teste automático de expoente de escala comparando o tempo em N vs. 10×N para barrar qualquer regressão O(n²) antes da release."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any system where entity counts can span 3+ orders of magnitude (10 to 10,000+ objects, nodes, services, rows, or files) and optional flags enable cross-entity passes.",
+          "pt": "Qualquer sistema em que a contagem de entidades possa variar em 3 ou mais ordens de grandeza (10 a 10.000+ objetos, nós, serviços, linhas ou arquivos) e flags opcionais habilitem passos cruzados entre entidades."
+        },
+        "whenToAvoid": {
+          "en": "Tiny, provably bounded sets (e.g., <=8 fixed enum slots or <=16 stack elements) where a linear array scan beats hash-map hashing and pointer chasing in L1 cache.",
+          "pt": "Conjuntos minúsculos com limite superior garantido (ex.: <=8 slots fixos de enum ou <=16 elementos na pilha) onde uma varredura linear contígua vence o custo de hash e indireção de um hash map na cache L1."
+        },
+        "verificationCheck": {
+          "en": "Run the stress benchmark at N and 10×N with optional flags enabled (e.g., shadows ON) and confirm runtime scales near-linearly (~10–15×) instead of quadratically (~100×).",
+          "pt": "Execute o benchmark de estresse em N e 10×N com flags opcionais ligadas (ex.: sombras ativadas) e confirme que o tempo escala quase linearmente (~10–15×) em vez de quadraticamente (~100×)."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Pre-built hash map index vs. keeping simple linear object scans?", "pt": "Índice hash map pré-construído vs. manter varreduras lineares simples de objetos?" },
+          "analysis": {
+            "en": "A hash map adds modest build overhead and memory for tiny scenes, yet on Aras's benchmark 'Map lookups' improved BOTH the 4-scene geomean (175 → 138 ms) and the many-objects stress scene (39,577 → 1,900 ms).",
+            "pt": "Um hash map adiciona custo modesto de construção e memória em cenas minúsculas, mas no benchmark de Aras 'Map lookups' melhorou TANTO a média geométrica de 4 cenas (175 → 138 ms) quanto a cena de estresse com muitos objetos (39.577 → 1.900 ms)."
+          }
+        },
+        {
+          "decision": { "en": "Include stress outlier in geomean vs. track it in a separate chart?", "pt": "Incluir o outlier de estresse na média geométrica vs. acompanhá-lo em um gráfico separado?" },
+          "analysis": {
+            "en": "Separating the many-objects shadow scene prevents a 75.8× O(n²) outlier from distorting the 2.69× speedup signal on normal scenes, while giving worst-case scalability first-class visibility.",
+            "pt": "Separar a cena de muitos objetos com sombras impede que um outlier de 75,8× de O(n²) distorça o sinal de 2,69× nas cenas normais, ao mesmo tempo que dá visibilidade de primeira classe à escalabilidade de pior caso."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Testing performance only on default flags and small demo scenes, letting O(n²) bugs in secondary features (like shadow-boundary lines) ship unnoticed.",
+          "Micro-optimizing inner-loop math or SIMD instructions while an outer O(n²) lookup still consumes 95% of frame time."
+        ],
+        "pt": [
+          "Testar performance apenas com flags padrão e cenas pequenas de demonstração, deixando bugs O(n²) em recursos secundários (como linhas de contorno de sombra) irem para produção sem aviso.",
+          "Micro-otimizar aritmética ou instruções SIMD no loop interno enquanto uma busca O(n²) externa ainda consome 95% do tempo do quadro."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "while-you-are-coding",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Directly confirms PRAG Ch. 7 ('Algorithm Speed'): always estimate and verify Big-O growth with realistic N before shipping, because O(n²) looks benign on small inputs and explodes in production.",
+            "pt": "Confirma diretamente o Cap. 7 de PRAG ('Velocidade de Algoritmos'): sempre estime e verifique o crescimento Big-O com N realista antes de lançar, pois O(n²) parece benigno em entradas pequenas e explode em produção."
+          }
+        },
+        {
+          "targetType": "article",
+          "targetId": "modal-multimodal-inference-python-dict",
+          "targetSection": "python-dict-cache-fix",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Mirrors ART-25's theme across a totally different domain (GPU inference vs. Blender CPU geometry): replacing repeated O(entries × iterations) lookups with a simple map/dict cache delivers massive gains before touching complex low-level subsystems.",
+            "pt": "Espelha o tema do ART-25 em um domínio totalmente diferente (inferência GPU vs. geometria CPU no Blender): trocar buscas repetitivas por um simples map/dict entrega ganhos massivos antes de mexer em subsistemas complexos de baixo nível."
+          }
+        }
+      ],
+      "searchTerms": "Dawson's First Law O(n^2) quadratic complexity map lookups 39577 ms 1900 ms 522 ms 40 seconds half a second many objects shadow boundaries Blender 5.4 combinatorial stress test"
+    },
+    {
+      "id": "profiling-vs-intuition-and-core-scaling",
+      "num": "3",
+      "sourceHeading": "Let's speed it up some more then! — Optimization Breakdown, Lock Contention & Stopping Criteria",
+      "title": {
+        "en": "12 Incremental Steps, Core-Count Lock Contention, and Why Expert Bottleneck Guesses Fail",
+        "pt": "12 Passos Incrementais, Contenção de Locks em Múltiplos Núcleos e Por Que Palpites de Especialistas Falham"
+      },
+      "plainIdea": {
+        "en": "People who knew LineArt well assumed its quad-tree acceleration build was the main bottleneck—yet in Aras's 12-step Apple M4 Max benchmark, changing the tree build was only the 2nd-to-last step (saving just 7 ms). Far bigger wins came from fixing O(n²) lookups and removing lock/allocator contention that was harmless on 4-thread CPUs ten years ago but stalls 16+ thread CPUs today.",
+        "pt": "Quem conhecia bem o LineArt presumia que a construção da quad-tree era o principal gargalo — mas no benchmark de 12 passos de Aras no Apple M4 Max, mudar a árvore foi apenas o penúltimo passo (economizando só 7 ms). Ganhos muito maiores vieram de corrigir buscas O(n²) e remover contenção de locks/alocação que era tolerável em CPUs de 4 threads há dez anos, mas trava CPUs de 16+ threads hoje."
+      },
+      "fullTheory": {
+        "en": [
+          "The two benchmark waterfall charts on an Apple M4 Max capture the exact cumulative impact of all 12 incremental optimizations merged for Blender 5.4 (listed as 4-scene geomean / many-objects scene in milliseconds): (0) Initial: 175 / 39,577; (1) Map lookups: 138 / 1,900; (2) Per-thread free lists: 105 / 1,340; (3) Tri bounds: 91 / 1,307; (4) Object loading: 91 / 1,072; (5) Batch allocation: 91 / 804; (6) Per-thread markers: 90 / 780; (7) Parallel shadows: 87 / 638; (8) Tile limit 192: 80 / 625; (9) Faster rounding: 76 / 625; (10) Skip shadow line link: 76 / 581; (11) Change tree build: 69 / 571; and (12) Endpoint link: 65 / 522 ms.",
+          "Reading those 12 steps reveals Aras's first major engineering lesson: do not guess what the slowest part or highest-leverage optimization will be. People with direct LineArt codebase knowledge were under the impression that building the acceleration structure was the main bottleneck. In reality, 'Change tree build' was only the 2nd-to-last step—trimming 76 → 69 ms (−7 ms) on the 4-scene geomean and 581 → 571 ms (−10 ms) on the many-objects scene. Meanwhile, much easier and higher-impact wins sat elsewhere: 'Map lookups' (−37 ms / −37,677 ms), 'Per-thread free lists' (−33 ms / −560 ms), 'Tri bounds' (−14 ms / −33 ms), 'Object loading' (0 ms / −235 ms), 'Batch allocation' (0 ms / −268 ms), and 'Parallel shadows' (−3 ms / −142 ms).",
+          "Aras's second lesson addresses hardware evolution: algorithms and synchronization primitives written for 'just a handful' of CPU cores in the past do not automatically scale to modern core counts. A mutex that caused negligible overhead ten years ago when a typical workstation had ~4 threads becomes a primary bottleneck on modern 16+ thread machines (such as an Apple M4 Max). That dynamic shows up directly across the chart steps targeting thread contention and shared allocation: 'Per-thread free lists' alone cut 33 ms off the 4-scene geomean (23.9% of remaining time) and 560 ms off the many-objects scene, complemented by 'Batch allocation' (−268 ms on many-objects), 'Per-thread markers' (−1 ms / −24 ms), and 'Parallel shadows' (−3 ms / −142 ms).",
+          "Finally, Aras highlights a pragmatic engineering stopping rule. Even though further LineArt speedups remain possible, he considered the PR 'good enough for now' once it achieved a rare triple win: faster execution, less memory usage, and a smaller amount of code. Optimizing until complexity explodes is a trap; landing clean, simpler, lower-memory improvements first leaves the codebase healthier for any future pass."
+        ],
+        "pt": [
+          "Os dois gráficos em cascata medidos em um Apple M4 Max registram o impacto cumulativo exato de todas as 12 otimizações incrementais integradas para o Blender 5.4 (listadas como média geométrica de 4 cenas / cena com muitos objetos em milissegundos): (0) Initial: 175 / 39.577; (1) Map lookups: 138 / 1.900; (2) Per-thread free lists: 105 / 1.340; (3) Tri bounds: 91 / 1.307; (4) Object loading: 91 / 1.072; (5) Batch allocation: 91 / 804; (6) Per-thread markers: 90 / 780; (7) Parallel shadows: 87 / 638; (8) Tile limit 192: 80 / 625; (9) Faster rounding: 76 / 625; (10) Skip shadow line link: 76 / 581; (11) Change tree build: 69 / 571; e (12) Endpoint link: 65 / 522 ms.",
+          "Ler esses 12 passos revela a primeira grande lição de engenharia de Aras: não tente adivinhar qual é a parte mais lenta nem a maior otimização possível. Pessoas com conhecimento direto do código do LineArt tinham a impressão de que construir a estrutura de aceleração era o gargalo principal. Na prática, 'Change tree build' foi apenas o penúltimo passo — cortando 76 → 69 ms (−7 ms) na média geométrica de 4 cenas e 581 → 571 ms (−10 ms) na cena com muitos objetos. Enquanto isso, ganhos muito mais fáceis e maiores estavam em outros lugares: 'Map lookups' (−37 ms / −37.677 ms), 'Per-thread free lists' (−33 ms / −560 ms), 'Tri bounds' (−14 ms / −33 ms), 'Object loading' (0 ms / −235 ms), 'Batch allocation' (0 ms / −268 ms) e 'Parallel shadows' (−3 ms / −142 ms).",
+          "A segunda lição de Aras trata da evolução do hardware: algoritmos e primitivas de sincronização escritos para 'apenas um punhado' de núcleos de CPU no passado não escalam necessariamente para contagens modernas de núcleos. Um mutex que não incomodava há dez anos, quando uma máquina típica tinha ~4 threads, vira hoje o gargalo real em máquinas de 16+ threads (como um Apple M4 Max). Essa dinâmica aparece direto nos passos do gráfico voltados a contenção e alocação compartilhada: 'Per-thread free lists' sozinho cortou 33 ms da média geométrica de 4 cenas (23,9% do tempo restante) e 560 ms da cena de muitos objetos, complementado por 'Batch allocation' (−268 ms em muitos objetos), 'Per-thread markers' (−1 ms / −24 ms) e 'Parallel shadows' (−3 ms / −142 ms).",
+          "Por fim, Aras destaca uma regra pragmática de parada. Mesmo reconhecendo que ainda há mais otimizações possíveis no LineArt, ele considerou o PR 'bom o suficiente por enquanto' ao atingir um raro ganho triplo: execução mais rápida, menor uso de memória e menor quantidade de código. Otimizar até a complexidade explodir é uma armadilha; integrar primeiro melhorias limpas, menores e mais econômicas em memória deixa a base mais saudável para qualquer rodada futura."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Eliminate Contention Before Rewriting Algorithms, and Stop While Code Shrinks", "pt": "Elimine Contenção Antes de Reescrever Algoritmos e Pare Enquanto o Código Encolhe" },
+        "rule": {
+          "en": "Stack-rank profiling hotspots across both typical and stress workloads—attacking O(n²) complexity and 16+ thread lock/allocator contention before touching complex data structures—and ship when speed, memory, and code simplicity all improve together.",
+          "pt": "Ordene os hotspots do profiler nas cargas típicas e de estresse — atacando complexidade O(n²) e contenção de locks/alocação em 16+ threads antes de mexer em estruturas de dados complexas — e entregue quando velocidade, memória e simplicidade de código melhoram juntas."
+        },
+        "rationale": {
+          "en": "Lock contention and shared allocators silently serialize multi-core pipelines and yield large, low-risk wins via thread-local free lists and batching; stopping at the triple-win boundary captures 80%+ of the gain without burdening maintainers with brittle micro-optimizations.",
+          "pt": "Contenção de locks e alocadores compartilhados serializam silenciosamente pipelines multicore e rendem ganhos altos e de baixo risco via listas livres por thread e alocação em lote; parar na fronteira do ganho triplo captura a maior parte do benefício sem sobrecarregar mantenedores com micro-otimizações frágeis."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Exact Apple M4 Max 4-scene geomean progression (ms): Initial 175 -> Map lookups 138 -> Per-thread free lists 105 -> Tri bounds 91 -> Object loading 91 -> Batch allocation 91 -> Per-thread markers 90 -> Parallel shadows 87 -> Tile limit 192 80 -> Faster rounding 76 -> Skip shadow line link 76 -> Change tree build 69 -> Endpoint link 65.",
+            "Exact Apple M4 Max many-objects scene progression (ms): Initial 39,577 -> Map lookups 1,900 -> Per-thread free lists 1,340 -> Tri bounds 1,307 -> Object loading 1,072 -> Batch allocation 804 -> Per-thread markers 780 -> Parallel shadows 638 -> Tile limit 192 625 -> Faster rounding 625 -> Skip shadow line link 581 -> Change tree build 571 -> Endpoint link 522.",
+            "Lesson 1: Do not guess bottlenecks—people with LineArt code knowledge thought the acceleration structure build was the main bottleneck, yet it is only the 2nd-to-last step in the charts, while easier and more important wins lived elsewhere (e.g., lock contention).",
+            "Lesson 2: Algorithms written for 'just a handful' of cores (~4 threads ten years ago) do not necessarily scale to modern 16+ thread CPUs, turning previously harmless mutexes into the actual bottleneck.",
+            "Stopping criterion: Although more LineArt optimizations remain possible, this PR stopped at 'good enough for now' when the result was faster, used less memory, and resulted in a smaller amount of code."
+          ],
+          "pt": [
+            "Progressão exata da média geométrica de 4 cenas no Apple M4 Max (ms): Initial 175 -> Map lookups 138 -> Per-thread free lists 105 -> Tri bounds 91 -> Object loading 91 -> Batch allocation 91 -> Per-thread markers 90 -> Parallel shadows 87 -> Tile limit 192 80 -> Faster rounding 76 -> Skip shadow line link 76 -> Change tree build 69 -> Endpoint link 65.",
+            "Progressão exata da cena com muitos objetos no Apple M4 Max (ms): Initial 39.577 -> Map lookups 1.900 -> Per-thread free lists 1.340 -> Tri bounds 1.307 -> Object loading 1.072 -> Batch allocation 804 -> Per-thread markers 780 -> Parallel shadows 638 -> Tile limit 192 625 -> Faster rounding 625 -> Skip shadow line link 581 -> Change tree build 571 -> Endpoint link 522.",
+            "Lição 1: Não adivinhe gargalos — pessoas com conhecimento do código do LineArt achavam que a construção da estrutura de aceleração era o gargalo principal, mas ela é apenas o penúltimo passo nos gráficos, enquanto ganhos mais fáceis e importantes estavam em outros pontos (como contenção de locks).",
+            "Lição 2: Algoritmos escritos para 'apenas um punhado' de núcleos (~4 threads há dez anos) não escalam necessariamente para CPUs modernas de 16+ threads, transformando mutexes antes inofensivos no gargalo real.",
+            "Critério de parada: Embora ainda existam mais otimizações possíveis no LineArt, este PR parou em 'bom o suficiente por enquanto' quando ficou mais rápido, usou menos memória e resultou em menos código."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Notice how different optimizations behave across workloads: `Object loading` (−235 ms), `Batch allocation` (−268 ms), and `Skip shadow line link` (−44 ms) produced 0 ms visible change on the 4-scene geomean yet cut 547 ms combined off the many-objects shadow scene—proving why single-scene optimization runs miss real user pain.",
+            "Tracking every commit incrementally in a waterfall chart makes code review dramatically easier and prevents 'bundled PR illusions' where one accidental regression hides behind another commit's speedup."
+          ],
+          "pt": [
+            "Note como cada otimização reage de forma distinta às cargas: `Object loading` (−235 ms), `Batch allocation` (−268 ms) e `Skip shadow line link` (−44 ms) deram 0 ms de diferença visível na média geométrica de 4 cenas, mas cortaram 547 ms somados na cena com muitos objetos e sombras — provando por que otimizar com uma única cena deixa passar dores reais.",
+            "Registrar cada commit incrementalmente em um gráfico em cascata facilita muito a revisão de código e evita 'ilusões de PR empacotado', em que uma regressão acidental fica escondida atrás do ganho de outro commit."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The C++ thread-local slab/free-list pool pattern below is an original creation illustrating how to replace a contended 4-thread-era mutex pool with lock-free per-thread free lists and batch allocation on 16+ thread CPUs.",
+          "pt": "O padrão C++ de pool com free-list/slab por thread abaixo é uma criação original ilustrando como substituir um pool com mutex da era de 4 threads por listas livres por thread sem lock e alocação em lote em CPUs de 16+ threads."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Replacing a Contended Global Mutex Free List with Per-Thread Free Lists & Batch Allocation",
+          "pt": "Substituindo uma Free List Global com Mutex por Free Lists por Thread e Alocação em Lote"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A geometry worker pool written ten years ago allocates line segments from one shared free list guarded by a `std::mutex`. On 4 threads it barely showed up; on a 16-core Apple M4 Max, lock contention stalls worker threads.",
+          "pt": "Um pool de workers de geometria escrito há dez anos aloca segmentos de linha de uma free list compartilhada protegida por `std::mutex`. Em 4 threads mal aparecia; em um Apple M4 Max de 16 núcleos, a contenção de lock trava as threads trabalhadoras."
+        },
+        "implementation": {
+          "en": "Give each worker thread its own thread-local free list backed by fixed-size contiguous batch chunks (e.g., 1,024 nodes per slab). Workers allocate and recycle nodes with zero locks on the hot path, merging or freeing slabs only at pass boundaries.",
+          "pt": "Dê a cada thread trabalhadora sua própria free list local apoiada por blocos contíguos de tamanho fixo (ex.: 1.024 nós por slab). As threads alocam e reciclam nós com zero locks no caminho quente, unindo ou liberando slabs apenas nas fronteiras de estágio."
+        },
+        "codeOrBlueprint": "template <typename T, size_t BatchSize = 1024>\nstruct ThreadLocalPool {\n  struct Chunk { T items[BatchSize]; size_t used = 0; };\n  std::vector<std::unique_ptr<Chunk>> chunks;\n  T* free_head = nullptr;\n\n  // Zero mutexes on the hot path across 16+ cores:\n  T* alloc() {\n    if (free_head) {\n      T* node = free_head;\n      free_head = *reinterpret_cast<T**>(node);\n      return node;\n    }\n    if (chunks.empty() || chunks.back()->used == BatchSize) {\n      chunks.push_back(std::make_unique<Chunk>()); // Batch allocation!\n    }\n    return &chunks.back()->items[chunks.back()->used++];\n  }\n  void release(T* node) {\n    *reinterpret_cast<T**>(node) = free_head;\n    free_head = node;\n  }\n};",
+        "outcome": {
+          "en": "Eliminates cross-core mutex ping-pong and per-node heap overhead, matching the combined win of Aras's 'Per-thread free lists' (−33 ms geomean / −560 ms stress) and 'Batch allocation' (−268 ms stress) steps while simplifying lifetime management.",
+          "pt": "Elimina ping-pong de mutex entre núcleos e overhead de heap por nó, reproduzindo o ganho combinado dos passos 'Per-thread free lists' (−33 ms média / −560 ms estresse) e 'Batch allocation' (−268 ms estresse) de Aras enquanto simplifica o gerenciamento de tempo de vida."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Capture a sampling CPU profile AND off-CPU/lock-contention trace on a modern 16+ thread CPU before discussing which subsystem to rewrite.",
+            "Measure each optimization as its own isolated step in a cumulative waterfall table across both standard (geomean) and stress benchmarks.",
+            "Prioritize structural contention fixes (per-thread free lists, per-thread markers, batch allocations, parallelizing serial passes like shadows) ahead of tuning or rewriting spatial acceleration structures.",
+            "Check memory footprint and diff size after each milestone; stop and merge once you hit a clean 'faster + less memory + smaller code' plateau rather than over-complicating the final 5%."
+          ],
+          "pt": [
+            "Capture um perfil de amostragem de CPU E um trace de contenção de locks/off-CPU em uma CPU moderna de 16+ threads antes de discutir qual subsistema reescrever.",
+            "Meça cada otimização como um passo isolado em uma tabela cascata cumulativa cobrindo tanto benchmarks padrão (média geométrica) quanto de estresse.",
+            "Priorize correções estruturais de contenção (free lists por thread, marcadores por thread, alocação em lote, paralelização de passos seriais como sombras) antes de ajustar ou reescrever estruturas de aceleração espacial.",
+            "Verifique uso de memória e tamanho do diff a cada marco; pare e faça merge ao atingir um platô limpo de 'mais rápido + menos memória + menos código' em vez de complicar demais pelos últimos 5%."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any multi-threaded C/C++/Rust/Go engine or service originally written in the 2–4 core era that now runs on 16–128 thread workstations or servers.",
+          "pt": "Qualquer motor ou serviço multithread em C/C++/Rust/Go originalmente escrito na era de 2–4 núcleos que hoje roda em estações de trabalho ou servidores de 16–128 threads."
+        },
+        "whenToAvoid": {
+          "en": "Single-threaded workloads or I/O-bound pipelines where CPU lock contention is zero and thread-local pools would only increase peak memory retention without speeding up execution.",
+          "pt": "Cargas single-threaded ou pipelines limitados por I/O onde a contenção de locks em CPU é zero e pools por thread apenas aumentariam a retenção de pico de memória sem acelerar a execução."
+        },
+        "verificationCheck": {
+          "en": "Compare thread-scaling efficiency at 1, 4, 8, and 16+ threads alongside peak RSS memory and net LOC diff; confirm wall-clock drops cleanly at 16+ threads without regressions on any benchmark scene.",
+          "pt": "Compare a eficiência de escala em 1, 4, 8 e 16+ threads junto ao pico de memória RSS e ao saldo líquido de linhas de código; confirme que o tempo real cai de forma limpa em 16+ threads sem regressões em nenhuma cena."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Per-thread pools/markers vs. single shared pool with mutex?", "pt": "Pools/marcadores por thread vs. pool único compartilhado com mutex?" },
+          "analysis": {
+            "en": "Per-thread pools eliminate cross-core lock contention and cache-line bouncing on 16+ thread CPUs, at the cost of slight per-thread memory fragmentation if batch chunk sizes are oversized.",
+            "pt": "Pools por thread eliminam contenção de locks entre núcleos e ping-pong de cache lines em CPUs de 16+ threads, ao custo de leve fragmentação de memória por thread caso os blocos em lote sejam grandes demais."
+          }
+        },
+        {
+          "decision": { "en": "Ship 'good enough for now' triple-win PR vs. chase every theoretical speedup?", "pt": "Integrar PR 'bom o suficiente por enquanto' com ganho triplo vs. perseguir cada ganho teórico?" },
+          "analysis": {
+            "en": "Shipping a smaller, cleaner, lower-memory PR delivers immediate 2.7×–75.8× value to Blender 5.4 users and keeps review/maintenance risk low, leaving deeper algorithmic rewrites as optional follow-ups.",
+            "pt": "Integrar um PR menor, mais limpo e com menos memória entrega ganho imediato de 2,7×–75,8× para usuários do Blender 5.4 com baixo risco de revisão e manutenção, deixando reescritas profundas como passos opcionais futuros."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Starting an optimization sprint by rewriting the most 'interesting' data structure (like the quad-tree) based on folklore instead of profiler evidence.",
+          "Leaving 10-year-old global mutexes untouched while benchmarking only on a low thread count or without checking lock-wait traces on 16+ core machines."
+        ],
+        "pt": [
+          "Começar um sprint de otimização reescrevendo a estrutura de dados mais 'interessante' (como a quad-tree) com base em folclore do time em vez de evidência do profiler.",
+          "Deixar mutexes globais de dez anos intocados enquanto se faz benchmark apenas com poucas threads ou sem checar traces de espera de lock em máquinas de 16+ núcleos."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Textbook confirmation of APOSD Ch. 20: measure before optimizing, focus on the real critical path, and prefer clean design simplifications that speed up code while reducing complexity.",
+            "pt": "Confirmação clássica do Cap. 20 de APOSD: meça antes de otimizar, foque no caminho crítico real e prefira simplificações limpas de design que aceleram o código enquanto reduzem a complexidade."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates PRAG Ch. 6 concurrency guidance for 2026 high-core-count workstations: shared-state mutexes that worked fine on 4 threads fail under 16+ threads and must be replaced with thread-isolated state.",
+            "pt": "Atualiza o Cap. 6 de PRAG sobre concorrência para estações de trabalho de 2026 com muitos núcleos: mutexes em estado compartilhado que funcionavam bem em 4 threads falham em 16+ threads e exigem estado isolado por thread."
+          }
+        }
+      ],
+      "searchTerms": "lock contention mutex 4 threads 16 threads Apple M4 Max per-thread free lists batch allocation per-thread markers parallel shadows tile limit 192 faster rounding change tree build endpoint link less memory smaller code"
+    },
+    {
+      "id": "maintaining-mature-systems-in-ai-era",
+      "num": "4",
+      "sourceHeading": "Aside: what's the point in a lollum future?",
+      "title": {
+        "en": "Craft, Motivation, and Long-Lived Open-Source Systems in a 'Lollum' (LLM) Future",
+        "pt": "Ofício, Motivação e Sistemas Open-Source Maduros em um Futuro de 'Lollums' (LLMs)"
+      },
+      "plainIdea": {
+        "en": "In a candid end-of-2026 aside, Aras jokes that 'LLM' should be pronounced 'lollum' (like Gollum) and voices the genuine existential tension felt by veteran systems engineers: if agent swarms can prompt entire apps into existence, what is the point of carefully optimizing decades-old projects like Blender?",
+        "pt": "Em um aparte sincero do fim de 2026, Aras brinca que 'LLM' deveria ser pronunciado 'lollum' (como Gollum) e expressa a tensão existencial real sentida por engenheiros veteranos de sistemas: se enxames de agentes parecem gerar aplicativos inteiros por prompt, qual é o sentido de otimizar com cuidado projetos de décadas como o Blender?"
+      },
+      "fullTheory": {
+        "en": [
+          "Right after documenting a classic, meticulous C/C++ performance engineering win for Blender 5.4, Aras closes his December 2026 post with an unusually candid aside titled 'what's the point in a lollum future?' (proposing that 'LLM' be pronounced 'lollum', similar to Gollum). Rather than offering a triumphant manifesto either for or against AI coding tools, he voices genuine uncertainty about how software engineering will look even one or two years ahead.",
+          "He points directly to the psychological shock experienced by maintainers of mature, deeply engineered projects: when 'seemingly whole applications can be prompted into existence, with swarms of agents or whatever,' veteran contributors naturally ask whether 'old' projects like Blender even still make sense to maintain. He describes his own emotional state as 'a very strange mix of curiosity, demotivation, excitement, bewilderment, sadness, anger and confusion. Some days it feels like going through all five stages of grief at once,' concluding simply: 'Oh well. Let's see what happens.'",
+          "Viewed alongside the technical half of the very same post, that tension carries an important practical insight for engineering leaders and individual contributors. Mature open-source systems like Blender embody decades of interoperable contracts (Grease Pencil since 2008, FreeStyle since 2013, LineArt since 2021, Geometry Nodes since 2024), real production assets, and subtle multi-core/algorithmic interactions that generated demo apps rarely confront. Yet ignoring maintainer demoralization is a real organizational risk: acknowledging the emotional disruption honestly—while continuing to value verifiable craft that makes real software faster, leaner, and simpler—helps teams adapt without burning out or abandoning critical infrastructure."
+        ],
+        "pt": [
+          "Logo após documentar uma vitória clássica e meticulosa de engenharia de performance em C/C++ para o Blender 5.4, Aras encerra seu post de dezembro de 2026 com um aparte incomumente franco intitulado 'what's the point in a lollum future?' (propondo pronunciar 'LLM' como 'lollum', parecido com Gollum). Em vez de escrever um manifesto triunfalista a favor ou contra ferramentas de IA, ele expressa incerteza genuína sobre como a engenharia de software será daqui a apenas um ou dois anos.",
+          "Ele aponta diretamente para o choque psicológico vivido por mantenedores de projetos maduros e profundamente engenheirados: quando 'aparentemente aplicativos inteiros podem ser criados via prompt, com enxames de agentes ou o que seja', contribuidores veteranos naturalmente se perguntam se projetos 'antigos' como o Blender ainda fazem sentido. Ele descreve o próprio estado emocional como 'uma mistura muito estranha de curiosidade, desmotivação, empolgação, perplexidade, tristeza, raiva e confusão. Alguns dias parece passar por todos os cinco estágios do luto ao mesmo tempo', concluindo simplesmente: 'Enfim. Vamos ver o que acontece.'",
+          "Lida em conjunto com a metade técnica do próprio artigo, essa tensão traz uma lição prática importante para líderes de engenharia e contribuidores individuais. Sistemas open-source maduros como o Blender carregam décadas de contratos interoperáveis (Grease Pencil desde 2008, FreeStyle desde 2013, LineArt desde 2021, Geometry Nodes desde 2024), ativos reais de produção e interações sutis de concorrência e algoritmos que aplicativos gerados de demonstração raramente enfrentam. Ainda assim, ignorar a desmotivação de mantenedores é um risco real: reconhecer com honestidade o impacto emocional — enquanto se continua valorizando ofício verificável que deixa software real mais rápido, leve e simples — ajuda times a se adaptar sem esgotamento nem abandono de infraestrutura crítica."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Anchor Long-Lived Engineering Craft in Measurable Real-World Impact", "pt": "Ancore o Ofício em Sistemas Maduros em Impacto Mensurável no Mundo Real" },
+        "rule": {
+          "en": "Acknowledge the psychological disruption of AI coding swarms honestly on engineering teams, while grounding work in verifiable user outcomes (speed, memory, reliability, and simpler maintainable code) that demo-grade generated apps do not automatically replace.",
+          "pt": "Reconheça com honestidade o impacto psicológico dos enxames de agentes de IA nos times de engenharia, enquanto ancora o trabalho em resultados verificáveis para usuários (velocidade, memória, confiabilidade e código mais simples e manutenível) que apps gerados de demonstração não substituem automaticamente."
+        },
+        "rationale": {
+          "en": "Pretending AI disruption is trivial alienates veteran engineers, while assuming mature systems are obsolete prematurely abandons high-leverage infrastructure used daily in production.",
+          "pt": "Fingir que a disrupção de IA é trivial afasta engenheiros veteranos, enquanto assumir prematuramente que sistemas maduros são obsoletos abandona infraestrutura de alto impacto usada diariamente em produção."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Proposes pronouncing 'LLM' as 'lollum' (similar to Gollum) at the end of 2026.",
+            "Asks 'what's the point in doing anything at all?' and whether it still makes sense for 'old' projects like Blender to exist when seemingly whole applications can be prompted into existence with swarms of agents.",
+            "Admits not knowing how to proceed or what anything will look like in a year or two; describes feeling 'a very strange mix of curiosity, demotivation, excitement, bewilderment, sadness, anger and confusion' and 'going through all five stages of grief at once.'"
+          ],
+          "pt": [
+            "Propõe pronunciar 'LLM' como 'lollum' (parecido com Gollum) no final de 2026.",
+            "Questiona 'qual o sentido de fazer qualquer coisa?' e se ainda faz sentido projetos 'antigos' como o Blender existirem quando aparentemente aplicativos inteiros podem ser criados via prompt com enxames de agentes.",
+            "Admite não saber como prosseguir nem como tudo estará em um ou dois anos; descreve sentir 'uma mistura muito estranha de curiosidade, desmotivação, empolgação, perplexidade, tristeza, raiva e confusão' e 'passar por todos os cinco estágios do luto ao mesmo tempo'."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The contrast inside Aras's own post answers part of the question implicitly: prompt-generated greenfield apps rarely wrestle with 18 years of backwards-compatible DCC formats, multi-core memory budgets, or 75.8× real-world regressions—so deep profiling and simplification skills remain high-leverage whether executed by humans alone or with AI assistance.",
+            "Engineering leaders overseeing veteran teams in 2026+ should address morale and craft identity openly (mirroring Feathers' advice on overwhelmed legacy-code teams) rather than treating AI adoption solely as a tooling mandate."
+          ],
+          "pt": [
+            "O próprio contraste dentro do post de Aras responde parcialmente à pergunta: apps greenfield gerados por prompt raramente lidam com 18 anos de formatos DCC retrocompatíveis, orçamentos de memória multicore ou regressões reais de 75,8× — portanto, habilidades profundas de profiling e simplificação seguem de alto impacto, seja executadas por humanos sozinhos ou com apoio de IA.",
+            "Líderes de engenharia à frente de times veteranos em 2026+ devem tratar moral e identidade de ofício abertamente (espelhando o conselho de Feathers para times sobrecarregados em código legado) em vez de enquadrar adoção de IA apenas como mandato de ferramenta."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The team evaluation rubric below is an original creation helping maintainers decide where mature systems need careful human/verified optimization vs. where agentic prototyping actually fits.",
+          "pt": "A matriz de avaliação abaixo é uma criação original ajudando mantenedores a decidir onde sistemas maduros exigem otimização cuidadosa e verificada vs. onde prototipagem agêntica realmente se encaixa."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Mature-Codebase Value & AI-Delegation Triage Matrix",
+          "pt": "Matriz de Valor de Código Maduro e Triagem de Delegação para IA"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A veteran C++/systems team maintaining a 15-year-old production engine feels demoralized watching AI agent demos build greenfield apps in hours and wonders where their craft still matters.",
+          "pt": "Um time veterano de C++/sistemas que mantém um motor de produção de 15 anos sente-se desmotivado vendo demos de agentes de IA criarem apps greenfield em horas e se pergunta onde seu ofício ainda importa."
+        },
+        "implementation": {
+          "en": "Run a concrete quarterly triage separating (a) greenfield throwaway tools where agent swarms shine, (b) verification-heavy mature-system bottlenecks where profiling + benchmark harnesses govern every change, and (c) explicit team retrospectives addressing morale and craft evolution.",
+          "pt": "Conduza uma triagem trimestral concreta separando (a) ferramentas descartáveis greenfield onde enxames de agentes brilham, (b) gargalos em sistemas maduros guiados por profiling e harnesses de benchmark, e (c) retrospectivas explícitas do time tratando moral e evolução do ofício."
+        },
+        "codeOrBlueprint": "MATURE SYSTEM TRIAGE (2026+ ENGINEERING TEAMS):\n[1] High-Leverage Human/Verified Craft (Keep Deep Ownership):\n    - Cross-version compatibility & real user file ecosystems (e.g., 2008-2026)\n    - Multi-core profiling, lock contention, memory budgets, O(n^2) hunting\n    - Triple-win simplifications (faster + less memory + smaller code)\n[2] Safe AI/Agent Acceleration (With Strict Benchmark Harness):\n    - Synthetic combinatorial stress-scene generators (high N x feature flags)\n    - Automated profiling-waterfall plotting & regression bisection scripts\n[3] Team Health Check:\n    - Normalize candid discussion of AI uncertainty without hype or fatalism",
+        "outcome": {
+          "en": "Channels existential uncertainty into concrete, verifiable work—preserving veteran domain depth where it compounds while safely using automation on stress-test generation and measurement harnesses.",
+          "pt": "Canaliza a incerteza existencial em trabalho concreto e verificável — preservando a profundidade dos veteranos onde ela gera juros compostos enquanto usa automação com segurança em geradores de cenas de estresse e harnesses de medição."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Measure and celebrate concrete user-facing wins in mature systems (latency cuts, memory savings, code deletion) so the value of maintenance craft stays tangible.",
+            "Create explicit space for engineers to voice mixed reactions to AI coding tools instead of enforcing blind enthusiasm or total rejection.",
+            "Pair human systems intuition with automated stress-test harnesses so both humans and AI assistants are judged by the same empirical benchmark waterfall."
+          ],
+          "pt": [
+            "Meça e celebre ganhos concretos para usuários em sistemas maduros (cortes de latência, economia de memória, remoção de código) para manter tangível o valor do ofício de manutenção.",
+            "Crie espaço explícito para engenheiros expressarem reações mistas às ferramentas de código com IA em vez de impor entusiasmo cego ou rejeição total.",
+            "Combine intuição humana de sistemas com harnesses automatizados de estresse para que humanos e assistentes de IA sejam julgados pela mesma cascata empírica de benchmarks."
+          ]
+        },
+        "whereToUse": {
+          "en": "Open-source communities, mature product engineering teams, and technical leadership navigating AI-era morale, identity, and maintenance prioritization.",
+          "pt": "Comunidades open-source, times de engenharia de produtos maduros e lideranças técnicas lidando com moral, identidade de ofício e priorização de manutenção na era da IA."
+        },
+        "whenToAvoid": {
+          "en": "Do not mistake emotional candor for a technical argument to ignore AI tooling entirely, nor use AI hype to dismiss profiling and maintenance discipline.",
+          "pt": "Não confunda franqueza emocional com um argumento técnico para ignorar ferramentas de IA por completo, nem use hype de IA para descartar disciplina de profiling e manutenção."
+        },
+        "verificationCheck": {
+          "en": "Verify that both human and AI-assisted PRs against mature subsystems meet identical benchmark, memory, and code-size quality bars.",
+          "pt": "Verifique se PRs humanos e assistidos por IA em subsistemas maduros cumprem exatamente as mesmas barras de benchmark, memória e tamanho de código."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Continue investing in mature ecosystems (like Blender) vs. bet on greenfield AI-generated replacements?", "pt": "Continuar investindo em ecossistemas maduros (como o Blender) vs. apostar em substitutos greenfield gerados por IA?" },
+          "analysis": {
+            "en": "Greenfield AI apps spin up rapidly for narrow tasks, but mature ecosystems carry decades of workflows, file formats, plugins, and battle-tested edge cases that cannot be prompted away overnight.",
+            "pt": "Apps greenfield com IA nascem rápido para tarefas estreitas, mas ecossistemas maduros carregam décadas de fluxos, formatos de arquivo, plugins e casos extremos testados em batalha que não desaparecem com um prompt."
+          }
+        },
+        {
+          "decision": { "en": "Candidly discussing AI uncertainty vs. projecting artificial certainty?", "pt": "Discutir abertamente a incerteza da IA vs. projetar certeza artificial?" },
+          "analysis": {
+            "en": "Honest acknowledgment builds trust and psychological safety on engineering teams, whereas dogmatic predictions (either 'everything is dead' or 'nothing changed') erode credibility quickly.",
+            "pt": "Reconhecimento honesto constrói confiança e segurança psicológica nos times, enquanto previsões dogmáticas (seja 'tudo acabou' ou 'nada mudou') corroem a credibilidade rapidamente."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Equating 'an agent can prompt a demo app' with 'decades-old production engines no longer need profiling, memory discipline, or maintenance.'",
+          "Dismissing veteran engineers' motivation struggles as mere resistance to change instead of engaging with the real craft transition."
+        ],
+        "pt": [
+          "Equiparar 'um agente consegue gerar um app de demonstração por prompt' a 'motores de produção de décadas não precisam mais de profiling, disciplina de memória ou manutenção'.",
+          "Descartar conflitos de motivação de engenheiros veteranos como mera resistência à mudança em vez de encarar a transição real do ofício."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "overwhelmed-morale-improvement",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates WELC Ch. 24 ('We Feel Overwhelmed. It Isn't Going to Get Any Better'): in late 2026, maintainer demoralization comes not only from legacy complexity, but from questioning the purpose of craft alongside LLM agent swarms.",
+            "pt": "Atualiza o Cap. 24 de WELC ('Sentimo-nos Sobrecarregados'): no fim de 2026, a desmotivação de mantenedores não vem apenas da complexidade legada, mas de questionar o propósito do ofício diante de enxames de agentes LLM."
+          }
+        },
+        {
+          "targetType": "article",
+          "targetId": "anthropic-parallel-c-compiler",
+          "targetSection": "benchmark-limits-and-verification-risk",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Connects Aras's 'lollum agent swarm' anxiety directly to ART-01's empirical reality: even a $20k 16-agent swarm building a 100k-line compiler hit non-functional performance ceilings (< GCC -O0), confirming that deep performance craft still matters.",
+            "pt": "Conecta a ansiedade de Aras com enxames 'lollum' à realidade empírica do ART-01: mesmo um enxame de 16 agentes custando US$ 20 mil em um compilador de 100k linhas bateu em tetos de performance (< GCC -O0), confirmando que o ofício profundo de performance segue essencial."
+          }
+        }
+      ],
+      "searchTerms": "lollum Gollum LLM future AI agent swarms mature open source projects Blender five stages of grief maintainer motivation craft 2026"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-lineart-waterfall-charts",
+      "figRef": "Figures 1 & 2 (Inspected Benchmark Charts: lineart_perf.png & lineart_many_objects_perf.png)",
+      "sourceContext": "Both Apple M4 Max millisecond bar charts from 'Let's speed it up some more then!'",
+      "title": {
+        "en": "Blender 5.4 LineArt 12-Step Optimization Waterfalls (Apple M4 Max, ms)",
+        "pt": "Cascatas das 12 Otimizações do LineArt no Blender 5.4 (Apple M4 Max, ms)"
+      },
+      "whatItShows": {
+        "en": "Side-by-side cumulative timings (in milliseconds on an Apple M4 Max) for every optimization step across the 4-scene geometric mean (175 → 65 ms, 2.69×) and the excluded many-objects shadow stress scene (39,577 → 522 ms, 75.8×).",
+        "pt": "Tempos cumulativos lado a lado (em milissegundos em um Apple M4 Max) para cada passo de otimização na média geométrica de 4 cenas (175 → 65 ms, 2,69×) e na cena de estresse com muitos objetos e sombras (39.577 → 522 ms, 75,8×)."
+      },
+      "howToRead": {
+        "en": "Read top-to-bottom as each optimization stacks on the previous ones. Compare the left column (typical scenes) against the right column (many objects + shadow boundaries) to see where O(n²) fixes, lock contention, allocation batching, and the 2nd-to-last quad-tree build actually contributed.",
+        "pt": "Leia de cima para baixo conforme cada otimização se acumula sobre as anteriores. Compare a coluna esquerda (cenas típicas) com a direita (muitos objetos + contornos de sombra) para ver onde correções O(n²), contenção de locks, alocação em lote e a penúltima mudança da quad-tree realmente contribuíram."
+      },
+      "keyInsight": {
+        "en": "Fixing O(n²) map lookups and 16+ thread lock contention delivered the lion's share of gains long before touching 'Change tree build' (the 2nd-to-last step, saving only 7 ms / 10 ms).",
+        "pt": "Corrigir buscas O(n²) em mapa e contenção de locks em 16+ threads entregou a maior parte dos ganhos muito antes de tocar em 'Change tree build' (o penúltimo passo, economizando apenas 7 ms / 10 ms)."
+      },
+      "asciiDiagram": "Step (Blender 5.4 PR)     | 4-Scene Geomean (ms)           | Many Objects + Shadows (ms)\n--------------------------+--------------------------------+-----------------------------\n0. Initial                | #################### 175       | ######################### 39,577\n1. Map lookups  [O(n^2)!] | ################     138 (-37) | ##                         1,900 (-37,677!)\n2. Per-thread free lists  | ############         105 (-33) | #                          1,340 (-560)\n3. Tri bounds             | ##########            91 (-14) | #                          1,307 (-33)\n4. Object loading         | ##########            91 (  0) | #                          1,072 (-235)\n5. Batch allocation       | ##########            91 (  0) | #                            804 (-268)\n6. Per-thread markers     | ##########            90 ( -1) | #                            780 (-24)\n7. Parallel shadows       | ##########            87 ( -3) | #                            638 (-142)\n8. Tile limit 192         | #########             80 ( -7) | #                            625 (-13)\n9. Faster rounding        | #########             76 ( -4) | #                            625 (  0)\n10. Skip shadow line link | #########             76 (  0) | #                            581 (-44)\n11. Change tree build [*] | ########              69 ( -7) | #                            571 (-10)\n12. Endpoint link         | #######               65 ( -4) | #                            522 (-49)\n--------------------------+--------------------------------+-----------------------------\nTotal Speedup (M4 Max)    | 2.69x (~2.5x) | 175 -> 65 ms   | 75.8x (~40s -> ~0.5s) | 39,577 -> 522 ms\n[*] Experts guessed tree build was the main bottleneck, yet it was only step 11 of 12!"
+    },
+    {
+      "id": "fig-lineart-cpu-pipeline",
+      "figRef": "Architecture Schematic (Synthesized from 'Line Art in Blender')",
+      "sourceContext": "7-stage CPU LineArt pipeline + light-perspective shadow pass annotated with optimization points",
+      "title": {
+        "en": "Blender LineArt 7-Stage CPU Pipeline & Optimization Touchpoints",
+        "pt": "Pipeline CPU de 7 Estágios do Blender LineArt e Pontos de Otimização"
+      },
+      "whatItShows": {
+        "en": "How scene geometry flows through LineArt's 7 CPU stages (plus the optional light-space shadow pass) to produce Grease Pencil strokes and Geometry Nodes inputs, mapped to where Aras's 12 optimizations landed.",
+        "pt": "Como a geometria da cena flui pelos 7 estágios CPU do LineArt (mais o passo opcional de sombra na perspectiva da luz) para gerar traços de Grease Pencil e entradas para Geometry Nodes, mapeando onde as 12 otimizações de Aras atuaram."
+      },
+      "howToRead": {
+        "en": "Follow the geometry pipeline top-to-bottom from scene objects to Grease Pencil strokes; bracketed annotations on the right identify which PR optimizations accelerated each stage or cross-cutting infrastructure layer.",
+        "pt": "Acompanhe o pipeline de geometria de cima para baixo, dos objetos da cena aos traços de Grease Pencil; as anotações à direita indicam quais otimizações do PR aceleraram cada estágio ou camada transversal."
+      },
+      "keyInsight": {
+        "en": "Cross-cutting data structures (O(1) map lookups, per-thread free lists, batch allocation, per-thread markers) impacted multiple stages simultaneously—explaining why they outperformed tuning any single geometric stage.",
+        "pt": "Estruturas transversais (consultas O(1) em mapa, free lists por thread, alocação em lote, marcadores por thread) impactaram vários estágios ao mesmo tempo — explicando por que superaram o ajuste de qualquer estágio geométrico isolado."
+      },
+      "asciiDiagram": "  [Scene Objects: Meshes, Vertices, Triangles, Edges]\n                         |\n  1. Load Geometry ------+--> [Map lookups (O(n^2)->O(1)), Object loading, Batch allocation]\n                         v\n  2. Project & Cull -----+--> [Camera clip-space projection, Tri bounds, Faster rounding]\n                         v\n  3. Quad-Tree Tiles ----+--> [Tile limit 192, Change tree build (only step 11/12!)]\n     & 4. Tri Intersect  |    (Cross-cutting: Per-thread free lists & Per-thread markers)\n                         v\n  5. Line Occlusion -----+--> [Split partially occluded lines + record occlusion depth]\n                         |\n         (If Shadows ON) +--> [Light-perspective pass: Parallel shadows, Skip shadow line link]\n                         v\n  6. Chain Lines --------+--> [Endpoint link: join shared endpoints into longer strips]\n                         v\n  7. Emit Strokes -------+--> [Grease Pencil strokes -> optional Geometry Nodes (Blender 4.3+)]"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Impact of Optimization Families Across Standard vs. Stress Workloads (Apple M4 Max)",
+      "pt": "Impacto das Famílias de Otimização em Cargas Padrão vs. Estresse (Apple M4 Max)"
+    },
+    "columns": {
+      "en": ["Optimization Family", "Exact Chart Steps", "4-Scene Geomean Delta", "Many-Objects Shadow Delta", "Primary Root Cause Addressed"],
+      "pt": ["Família de Otimização", "Passos Exatos nos Gráficos", "Delta Média Geom. 4 Cenas", "Delta Muitos Objetos + Sombras", "Causa Raiz Principal Atacada"]
+    },
+    "rows": [
+      {
+        "en": ["Algorithmic O(n²) Fix", "Map lookups", "-37 ms (175 → 138 ms)", "-37,677 ms (39,577 → 1,900 ms)", "Untested quadratic object-count scans (Dawson's First Law)"],
+        "pt": ["Correção Algorítmica O(n²)", "Map lookups", "-37 ms (175 → 138 ms)", "-37.677 ms (39.577 → 1.900 ms)", "Varreduras quadráticas não testadas por objeto (Primeira Lei de Dawson)"]
+      },
+      {
+        "en": ["Multi-Core Contention & Memory", "Per-thread free lists, Batch allocation, Per-thread markers", "-34 ms (138→105, 91→91, 91→90 ms)", "-852 ms (-560, -268, -24 ms)", "Legacy 4-thread-era mutexes & shared allocators stalling on 16+ threads"],
+        "pt": ["Contenção Multicore e Memória", "Per-thread free lists, Batch allocation, Per-thread markers", "-34 ms (138→105, 91→91, 91→90 ms)", "-852 ms (-560, -268, -24 ms)", "Mutexes e alocadores da era de 4 threads travando em 16+ threads"]
+      },
+      {
+        "en": ["Geometry, Loading & Shadows", "Tri bounds, Object loading, Parallel shadows, Skip shadow line link", "-17 ms (-14, 0, -3, 0 ms)", "-454 ms (-33, -235, -142, -44 ms)", "Serial object/shadow work and redundant shadow-line linking"],
+        "pt": ["Geometria, Carga e Sombras", "Tri bounds, Object loading, Parallel shadows, Skip shadow line link", "-17 ms (-14, 0, -3, 0 ms)", "-454 ms (-33, -235, -142, -44 ms)", "Carga serial de objetos/sombras e vinculação redundante de linhas de sombra"]
+      },
+      {
+        "en": ["Spatial Tree & Micro-Tuning", "Tile limit 192, Faster rounding, Change tree build, Endpoint link", "-22 ms (-7, -4, -7, -4 ms)", "-72 ms (-13, 0, -10, -49 ms)", "Quad-tree threshold/build (wrongly guessed as #1) & endpoint chaining"],
+        "pt": ["Árvore Espacial e Microajuste", "Tile limit 192, Faster rounding, Change tree build, Endpoint link", "-22 ms (-7, -4, -7, -4 ms)", "-72 ms (-13, 0, -10, -49 ms)", "Limiar/construção da quad-tree (chutada como #1) e encadeamento de pontas"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "designing-for-performance",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's Ch. 20 thesis with concrete 2026 Blender 5.4 benchmarks: codebase experts misguessed the quad-tree build as the main bottleneck (only −7 ms, step 11 of 12), while measuring real workloads uncovered O(n²) lookups and lock contention delivering 2.7×–75.8× speedups with less memory and smaller code.",
+        "pt": "Confirma a tese do Cap. 20 de Ousterhout com benchmarks concretos do Blender 5.4 em 2026: especialistas da base chutaram errado a construção da quad-tree como gargalo principal (apenas −7 ms, passo 11 de 12), enquanto medir cargas reais expôs buscas O(n²) e contenção de locks entregando 2,7×–75,8× com menos memória e menos código."
+      },
+      "evidenceDate": "2026-12-16"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "while-you-are-coding",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms PRAG Ch. 7 on estimating algorithm speed via Dawson's First Law: untested O(n²) object lookups under the many-objects + shadow-boundaries combination passed small tests into production and stalled at 39,577 ms/frame before a single map-lookup fix dropped it 20.8× to 1,900 ms.",
+        "pt": "Confirma o Cap. 7 de PRAG sobre estimar velocidade de algoritmos via Primeira Lei de Dawson: buscas O(n²) não testadas por objeto na combinação muitos objetos + contornos de sombra passaram em testes pequenos até a produção e travaram em 39.577 ms/quadro antes de uma única correção de map lookup derrubar 20,8× para 1.900 ms."
+      },
+      "evidenceDate": "2026-12-16"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "concurrency",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates PRAG Ch. 6 concurrency guidance for 2026 workstations: mutexes and shared free lists that scaled fine on ~4-thread CPUs ten years ago become primary bottlenecks on 16+ thread hardware (Apple M4 Max), requiring per-thread free lists, per-thread markers, and batch allocation.",
+        "pt": "Atualiza as diretrizes de concorrência do Cap. 6 de PRAG para estações de trabalho de 2026: mutexes e free lists compartilhadas que escalavam bem em CPUs de ~4 threads há dez anos viram gargalos primários em hardware de 16+ threads (Apple M4 Max), exigindo free lists por thread, marcadores por thread e alocação em lote."
+      },
+      "evidenceDate": "2026-12-16"
+    },
+    {
+      "targetBook": "legacy-code",
+      "targetChapterId": "working-with-feedback",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Feathers' principle in WELC Ch. 2 on building fast empirical feedback before modifying mature subsystems: pairing a 4-scene geomean harness with an outlier many-objects stress scene let Aras verify all 12 incremental changes safely and stop cleanly at a smaller, faster, lower-memory PR.",
+        "pt": "Confirma o princípio de Feathers no Cap. 2 de WELC sobre construir feedback empírico rápido antes de modificar subsistemas maduros: combinar um harness de média geométrica de 4 cenas com uma cena de estresse com muitos objetos permitiu a Aras validar todas as 12 mudanças incrementais com segurança e parar de forma limpa em um PR menor, mais rápido e com menos memória."
+      },
+      "evidenceDate": "2026-12-16"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/28-blender-lineart-optimizations.ledger.json",
+    "ledgerStats": { "total": 14, "extracted": 10, "merged": 0, "skipped": 4 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Differentiate Blender's three NPR line systems (Grease Pencil, FreeStyle, LineArt) and Grease Pencil's later procedural integration.",
+        "passed": true,
+        "note": "Exact match on architecture, introduction years/versions (Grease Pencil 2008 / 2.48, FreeStyle 2013 / 2.67, LineArt 2021 / 2.93), and 2024 / Blender 4.3 Geometry Nodes integration."
+      },
+      {
+        "num": 2,
+        "question": "Why FreeStyle and LineArt run on CPU rather than as render-time image-space effects.",
+        "passed": true,
+        "note": "Exact match: not image-space render features; generate actual geometry including potentially occluded geometry for downstream joining, smoothing, and alteration on CPU."
+      },
+      {
+        "num": 3,
+        "question": "Seven sequential steps of the simplified LineArt pipeline and handling of enabled shadows.",
+        "passed": true,
+        "note": "Exact match on all 7 sequential steps plus the similar light-perspective shadow pass."
+      },
+      {
+        "num": 4,
+        "question": "LineArt spatial acceleration structure, subdivision trigger, and when triangle-triangle intersections run.",
+        "passed": true,
+        "note": "Exact match: screen-tile quad-tree, recursive subdivision when tiles have too many triangles, and triangle-triangle intersections computed while building tiles."
+      },
+      {
+        "num": 5,
+        "question": "How partially occluded lines are handled and what per-line occlusion metadata is stored.",
+        "passed": true,
+        "note": "Exact match: partially occluded lines are split and 'occlusion depth' (count of occluding surfaces) is stored so different drawing styles can target different depths."
+      },
+      {
+        "num": 6,
+        "question": "Why one scene was excluded from the main benchmark chart, triggering combination, complexity, and cited law.",
+        "passed": true,
+        "note": "Exact match: outlier stress scene with many objects + 'plz lines on shadow boundaries', untested O(n^2) complexity with object count, and verbatim Dawson's First Law of Computing."
+      },
+      {
+        "num": 7,
+        "question": "Speedups on general vs. excluded scenes, target Blender release, and prior LineArt multi-threading version.",
+        "passed": true,
+        "note": "Exact match: ~2.5x (2.69x: 175 -> 65 ms) on general scenes, 40 s -> 0.5 s (75.8x: 39,577 -> 522 ms; 20.8x from Map lookups alone) on excluded scene, merged for Blender 5.4, prior multi-threading in Blender 3.3 (2022)."
+      },
+      {
+        "num": 8,
+        "question": "Developer bottleneck misconception, chart contradiction, and higher-impact alternative bottleneck cited.",
+        "passed": true,
+        "note": "Exact match: experts assumed acceleration structure build was the main bottleneck, but Change tree build was only 2nd-to-last (step 11/12, -7 ms/-10 ms), dwarfed by easier wins like lock contention."
+      },
+      {
+        "num": 9,
+        "question": "Multi-core scaling conclusion and historical-to-modern thread-count comparison.",
+        "passed": true,
+        "note": "Exact match: algorithms for a handful of cores don't scale; a mutex tolerable ~10 years ago on ~4 threads becomes a bottleneck on modern 16+ thread CPUs."
+      },
+      {
+        "num": 10,
+        "question": "Unrelated work triggering the investigation, three 'good enough for now' criteria, and future optimization caveat.",
+        "passed": true,
+        "note": "Exact match: profiling a new FBX exporter test file where Line Art calculation dominated; stopped when faster, less memory, and smaller code; noted more LineArt optimizations remain possible."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "cpu-pipeline-bottleneck-optimization",
+      "domain": "performance-engineering",
+      "sectionIds": [
+        "lineart-cpu-pipeline-architecture",
+        "quadratic-scaling-dawsons-law",
+        "profiling-vs-intuition-and-core-scaling"
+      ],
+      "title": {
+        "en": "CPU Pipeline Bottleneck Profiling & Core-Scaling Optimization",
+        "pt": "Profiling de Gargalos em Pipelines CPU e Otimização para Escala Multicore"
+      },
+      "description": "Use when optimizing a mature multi-threaded CPU pipeline (geometry, rendering, compilers, exporters, or batch data processors) that feels slow or stalls on large inputs. Establishes typical-geomean plus combinatorial high-N stress benchmarks, hunts untested O(n²) lookups (Dawson's First Law), eliminates 16+ thread mutex and allocator contention via per-thread free lists and batch allocation before rewriting spatial structures, and applies a triple-win stopping bar (faster, less memory, less code).",
+      "descriptionPt": "Use ao otimizar um pipeline CPU multithread maduro (geometria, renderização, compiladores, exportadores ou processadores batch) que esteja lento ou travando em entradas grandes. Estabelece benchmarks de média geométrica típica junto a testes combinatórios de estresse com N alto, caça buscas O(n²) não testadas (Primeira Lei de Dawson), elimina contenção de mutex e alocação em 16+ threads via free lists por thread e alocação em lote antes de reescrever estruturas espaciais, e aplica o critério de parada do ganho triplo (mais rápido, menos memória, menos código).",
+      "defaultRule": "Profile both typical-workload geomeans and high-N feature-flag stress scenes on modern 16+ thread hardware, eliminating O(n²) lookups and lock contention before rewriting complex data structures.",
+      "defaultRulePt": "Faça profiling tanto da média geométrica de cargas típicas quanto de cenas de estresse com N alto e flags combinadas em hardware moderno de 16+ threads, eliminando buscas O(n²) e contenção de locks antes de reescrever estruturas de dados complexas.",
+      "checklist": {
+        "en": [
+          "Audit downstream output contracts first (exact topology, metadata, determinism) so you do not break invariants with premature architectural rewrites.",
+          "Assemble two separate benchmark suites: a multi-workload geometric mean for typical inputs AND dedicated high-N combinatorial stress tests pairing large entity counts with non-default feature flags (e.g., shadows enabled).",
+          "Capture CPU + lock-contention profiles on a modern 16+ thread machine and explicitly test—rather than trust—team folklore about which stage is slowest.",
+          "Eliminate O(n²) complexity first (Dawson's First Law): replace repeated linear scans over entity/object lists with pre-indexed hash maps or dense integer IDs.",
+          "Replace 4-thread-era global mutexes and shared allocators with per-thread free lists, per-thread markers, and contiguous batch allocations, and parallelize serial passes.",
+          "Record every optimization step in a cumulative waterfall chart across both suites, verify exact output parity, and stop at a clean triple win (faster, less memory, equal or smaller code) before over-engineering."
+        ],
+        "pt": [
+          "Audite primeiro os contratos de saída a jusante (topologia exata, metadados, determinismo) para não quebrar invariantes com reescritas arquiteturais prematuras.",
+          "Monte duas suítes separadas de benchmark: uma média geométrica multi-cena para entradas típicas E testes dedicados de estresse combinatório juntando alta contagem de entidades com flags não padrão (ex.: sombras ativadas).",
+          "Capture perfis de CPU + contenção de locks em uma máquina moderna de 16+ threads e teste explicitamente — em vez de aceitar — o folclore do time sobre qual estágio é mais lento.",
+          "Elimine primeiro complexidade O(n²) (Primeira Lei de Dawson): substitua varreduras lineares repetidas sobre listas de entidades/objetos por hash maps pré-indexados ou IDs inteiros densos.",
+          "Substitua mutexes globais e alocadores compartilhados da era de 4 threads por free lists por thread, marcadores por thread e alocações contíguas em lote, e paralelize passos seriais.",
+          "Registre cada passo de otimização em um gráfico em cascata cumulativo nas duas suítes, verifique paridade exata de saída e pare em um ganho triplo limpo (mais rápido, menos memória, código igual ou menor) antes de superengenheirar."
+        ]
+      },
+      "blueprint": "1. Benchmark Split:\n   ├── Suite A: 4+ typical workloads -> Geometric Mean (ms)\n   └── Suite B: High-N x optional flags (e.g., many objects + shadows) -> Worst-Case (ms)\n2. Profile on 16+ Threads (CPU + Lock Contention) -> Reject unverified bottleneck guesses\n3. Ordered Optimization Waterfall (measure each commit separately):\n   ├── Step 1: O(n^2) Hunt (Map lookups / dense indices -> Dawson's First Law)\n   ├── Step 2: 16+ Core Contention (Per-thread free lists, batch allocation, per-thread markers)\n   ├── Step 3: Serial & Redundant Work (Object loading, parallel optional passes, skip unused links)\n   └── Step 4: Only then tune spatial structures (tile limits, tree build, rounding, chaining)\n4. Merge Gate: Output parity PASS + Faster + Less Memory + Smaller/Simpler Code",
+      "gotchas": {
+        "en": [
+          "Rewriting the spatial acceleration structure (quad-tree/BVH) first because veteran engineers assume it is the bottleneck, when map lookups and lock contention actually dominate.",
+          "Folding a catastrophic O(n²) outlier into the same geometric mean as normal scenes, masking either the worst-case cliff or smaller 5–10% typical-case wins.",
+          "Benchmarking only on 4 cores or without lock-wait instrumentation, completely missing mutex bottlenecks that explode on 16+ thread CPUs.",
+          "Bundling 12 optimizations into one unmeasured commit so a hidden memory or speed regression cancels out another step's win.",
+          "Chasing the last 5% of theoretical speed with brittle micro-optimizations after already achieving a faster, lower-memory, smaller-code PR."
+        ],
+        "pt": [
+          "Reescrever primeiro a estrutura de aceleração espacial (quad-tree/BVH) porque engenheiros veteranos presumem que ela é o gargalo, quando buscas em mapa e contenção de locks realmente dominam.",
+          "Misturar um outlier catastrófico O(n²) na mesma média geométrica das cenas normais, mascarando tanto o penhasco de pior caso quanto ganhos menores de 5–10% nos casos típicos.",
+          "Fazer benchmark apenas em 4 núcleos ou sem instrumentação de espera de lock, perdendo completamente gargalos de mutex que explodem em CPUs de 16+ threads.",
+          "Empacotar 12 otimizações em um único commit sem medição passo a passo, permitindo que uma regressão oculta de memória ou velocidade anule o ganho de outro passo.",
+          "Perseguir os últimos 5% de velocidade teórica com micro-otimizações frágeis depois de já ter atingido um PR mais rápido, com menos memória e menos código."
+        ]
+      },
+      "validation": {
+        "en": "Produce a commit-by-commit waterfall table showing timings on both the typical-workload geomean and the high-N combinatorial stress suite at 16+ threads, verify N vs. 10×N scaling stays near-linear, confirm peak RSS memory did not regress, and verify bit/geometry output parity.",
+        "pt": "Produza uma tabela em cascata commit a commit mostrando tempos tanto na média geométrica de cargas típicas quanto na suíte combinatória de estresse com N alto em 16+ threads, verifique que a escala N vs. 10×N permanece quase linear, confirme que o pico de memória RSS não regrediu e valide paridade de saída."
+      },
+      "aiEraTip": {
+        "en": "Use coding agents to generate synthetic high-N combinatorial stress scenes (sweeping entity counts × feature flags) and plot incremental waterfall charts automatically—while reserving human judgment for lock-free ownership invariants and deciding when the PR hits the 'faster + less memory + smaller code' stopping bar.",
+        "pt": "Use agentes de código para gerar cenas sintéticas de estresse combinatório com N alto (varrendo contagens de entidades × flags de features) e plotar automaticamente gráficos em cascata incrementais — reservando o julgamento humano para invariantes de posse sem lock e para decidir quando o PR atingiu o ponto de parada 'mais rápido + menos memória + menos código'."
+      }
+    }
+  ]
+}

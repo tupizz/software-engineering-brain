@@ -1,0 +1,1203 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "clickhouse-tuning-postgres-read-replicas",
+    "num": 30,
+    "code": "ART-30",
+    "track": "performance-engineering",
+    "title": {
+      "en": "More load is faster: Tuning Postgres read replicas",
+      "pt": "Mais carga é mais rápido: Fazendo tuning de réplicas de leitura no Postgres"
+    },
+    "subtitle": {
+      "en": "Why WAL-archive PostgreSQL read replicas exhibit a U-shaped lag curve—slow when idle, fast under moderate load—and the exact network, CPU, and tail-latency trade-offs of tuning them down to sub-second lag.",
+      "pt": "Por que réplicas de leitura do PostgreSQL baseadas em arquivamento de WAL exibem uma curva de lag em U — lentas quando ociosas, rápidas sob carga moderada — e os trade-offs exatos de rede, CPU e latência de cauda ao tuná-las para menos de um segundo."
+    },
+    "author": "Colton Shepard",
+    "org": "ClickHouse",
+    "publishedDate": "2026-11-17",
+    "sourceUrl": "https://clickhouse.com/blog/tuning-postgres-read-replicas",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#b45309",
+    "understanding": {
+      "problemSolved": {
+        "en": "Engineering teams testing WAL-archive-backed PostgreSQL read replicas in low-traffic or staging environments often hit startling 30–60 second replication delays and assume the architecture is broken, or blindly crank WAL timeouts and polling intervals without realizing they are triggering massive cross-AZ HA bandwidth bills, replica CPU spikes, and p99 tail-latency cascades.",
+        "pt": "Times de engenharia que testam réplicas de leitura do PostgreSQL baseadas em arquivamento de WAL em ambientes de baixo tráfego ou staging frequentemente enfrentam atrasos surpreendentes de 30 a 60 segundos e assumem que a arquitetura está quebrada — ou baixam agressivamente timeouts e intervalos de polling sem perceber que disparam contas enormes de rede cross-AZ em HA, picos de CPU na réplica e cascatas na latência de cauda p99."
+      },
+      "targetAudience": {
+        "en": "Database reliability engineers, backend architects, platform teams operating managed or self-hosted PostgreSQL with WAL-G/object-storage backups, and performance engineers tuning replication lag vs. infrastructure cost.",
+        "pt": "Engenheiros de confiabilidade de banco de dados (DBREs), arquitetos de backend, times de plataforma operando PostgreSQL gerenciado ou próprio com backups WAL-G/object storage e engenheiros de performance equilibrando lag de replicação versus custo de infraestrutura."
+      },
+      "centralArgument": {
+        "en": "Archive-shipped PostgreSQL read replicas produce a U-shaped lag curve against write throughput because segments ship at 16 MB or archive_timeout (60 s), whichever comes first: low traffic waits on the timer, moderate load hits a sub-second-to-3-second sweet spot, and extreme write rates saturate archive uploads. Sensible tuning (archive_timeout=5s, wal_retrieve_retry_interval=500ms) solves low-load lag cheaply, whereas pushing below ~1 s hits Postgres's 0.8 s WAL-G re-fetch floor, multiplies synchronous HA cross-AZ bandwidth (>1 TB/day at 2 s), and inverts p99 tail latency—yet archive shipping remains the safer default for read replicas while streaming replication belongs on HA standbys.",
+        "pt": "Réplicas de leitura do PostgreSQL alimentadas por arquivamento de WAL produzem uma curva de lag em U em função da taxa de escrita porque segmentos são enviados ao atingir 16 MB ou archive_timeout (60 s), o que vier primeiro: tráfego baixo espera o timer, carga moderada entra na zona ideal de sub-segundo a ~3 s e escrita extrema satura o upload do arquivo. Tuning sensato (archive_timeout=5s, wal_retrieve_retry_interval=500ms) resolve o lag sob baixa carga de forma segura, enquanto descer abaixo de ~1 s esbarra no piso de ~0,8 s de re-fetch do WAL-G, multiplica o tráfego cross-AZ de HA síncrono (>1 TB/dia em 2 s) e piora o p99 — mantendo o arquivamento como padrão mais seguro para réplicas de leitura, enquanto a replicação por streaming fica reservada aos standbys de HA."
+      },
+      "progression": {
+        "en": "The article begins with a customer report of high replica lag in ClickHouse Managed Postgres, benchmarks stock PG 18.6 behavior to uncover the U-shaped throughput-vs-lag curve, systematically tunes archive_timeout and wal_retrieve_retry_interval while dissecting Postgres's 0.8 s WAL-G re-fetch cycle and HA network/CPU costs, pushes into 'less sensible' sub-second pg_switch_wal() loops and WAL-G daemon socket hacks, and concludes by comparing best-case archive shipping (~890–960 ms p99) against streaming replication (20 ms p99) to justify splitting read replicas (archive) from HA standbys (streaming).",
+        "pt": "O artigo parte de um relato de cliente sobre lag alto no ClickHouse Managed Postgres, faz benchmark do PG 18.6 padrão para revelar a curva em U de throughput versus lag, faz tuning sistemático de archive_timeout e wal_retrieve_retry_interval dissecando o ciclo de re-fetch de ~0,8 s do WAL-G e os custos de rede HA/CPU, avança para experimentos 'menos sensatos' com loops sub-segundo de pg_switch_wal() e hack do daemon WAL-G, e fecha comparando o melhor caso de arquivamento (~890–960 ms p99) contra replicação por streaming (20 ms p99) para justificar separar réplicas de leitura (arquivamento) de standbys de HA (streaming)."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of PostgreSQL Write-Ahead Logging (WAL), 16 MB WAL segments, and archive recovery (`restore_command`).",
+          "Familiarity with object-storage WAL archiving tools (such as WAL-G) and synchronous vs. asynchronous replication standbys.",
+          "Understanding of median (p50) vs. tail (p99) latency metrics and cross-AZ cloud network egress economics."
+        ],
+        "pt": [
+          "Conhecimento prático de Write-Ahead Logging (WAL) no PostgreSQL, segmentos WAL de 16 MB e recuperação por arquivo (`restore_command`).",
+          "Familiaridade com ferramentas de arquivamento de WAL em object storage (como WAL-G) e standbys de replicação síncrona vs. assíncrona.",
+          "Entendimento de métricas de mediana (p50) vs. cauda (p99) e economia de tráfego de rede cross-AZ em nuvem."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of WAL archive shipping like an airport shuttle bus that leaves either when all 16 seats fill up or after waiting 60 seconds. When the terminal is empty (staging or low load), a single passenger waits up to a minute for the bus to leave—so adding more passengers actually makes every trip faster, until so many people show up that the luggage loader (archive upload) backs up. Lowering the departure timer to 5 seconds fixes empty-terminal waits safely, but sending half-empty buses every 250 milliseconds clogs the loading dock and blows up your toll bill.",
+        "pt": "Pense no envio de arquivos WAL como uma van de aeroporto que só sai quando enche os 16 lugares ou depois de esperar 60 segundos. Quando o terminal está vazio (staging ou baixa carga), um passageiro sozinho espera até um minuto — logo, colocar mais passageiros literalmente faz a viagem ficar mais rápida, até chegar gente demais e o despacho de bagagens (upload do arquivo) engarrafar. Baixar o timer de saída para 5 segundos resolve a espera no terminal vazio com segurança, mas despachar vans quase vazias a cada 250 milissegundos congestiona o embarque e explode sua conta de pedágio."
+      },
+      "forLLMs": {
+        "en": "Apply this article whenever diagnosing PostgreSQL read-replica lag or choosing between WAL archive shipping and streaming replication: first test under realistic write throughput because archive lag follows a U-curve (slow on idle due to archive_timeout, fast at 12–50 MB/s, slow again when archive uploads saturate). Use `archive_timeout=5s` and `wal_retrieve_retry_interval=500ms` as the safe starting point; before tuning lower, compute synchronous HA network amplification (16 MB × standby_count / archive_timeout) and account for Postgres's non-persisted segment re-fetch (~0.8 s WAL-G floor) and poll-driven CPU cost. Avoid sub-second `pg_switch_wal()` loops (which degrade p99 and cost 12–17% primary TPS) and external daemon dependencies in `restore_command`; choose streaming replication for HA standbys (20 ms p99) and reserve archive shipping for read replicas unless sub-second freshness outweighs VACUUM bloat, slot disk-fill, primary load, and failover fragility.",
+        "pt": "Aplique este artigo sempre que diagnosticar lag de réplica de leitura no PostgreSQL ou escolher entre arquivamento de WAL e replicação por streaming: primeiro meça sob vazão realista de escrita, pois o lag por arquivamento forma uma curva em U (lento ocioso por causa do archive_timeout, rápido entre 12–50 MB/s e lento novamente quando o upload satura). Use `archive_timeout=5s` e `wal_retrieve_retry_interval=500ms` como ponto de partida seguro; antes de reduzir mais, calcule a amplificação de rede em HA síncrono (16 MB × num_standbys / archive_timeout) e considere o re-fetch de segmento não persistido (~0,8 s de piso no WAL-G) e a CPU guiada por taxa de polling. Evite loops sub-segundo de `pg_switch_wal()` (que pioram o p99 e custam 12–17% de TPS no primário) e dependências externas de daemon no `restore_command`; use streaming para standbys de HA (20 ms p99) e mantenha arquivamento em réplicas de leitura, salvo quando frescor sub-segundo superar os riscos de bloat no VACUUM, disco cheio por slot, carga no primário e fragilidade em failover."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Stock U-Curve Lag (60s / 5s)", "pt": "Curva em U Padrão (60s / 5s)" },
+        "value": { "en": "31 s idle → 730 ms @ 50 MB/s → 31 s @ max", "pt": "31 s ocioso → 730 ms em 50 MB/s → 31 s no máx" },
+        "context": {
+          "en": "PG 18.6 on i8g.large (2 vCPU, 16 GB RAM, 468 GB NVMe): idle p50=31s (p99=62s), 12 MB/s p50=2.7s, sweet spot 25–50 MB/s p50=940–730ms (p99=1.9s @ 50 MB/s), max ~123 MB/s (~105 MB/s w/ HA) p50=31s.",
+          "pt": "PG 18.6 em i8g.large (2 vCPU, 16 GB RAM, 468 GB NVMe): ocioso p50=31s (p99=62s), 12 MB/s p50=2,7s, zona ideal 25–50 MB/s p50=940–730ms (p99=1,9s em 50 MB/s), máx ~123 MB/s (~105 MB/s com HA) p50=31s."
+        }
+      },
+      {
+        "label": { "en": "Recommended Safe Tuning", "pt": "Tuning Seguro Recomendado" },
+        "value": { "en": "5s / 500ms → 3.1 s p50 · 5.7 s p99", "pt": "5s / 500ms → 3,1 s p50 · 5,7 s p99" },
+        "context": {
+          "en": "Cuts idle lag ~10× from 31s/62s to 3.1s p50 and 5.7s p99 (2.1s p99 at 12 MB/s) at ~20% of 2 vCPU (4.1 failed lookups/s) without sub-second loop hazards.",
+          "pt": "Reduz o lag ocioso em ~10× de 31s/62s para 3,1s p50 e 5,7s p99 (2,1s p99 em 12 MB/s), consumindo ~20% de 2 vCPUs (4,1 buscas falhas/s) sem os riscos de loops sub-segundo."
+        }
+      },
+      {
+        "label": { "en": "Sync HA Bandwidth Tax & Poll Floor", "pt": "Custo de Rede HA Síncrono e Piso de Polling" },
+        "value": { "en": "17 MB/s (>1 TB/day) @ 2s · ~0.8 s floor", "pt": "17 MB/s (>1 TB/dia) em 2s · piso ~0,8 s" },
+        "context": {
+          "en": "A 2s archive_timeout ships 16 MB per switch to each standby (>1 TB/day across 2 standbys); each missed WAL-G poll cycle takes ~0.8 s due to Postgres re-fetching segment N.",
+          "pt": "Um archive_timeout de 2s envia 16 MB por troca para cada standby (>1 TB/dia com 2 standbys); cada ciclo de polling falho do WAL-G leva ~0,8 s porque o Postgres baixa novamente o segmento N."
+        }
+      },
+      {
+        "label": { "en": "Best Archive-Only vs. Streaming (p99)", "pt": "Melhor Arquivamento vs. Streaming (p99)" },
+        "value": { "en": "890–960 ms (-12–17% TPS) vs. 20 ms", "pt": "890–960 ms (-12–17% TPS) vs. 20 ms" },
+        "context": {
+          "en": "Best archive-only (1s timeout + 250ms pg_switch_wal() + WAL-G daemon + upload concurrency 8) reaches 960ms idle / 890ms @ 50 MB/s p99, whereas streaming holds flat 20ms p99.",
+          "pt": "O melhor modo só de arquivamento (timeout 1s + loop pg_switch_wal() 250ms + daemon WAL-G + concorrência de upload 8) atinge 960ms ocioso / 890ms em 50 MB/s p99, enquanto o streaming mantém 20ms p99 constantes."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "archive-lag-is-u-shaped",
+        "name": { "en": "WAL Archive Replica Lag Follows a U-Shaped Load Curve", "pt": "O Lag de Réplica por Arquivo WAL Segue uma Curva em U" },
+        "statement": {
+          "en": "Because PostgreSQL switches WAL segments at 16 MB or archive_timeout (whichever comes first), replica lag spikes at both extremes—idle traffic stalls on the timer while peak write rates saturate archive uploads—making low-load staging a misleading proxy for production lag.",
+          "pt": "Como o PostgreSQL troca segmentos WAL ao atingir 16 MB ou archive_timeout (o que vier primeiro), o lag dispara nos dois extremos — tráfego ocioso trava no timer enquanto picos de escrita saturam o upload — tornando ambientes ociosos de staging um mau proxy do lag em produção."
+        }
+      },
+      {
+        "id": "measure-refetch-and-ha-amplification",
+        "name": { "en": "Budget Cross-AZ HA Amplification and Poll Re-Fetches Before Lowering Timers", "pt": "Orce a Amplificação de Rede HA Cross-AZ e os Re-Fetches de Polling Antes de Baixar Timers" },
+        "statement": {
+          "en": "Every forced WAL switch sends a full 16 MB segment to each synchronous HA standby, and every missed archive poll re-downloads and decompresses the prior WAL segment on the replica—turning aggressive timer tuning into hidden network bills and fixed CPU burn.",
+          "pt": "Cada troca forçada de WAL envia um segmento completo de 16 MB para cada standby de HA síncrono, e cada polling sem novo arquivo baixa e descompacta novamente o segmento anterior na réplica — transformando tuning agressivo de timers em conta oculta de rede e gasto fixo de CPU."
+        }
+      },
+      {
+        "id": "subsecond-switching-inverts-tail-latency",
+        "name": { "en": "Sub-Second Forced WAL Switching Inverts p99 Tail Latency", "pt": "Troca Forçada Sub-Segundo de WAL Inverte a Latência de Cauda p99" },
+        "statement": {
+          "en": "Once WAL switches outpace per-segment archive fetch latency (~0.8 s sequential poll cycle), transient stalls cascade into queued segments—improving median lag briefly while pushing p99 worse and costing ~12–17% primary throughput.",
+          "pt": "Quando as trocas de WAL ficam mais rápidas que a latência de busca por segmento (~0,8 s no ciclo sequencial de polling), atrasos transitórios viram cascatas de segmentos enfileirados — melhorando brevemente a mediana enquanto pioram o p99 e custam ~12–17% do throughput do primário."
+        }
+      },
+      {
+        "id": "split-replication-by-role",
+        "name": { "en": "Match Replication Mechanism to Node Role: Archive for Read Replicas, Streaming for HA", "pt": "Combine o Mecanismo de Replicação ao Papel do Nó: Arquivo para Réplicas de Leitura, Streaming para HA" },
+        "statement": {
+          "en": "Use WAL archive shipping for read replicas to insulate the primary from VACUUM bloat, stuck replication slots, extra load, and failover breakage; reserve streaming replication for matched-hardware, read-free HA standbys where 20 ms lag minimizes downtime.",
+          "pt": "Use arquivamento de WAL para réplicas de leitura para isolar o primário de bloat no VACUUM, slots travados, carga extra e quebra em failover; reserve a replicação por streaming para standbys de HA sem leituras e com hardware idêntico, onde 20 ms de lag minimizam o tempo fora do ar."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "archive-shipping-and-low-load-paradox",
+      "num": "1",
+      "sourceHeading": "TL;DR & Introduction (L65-L74)",
+      "title": {
+        "en": "Why Low Load Makes Archive-Backed Postgres Read Replicas Slower",
+        "pt": "Por Que Carga Baixa Deixa Réplicas de Leitura por Arquivo Mais Lentas no Postgres"
+      },
+      "plainIdea": {
+        "en": "When a Postgres read replica stays in sync by reading WAL files from backup object storage instead of streaming directly from the primary, Postgres only ships a WAL segment once 16 MB of writes accumulate or 60 seconds elapse. On a quiet staging database, changes sit unshipped for up to a full minute—so the replica actually speeds up once real write load arrives.",
+        "pt": "Quando uma réplica de leitura do Postgres se sincroniza lendo arquivos WAL do object storage de backup em vez de fazer streaming direto do primário, o Postgres só envia um segmento WAL ao acumular 16 MB de escritas ou passar 60 segundos. Em um banco ocioso de staging, mudanças ficam retidas por até um minuto — logo, a réplica literalmente fica mais rápida quando chega carga real de escrita."
+      },
+      "fullTheory": {
+        "en": [
+          "Relational read replicas separate read-only traffic from primary writes or scale read capacity by mirroring primary mutations onto one or more standbys. PostgreSQL supports two classic mechanisms: streaming replication (sending WAL changes nearly in real time over a direct primary-to-replica connection) and WAL archive shipping (reusing the WAL segments already uploaded to object storage for point-in-time backups). ClickHouse Managed Postgres intentionally chooses WAL archive shipping as its default for read replicas because streaming carries primary-impacting operational hazards detailed later in the benchmark.",
+          "Archive shipping comes with two immediate architectural consequences. First, it is inherently slower than a live TCP stream because changes must cross a segment boundary, upload to object storage, and be polled and restored by the replica. Second, without a streaming connection back to the primary, the replica cannot send `hot_standby_feedback`; consequently, long-running read queries on the replica block WAL replay until those queries finish or hit query-cancellation timeouts.",
+          "The counterintuitive 'more load is faster' paradox stems directly from PostgreSQL's WAL segment efficiency rule. Under ClickHouse Managed Postgres's stock defaults, PostgreSQL switches and archives a WAL segment whenever either 16 MB of WAL has been generated or 60 seconds have passed, whichever happens first. In a busy production environment, baseline write traffic fills 16 MB rapidly—so segments ship continuously and replicas typically trail by only a couple of seconds. Conversely, during platform evaluation, early staging tests, or low-write periods, 16 MB never fills quickly, leaving writes stranded on the primary for up to 60 seconds before archiving triggers.",
+          "Colton Shepard's headline guidance up front frames the entire investigation: out-of-the-box replica lag is much lower than conventional wisdom claims whenever real traffic is present; a safe starting point when low-load freshness matters is `archive_timeout=5s` paired with `wal_retrieve_retry_interval=500ms`; much lower lag is achievable if you accept steep trade-offs; and aggressive timeout settings can trigger surprisingly expensive network bills under synchronous high availability (HA)."
+        ],
+        "pt": [
+          "Réplicas de leitura relacionais separam tráfego somente-leitura das escritas no primário ou escalam capacidade de leitura espelhando as mutações do primário em um ou mais standbys. O PostgreSQL oferece dois mecanismos clássicos: replicação por streaming (enviando mudanças de WAL quase em tempo real por conexão direta entre primário e réplica) e envio por arquivamento de WAL (reaproveitando os segmentos WAL já enviados ao object storage para backups). O ClickHouse Managed Postgres escolhe intencionalmente o arquivamento de WAL como padrão para réplicas de leitura porque o streaming impõe riscos operacionais ao primário detalhados adiante.",
+          "O envio por arquivamento traz duas consequências arquiteturais imediatas. Primeiro, é naturalmente mais lento que um stream TCP ao vivo, pois as mudanças precisam fechar um segmento, subir ao object storage e ser buscadas e restauradas pela réplica. Segundo, sem uma conexão de streaming de volta ao primário, a réplica não pode usar `hot_standby_feedback`; consequentemente, consultas longas na réplica bloqueiam o replay de WAL até terminarem ou atingirem timeout.",
+          "O paradoxo contra-intuitivo de que 'mais carga é mais rápido' nasce diretamente da regra de eficiência de segmentos WAL do PostgreSQL. Nos padrões embarcados do ClickHouse Managed Postgres, o PostgreSQL troca e arquiva um segmento WAL a cada 16 MB de alterações ou 60 segundos, o que ocorrer primeiro. Em produção com tráfego moderado, as escritas preenchem 16 MB rapidamente — os segmentos são despachados continuamente e o lag costuma ficar em poucos segundos. Já em testes iniciais de plataforma, staging ou cenários de baixa escrita, os 16 MB demoram a encher e uma escrita pode ficar presa no primário por até 60 segundos antes de ser arquivada.",
+          "O resumo inicial de Colton Shepard enquadra toda a investigação: o lag padrão é menor do que o senso comum sugere quando há tráfego real; um ponto de partida relativamente seguro para quem se importa com lag é `archive_timeout=5s` combinado com `wal_retrieve_retry_interval=500ms`; é possível alcançar lags drasticamente menores aceitando trade-offs pesados; e algumas dessas opções podem gerar contas altas de rede em configurações de HA síncrono."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Distinguish Timer-Bound Idle Lag from Steady-State Throughput Lag", "pt": "Separe Lag de Ociosidade Limitado por Timer de Lag em Regime Permanente" },
+        "rule": {
+          "en": "Never diagnose or reject a WAL-archive read replica based solely on idle or low-write staging tests; verify whether observed lag is bounded by the 16 MB / `archive_timeout` flush threshold.",
+          "pt": "Nunca diagnostique nem descarte uma réplica de leitura por arquivo WAL com base apenas em testes ociosos ou de baixa escrita em staging; verifique antes se o lag observado está limitado pelo gatilho de 16 MB / `archive_timeout`."
+        },
+        "rationale": {
+          "en": "Batch-or-timeout shipping architectures naturally experience worst-case batching delay when traffic approaches zero, masking their true sub-3-second latency under normal production write rates.",
+          "pt": "Arquiteturas de envio por lote-ou-timeout sofrem naturalmente o pior atraso de agrupamento quando o tráfego tende a zero, mascarando sua latência real abaixo de 3 segundos sob taxas normais de escrita em produção."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Investigation was triggered by a ClickHouse Managed Postgres user reporting unexpectedly high read replica delay, typically discovered during early platform testing when throughput is low.",
+            "ClickHouse Managed Postgres defaults to WAL archive shipping (reusing backup WAL) rather than streaming replication; without a streaming connection, `hot_standby_feedback` cannot be used, so long-running replica queries block replay until completion or timeout.",
+            "Default config switches WAL segments every 16 MB of changes or 60 seconds, whichever comes first; moderate production load hits 16 MB quickly for ~a couple seconds of lag, whereas low throughput can wait up to 60 seconds.",
+            "TL;DR safe starting point: `archive_timeout=5s` and `wal_retrieve_retry_interval=500ms`; warns that some options cause high network bills with synchronous HA."
+          ],
+          "pt": [
+            "A investigação foi motivada por um usuário do ClickHouse Managed Postgres relatando atraso inesperado em réplica de leitura, algo tipicamente descoberto em fases iniciais de teste com baixa vazão.",
+            "O ClickHouse Managed Postgres adota arquivamento de WAL por padrão (reutilizando o WAL de backup) em vez de streaming; sem conexão de streaming não há `hot_standby_feedback`, logo consultas longas na réplica bloqueiam o replay até concluírem ou darem timeout.",
+            "A configuração padrão troca segmentos WAL a cada 16 MB de mudanças ou 60 segundos, o que vier primeiro; carga moderada em produção atinge 16 MB rápido (poucos segundos de lag), enquanto baixo throughput pode esperar até 60 segundos.",
+            "Ponto de partida seguro no TL;DR: `archive_timeout=5s` e `wal_retrieve_retry_interval=500ms`; alerta que algumas opções geram contas altas de rede com HA síncrono."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "In any batch-plus-timeout pipeline (Kafka linger.ms, WAL archiving, log shippers), QA teams evaluating latency with single synthetic transactions will systematically measure the timeout ceiling rather than production steady-state latency.",
+            "Because archive-backed replicas lack `hot_standby_feedback`, teams running heavy BI/analytical queries on them should explicitly tune `max_standby_archive_delay` to decide whether analytical queries cancel or replica lag stalls."
+          ],
+          "pt": [
+            "Em qualquer pipeline de lote-mais-timeout (linger.ms no Kafka, arquivamento WAL, coletores de log), times de QA avaliando latência com transações sintéticas isoladas medirão sistematicamente o teto do timeout em vez da latência real de produção.",
+            "Como réplicas por arquivo não têm `hot_standby_feedback`, times rodando consultas analíticas pesadas nelas devem calibrar explicitamente `max_standby_archive_delay` para escolher entre cancelar consultas longas ou aceitar pausas no replay."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The diagnostic SQL check below is an original creation for quickly distinguishing timer-bound idle WAL archiving from actual replica replay stalls.",
+          "pt": "A verificação SQL diagnóstica abaixo é uma criação original para diferenciar rapidamente o atraso por timer de arquivamento em ociosidade de travamentos reais no replay da réplica."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Diagnosing Idle Archive-Timer Lag vs. Replay Conflict on a Read Replica",
+          "pt": "Diagnosticando Lag de Timer Ocioso vs. Conflito de Replay em Réplica de Leitura"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A developer testing a freshly provisioned staging Postgres read replica inserts one row and complains it takes ~45 seconds to appear on the replica.",
+          "pt": "Um desenvolvedor testando uma réplica de leitura recém-provisionada em staging insere uma linha e reclama que ela levou ~45 segundos para aparecer na réplica."
+        },
+        "implementation": {
+          "en": "Inspect the primary's `archive_timeout`, WAL generation rate (MB/s), and archive cadence alongside the replica's `wal_retrieve_retry_interval` and active long-running queries before changing replication architecture.",
+          "pt": "Inspecione `archive_timeout`, a taxa de geração de WAL (MB/s) e a cadência de arquivamento no primário junto com `wal_retrieve_retry_interval` e consultas longas ativas na réplica antes de mudar a arquitetura de replicação."
+        },
+        "codeOrBlueprint": "-- On PRIMARY: inspect timer config & recent WAL fill rate\nSHOW archive_timeout;\nSHOW wal_segment_size;\nSELECT archived_count, last_archived_wal, last_archived_time,\n       now() - last_archived_time AS time_since_last_archive\nFROM pg_stat_archiver;\n\n-- Compute current WAL generation rate (sample over 10s)\n-- If WAL rate << 16 MB / archive_timeout (e.g. < 0.27 MB/s @ 60s),\n-- lag is timer-bound, NOT a replica throughput bottleneck.\n\n-- On REPLICA: check poll interval & replay-blocking queries\nSHOW wal_retrieve_retry_interval;\nSHOW max_standby_archive_delay;\nSELECT now() - pg_last_xact_replay_timestamp() AS replay_lag,\n       pg_is_wal_replay_paused();",
+        "outcome": {
+          "en": "Immediately confirms whether lag comes from low WAL write volume hitting the 60 s timer (solvable with `archive_timeout=5s` + `wal_retrieve_retry_interval=500ms`) or from long-running queries blocking archive replay.",
+          "pt": "Confirma imediatamente se o lag vem de baixo volume de WAL batendo no timer de 60 s (resolvível com `archive_timeout=5s` + `wal_retrieve_retry_interval=500ms`) ou de consultas longas bloqueando o replay de arquivo."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Check whether your read replicas use WAL archive shipping (`restore_command` without `primary_conninfo`) or streaming replication.",
+            "Measure primary WAL write rate in MB/s and compare it against `16 MB / archive_timeout` (0.27 MB/s at 60 s) before escalating a lag incident.",
+            "Verify whether long-running queries on the replica are blocking replay due to the absence of `hot_standby_feedback`.",
+            "If low-throughput freshness is required (e.g., staging or read-after-write UX during quiet hours), start with `archive_timeout=5s` and `wal_retrieve_retry_interval=500ms`."
+          ],
+          "pt": [
+            "Verifique se suas réplicas de leitura usam envio de arquivo WAL (`restore_command` sem `primary_conninfo`) ou replicação por streaming.",
+            "Meça a taxa de geração de WAL no primário em MB/s e compare com `16 MB / archive_timeout` (0,27 MB/s em 60 s) antes de escalar um incidente de lag.",
+            "Verifique se consultas longas na réplica estão bloqueando o replay devido à ausência de `hot_standby_feedback`.",
+            "Se frescor sob baixa carga for necessário (ex.: staging ou UX de leitura após escrita em horários calmos), comece com `archive_timeout=5s` e `wal_retrieve_retry_interval=500ms`."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any PostgreSQL cluster using WAL archive shipping (WAL-G, pgBackRest, S3/GCS) to feed read replicas—especially during onboarding, staging validation, or low-write off-peak windows.",
+          "pt": "Qualquer cluster PostgreSQL que use arquivamento de WAL (WAL-G, pgBackRest, S3/GCS) para alimentar réplicas de leitura — especialmente durante onboarding, validação em staging ou janelas noturnas de baixa escrita."
+        },
+        "whenToAvoid": {
+          "en": "Clusters already running synchronous or asynchronous streaming read replicas (where WAL bytes stream continuously without waiting for 16 MB segment closure).",
+          "pt": "Clusters que já rodam réplicas de leitura por streaming síncrono ou assíncrono (onde os bytes de WAL fluem continuamente sem esperar o fechamento de segmentos de 16 MB)."
+        },
+        "verificationCheck": {
+          "en": "Confirm via `pg_stat_archiver` that `last_archived_time` advances every ~5 s under idle load after tuning and that replica lag drops from ~30–60 s into the ~3–6 s range.",
+          "pt": "Confirme via `pg_stat_archiver` que `last_archived_time` avança a cada ~5 s sob carga ociosa após o tuning e que o lag da réplica cai da faixa de ~30–60 s para ~3–6 s."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Keep default 60 s `archive_timeout` vs. lower to 5 s for low-load freshness?", "pt": "Manter `archive_timeout` padrão de 60 s vs. baixar para 5 s para frescor sob baixa carga?" },
+          "analysis": {
+            "en": "Keeping 60 s minimizes empty WAL segment churn and cross-AZ HA transfer when write traffic is low, relying on production volume to shrink lag naturally; lowering to 5 s cuts idle lag by ~10× (to ~3.1 s p50 / 5.7 s p99) at modest CPU and network cost.",
+            "pt": "Manter 60 s minimiza a troca de segmentos WAL quase vazios e tráfego HA cross-AZ em baixa carga, confiando no volume de produção para reduzir o lag naturalmente; baixar para 5 s corta o lag ocioso em ~10× (para ~3,1 s p50 / 5,7 s p99) com custo modesto de CPU e rede."
+          }
+        },
+        {
+          "decision": { "en": "Accept replay blocking on long replica queries vs. enable streaming + `hot_standby_feedback`?", "pt": "Aceitar bloqueio de replay em consultas longas na réplica vs. habilitar streaming + `hot_standby_feedback`?" },
+          "analysis": {
+            "en": "Archive shipping protects the primary from VACUUM bloat completely, shifting the trade-off onto the replica (where long queries either pause replay or get canceled on timeout).",
+            "pt": "O arquivamento protege totalmente o primário contra bloat de VACUUM, deslocando o trade-off para a réplica (onde consultas longas ou pausam o replay ou são canceladas por timeout)."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Benchmarking an archive-backed read replica with a single manual INSERT in an empty staging database and concluding the replica architecture has permanent 60-second lag.",
+          "Switching a production fleet to streaming read replicas solely to fix an idle staging delay without accounting for primary VACUUM bloat and replication-slot disk risks."
+        ],
+        "pt": [
+          "Fazer benchmark de uma réplica por arquivamento com um único INSERT manual em staging vazio e concluir que a arquitetura tem lag permanente de 60 segundos.",
+          "Trocar toda a frota de produção para réplicas de leitura por streaming apenas para resolver um atraso em staging ocioso, ignorando bloat de VACUUM e risco de disco cheio por slots no primário."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "distributed-data-access",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Adds a concrete PostgreSQL WAL-shipping mechanism to SAHP's read-replication patterns, showing how batching semantics (16 MB or timeout) create non-monotonic lag behavior.",
+            "pt": "Adiciona um mecanismo concreto de envio de WAL no PostgreSQL aos padrões de replicação de leitura de SAHP, mostrando como semânticas de lote (16 MB ou timeout) criam lag não monotônico."
+          }
+        }
+      ],
+      "searchTerms": "postgres read replica lag archive_timeout 60s 16MB WAL segment low throughput staging slow archive shipping hot_standby_feedback wal_retrieve_retry_interval 5s 500ms lag réplica leitura"
+    },
+    {
+      "id": "baseline-u-shaped-lag-curve",
+      "num": "2",
+      "sourceHeading": "Baseline tests (L76-L82)",
+      "title": {
+        "en": "The Baseline U-Shaped Curve: Measuring Lag Across Throughput Regimes",
+        "pt": "A Curva Base em U: Medindo o Lag em Todos os Regimes de Throughput"
+      },
+      "plainIdea": {
+        "en": "Benchmarking stock PostgreSQL 18.6 from idle to unthrottled (~123 MB/s) revealed a textbook U-shaped lag curve: lag starts high at 31 s median (62 s p99) when idle, plunges to a 730–940 ms sweet spot at 25–50 MB/s, and climbs back to 31 s once archive uploads fall behind at 100+ MB/s.",
+        "pt": "O benchmark do PostgreSQL 18.6 padrão, de ocioso até sem limite (~123 MB/s), revelou uma curva clássica em U: o lag começa alto em 31 s de mediana (62 s p99) quando ocioso, despenca para a zona ideal de 730–940 ms entre 25 e 50 MB/s e volta a subir para 31 s quando o upload do arquivo não acompanha acima de 100 MB/s."
+      },
+      "fullTheory": {
+        "en": [
+          "To measure replication delay accurately under realistic stress without masking bottlenecks behind oversized machines, Colton Shepard provisioned ClickHouse Managed Postgres instances on intentionally modest hardware: a primary and one read replica, each on `i8g.large` instances with 16 GB RAM, 2 vCPUs, and 468 GB of local NVMe SSD running PostgreSQL 18.6. Simulated write load was generated with `pgbench`, while end-to-end replica lag was measured by a dedicated heartbeat tool that wrote one row to the primary every 200 ms and continuously polled the same table on the replica. Even the 'idle' data points therefore represent zero `pgbench` load plus trivial heartbeat traffic (1 write every ~200 ms).",
+          "Midway through testing, Shepard added 2 quorum synchronous-commit HA standbys to mirror production topologies. Adding synchronous HA reduced maximum primary throughput by roughly 10%—bringing peak WAL generation from up to ~120 MB/s (chart footnote: ~123 MB/s unthrottled) down to ~105 MB/s—while producing zero measurable change in read-replica lag. Despite having only 2 vCPUs, generating 105–120 MB/s of WAL stressed the archiving and replay machinery at busy production levels.",
+          "With stock defaults (`archive_timeout=60s`, `wal_retrieve_retry_interval=5s`), replica lag plotted against WAL write rate (within ~20% of target rates) forms a dramatic U-shaped curve on a log scale. On the left leg ('waiting on `archive_timeout`'), median (p50) lag falls monotonically as write load increases: `idle` = 31 s (p99 = 62 s), `0.5 MB/s` = 19 s, `2 MB/s` = 6.7 s, `5 MB/s` = 3.8 s, and `12 MB/s` = 2.7 s (prose notes ~3 s, already acceptable for most production workloads, with p99 around ~5.2 s).",
+          "In the shaded 'sweet spot' (`25–50 MB/s`), segments fill fast enough to ship immediately without overwhelming the archiver: median lag drops to `940 ms` at `25 MB/s` and bottoms out at `730 ms` at `50 MB/s` (where p99 hits `1.9 s`). Beyond that inflection point, the right leg of the U ('archive upload can't keep up') surges sharply as WAL-G archive uploads fall behind WAL generation: median lag jumps to `12 s` at `100 MB/s` and hits `31 s` at unthrottled `max` (~123 MB/s), with p99 climbing back above 45–55 s."
+        ],
+        "pt": [
+          "Para medir o atraso de replicação com precisão sob estresse real sem esconder gargalos atrás de máquinas superdimensionadas, Colton Shepard provisionou instâncias do ClickHouse Managed Postgres em hardware propositalmente pequeno: um primário e uma réplica de leitura, cada um em instâncias `i8g.large` com 16 GB de RAM, 2 vCPUs e 468 GB de SSD NVMe local rodando PostgreSQL 18.6. A carga simulada de escrita foi gerada com `pgbench`, enquanto o lag ponta a ponta foi medido por uma ferramenta de heartbeat que gravava uma linha no primário a cada 200 ms e fazia polling contínuo da mesma tabela na réplica. Assim, até o ponto 'ocioso' (idle) inclui tráfego trivial de heartbeat (1 escrita a cada ~200 ms) e zero carga do `pgbench`.",
+          "No meio dos testes, Shepard adicionou 2 standbys de HA com commit síncrono em quórum para refletir topologias de produção. O HA síncrono reduziu o throughput máximo do primário em cerca de 10% — derrubando o pico de geração de WAL de até ~120 MB/s (nota do gráfico: ~123 MB/s sem limite) para ~105 MB/s — sem causar qualquer efeito mensurável no lag da réplica de leitura. Mesmo com apenas 2 vCPUs, sustentar 105–120 MB/s de WAL estressou o mecanismo de arquivamento em nível equivalente a uma produção movimentada.",
+          "Com a configuração padrão (`archive_timeout=60s`, `wal_retrieve_retry_interval=5s`), o lag da réplica em função da taxa de escrita de WAL (dentro de ~20% dos alvos) desenha uma curva em U marcante em escala logarítmica. Na perna esquerda ('esperando `archive_timeout`'), a mediana (p50) cai continuamente à medida que a carga cresce: `idle` = 31 s (p99 = 62 s), `0,5 MB/s` = 19 s, `2 MB/s` = 6,7 s, `5 MB/s` = 3,8 s e `12 MB/s` = 2,7 s (o texto resume como ~3 s, já suficiente para a maioria dos casos de produção, com p99 em ~5,2 s).",
+          "Na faixa sombreada da 'zona ideal' (`25–50 MB/s`), os segmentos enchem rápido o bastante para serem enviados imediatamente sem sobrecarregar o arquivador: a mediana cai para `940 ms` em `25 MB/s` e atinge o mínimo de `730 ms` em `50 MB/s` (onde o p99 marca `1,9 s`). Passando desse ponto de inflexão, a perna direita do U ('upload do arquivo não acompanha') dispara conforme o upload ao object storage atrasa frente à geração de WAL: a mediana salta para `12 s` em `100 MB/s` e volta a `31 s` no `max` sem limite (~123 MB/s), com o p99 subindo novamente para a faixa de 45–55 s."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Sweep Across Full Load Regimes to Uncover Non-Monotonic Bottlenecks", "pt": "Varra Todos os Regimes de Carga para Revelar Gargalos Não Monotônicos" },
+        "rule": {
+          "en": "Benchmark replication and asynchronous pipelines across orders of magnitude of throughput—from idle heartbeat to saturation—so both timer-starvation and upload-saturation cliffs appear on the same curve.",
+          "pt": "Faça benchmarks de replicação e pipelines assíncronos por várias ordens de magnitude de vazão — do heartbeat ocioso até a saturação — para expor tanto a inanição por timer quanto o precipício de saturação de upload na mesma curva."
+        },
+        "rationale": {
+          "en": "Testing only one traffic level either triggers false alarms on idle staging or hides the archive-upload saturation cliff that erupts during bulk loads and migrations.",
+          "pt": "Testar apenas um nível de tráfego ou dispara falsos alarmes em staging ocioso ou esconde o precipício de saturação de upload que estoura em cargas em lote e migrações."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Testbed: primary + 1 read replica on ClickHouse Managed Postgres, PG 18.6, i8g.large (16 GB RAM, 2 vCPU, 468 GB local NVMe SSD); pgbench load + heartbeat writing every 200 ms and polling replica continuously.",
+            "Adding 2 quorum synchronous commit HA standbys midway cut throughput ~10% (max WAL rate dropped from ~120 MB/s [chart footnote: ~123 MB/s] to ~105 MB/s) with no measurable effect on replica lag.",
+            "Chart 1 stock config (`archive_timeout=60s`, `retry=5s`) p50 lag by WAL write rate (within ~20% of target): idle 31 s (p99 62 s), 0.5 MB/s 19 s, 2 MB/s 6.7 s, 5 MB/s 3.8 s, 12 MB/s 2.7 s (~3 s in prose), 25 MB/s 940 ms, 50 MB/s 730 ms (p99 1.9 s), 100 MB/s 12 s, max 31 s.",
+            "Sweet spot is 25–50 MB/s where segments ship immediately without overwhelming archive upload; right side of U-curve is caused by archive upload falling behind."
+          ],
+          "pt": [
+            "Ambiente de teste: primário + 1 réplica de leitura no ClickHouse Managed Postgres, PG 18.6, i8g.large (16 GB RAM, 2 vCPU, 468 GB SSD NVMe local); carga via pgbench + heartbeat gravando a cada 200 ms e consultando a réplica continuamente.",
+            "Adicionar 2 standbys de HA com commit síncrono em quórum no meio dos testes cortou o throughput em ~10% (taxa máxima de WAL caiu de ~120 MB/s [nota do gráfico: ~123 MB/s] para ~105 MB/s) sem efeito mensurável no lag da réplica.",
+            "Gráfico 1 na config padrão (`archive_timeout=60s`, `retry=5s`), lag p50 por taxa de escrita WAL (dentro de ~20% do alvo): ocioso 31 s (p99 62 s), 0,5 MB/s 19 s, 2 MB/s 6,7 s, 5 MB/s 3,8 s, 12 MB/s 2,7 s (~3 s no texto), 25 MB/s 940 ms, 50 MB/s 730 ms (p99 1,9 s), 100 MB/s 12 s, máx 31 s.",
+            "A zona ideal fica em 25–50 MB/s, onde segmentos são enviados na hora sem sobrecarregar o upload; a perna direita do U ocorre porque o upload do arquivo não consegue acompanhar."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Using a dedicated heartbeat table polled continuously measures true end-to-end data visibility lag (including segment closure, object-storage upload, replica poll wait, download, decompression, and replay), whereas Postgres's built-in `pg_last_xact_replay_timestamp()` can silently under-report or report stale values when no transactions are arriving.",
+            "Because the right side of the U-curve is bottlenecked by WAL archive upload bandwidth/concurrency, bulk backfills or index builds generating >50–100 MB/s of WAL need parallel archive upload concurrency (e.g., `WALG_UPLOAD_CONCURRENCY`, hinted in Chart 6) rather than shorter `archive_timeout`."
+          ],
+          "pt": [
+            "Usar uma tabela dedicada de heartbeat consultada continuamente mede o lag real ponta a ponta de visibilidade de dados (incluindo fechamento do segmento, upload ao object storage, espera de polling, download, descompactação e replay), enquanto `pg_last_xact_replay_timestamp()` pode subestimar ou congelar quando não há transações chegando.",
+            "Como o lado direito da curva em U é limitado pela largura de banda/concorrência de upload do arquivo WAL, backfills pesados ou criação de índices acima de 50–100 MB/s exigem maior concorrência de upload (como `WALG_UPLOAD_CONCURRENCY`, citado na nota do Gráfico 6) em vez de diminuir `archive_timeout`."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The heartbeat lag probe script below is an original recreation of the article's 200 ms heartbeat-writer + continuous-poller methodology for sweeping write rates.",
+          "pt": "O script de sonda de lag por heartbeat abaixo é uma recriação original da metodologia de escrita a cada 200 ms + polling contínuo descrita no artigo para mapear taxas de escrita."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "200 ms Heartbeat Probe for Measuring End-to-End U-Curve Replica Lag",
+          "pt": "Sonda de Heartbeat de 200 ms para Medir a Curva em U de Lag Ponta a Ponta"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You need to map your PostgreSQL read replica's true p50 and p99 visibility lag across idle, 2 MB/s, 12 MB/s, 50 MB/s, and peak `pgbench` write rates before altering production parameters.",
+          "pt": "Você precisa mapear o lag real p50 e p99 de visibilidade da sua réplica PostgreSQL entre ocioso, 2 MB/s, 12 MB/s, 50 MB/s e pico de escrita no `pgbench` antes de alterar parâmetros de produção."
+        },
+        "implementation": {
+          "en": "Create a tiny heartbeat table with monotonic sequence + UTC timestamp; run a writer loop inserting every 200 ms on the primary while a tight reader loop polls the replica and logs `now() - written_at` for every newly observed sequence ID.",
+          "pt": "Crie uma tabela pequena de heartbeat com sequência monotônica + timestamp UTC; rode um loop gravador inserindo a cada 200 ms no primário enquanto um loop leitor consulta a réplica continuamente e registra `now() - written_at` para cada novo ID observado."
+        },
+        "codeOrBlueprint": "-- Schema (run once on primary)\nCREATE TABLE IF NOT EXISTS replica_heartbeat (\n  seq bigserial PRIMARY KEY,\n  written_at timestamptz NOT NULL DEFAULT clock_timestamp()\n);\n\n# Writer loop (every 200 ms on primary)\nwhile true; do\n  psql \"$PRIMARY_DSN\" -qc \"INSERT INTO replica_heartbeat DEFAULT VALUES;\"\n  sleep 0.2\ndone &\n\n# Poller loop (continuous on replica, records p50/p99 visibility lag)\nLAST_SEQ=0\nwhile true; do\n  ROW=$(psql \"$REPLICA_DSN\" -Atc \"\n    SELECT seq, EXTRACT(EPOCH FROM (clock_timestamp() - written_at)) * 1000\n    FROM replica_heartbeat ORDER BY seq DESC LIMIT 1;\")\n  SEQ=${ROW%%|*}; LAG_MS=${ROW##*|}\n  if [[ \"$SEQ\" != \"$LAST_SEQ\" ]]; then\n    echo \"$(date -u +%FT%TZ),$SEQ,$LAG_MS\" >> lag_samples.csv\n    LAST_SEQ=\"$SEQ\"\n  fi\n  sleep 0.02\ndone",
+        "outcome": {
+          "en": "Produces exact p50/p99 lag curves across every write-rate tier, revealing both your idle timer ceiling and the exact MB/s threshold where archive uploads begin to saturate.",
+          "pt": "Produz curvas exatas de p50/p99 em cada faixa de taxa de escrita, revelando tanto o teto do timer ocioso quanto o limiar exato em MB/s onde o upload do arquivo começa a saturar."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Deploy a 200 ms heartbeat writer + continuous replica poller to measure end-to-end data visibility rather than relying on WAL-LSN estimates alone.",
+            "Run `pgbench` across stepped WAL write rates (e.g., idle, 0.5, 2, 5, 12, 25, 50, 100 MB/s, max) and plot both p50 and p99 on a log scale.",
+            "Identify the left-leg timer slope, the middle sweet spot, and the right-leg archive-upload saturation threshold on your actual storage and instance hardware.",
+            "Include realistic synchronous HA standbys in your testbed so throughput ceilings reflect production (~10% lower peak WAL rate in ClickHouse's test)."
+          ],
+          "pt": [
+            "Implante um gravador de heartbeat a cada 200 ms + leitor contínuo na réplica para medir a visibilidade ponta a ponta em vez de depender só de estimativas por LSN.",
+            "Execute `pgbench` em degraus de taxa de escrita WAL (ex.: ocioso, 0,5, 2, 5, 12, 25, 50, 100 MB/s, máx) e plote p50 e p99 em escala logarítmica.",
+            "Identifique a inclinação da perna esquerda (timer), a zona ideal central e o limiar da perna direita (saturação de upload) no seu hardware e object storage reais.",
+            "Inclua standbys de HA síncrono realistas no ambiente de teste para que o teto de vazão reflita a produção (~10% menos pico de WAL no teste da ClickHouse)."
+          ]
+        },
+        "whereToUse": {
+          "en": "Capacity planning, database platform benchmarking, staging-to-production readiness reviews, and root-causing sporadic replica lag spikes during migrations or off-peak hours.",
+          "pt": "Planejamento de capacidade, benchmark de plataformas de banco de dados, revisões de prontidão staging-para-produção e diagnóstico de picos esporádicos de lag em migrações ou horários ociosos."
+        },
+        "whenToAvoid": {
+          "en": "Running unthrottled `pgbench` saturation sweeps directly on live production primaries without isolated test clusters.",
+          "pt": "Executar varreduras de saturação com `pgbench` sem limite diretamente em primários de produção ativos sem um cluster isolado de teste."
+        },
+        "verificationCheck": {
+          "en": "Verify you have recorded both p50 and p99 lag across at least 5 throughput points (including idle and upload-saturation load) and confirmed clock synchronization between primary and replica hosts.",
+          "pt": "Verifique se você coletou p50 e p99 em pelo menos 5 pontos de throughput (incluindo ocioso e carga de saturação de upload) e confirmou a sincronização de relógio entre os hosts primário e réplica."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Benchmark on small hardware (2 vCPU) vs. full production-sized instances (8+ vCPU)?", "pt": "Fazer benchmark em hardware pequeno (2 vCPU) vs. instâncias de porte de produção (8+ vCPU)?" },
+          "analysis": {
+            "en": "Small 2 vCPU instances make it easy and cheap to saturate WAL pipelines (reaching 105–123 MB/s) and expose relative CPU regressions early, but exaggerate fixed-overhead CPU percentages compared to 8+ core production nodes.",
+            "pt": "Instâncias pequenas de 2 vCPUs tornam barato e fácil saturar pipelines de WAL (atingindo 105–123 MB/s) e expõem regressões relativas de CPU cedo, mas exageram percentuais de custos fixos de CPU em comparação com nós de 8+ cores em produção."
+          }
+        },
+        {
+          "decision": { "en": "Add quorum synchronous HA standbys to lag benchmarks vs. test primary + replica only?", "pt": "Adicionar standbys de HA síncrono em quórum nos benchmarks vs. testar só primário + réplica?" },
+          "analysis": {
+            "en": "Including 2 quorum sync HA standbys costs ~10% peak throughput (123 → 105 MB/s) and reveals the massive cross-AZ network amplification of aggressive `archive_timeout` tuning, even though it leaves archive read-replica lag unchanged.",
+            "pt": "Incluir 2 standbys de HA síncrono em quórum reduz ~10% do pico de vazão (123 → 105 MB/s) e expõe a amplificação massiva de rede cross-AZ de timers agressivos, mesmo sem alterar o lag da réplica por arquivamento."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming replica lag increases linearly with write load—missing that low load can produce identical 31-second median lag to extreme 123 MB/s saturation for completely opposite reasons.",
+          "Lowering `archive_timeout` to fix right-side U-curve lag during bulk loads (when the real bottleneck is archive upload concurrency/bandwidth, not segment switch waiting)."
+        ],
+        "pt": [
+          "Assumir que o lag de réplica cresce linearmente com a carga de escrita — ignorando que carga ociosa pode gerar a mesma mediana de 31 segundos que saturação extrema de 123 MB/s por motivos totalmente opostos.",
+          "Reduzir `archive_timeout` para corrigir lag da perna direita da curva em U durante cargas em lote (quando o gargalo real é banda/concorrência de upload do arquivo, não espera de fechamento de segmento)."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2's principle that operational characteristics like data freshness must be measured empirically across workload regimes with percentile distributions, not guessed from defaults.",
+            "pt": "Confirma o princípio de FSA2 de que características operacionais como frescor de dados precisam ser medidas empiricamente em vários regimes de carga com percentis, não presumidas pelos padrões."
+          }
+        }
+      ],
+      "searchTerms": "U-shaped curve replica lag PG 18.6 i8g.large pgbench heartbeat 200ms 123 MB/s 105 MB/s quorum synchronous HA sweet spot 25 50 MB/s 730ms 940ms archive upload saturation curva em U"
+    },
+    {
+      "id": "sensible-archive-and-poll-tuning",
+      "num": "3",
+      "sourceHeading": "Sensible tuning (L84-L106)",
+      "title": {
+        "en": "Sensible Tuning: archive_timeout, Poll Floors, Re-Fetch Costs, and HA Network Bills",
+        "pt": "Tuning Sensato: archive_timeout, Piso de Polling, Custo de Re-Fetch e Contas de Rede HA"
+      },
+      "plainIdea": {
+        "en": "Lowering `archive_timeout` and `wal_retrieve_retry_interval` together cuts idle lag from 31 s to ~1–3 s, but hits a hard ~0.8 s floor because Postgres doesn't cache archive-restored WAL files locally and re-fetches segment N on every missed poll—while short timeouts silently rack up >1 TB/day in cross-AZ synchronous HA traffic and spike idle replica CPU.",
+        "pt": "Reduzir `archive_timeout` e `wal_retrieve_retry_interval` juntos derruba o lag ocioso de 31 s para ~1–3 s, mas bate em um piso rígido de ~0,8 s porque o Postgres não persiste localmente arquivos WAL restaurados do arquivo e baixa de novo o segmento N a cada polling sem novidade — enquanto timeouts curtos acumulam >1 TB/dia de tráfego cross-AZ em HA síncrono e elevam a CPU ociosa da réplica."
+      },
+      "fullTheory": {
+        "en": [
+          "Changing the 16 MB WAL segment size itself is rarely practical for live clusters: it can only be set at cluster initialization via `initdb --wal-segsize` or offline during a maintenance window with `pg_resetwal --wal-segsize`. Consequently, the two practical levers for archive-backed read replicas are `archive_timeout` (maximum wait before forcing a WAL segment switch and archive) and `wal_retrieve_retry_interval` (sleep duration after failing to find the next WAL segment—effectively the replica's archive poll interval).",
+          "Testing four paired presets (`archive_timeout / wal_retrieve_retry_interval`) from idle to 12 MB/s produced sharp initial gains followed by diminishing returns (Chart 2): **Stock (`60s / 5s`)** = `31 s` p50 / `62 s` p99 at idle; **Moderate (`5s / 500ms`)** = `3.1 s` p50 / `5.7 s` p99 at idle (`2.1 s` p99 at 12 MB/s); **Aggressive (`2s / 200ms`)** = `1.5 s` p50 / `2.6 s` p99 at idle; and **Extreme (`1s / 10ms`)** = `1 s` (`1.03 s`) p50 / `1.6 s` (`1.63 s`) p99 at idle. Below roughly one second, shrinking the retry interval stops paying off because each failed poll cycle consumes ~0.8 s of sequential WAL-G invocations.",
+          "Shepard's constructed timing breakdown explains exactly where those ~0.8 seconds go: `t+0.00` fetch segment `N` -> `t+0.20` `wal-g` checks `N+1` (does not exist yet) -> `t+0.45` Postgres **re-fetches segment `N` again** from archive -> `t+0.70` `wal-g` checks `N+1` again (still missing) -> `t+0.80` timeline history check (`00000002.history` because `recovery_target_timeline=latest`) -> sleep `wal_retrieve_retry_interval` and repeat. Why the redundant re-fetch? PostgreSQL intentionally does not persist a local copy of archive-restored segments; whenever the next segment is unavailable or fails to fetch, Postgres re-fetches and re-reads segment `N` (holding the last valid WAL record) before attempting `N+1` again. While pinning `recovery_target_timeline` instead of `latest` could skip the `.history` check, doing so would prevent the replica from surviving an HA failover—a bad trade.",
+          "The hidden operational costs are substantial on both sides of the cluster. On the primary with synchronous HA, every `archive_timeout` switch forces shipping a full 16 MB segment to every HA standby—a `2 s` `archive_timeout` burns `17 MB/s` and exceeds `1 TB/day` with 2 standbys, becoming very expensive across cloud availability zones. On the read replica, every missed poll re-downloads and decompresses segment `N` from object storage, driving idle CPU directly in proportion to actual failed lookups/second (Chart 3, 2 vCPU user+system): Stock `~6%` (`0.5 failed lookups/s`), Moderate `~20%` (`4.1/s`), Aggressive `~31%` (`7.0/s`), and Extreme `22–30%` (`5.9/s`—slightly fewer failed lookups than Aggressive because a new segment arrives every 1 s). Because poll re-fetch decompression is essentially a fixed CPU cost independent of instance size or data volume, Shepard expects it to fade into the background on 8+ core production nodes, though he explicitly notes he ran out of time to test larger hardware."
+        ],
+        "pt": [
+          "Alterar o tamanho de 16 MB do segmento WAL raramente é prático em clusters existentes: só pode ser definido na criação via `initdb --wal-segsize` ou em janela de manutenção com `pg_resetwal --wal-segsize`. Por isso, as duas alavancas práticas em réplicas por arquivamento são `archive_timeout` (tempo máximo de espera antes de forçar troca e arquivamento do segmento) e `wal_retrieve_retry_interval` (tempo de espera após não encontrar o próximo segmento WAL — na prática, o intervalo de polling da réplica).",
+          "Testar quatro combinações (`archive_timeout / wal_retrieve_retry_interval`) de ocioso até 12 MB/s trouxe ganhos fortes no início seguidos de retornos decrescentes (Gráfico 2): **Stock (`60s / 5s`)** = `31 s` p50 / `62 s` p99 ocioso; **Moderate (`5s / 500ms`)** = `3,1 s` p50 / `5,7 s` p99 ocioso (`2,1 s` p99 em 12 MB/s); **Aggressive (`2s / 200ms`)** = `1,5 s` p50 / `2,6 s` p99 ocioso; e **Extreme (`1s / 10ms`)** = `1 s` (`1,03 s`) p50 / `1,6 s` (`1,63 s`) p99 ocioso. Abaixo de cerca de um segundo, encurtar o retry deixa de compensar porque cada ciclo de polling falho consome ~0,8 s em chamadas sequenciais do WAL-G.",
+          "O detalhamento de tempos construído por Shepard mostra exatamente onde vão esses ~0,8 segundos: `t+0.00` busca segmento `N` -> `t+0.20` `wal-g` procura `N+1` (ainda não existe) -> `t+0.45` o Postgres **baixa o segmento `N` de novo** do arquivo -> `t+0.70` `wal-g` procura `N+1` novamente (segue ausente) -> `t+0.80` checagem de histórico de timeline (`00000002.history` por causa de `recovery_target_timeline=latest`) -> dorme `wal_retrieve_retry_interval` e repete. Por que esse re-fetch redundante? O PostgreSQL não persiste cópia local dos segmentos restaurados do arquivo; sempre que o próximo segmento ainda não está arquivado ou falha ao buscar, ele baixa e relê o segmento `N` (que contém o último registro válido) antes de tentar `N+1` de novo. Fixar `recovery_target_timeline` em vez de `latest` poderia eliminar a checagem `.history`, mas impediria a réplica de sobreviver a um failover de HA — troca que não vale a pena.",
+          "Os custos operacionais ocultos são pesados nos dois lados do cluster. No primário com HA síncrono, cada disparo de `archive_timeout` força o envio de um segmento inteiro de 16 MB para cada standby de HA — um `archive_timeout` de `2 s` gera `17 MB/s` e passa de `1 TB/dia` com 2 standbys, ficando caríssimo em tráfego cross-AZ na nuvem. Na réplica de leitura, cada polling falho baixa e descompacta novamente o segmento `N` do object storage, fazendo a CPU ociosa acompanhar diretamente a taxa de buscas falhas por segundo (Gráfico 3, 2 vCPUs user+system): Stock `~6%` (`0,5 buscas falhas/s`), Moderate `~20%` (`4,1/s`), Aggressive `~31%` (`7,0/s`) e Extreme `22–30%` (`5,9/s` — menos falhas que Aggressive porque chega um segmento novo a cada 1 s). Como essa descompactação de re-fetch é um custo fixo de CPU independente do porte da máquina ou volume de dados, Shepard espera que desapareça no ruído de fundo em servidores de produção de 8+ cores, embora ressalve explicitamente que não teve tempo de testar hardware maior."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Stop Tuning at the Protocol's Sequential Poll Floor", "pt": "Pare o Tuning no Piso Sequencial de Polling do Protocolo" },
+        "rule": {
+          "en": "Before lowering `archive_timeout` below 5 s or `wal_retrieve_retry_interval` below 500 ms, calculate both synchronous HA cross-AZ transfer (`16 MB × standbys / archive_timeout`) and fixed per-poll re-fetch CPU on the replica.",
+          "pt": "Antes de reduzir `archive_timeout` abaixo de 5 s ou `wal_retrieve_retry_interval` abaixo de 500 ms, calcule tanto o tráfego cross-AZ em HA síncrono (`16 MB × standbys / archive_timeout`) quanto o custo fixo de CPU de re-fetch por polling na réplica."
+        },
+        "rationale": {
+          "en": "PostgreSQL's stateless archive restore loop imposes an ~0.8 s sequential fetch/re-fetch/history floor, so pushing timers much lower yields shrinking latency gains while linearly inflating network egress and decompression CPU.",
+          "pt": "O loop sem estado de restauração por arquivo do PostgreSQL impõe um piso sequencial de ~0,8 s de busca/re-busca/histórico, de modo que baixar muito os timers entrega ganhos decrescentes enquanto infla linearmente rede e CPU de descompactação."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "16 MB WAL segment size can only be changed at init (`initdb --wal-segsize`) or maintenance (`pg_resetwal --wal-segsize`), impractical for existing systems.",
+            "Chart 2 idle lag presets (`archive_timeout / wal_retrieve_retry_interval`): Stock 60s/5s = 31s p50 / 62s p99; Moderate 5s/500ms = 3.1s p50 / 5.7s p99; Aggressive 2s/200ms = 1.5s p50 / 2.6s p99; Extreme 1s/10ms = 1s p50 / 1.6s p99.",
+            "Each poll cycle takes ~0.8 s of sequential WAL-G calls (constructed trace: t+0.00 fetch N, t+0.20 N+1 missing, t+0.45 re-fetch N, t+0.70 N+1 missing, t+0.80 00000002.history check under `recovery_target_timeline=latest`, then sleep); Postgres does not persist a local copy of archive-restored segments.",
+            "Pinning `recovery_target_timeline` could skip the history check but would break HA failover survival.",
+            "Sync HA cost: shipping 16 MB per `archive_timeout` to each standby hits 17 MB/s and >1 TB/day at 2 s with 2 standbys (costly cross-AZ).",
+            "Chart 3 idle replica CPU (% of 2 vCPU) vs failed lookups/s: Stock ~6% (0.5/s), Moderate ~20% (4.1/s), Aggressive ~31% (7.0/s), Extreme 22–30% (5.9/s); fixed cost regardless of instance size or data volume, expected to fade on 8+ cores (explicitly untested)."
+          ],
+          "pt": [
+            "O tamanho de 16 MB do segmento WAL só muda na criação (`initdb --wal-segsize`) ou em manutenção (`pg_resetwal --wal-segsize`), sendo impraticável em ambientes existentes.",
+            "Gráfico 2 — presets ocioso (`archive_timeout / wal_retrieve_retry_interval`): Stock 60s/5s = 31s p50 / 62s p99; Moderate 5s/500ms = 3,1s p50 / 5,7s p99; Aggressive 2s/200ms = 1,5s p50 / 2,6s p99; Extreme 1s/10ms = 1s p50 / 1,6s p99.",
+            "Cada ciclo de polling consome ~0,8 s em chamadas sequenciais do WAL-G (trace construído: t+0.00 busca N, t+0.20 N+1 ausente, t+0.45 re-busca N, t+0.70 N+1 ausente, t+0.80 checagem 00000002.history com `recovery_target_timeline=latest`, depois dorme); o Postgres não persiste cópia local de segmentos restaurados do arquivo.",
+            "Fixar `recovery_target_timeline` poderia omitir a checagem de histórico, mas faria a réplica não sobreviver a failover de HA.",
+            "Custo em HA síncrono: enviar 16 MB a cada `archive_timeout` para cada standby atinge 17 MB/s e >1 TB/dia em 2 s com 2 standbys (caro em cross-AZ).",
+            "Gráfico 3 — CPU ociosa da réplica (% de 2 vCPUs) vs buscas falhas/s: Stock ~6% (0,5/s), Moderate ~20% (4,1/s), Aggressive ~31% (7,0/s), Extreme 22–30% (5,9/s); custo fixo independente do porte da instância ou volume de dados, esperado diluir em 8+ cores (explicitamente não testado)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Notice why a 2 s `archive_timeout` with 2 standbys reaches ~17 MB/s (>1.4 TB/day): 16 MB / 2 s × 2 standbys = 16 MB/s baseline plus protocol/WAL framing overhead (~17 MB/s), meaning on AWS cross-AZ pricing ($0.02/GB round-trip) a single overly aggressive timeout on an idle database can add hundreds of dollars per month per cluster in pure empty-WAL transfer.",
+            "Monitoring object-storage `GET` request counts alongside replica CPU is essential: 7.0 failed lookups/s equates to ~18 million S3/GCS `GET` calls per month per replica before even counting re-downloads of segment N."
+          ],
+          "pt": [
+            "Veja por que um `archive_timeout` de 2 s com 2 standbys chega a ~17 MB/s (>1,4 TB/dia): 16 MB / 2 s × 2 standbys = 16 MB/s base mais overhead de protocolo (~17 MB/s), significando que em cobrança cross-AZ na nuvem um único timeout agressivo em banco ocioso pode gerar centenas de dólares por mês por cluster apenas transferindo WAL vazio.",
+            "Monitorar contagem de requisições `GET` no object storage junto com CPU da réplica é essencial: 7,0 buscas falhas/s equivalem a ~18 milhões de chamadas `GET` por mês por réplica, sem contar os re-downloads do segmento N."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The capacity-cost calculator below is an original creation encoding the article's exact 16 MB HA amplification formula and recommended `5s / 500ms` baseline.",
+          "pt": "A calculadora de custo de capacidade abaixo é uma criação original codificando a fórmula exata de amplificação de 16 MB em HA e a configuração recomendada de `5s / 500ms`."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Pre-Flight Cost & Parameter Budget for Archive-Replica Tuning",
+          "pt": "Orçamento Prévio de Custo e Parâmetros para Tuning de Réplica por Arquivo"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your production PostgreSQL cluster runs 2 cross-AZ synchronous HA standbys and 2 archive-backed read replicas (4 vCPU each). Product asks to drop idle read-replica lag from ~30 s to under 5 s.",
+          "pt": "Seu cluster PostgreSQL de produção roda 2 standbys de HA síncrono cross-AZ e 2 réplicas de leitura por arquivamento (4 vCPUs cada). Produto pede para baixar o lag ocioso de ~30 s para menos de 5 s."
+        },
+        "implementation": {
+          "en": "Evaluate Moderate (`5s / 500ms`) against Aggressive (`2s / 200ms`) using exact HA cross-AZ transfer math and object-storage GET budgets before applying `ALTER SYSTEM`.",
+          "pt": "Compare Moderate (`5s / 500ms`) contra Aggressive (`2s / 200ms`) usando a matemática exata de transferência cross-AZ em HA e orçamento de GETs no object storage antes de aplicar `ALTER SYSTEM`."
+        },
+        "codeOrBlueprint": "# Sync HA worst-case idle network formula:\n#   MB_per_sec = (16 MB / archive_timeout_s) * sync_ha_standbys\n#   TB_per_day = MB_per_sec * 86400 / 1_000_000\n#\n# Preset: Moderate (5s / 500ms), 2 sync HA standbys\n#   -> 6.4 MB/s (~0.55 TB/day worst-case idle), ~3.1s p50 / 5.7s p99\n#   -> ~4.1 failed lookups/s/replica (~10% of 4 vCPU, ~20% of 2 vCPU)\n#\n# Preset: Aggressive (2s / 200ms), 2 sync HA standbys\n#   -> ~16–17 MB/s (>1.38 TB/day worst-case idle), ~1.5s p50 / 2.6s p99\n#   -> ~7.0 failed lookups/s/replica (~31% of 2 vCPU)\n\n-- Safe production starting point (keep recovery_target_timeline = 'latest'!)\n-- On PRIMARY:\nALTER SYSTEM SET archive_timeout = '5s';\nSELECT pg_reload_conf();\n\n-- On READ REPLICA:\nALTER SYSTEM SET wal_retrieve_retry_interval = '500ms';\nSELECT pg_reload_conf();",
+        "outcome": {
+          "en": "Achieves ~3.1 s median lag (~5.7 s p99 idle, ~2.1 s p99 under moderate load) while avoiding >1 TB/day cross-AZ HA transfer bills and keeping failover timeline tracking intact.",
+          "pt": "Alcança ~3,1 s de lag mediano (~5,7 s p99 ocioso, ~2,1 s p99 sob carga moderada) evitando contas de >1 TB/dia de tráfego HA cross-AZ e mantendo o rastreamento de timeline em failover intacto."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Start with the Moderate preset: `archive_timeout = '5s'` on the primary and `wal_retrieve_retry_interval = '500ms'` on read replicas.",
+            "Compute worst-case idle synchronous HA bandwidth (`16 MB / archive_timeout × num_standbys`) and price it against your cloud's cross-AZ transfer rates before going below 5 s.",
+            "Keep `recovery_target_timeline = 'latest'` on replicas so HA failovers do not silently orphan read replicas.",
+            "Monitor replica CPU utilization, failed archive lookups/sec, and object-storage `GET` request volume—especially on smaller (2–4 vCPU) replicas."
+          ],
+          "pt": [
+            "Comece com o preset Moderate: `archive_timeout = '5s'` no primário e `wal_retrieve_retry_interval = '500ms'` nas réplicas de leitura.",
+            "Calcule a banda ociosa de pior caso em HA síncrono (`16 MB / archive_timeout × num_standbys`) e precifique frente às tarifas cross-AZ da sua nuvem antes de baixar de 5 s.",
+            "Mantenha `recovery_target_timeline = 'latest'` nas réplicas para que failovers de HA não deixem réplicas de leitura órfãs silenciosamente.",
+            "Monitore uso de CPU da réplica, buscas falhas de arquivo/seg e volume de requisições `GET` no object storage — especialmente em réplicas pequenas (2–4 vCPUs)."
+          ]
+        },
+        "whereToUse": {
+          "en": "Production and staging WAL-archive PostgreSQL clusters that need single-digit-second read-replica freshness even during quiet write periods.",
+          "pt": "Clusters PostgreSQL com arquivamento de WAL em produção e staging que precisam de frescor na casa de poucos segundos mesmo em períodos de baixa escrita."
+        },
+        "whenToAvoid": {
+          "en": "Cost-sensitive cross-AZ HA clusters with tight egress budgets where 30–60 s idle lag is acceptable, or workloads requiring guaranteed sub-second (<1 s) lag (where streaming replication is the right mechanism).",
+          "pt": "Clusters de HA cross-AZ sensíveis a custo de rede onde 30–60 s de lag ocioso são aceitáveis, ou cargas que exigem garantia sub-segundo (<1 s), onde streaming é o mecanismo adequado."
+        },
+        "verificationCheck": {
+          "en": "Confirm `pg_reload_conf()` applied both parameters without restart, idle p99 lag stays near ~5–6 s, replica CPU remains within budget, and daily cross-AZ HA bytes match projections.",
+          "pt": "Confirme que `pg_reload_conf()` aplicou ambos os parâmetros sem reinício, que o lag p99 ocioso fica em ~5–6 s, que a CPU da réplica segue dentro do orçamento e que o volume diário cross-AZ de HA bate com o projetado."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Moderate (`5s / 500ms`) vs. Aggressive (`2s / 200ms`) vs. Extreme (`1s / 10ms`)?", "pt": "Moderate (`5s / 500ms`) vs. Aggressive (`2s / 200ms`) vs. Extreme (`1s / 10ms`)?" },
+          "analysis": {
+            "en": "Moderate captures ~90% of the latency reduction (31 s -> 3.1 s p50; 62 s -> 5.7 s p99) at 2.5× lower HA network volume than Aggressive and ~35% less idle CPU on 2 vCPU; pushing to 2 s or 1 s yields diminishing latency returns while crossing >1 TB/day cross-AZ HA traffic.",
+            "pt": "Moderate captura ~90% da redução de latência (31 s -> 3,1 s p50; 62 s -> 5,7 s p99) com 2,5× menos tráfego de rede HA que Aggressive e ~35% menos CPU ociosa em 2 vCPUs; ir para 2 s ou 1 s traz retornos decrescentes enquanto ultrapassa >1 TB/dia em HA cross-AZ."
+          }
+        },
+        {
+          "decision": { "en": "Keep `recovery_target_timeline = 'latest'` vs. pin a static timeline ID to shave ~100 ms per poll?", "pt": "Manter `recovery_target_timeline = 'latest'` vs. fixar um ID de timeline para economizar ~100 ms por polling?" },
+          "analysis": {
+            "en": "Saving ~0.1 s on the `.history` check is negligible compared to the ~0.7 s segment fetch/re-fetch cost, whereas pinning timeline breaks automatic replica continuity across HA failovers.",
+            "pt": "Economizar ~0,1 s na checagem `.history` é irrelevante frente aos ~0,7 s de busca/re-busca do segmento, enquanto fixar a timeline quebra a continuidade automática da réplica em failovers de HA."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Setting `wal_retrieve_retry_interval` to 10 ms expecting 10 ms lag while ignoring the ~0.8 s sequential WAL-G fetch + re-fetch floor.",
+          "Lowering `archive_timeout` to 1–2 s in a multi-AZ synchronous HA cluster without calculating the `16 MB / timeout × standbys` egress multiplier."
+        ],
+        "pt": [
+          "Configurar `wal_retrieve_retry_interval` em 10 ms esperando 10 ms de lag enquanto ignora o piso sequencial de ~0,8 s de busca + re-busca do WAL-G.",
+          "Baixar `archive_timeout` para 1–2 s em um cluster HA síncrono multi-AZ sem calcular o multiplicador de tráfego `16 MB / timeout × standbys`."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Directly illustrates Ousterhout's rule to measure and dissect the critical path before optimizing: tracing the 0.8 s poll sequence immediately exposed Postgres's non-persisted segment re-fetch as the true floor.",
+            "pt": "Ilustra diretamente a regra de Ousterhout de medir e dissecar o caminho crítico antes de otimizar: rastrear a sequência de 0,8 s expôs imediatamente o re-fetch de segmento não persistido do Postgres como o verdadeiro piso."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "build-your-own-trade-off-analysis",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Exemplifies quantitative trade-off analysis across latency (p50/p99), cloud egress (>1 TB/day), and replica CPU (~6% to ~31%).",
+            "pt": "Exemplifica a análise quantitativa de trade-offs entre latência (p50/p99), egresso em nuvem (>1 TB/dia) e CPU da réplica (~6% a ~31%)."
+          }
+        }
+      ],
+      "searchTerms": "archive_timeout wal_retrieve_retry_interval 5s 500ms 2s 200ms 1s 10ms 0.8s WAL-G re-fetch recovery_target_timeline latest 00000002.history 17 MB/s 1 TB/day cross-AZ HA replica CPU failed lookups"
+    },
+    {
+      "id": "forced-wal-switching-and-walg-daemon",
+      "num": "4",
+      "sourceHeading": "Less sensible tuning (L108-L124)",
+      "title": {
+        "en": "Less Sensible Tuning: pg_switch_wal() Loops, p99 Cascades, and the WAL-G Daemon Hack",
+        "pt": "Tuning Menos Sensato: Loops de pg_switch_wal(), Cascatas no p99 e o Hack do Daemon WAL-G"
+      },
+      "plainIdea": {
+        "en": "Because `archive_timeout` cannot go below 1 second, forcing sub-second WAL switches via `pg_switch_wal()` loops cuts median lag briefly (630 ms at 250 ms) but makes p99 tail lag worse (1.9 s → 2.6 s) due to segment backlogs while costing ~15% primary TPS. Routing `restore_command` through an existing WAL-G daemon shaves 55–85 ms per fetch and halves p99 under a 250 ms loop (1.91 s → 0.88 s), but adds a risky external dependency to WAL replay.",
+        "pt": "Como `archive_timeout` não aceita menos de 1 segundo, forçar trocas sub-segundo em loop com `pg_switch_wal()` reduz brevemente a mediana (630 ms no loop de 250 ms), mas piora o p99 (1,9 s → 2,6 s) por acúmulo em cascata de segmentos e custa ~15% do TPS do primário. Rotear `restore_command` por um daemon WAL-G já ativo economiza 55–85 ms por busca e corta o p99 pela metade no loop de 250 ms (1,91 s → 0,88 s), mas adiciona uma dependência externa arriscada no caminho de replay."
+      },
+      "fullTheory": {
+        "en": [
+          "PostgreSQL's `archive_timeout` accepts only integer seconds, capping built-in timer tuning at `1 s`. To test how far archive shipping could be pushed below 1 second, Shepard scripted a tight loop calling PostgreSQL's `pg_switch_wal()` function at `250 ms` and `100 ms` intervals (running on top of `archive_timeout=1s` and `wal_retrieve_retry_interval=10ms`).",
+          "The results (Chart 4) reveal a classic queuing-theory trap: diminishing returns turn into **tail-latency inversion**. Compared to Extreme `1 s` (`1 s` p50, `1.6 s` p99), the `250 ms` switch loop improved idle median lag to `630 ms` while **worsening** p99 to `1.9 s`. Pushing further to a `100 ms` switch loop degraded **both** percentiles (`760 ms` p50 and `2.6 s` p99—annotated on the chart as 'median keeps improving, but the tail gets worse'). Because every forced segment incurs its own WAL-G fetch latency, shrinking the switch interval below per-segment processing time means any brief hiccup or failure triggers a cascade of backed-up segments. Worse, every forced switch ships a 16 MB segment to each HA standby (severe cross-AZ/cross-cloud traffic) and cuts primary throughput by roughly `15%` (Chart 6 footnote specifies `12–17% primary TPS`).",
+          "To attack the per-fetch WAL-G bottleneck directly, Shepard noticed that a fresh `wal-g` OS process was spawning on every single `restore_command` invocation even though a WAL-G daemon was already running on the machine. Swapping `restore_command` to `'/usr/bin/walg-daemon-client /tmp/wal-g wal-fetch %f %p'` eliminated process startup overhead, cutting per-fetch latency by `~55 ms` on a hit (`121 -> 65 ms` per Chart 5 footnote) and `~85 ms` on a miss (`166 -> 81 ms`).",
+          "Chart 5 shows cleanly where daemonization actually matters—and where it is completely wasted effort. Under **Moderate (`5s / 500ms`)**, the daemon made zero meaningful difference (`3.13 s -> 3.23 s` p50; `5.69 s -> 5.68 s` p99) because waiting on the 5 s timer dominates everything. Under the **1 s timer (`10 ms` retry)**, gains were modest (`1.03 s -> 0.86 s` p50; `1.63 s -> 1.41 s` p99). Only under the **250 ms switch loop** did removing 55–85 ms per call dramatically clear the backlog cascade, dropping p50 from `0.63 s` to `0.48 s` and slashing p99 by more than half from `1.91 s` to `0.88 s`. Even so, Shepard cautions against using this in production: putting an external daemon dependency directly in the WAL replay path increases operational fragility."
+        ],
+        "pt": [
+          "O parâmetro `archive_timeout` do PostgreSQL aceita apenas inteiros em segundos, limitando o timer nativo a `1 s`. Para testar até onde o envio por arquivo poderia ser empurrado abaixo de 1 segundo, Shepard criou um loop chamando a função `pg_switch_wal()` do PostgreSQL em intervalos de `250 ms` e `100 ms` (rodando sobre `archive_timeout=1s` e `wal_retrieve_retry_interval=10ms`).",
+          "Os resultados (Gráfico 4) revelam uma armadilha clássica de teoria das filas: retornos decrescentes viram **inversão de latência de cauda**. Em relação ao Extreme `1 s` (`1 s` p50, `1,6 s` p99), o loop de `250 ms` melhorou a mediana ociosa para `630 ms`, mas **piorou** o p99 para `1,9 s`. Empurrar ainda mais para `100 ms` degradou **ambos** os percentis (`760 ms` p50 e `2,6 s` p99 — anotado no gráfico como 'a mediana continua melhorando, mas a cauda piora'). Como cada segmento forçado paga seu próprio overhead de busca no WAL-G, encurtar o intervalo abaixo do tempo de processamento faz qualquer pequeno atraso ou falha gerar uma cascata de segmentos empilhados. Pior ainda: cada troca forçada envia um segmento de 16 MB para cada standby de HA (custo severo em cross-AZ/cross-cloud) e derruba o throughput do primário em cerca de `15%` (a nota do Gráfico 6 detalha `12–17% de TPS no primário`).",
+          "Para atacar diretamente o gargalo por busca do WAL-G, Shepard percebeu que um novo processo do `wal-g` era inicializado a cada chamada de `restore_command`, mesmo já existindo um daemon do WAL-G rodando na máquina. Trocar `restore_command` para `'/usr/bin/walg-daemon-client /tmp/wal-g wal-fetch %f %p'` eliminou o custo de inicialização de processo, reduzindo a latência por busca em `~55 ms` em acerto (`121 -> 65 ms`, conforme nota do Gráfico 5) e `~85 ms` em falha (`166 -> 81 ms`).",
+          "O Gráfico 5 mostra com clareza onde o daemon realmente ajuda — e onde é desperdício puro. Em **Moderate (`5s / 500ms`)**, o daemon não trouxe nenhum benefício real (`3,13 s -> 3,23 s` p50; `5,69 s -> 5,68 s` p99), pois a espera do timer de 5 s domina tudo. No **timer de 1 s (`10 ms` retry)**, o ganho foi modesto (`1,03 s -> 0,86 s` p50; `1,63 s -> 1,41 s` p99). Somente no **loop de 250 ms** remover 55–85 ms por chamada destravou a cascata de fila, baixando o p50 de `0,63 s` para `0,48 s` e cortando o p99 em mais da metade, de `1,91 s` para `0,88 s`. Ainda assim, Shepard alerta contra usar isso em produção: adicionar uma dependência externa de daemon no caminho crítico de replay de WAL aumenta a fragilidade operacional."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Never Drive Forced Batch Flushes Faster Than Downstream Service Time", "pt": "Nunca Dispare Flushes Forçados Mais Rápido que o Tempo de Serviço a Jusante" },
+        "rule": {
+          "en": "Do not schedule artificial `pg_switch_wal()` loops faster than the replica's per-segment restore time, and only optimize per-call client overhead (like daemonizing WAL-G) when per-call latency—not timer wait—dominates the critical path.",
+          "pt": "Não agende loops artificiais de `pg_switch_wal()` mais rápidos que o tempo de restauração por segmento da réplica, e só otimize o overhead por chamada (como usar daemon WAL-G) quando a latência por chamada — e não a espera do timer — dominar o caminho crítico."
+        },
+        "rationale": {
+          "en": "Exceeding downstream service rate causes segment queue cascades that wreck p99 tail latency and burn ~15% primary TPS, while optimizing sub-100 ms startup overhead under a 5 s timer adds failure modes for zero user-visible gain.",
+          "pt": "Ultrapassar a taxa de serviço a jusante gera cascatas de fila de segmentos que destroem o p99 e queimam ~15% do TPS no primário, enquanto otimizar menos de 100 ms de startup sob um timer de 5 s adiciona modos de falha sem ganho visível."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "`archive_timeout` only accepts integer parameters (minimum 1 s), motivating tests of `pg_switch_wal()` loops at 250 ms and 100 ms on top of `archive_timeout=1s` and `10 ms` retry.",
+            "Chart 4 idle results: 250 ms loop = 630 ms p50 / 1.9 s p99; 100 ms loop = 760 ms p50 / 2.6 s p99 (worse tail than 1 s Extreme's 1.6 s p99 because slowdowns/failures cascade into backed-up segments).",
+            "Forced switch loops ship 16 MB to each HA standby per switch and cut primary throughput by ~15% (Chart 6 footnote: 12–17% primary TPS).",
+            "Daemon config: `restore_command = '/usr/bin/walg-daemon-client /tmp/wal-g wal-fetch %f %p'`; shaved ~55 ms on hit (121 -> 65 ms) and ~85 ms on miss (166 -> 81 ms).",
+            "Chart 5 idle comparison (new process vs daemon): Moderate 5s/500ms = 3.13s->3.23s p50, 5.69s->5.68s p99; 1s/10ms = 1.03s->0.86s p50, 1.63s->1.41s p99; 250ms loop = 0.63s->0.48s p50, 1.91s->0.88s p99.",
+            "Explicitly warns that increasing external dependencies in the replay path is not a good idea in production."
+          ],
+          "pt": [
+            "`archive_timeout` só aceita parâmetros inteiros (mínimo 1 s), motivando testes de loops de `pg_switch_wal()` em 250 ms e 100 ms sobre `archive_timeout=1s` e retry de `10 ms`.",
+            "Gráfico 4 (ocioso): loop de 250 ms = 630 ms p50 / 1,9 s p99; loop de 100 ms = 760 ms p50 / 2,6 s p99 (cauda pior que 1,6 s p99 do Extreme 1 s porque atrasos/falhas geram cascata de segmentos represados).",
+            "Loops de troca forçada enviam 16 MB para cada standby HA a cada troca e derrubam o throughput do primário em ~15% (nota do Gráfico 6: 12–17% de TPS no primário).",
+            "Configuração do daemon: `restore_command = '/usr/bin/walg-daemon-client /tmp/wal-g wal-fetch %f %p'`; economizou ~55 ms em acerto (121 -> 65 ms) e ~85 ms em falta (166 -> 81 ms).",
+            "Gráfico 5 (ocioso, novo processo vs daemon): Moderate 5s/500ms = 3,13s->3,23s p50, 5,69s->5,68s p99; 1s/10ms = 1,03s->0,86s p50, 1,63s->1,41s p99; loop 250ms = 0,63s->0,48s p50, 1,91s->0,88s p99.",
+            "Alerta explicitamente que aumentar dependências externas no caminho de replay não é uma boa ideia em produção."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "A 250 ms `pg_switch_wal()` loop forces 4 × 16 MB = 64 MB/s of WAL segments even on a completely idle database—meaning 128 MB/s (>11 TB/day!) of synchronous replication traffic across 2 HA standbys, explaining both the ~15% primary TPS hit and why the experiment is strictly 'unreasonable' for production.",
+            "Amdahl's Law explains Chart 5 cleanly: shaving 55–85 ms off a 121–166 ms fetch (~48–51% speedup per call) is invisible inside a 5,000 ms timer wait, but halves queuing instability once segments arrive every 250 ms."
+          ],
+          "pt": [
+            "Um loop de `pg_switch_wal()` a cada 250 ms força 4 × 16 MB = 64 MB/s de segmentos WAL mesmo em um banco totalmente ocioso — equivalendo a 128 MB/s (>11 TB/dia!) de tráfego síncrono entre 2 standbys HA, explicando tanto a queda de ~15% no TPS do primário quanto por que o experimento é estritamente 'não razoável' para produção.",
+            "A Lei de Amdahl explica o Gráfico 5 perfeitamente: cortar 55–85 ms de uma busca de 121–166 ms (~48–51% mais rápido por chamada) é invisível dentro de uma espera de 5.000 ms, mas corta pela metade a instabilidade de fila quando segmentos chegam a cada 250 ms."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The decision guardrail below is an original creation showing how to evaluate sub-second archive-tuning requests and why p99 + primary TPS gates immediately disqualify `pg_switch_wal()` loops.",
+          "pt": "A barreira de decisão abaixo é uma criação original mostrando como avaliar pedidos de tuning sub-segundo em arquivamento e por que gates de p99 + TPS do primário desqualificam loops de `pg_switch_wal()`."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Amdahl & Queuing Gate: Rejecting Sub-Second pg_switch_wal() Loops in Production",
+          "pt": "Barreira de Amdahl e Filas: Rejeitando Loops Sub-Segundo de pg_switch_wal() em Produção"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An engineer proposes adding a cron/background worker running `SELECT pg_switch_wal()` every 250 ms plus a custom `walg-daemon-client` `restore_command` to get sub-second lag on an archive read replica.",
+          "pt": "Um engenheiro propõe adicionar um worker em background rodando `SELECT pg_switch_wal()` a cada 250 ms mais um `restore_command` via `walg-daemon-client` para conseguir lag sub-segundo em uma réplica por arquivamento."
+        },
+        "implementation": {
+          "en": "Run a 4-check engineering gate comparing the proposed hack against (a) Moderate `5s / 500ms` archive tuning and (b) dedicated streaming replication.",
+          "pt": "Execute um gate de engenharia em 4 checagens comparando o hack proposto contra (a) tuning Moderate `5s / 500ms` e (b) replicação por streaming dedicada."
+        },
+        "codeOrBlueprint": "SUB-SECOND ARCHIVE TUNING GATE (4 HARD CHECKS):\n[1] Arrival vs Service Rate : Switch interval (250 ms) < single-process poll cycle (~800 ms)\n                              -> RISK: Segment backlog cascade (p99 jumps 1.6s -> 1.9s; @100ms -> 2.6s)\n[2] Primary TPS Tax         : Forced switching costs 12-17% (~15%) primary TPS\n                              -> VIOLATES read-replica goal of offloading the primary\n[3] Sync HA Bandwidth       : 64 MB/s * 2 HA standbys = 128 MB/s (~11 TB/day idle!)\n                              -> UNACCEPTABLE cross-AZ cloud bill\n[4] Replay Path Reliability : External WAL-G daemon socket (/tmp/wal-g) in restore_command\n                              -> Adds single-point daemon failure to crash/replica recovery\n\nDECISION: REJECT pg_switch_wal() loop & daemon hack.\n  - If <=3-6 s lag is acceptable -> use Moderate archive (5s / 500ms)\n  - If <1 s lag is mandatory     -> evaluate streaming replication with max_slot_wal_keep_size",
+        "outcome": {
+          "en": "Prevents a fragile, high-cost production hack and steers the team toward either safe 5 s / 500 ms archive tuning or properly guarded streaming replication.",
+          "pt": "Evita um hack frágil e caro em produção e direciona o time ou para o tuning seguro de 5 s / 500 ms por arquivamento ou para replicação por streaming adequadamente protegida."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Treat `archive_timeout = '1s'` as the hard practical floor for archive-backed read replicas; do not schedule periodic `pg_switch_wal()` loops in production.",
+            "Always inspect p99 alongside p50 when testing aggressive tuning—improving median lag while inflating p99 is a queuing-cascade warning sign.",
+            "Keep `restore_command` stateless and self-contained rather than adding long-lived local daemon sockets into the critical WAL recovery path.",
+            "If an application truly requires guaranteed sub-second freshness (<1 s p99), switch mechanisms to streaming replication instead of fighting archive-shipping physics."
+          ],
+          "pt": [
+            "Trate `archive_timeout = '1s'` como o piso prático rígido para réplicas por arquivamento; não agende loops periódicos de `pg_switch_wal()` em produção.",
+            "Sempre inspecione o p99 junto com o p50 ao testar tuning agressivo — melhorar a mediana enquanto o p99 infla é sinal de cascata de fila.",
+            "Mantenha o `restore_command` sem estado e autocontido em vez de acoplar sockets de daemon local no caminho crítico de recuperação de WAL.",
+            "Se uma aplicação realmente exige frescor sub-segundo garantido (<1 s p99), mude o mecanismo para replicação por streaming em vez de lutar contra a física do arquivamento."
+          ]
+        },
+        "whereToUse": {
+          "en": "Performance reviews, database architecture RFCs, and incident prevention when teams try to squeeze sub-second SLA out of object-storage WAL shipping.",
+          "pt": "Revisões de performance, RFCs de arquitetura de banco e prevenção de incidentes quando times tentam extrair SLA sub-segundo do envio de WAL via object storage."
+        },
+        "whenToAvoid": {
+          "en": "Controlled lab experiments explicitly designed to map software limits (as Shepard did here to understand the exact ceiling of archive shipping).",
+          "pt": "Experimentos controlados de laboratório feitos explicitamente para mapear os limites do software (como Shepard fez aqui para entender o teto exato do arquivamento)."
+        },
+        "verificationCheck": {
+          "en": "Confirm no background cron or app loop invokes `pg_switch_wal()` in production, `restore_command` has zero unnecessary local daemon dependencies, and p99 lag does not diverge upward under load tests.",
+          "pt": "Confirme que nenhum cron ou loop chama `pg_switch_wal()` em produção, que `restore_command` não depende de daemons locais desnecessários e que o lag p99 não diverge para cima nos testes de carga."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Spawn fresh `wal-g` process per fetch vs. talk to a persistent WAL-G daemon socket?", "pt": "Subir processo `wal-g` novo por busca vs. falar com um socket de daemon WAL-G persistente?" },
+          "analysis": {
+            "en": "The daemon saves 55 ms/hit and 85 ms/miss (halving p99 at 250 ms switch loops), but yields zero benefit at sensible 5 s / 500 ms settings while introducing a stateful external dependency into WAL recovery.",
+            "pt": "O daemon economiza 55 ms por acerto e 85 ms por falta (cortando o p99 pela metade em loops de 250 ms), mas entrega ganho zero em configurações sensatas de 5 s / 500 ms enquanto introduz uma dependência externa com estado na recuperação de WAL."
+          }
+        },
+        {
+          "decision": { "en": "Push archive shipping to sub-second via `pg_switch_wal()` vs. switch to streaming replication?", "pt": "Forçar arquivamento para sub-segundo via `pg_switch_wal()` vs. mudar para replicação por streaming?" },
+          "analysis": {
+            "en": "Even the most extreme archive-only stack (1 s timeout + 250 ms loop + daemon + upload concurrency 8) still costs 12–17% primary TPS and only reaches ~890–960 ms p99—45× slower than streaming's 20 ms p99.",
+            "pt": "Mesmo a pilha mais extrema só de arquivamento (timeout 1 s + loop 250 ms + daemon + concorrência de upload 8) ainda custa 12–17% de TPS no primário e só chega a ~890–960 ms p99 — 45× mais lenta que os 20 ms p99 do streaming."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Celebrating a lower median (p50) replica lag after shrinking switch intervals while failing to notice p99 tail latency spiked from 1.6 s to 2.6 s.",
+          "Optimizing `restore_command` process startup (55–85 ms) when `archive_timeout` (5,000 ms) accounts for >95% of replication delay."
+        ],
+        "pt": [
+          "Comemorar uma mediana (p50) menor de lag após encurtar intervalos de troca sem notar que a latência de cauda p99 saltou de 1,6 s para 2,6 s.",
+          "Otimizar a inicialização de processo do `restore_command` (55–85 ms) quando `archive_timeout` (5.000 ms) responde por >95% do atraso de replicação."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Demonstrates why micro-optimizing a non-bottleneck (daemonizing WAL-G under 5 s `archive_timeout`) adds system complexity for zero measurable end-to-end speedup.",
+            "pt": "Demonstra por que micro-otimizar o que não é gargalo (usar daemon WAL-G sob `archive_timeout` de 5 s) adiciona complexidade ao sistema para ganho ponta a ponta zero."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces keeping crash-recovery and WAL-replay paths minimal and dependency-free rather than coupling recovery to auxiliary local daemons.",
+            "pt": "Reforça manter caminhos de recuperação de falhas e replay de WAL mínimos e livres de dependências em vez de acoplar a recuperação a daemons locais auxiliares."
+          }
+        }
+      ],
+      "searchTerms": "pg_switch_wal loop 250ms 100ms p99 tail latency cascade 15% primary throughput walg-daemon-client restore_command 55ms hit 85ms miss 121ms 65ms 166ms 81ms diminishing returns"
+    },
+    {
+      "id": "archive-shipping-vs-streaming-replication",
+      "num": "5",
+      "sourceHeading": "Archive shipping vs. streaming replication (L125-L134)",
+      "title": {
+        "en": "Archive Shipping vs. Streaming Replication: Splitting Read Replicas from HA Standbys",
+        "pt": "Envio por Arquivo vs. Replicação por Streaming: Separando Réplicas de Leitura de Standbys HA"
+      },
+      "plainIdea": {
+        "en": "No amount of archive tuning beats streaming replication's flat 20 ms p99 lag—the best unreasonable archive stack hits ~890–960 ms p99 at a 12–17% primary TPS penalty. Yet ClickHouse still defaults read replicas to archive shipping to shield primaries from VACUUM bloat, stuck slots, extra load, and fragile failovers, while reserving streaming for read-free, matched-hardware HA standbys.",
+        "pt": "Nenhum tuning de arquivamento bate os 20 ms p99 constantes da replicação por streaming — a pilha mais extrema só de arquivo atinge ~890–960 ms p99 pagando 12–17% do TPS do primário. Ainda assim, a ClickHouse mantém o arquivamento como padrão para réplicas de leitura para blindar o primário contra bloat de VACUUM, slots travados, carga extra e failovers frágeis, reservando o streaming para standbys de HA sem leituras e com hardware idêntico."
+      },
+      "fullTheory": {
+        "en": [
+          "Chart 6 settles the raw latency race across `idle`, `2`, `12`, and `50 MB/s` using worst-1% (p99) replica lag. **Stock archive** starts at `62 s` idle and improves to `1.9 s` at `50 MB/s`; **Moderate archive (`5s / 500ms`)** drops idle p99 to `5.7 s` and reaches `2.1 s` at `12 MB/s`; and ClickHouse's **Best archive-only** configuration—combining `1 s` `archive_timeout`, a `250 ms` `pg_switch_wal()` loop, WAL-G daemon fetching, and `WAL-G upload concurrency 8` (at a cost of `12–17%` primary TPS)—achieves sub-second p99 across the board: `960 ms` at idle and `890 ms` at `50 MB/s`. Even so, **Streaming replication** wins latency effortlessly, holding a flat `20 ms` p99 across idle, `2 MB/s`, and `12 MB/s`.",
+          "Crucially, losing the latency benchmark does **not** make streaming the right default for read replicas. For most read-scaling and analytics offload use cases, 1–3 seconds of replication lag is more than sufficient, and streaming read replicas expose the primary database to four well-known production hazards:",
+          "(1) **Primary bloat via `hot_standby_feedback`**: keeping dead tuples alive on the primary so long-running replica queries don't get canceled can prevent `VACUUM` from reclaiming recently dead rows, degrading primary performance and storage. (2) **Primary disk exhaustion via stuck replication slots**: if a streaming replica stalls or falls behind, its replication slot retains unshipped WAL on the primary until the primary disk fills and causes an outage—unless `max_slot_wal_keep_size` is explicitly enforced. (3) **Extra load on the primary**: serving WAL senders adds CPU, I/O, and network load onto the primary, punishing the exact resource-constrained primaries that needed read replicas most. (4) **HA failover fragility**: streaming read-replica topologies are notoriously easy to misconfigure such that an HA failover breaks the read replica.",
+          "This leads to ClickHouse Managed Postgres's clean **role-based replication split**: read replicas default to WAL archive shipping (insulating the primary from unpredictable read queries, heterogeneous replica hardware, and failover complexity), while **HA standbys** use streaming replication. On HA standbys, the absence of user read queries removes `hot_standby_feedback`/VACUUM conflicts, guaranteed hardware parity with the primary prevents slow-consumer slot backlogs, and sub-second (`~20 ms`) lag is directly critical for minimizing failover downtime and data loss."
+        ],
+        "pt": [
+          "O Gráfico 6 encerra a corrida de latência bruta entre `idle`, `2`, `12` e `50 MB/s` usando o pior 1% (p99) de lag. O **Stock archive** parte de `62 s` ocioso e cai para `1,9 s` em `50 MB/s`; o **Moderate archive (`5s / 500ms`)** derruba o p99 ocioso para `5,7 s` e chega a `2,1 s` em `12 MB/s`; e a configuração **Best archive-only** — combinando `archive_timeout` de `1 s`, loop `pg_switch_wal()` de `250 ms`, busca via daemon WAL-G e `concorrência de upload WAL-G 8` (custando `12–17%` do TPS do primário) — alcança p99 sub-segundo em toda a faixa: `960 ms` ocioso e `890 ms` em `50 MB/s`. Ainda assim, a **replicação por streaming** vence em latência com folga, mantendo `20 ms` p99 constantes em ocioso, `2 MB/s` e `12 MB/s`.",
+          "De forma decisiva, perder no benchmark de latência **não** torna o streaming o padrão certo para réplicas de leitura. Para a maioria dos casos de escala de leitura e offload analítico, de 1 a 3 segundos de lag são mais que suficientes, enquanto réplicas de leitura por streaming expõem o banco primário a quatro riscos bem conhecidos em produção:",
+          "(1) **Bloat no primário via `hot_standby_feedback`**: manter tuplas mortas vivas no primário para não cancelar consultas longas na réplica pode impedir o `VACUUM` de liberar linhas recém-mortas, degradando armazenamento e performance do primário. (2) **Esgotamento de disco por slot de replicação travado**: se uma réplica por streaming travar ou atrasar, seu slot retém WAL no primário até lotar o disco e derrubar o banco — salvo quando `max_slot_wal_keep_size` está configurado. (3) **Sobrecarga direta no primário**: atender conexões de replicação soma carga ao primário, prejudicando exatamente os sistemas com restrição de recursos que mais precisam de réplicas de leitura. (4) **Fragilidade em failover de HA**: topologias de réplicas de leitura por streaming são fáceis de configurar de modo que um failover de HA quebre a réplica.",
+          "Isso fundamenta a **separação limpa de replicação por papel** do ClickHouse Managed Postgres: réplicas de leitura usam arquivamento de WAL por padrão (protegendo o primário contra consultas imprevisíveis, hardware heterogêneo nas réplicas e complexidade de failover), enquanto **standbys de HA** usam replicação por streaming. Nos standbys de HA, a ausência de leituras de usuários elimina conflitos de `hot_standby_feedback`/VACUUM, a paridade garantida de hardware com o primário evita atrasos de consumidor lento e o lag sub-segundo (`~20 ms`) é vital para minimizar o tempo de indisponibilidade no failover."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Choose Replication Topology by Blast Radius, Not Just Latency", "pt": "Escolha a Topologia de Replicação pelo Raio de Impacto, Não Só pela Latência" },
+        "rule": {
+          "en": "Default read replicas to decoupled WAL archive shipping to protect primary stability, and deploy streaming replication selectively for read-free, hardware-matched HA standbys—or for read replicas only when sub-second lag is strictly required and guarded by `max_slot_wal_keep_size`.",
+          "pt": "Configure réplicas de leitura por padrão em arquivamento desacoplado de WAL para proteger a estabilidade do primário, e use replicação por streaming seletivamente em standbys de HA sem leituras e com hardware equivalente — ou em réplicas de leitura apenas quando lag sub-segundo for obrigatório e protegido por `max_slot_wal_keep_size`."
+        },
+        "rationale": {
+          "en": "Decoupling read replicas through object storage eliminates primary-side VACUUM bloat, slot-induced disk outages, replication CPU tax, and failover breakage while still delivering ~2–6 s p99 lag.",
+          "pt": "Desacoplar réplicas de leitura via object storage elimina bloat de VACUUM no primário, quedas por disco cheio em slots, carga de replicação no primário e quebras em failover, mantendo lag p99 na casa de ~2–6 s."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Chart 6 p99 comparison: Stock archive (62s idle -> 1.9s @ 50 MB/s); Moderate archive 5s/500ms (5.7s idle -> 2.1s @ 12 MB/s); Best archive-only = 1s archive_timeout + 250ms pg_switch_wal() loop + daemon fetch + WAL-G upload concurrency 8 costing 12–17% primary TPS (960ms idle -> 890ms @ 50 MB/s); Streaming = flat 20ms across idle, 2, and 12 MB/s.",
+            "Archive shipping didn't beat streaming, and doesn't need to: 1–3 s of lag is enough for most use cases.",
+            "Four downsides of streaming replication for read replicas: (1) `hot_standby_feedback` can block VACUUM from removing recently dead rows on the primary; (2) stuck/backed-up replication slot can fill primary disk and cause outage unless `max_slot_wal_keep_size` is set; (3) replication overhead adds primary load, hurting resource-constrained primaries most; (4) HA failovers are tricky and easily break streaming read replicas.",
+            "ClickHouse uses streaming replicas for HA standbys where lack of read activity and guaranteed hardware match mitigate downsides and sub-second lag minimizes downtime."
+          ],
+          "pt": [
+            "Gráfico 6 (comparação p99): Stock archive (62s ocioso -> 1,9s em 50 MB/s); Moderate archive 5s/500ms (5,7s ocioso -> 2,1s em 12 MB/s); Best archive-only = archive_timeout 1s + loop pg_switch_wal() 250ms + daemon + concorrência de upload WAL-G 8 custando 12–17% de TPS no primário (960ms ocioso -> 890ms em 50 MB/s); Streaming = 20ms constantes em ocioso, 2 e 12 MB/s.",
+            "O envio por arquivo não venceu o streaming e não precisa vencer: 1 a 3 s de lag bastam para a maioria dos casos.",
+            "Quatro desvantagens do streaming em réplicas de leitura: (1) `hot_standby_feedback` pode impedir o VACUUM de remover linhas recém-mortas no primário; (2) slot de replicação travado ou atrasado pode encher o disco do primário e causar indisponibilidade sem `max_slot_wal_keep_size`; (3) overhead de replicação adiciona carga ao primário, prejudicando quem mais precisa de réplicas; (4) failovers de HA são delicados e quebram facilmente réplicas de leitura por streaming.",
+            "A ClickHouse usa réplicas por streaming para standbys de HA, onde a ausência de leituras e o hardware idêntico ao primário mitigam as desvantagens e o lag sub-segundo minimiza o downtime."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Notice the hidden detail in Chart 6's footnote: achieving 890 ms p99 at 50 MB/s also required raising `WAL-G upload concurrency` to `8`, highlighting that upload parallelism is the key lever on the right side of the U-curve (high throughput), whereas `archive_timeout` governs the left side (low throughput).",
+            "For applications that genuinely need read-your-own-writes immediately after a mutation, routing only that user's short post-write window to the primary (session stickiness) is usually far safer and cheaper than converting every read replica to streaming or running `pg_switch_wal()` loops."
+          ],
+          "pt": [
+            "Note o detalhe crucial na nota do Gráfico 6: alcançar 890 ms p99 em 50 MB/s também exigiu elevar a `concorrência de upload do WAL-G` para `8`, reforçando que paralelismo de upload é a alavanca do lado direito da curva em U (alto throughput), enquanto `archive_timeout` governa o lado esquerdo (baixo throughput).",
+            "Para aplicações que realmente precisam de leitura imediata da própria escrita (read-your-own-writes), rotear apenas a janela curta pós-escrita daquele usuário para o primário costuma ser muito mais seguro e barato do que converter todas as réplicas de leitura para streaming ou rodar loops de `pg_switch_wal()`."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The two-tier PostgreSQL replication architecture blueprint below is an original synthesis modeling ClickHouse's split between streaming HA standbys and WAL-archive read replicas.",
+          "pt": "O blueprint de arquitetura de replicação em duas camadas abaixo é uma síntese original modelando a separação da ClickHouse entre standbys de HA por streaming e réplicas de leitura por arquivo WAL."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Two-Tier Replication Topology: Streaming HA Standbys + Archive Read Replicas",
+          "pt": "Topologia de Replicação em Duas Camadas: Standbys HA por Streaming + Réplicas por Arquivo"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You are designing a production PostgreSQL topology that requires near-zero-downtime failover AND isolated BI/read-scaling replicas running long analytical queries without ever risking a primary outage.",
+          "pt": "Você está projetando uma topologia PostgreSQL de produção que exige failover quase sem downtime E réplicas isoladas para BI/escala de leitura rodando consultas analíticas longas sem nunca arriscar uma queda do primário."
+        },
+        "implementation": {
+          "en": "Configure 2 hardware-matched, read-free quorum synchronous streaming standbys for HA (20 ms lag) with `max_slot_wal_keep_size` guardrails, and feed all read replicas asynchronously from the WAL-G object-storage archive with `archive_timeout=5s`, `wal_retrieve_retry_interval=500ms`, and `recovery_target_timeline='latest'`.",
+          "pt": "Configure 2 standbys de HA síncronos em quórum por streaming sem leituras e com hardware idêntico (20 ms de lag) protegidos por `max_slot_wal_keep_size`, e alimente todas as réplicas de leitura de forma assíncrona a partir do arquivo WAL-G em object storage com `archive_timeout=5s`, `wal_retrieve_retry_interval=500ms` e `recovery_target_timeline='latest'`."
+        },
+        "codeOrBlueprint": "# PRIMARY (postgresql.conf)\narchive_mode = on\narchive_timeout = '5s'                    # Safe low-load freshness (~3.1s p50 / 5.7s p99)\nsynchronous_commit = on\nsynchronous_standby_names = 'ANY 1 (ha_standby_1, ha_standby_2)'\nmax_slot_wal_keep_size = '50GB'           # Hard cap preventing primary disk fill\n# WAL-G env: WALG_UPLOAD_CONCURRENCY=4..8 # Prevents right-side U-curve saturation\n\n# HA STANDBYS (ha_standby_1, ha_standby_2 — identical hardware, NO user reads)\n# -> Streaming replication (~20 ms p99), zero hot_standby_feedback risk\n\n# READ REPLICAS (read_replica_1..N — flexible sizing, heavy/long queries allowed)\nrestore_command = 'wal-g wal-fetch %f %p'\nwal_retrieve_retry_interval = '500ms'\nrecovery_target_timeline = 'latest'       # Survives HA failover automatically\n# No primary_conninfo -> zero primary replication load, zero VACUUM bloat impact",
+        "outcome": {
+          "en": "Delivers 20 ms HA failover readiness alongside decoupled read replicas achieving ~2–6 s p99 lag with zero primary VACUUM bloat, zero slot disk-fill outages from slow analytics nodes, and automatic survival across HA failovers.",
+          "pt": "Entrega prontidão de failover HA em 20 ms junto com réplicas de leitura desacopladas com ~2–6 s de lag p99, zero bloat de VACUUM no primário, zero quedas por disco cheio causadas por nós analíticos lentos e sobrevivência automática em failovers de HA."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every replica's actual role: separate HA failover standbys (zero user queries, matched hardware, sub-second lag required) from read-scaling/reporting replicas.",
+            "Default read replicas to WAL archive shipping (`archive_timeout=5s`, `wal_retrieve_retry_interval=500ms`, `recovery_target_timeline='latest'`) so primary stability is decoupled from read-query behavior.",
+            "Use streaming replication for HA standbys to achieve ~20 ms p99 lag and minimize failover downtime.",
+            "For any workload that truly requires streaming read replicas, enforce `max_slot_wal_keep_size`, monitor primary dead-tuple bloat (`pg_stat_user_tables.n_dead_tup`) if `hot_standby_feedback` is enabled, and test HA failover replica re-following explicitly."
+          ],
+          "pt": [
+            "Audite o papel real de cada réplica: separe standbys de failover HA (zero consultas de usuário, hardware idêntico, lag sub-segundo obrigatório) de réplicas de escala de leitura/relatórios.",
+            "Adote arquivamento de WAL como padrão para réplicas de leitura (`archive_timeout=5s`, `wal_retrieve_retry_interval=500ms`, `recovery_target_timeline='latest'`) para desacoplar a estabilidade do primário do comportamento das consultas.",
+            "Use replicação por streaming para standbys de HA visando ~20 ms p99 e menor downtime em failover.",
+            "Para qualquer carga que realmente exija réplicas de leitura por streaming, imponha `max_slot_wal_keep_size`, monitore bloat de tuplas mortas no primário (`pg_stat_user_tables.n_dead_tup`) se `hot_standby_feedback` estiver ativo e teste explicitamente o re-following após failover de HA."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any production PostgreSQL fleet balancing high availability, read scaling, BI/reporting isolation, and operational simplicity.",
+          "pt": "Qualquer frota PostgreSQL de produção equilibrando alta disponibilidade, escala de leitura, isolamento de BI/relatórios e simplicidade operacional."
+        },
+        "whenToAvoid": {
+          "en": "Workloads where strict <100 ms read-after-write consistency across all read replicas is a hard product requirement and cannot be solved by brief primary-sticky routing.",
+          "pt": "Cargas em que consistência estrita de leitura após escrita abaixo de 100 ms em todas as réplicas de leitura é requisito rígido de produto e não pode ser resolvida com roteamento temporário ao primário."
+        },
+        "verificationCheck": {
+          "en": "Run a controlled HA failover drill and verify that HA promotes with sub-second data continuity while archive-backed read replicas automatically follow the new timeline (`recovery_target_timeline='latest'`) without breaking.",
+          "pt": "Execute um exercício controlado de failover de HA e verifique se o HA promove com continuidade sub-segundo enquanto as réplicas de leitura por arquivamento seguem automaticamente a nova timeline (`recovery_target_timeline='latest'`) sem quebrar."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Archive-shipped read replicas vs. streaming read replicas?", "pt": "Réplicas de leitura por arquivamento WAL vs. réplicas de leitura por streaming?" },
+          "analysis": {
+            "en": "Streaming delivers 20 ms p99 lag vs. ~2.1–5.7 s p99 for Moderate archive shipping, but couples replica health and long queries directly to the primary via VACUUM blocking, slot WAL retention, primary CPU/IO overhead, and fragile failover paths.",
+            "pt": "O streaming entrega 20 ms p99 contra ~2,1–5,7 s p99 do arquivamento Moderate, mas acopla a saúde da réplica e consultas longas diretamente ao primário via bloqueio de VACUUM, retenção de WAL em slots, sobrecarga de CPU/IO no primário e failovers frágeis."
+          }
+        },
+        {
+          "decision": { "en": "Tune WAL-G upload concurrency vs. lower `archive_timeout` under heavy write load?", "pt": "Ajustar concorrência de upload do WAL-G vs. reduzir `archive_timeout` sob alta carga de escrita?" },
+          "analysis": {
+            "en": "Under heavy writes (>50 MB/s), `archive_timeout` never even fires because 16 MB segments fill in <0.3 s; raising `WAL-G upload concurrency` (e.g., to 8) directly prevents the right-side U-curve saturation cliff without inflating idle cross-AZ HA traffic.",
+            "pt": "Sob escrita pesada (>50 MB/s), `archive_timeout` nem chega a disparar porque segmentos de 16 MB enchem em <0,3 s; elevar a concorrência de upload do WAL-G (ex.: para 8) evita diretamente o precipício do lado direito da curva em U sem inflar o tráfego HA cross-AZ em ociosidade."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Deploying streaming replication slots for read replicas without setting `max_slot_wal_keep_size`, turning a stalled analytics replica into a primary disk-full outage.",
+          "Enabling `hot_standby_feedback` for long-running BI queries on a streaming read replica without monitoring primary table bloat and `VACUUM` freeze age."
+        ],
+        "pt": [
+          "Implantar slots de replicação por streaming para réplicas de leitura sem configurar `max_slot_wal_keep_size`, transformando uma réplica analítica travada em queda do primário por disco cheio.",
+          "Habilitar `hot_standby_feedback` para consultas longas de BI em uma réplica por streaming sem monitorar bloat de tabelas no primário e idade de freeze do `VACUUM`."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "distributed-data-access",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Provides concrete 2026 PG 18.6 p99 evidence (20 ms streaming vs. 890 ms–5.7 s archive) clarifying why decoupling read replicas via object-storage WAL beats streaming for primary fault isolation.",
+            "pt": "Fornece evidência empírica de 2026 no PG 18.6 (20 ms em streaming vs. 890 ms–5,7 s em arquivo) esclarecendo por que desacoplar réplicas de leitura via WAL em object storage vence o streaming em isolamento de falhas do primário."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "discerning-coupling",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates hidden operational coupling: streaming read replicas couple primary VACUUM progress, disk capacity, and failover correctness to read-replica behavior.",
+            "pt": "Ilustra acoplamento operacional oculto: réplicas de leitura por streaming acoplam o progresso do VACUUM, a capacidade de disco e a correção de failover do primário ao comportamento da réplica."
+          }
+        }
+      ],
+      "searchTerms": "streaming replication vs archive shipping 20ms p99 890ms 960ms WAL-G upload concurrency 8 12-17% TPS hot_standby_feedback VACUUM bloat max_slot_wal_keep_size HA standbys failover"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-baseline-u-curve",
+      "figRef": "Figure 1 (Chart 1: Baseline U-Curve)",
+      "sourceContext": "Chart 1 in 'Baseline tests' — Replica lag vs. write rate, stock config (archive_timeout 60 s, retry 5 s)",
+      "title": {
+        "en": "Stock WAL-Archive Replica Lag vs. Write Rate (U-Shaped Curve)",
+        "pt": "Lag da Réplica por Arquivo WAL Padrão vs. Taxa de Escrita (Curva em U)"
+      },
+      "whatItShows": {
+        "en": "Log-scale plot of median (p50) and worst-1% (p99) replica lag across WAL write rates from idle (200 ms heartbeat only) through 0.5, 2, 5, 12, 25, 50, 100 MB/s, up to unthrottled max (~123 MB/s; ~105 MB/s with sync HA) under stock 60 s / 5 s defaults.",
+        "pt": "Gráfico em escala logarítmica do lag mediano (p50) e pior 1% (p99) da réplica em taxas de escrita WAL desde ocioso (apenas heartbeat de 200 ms), passando por 0,5, 2, 5, 12, 25, 50, 100 MB/s até o máximo sem limite (~123 MB/s; ~105 MB/s com HA síncrono) nos padrões 60 s / 5 s."
+      },
+      "howToRead": {
+        "en": "Read left-to-right across three regimes: on the left (idle to 12 MB/s), lag drops steeply as writes fill 16 MB segments faster than the 60 s `archive_timeout`; in the shaded center (25–50 MB/s), lag hits the 730–940 ms p50 sweet spot; on the right (100 MB/s to max), lag shoots back up to 12–31 s p50 as archive uploads fall behind.",
+        "pt": "Leia da esquerda para a direita em três regimes: à esquerda (ocioso até 12 MB/s), o lag cai rapidamente conforme as escritas enchem segmentos de 16 MB antes do `archive_timeout` de 60 s; no centro sombreado (25–50 MB/s), o lag atinge a zona ideal de 730–940 ms p50; à direita (100 MB/s até máx), o lag volta a disparar para 12–31 s p50 quando o upload do arquivo atrasa."
+      },
+      "keyInsight": {
+        "en": "Low-load staging (31 s p50) and saturated peak load (31 s p50) produce identical median replica lag for opposite reasons—timer waiting vs. archive upload saturation.",
+        "pt": "Staging ocioso (31 s p50) e carga máxima saturada (31 s p50) produzem a mesma mediana de lag por razões opostas — espera de timer versus saturação de upload do arquivo."
+      },
+      "asciiDiagram": "Replica Lag (log scale) — Stock Config (archive_timeout=60s, retry=5s)\n  60s | *p99(62s)                                                  *p99(~55s)\n  30s | o 31s                                                  *   o 31s\n  10s |      o 19s                                        o 12s\n   5s |           *    *    *p99(~5.2s) *                  /\n   2s |           o6.7s o3.8s o2.7s      \\    *p99(1.9s)  /\n   1s |                                   o940ms         /\n 500ms|                                       \\__o730ms_/\n      +----+----+----+----+----+--------+--------+-------+---------+\n          idle  0.5   2    5   12   |   25       50  |  100   max(~123)\n                 WAL Write Rate (MB/s)\n      |<-- waiting on archive_timeout ->| SWEET SPOT |<- upload can't keep up ->|"
+    },
+    {
+      "id": "fig-archive-vs-streaming-and-poll-loop",
+      "figRef": "Figure 2 (Chart 6 + 0.8s Poll Trace Synthesis)",
+      "sourceContext": "Synthesizes Chart 6 (Archive shipping vs. streaming replication, p99) and the constructed 0.8 s WAL-G sequential poll timeline from 'Sensible tuning'",
+      "title": {
+        "en": "The 0.8 s WAL-G Re-Fetch Floor & p99 Comparison: Archive Tuning vs. Streaming",
+        "pt": "O Piso de 0,8 s de Re-Fetch no WAL-G e Comparação p99: Arquivamento vs. Streaming"
+      },
+      "whatItShows": {
+        "en": "Top panel traces why each missed archive poll cycle takes ~0.8 s (fetching N, missing N+1, re-fetching N because Postgres does not persist archive segments, missing N+1 again, checking `.history` for `latest`). Bottom panel compares p99 lag across Stock archive, Moderate archive, Best archive-only, and Streaming replication.",
+        "pt": "O painel superior rastreia por que cada ciclo falho de polling leva ~0,8 s (busca N, falta N+1, re-busca N porque o Postgres não persiste segmentos de arquivo, falta N+1 de novo, checa `.history` por `latest`). O painel inferior compara o lag p99 entre Stock archive, Moderate archive, Best archive-only e replicação por Streaming."
+      },
+      "howToRead": {
+        "en": "Follow the timeline downward to see why sub-second retry intervals hit a ~0.8 s ceiling and burn CPU on misses; then compare the four p99 bands horizontally to see that Moderate (5 s / 500 ms) gets ~2–6 s cleanly while Streaming stays flat at 20 ms without the 12–17% TPS tax of Best archive-only.",
+        "pt": "Siga a linha do tempo de cima para baixo para ver por que retries sub-segundo batem no teto de ~0,8 s e queimam CPU em falhas; depois compare horizontalmente as quatro faixas de p99 para ver que Moderate (5 s / 500 ms) entrega ~2–6 s de forma limpa, enquanto o Streaming fica plano em 20 ms sem o imposto de 12–17% de TPS do Best archive-only."
+      },
+      "keyInsight": {
+        "en": "Even extreme archive tuning (1 s timeout + 250 ms switch loop + daemon + upload concurrency 8) hits ~890–960 ms p99 at a 12–17% TPS cost—45× slower than streaming's 20 ms—so use archive for read-replica isolation and streaming for HA standbys.",
+        "pt": "Mesmo o tuning extremo de arquivo (timeout 1 s + loop 250 ms + daemon + concorrência 8) fica em ~890–960 ms p99 custando 12–17% de TPS — 45× mais lento que os 20 ms do streaming — logo, use arquivo para isolar réplicas de leitura e streaming para standbys HA."
+      },
+      "asciiDiagram": "1) WHY ARCHIVE POLLING FLOORS AT ~0.8s (Constructed WAL-G Sequence):\n   t+0.00s  fetch WAL N             [121ms proc / 65ms daemon]\n   t+0.20s  fetch WAL N+1 -> MISS   [166ms proc / 81ms daemon]\n   t+0.45s  RE-FETCH WAL N (again!) [Postgres does not persist restored archive files]\n   t+0.70s  fetch WAL N+1 -> MISS\n   t+0.80s  check 00000002.history  [recovery_target_timeline=latest -> survives HA]\n   sleep    wal_retrieve_retry_interval (e.g., 500ms or 5s) -> repeat\n\n2) WORST 1% (p99) LAG COMPARISON ACROSS WRITE RATES:\n   Mode                                 |  idle   | 12 MB/s | 50 MB/s | Primary TPS Tax\n   -------------------------------------+---------+---------+---------+-----------------\n   Stock archive (60s / 5s)             |   62 s  |  ~5.2 s |   1.9 s | 0%\n   Moderate archive (5s / 500ms) [SAFE] |  5.7 s  |   2.1 s |    —    | minimal\n   Best archive-only* (250ms+daemon+c8) |  960 ms |  ~900ms |  890 ms | -12% to -17% TPS\n   Streaming replication (HA standbys)  |   20 ms |   20 ms |    —    | primary load/slot"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "PostgreSQL Read Replica Tuning Matrix: Lag, CPU, Network Cost, and Production Fit",
+      "pt": "Matriz de Tuning de Réplicas de Leitura PostgreSQL: Lag, CPU, Custo de Rede e Adequação em Produção"
+    },
+    "columns": {
+      "en": ["Configuration", "Idle Lag (p50 / p99)", "Idle Replica CPU (2 vCPU)", "Primary & HA Cost", "Production Recommendation"],
+      "pt": ["Configuração", "Lag Ocioso (p50 / p99)", "CPU Ociosa da Réplica (2 vCPU)", "Custo no Primário e HA", "Recomendação em Produção"]
+    },
+    "rows": [
+      {
+        "en": ["Stock Archive (`60s / 5s`)", "31 s / 62 s (730 ms p50 @ 50 MB/s)", "~6% (0.5 failed lookups/s)", "Minimal idle HA traffic; 0% TPS tax", "Good default when baseline write load is moderate (>=12 MB/s)"],
+        "pt": ["Archive Padrão (`60s / 5s`)", "31 s / 62 s (730 ms p50 em 50 MB/s)", "~6% (0,5 buscas falhas/s)", "Tráfego HA ocioso mínimo; 0% custo TPS", "Bom padrão quando há carga moderada de escrita (>=12 MB/s)"]
+      },
+      {
+        "en": ["Moderate Archive (`5s / 500ms`)", "3.1 s / 5.7 s (2.1 s p99 @ 12 MB/s)", "~20% (4.1 failed lookups/s)", "Modest HA traffic (~6.4 MB/s @ 2 standbys)", "Recommended safe starting point when low-load freshness matters"],
+        "pt": ["Archive Moderado (`5s / 500ms`)", "3,1 s / 5,7 s (2,1 s p99 em 12 MB/s)", "~20% (4,1 buscas falhas/s)", "Tráfego HA modesto (~6,4 MB/s c/ 2 standbys)", "Ponto de partida seguro recomendado quando frescor em baixa carga importa"]
+      },
+      {
+        "en": ["Aggressive (`2s / 200ms`) & Extreme (`1s / 10ms`)", "1.5 s / 2.6 s (2s); 1.0 s / 1.6 s (1s)", "~31% (7.0/s) to 22–30% (5.9/s)", "High cross-AZ HA bill: 17 MB/s (>1 TB/day) @ 2s", "Use only after budgeting cross-AZ HA egress & larger replica CPUs"],
+        "pt": ["Agressivo (`2s / 200ms`) e Extremo (`1s / 10ms`)", "1,5 s / 2,6 s (2s); 1,0 s / 1,6 s (1s)", "~31% (7,0/s) a 22–30% (5,9/s)", "Conta alta HA cross-AZ: 17 MB/s (>1 TB/dia) em 2s", "Usar só após orçar egresso HA cross-AZ e réplicas com mais vCPUs"]
+      },
+      {
+        "en": ["Forced `pg_switch_wal()` Loop (`250ms` / `100ms` ± WAL-G daemon)", "630 ms / 1.9 s (250ms proc); 480 ms / 880 ms (daemon); 760 ms / 2.6 s (100ms)", "High poll & replay pressure; fragile daemon dep", "-12% to -17% (~15%) primary TPS; massive 16 MB HA bursts", "Avoid in production: p99 cascades, high TPS/network tax, fragile replay path"],
+        "pt": ["Loop `pg_switch_wal()` (`250ms` / `100ms` ± daemon WAL-G)", "630 ms / 1,9 s (250ms proc); 480 ms / 880 ms (daemon); 760 ms / 2,6 s (100ms)", "Alta pressão de polling/replay; dep. frágil de daemon", "-12% a -17% (~15%) TPS no primário; rajadas massivas de 16 MB em HA", "Evitar em produção: cascatas p99, alto custo de TPS/rede, replay frágil"]
+      },
+      {
+        "en": ["Streaming Replication", "Flat 20 ms p99 (idle to 12 MB/s)", "Low poll overhead; direct WAL stream", "Primary load, VACUUM bloat risk, slot disk-fill risk, fragile failover", "Default for HA standbys (no reads, matched HW); opt-in for read replicas"],
+        "pt": ["Replicação por Streaming", "20 ms p99 constantes (ocioso a 12 MB/s)", "Baixo overhead de polling; stream direto de WAL", "Carga no primário, risco de bloat VACUUM, disco cheio em slot, failover frágil", "Padrão para standbys HA (sem leituras, HW idêntico); opt-in para réplicas de leitura"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "distributed-data-access",
+      "stance": "updates",
+      "summary": {
+        "en": "Adds Nov 2026 PostgreSQL 18.6 empirical evidence showing WAL-archive read replicas follow a U-shaped lag curve (31 s idle -> 730 ms at 50 MB/s -> 31 s saturated) and proving why splitting streaming replication (HA standbys, 20 ms p99) from archive shipping (read replicas, 2.1–5.7 s p99 at 5 s / 500 ms) best protects primary stability.",
+        "pt": "Adiciona evidência empírica de nov/2026 no PostgreSQL 18.6 mostrando que réplicas de leitura por arquivo WAL seguem uma curva de lag em U (31 s ocioso -> 730 ms em 50 MB/s -> 31 s saturado) e provando por que separar replicação por streaming (standbys HA, 20 ms p99) de envio por arquivo (réplicas de leitura, 2,1–5,7 s p99 com 5 s / 500 ms) protege melhor a estabilidade do primário."
+      },
+      "evidenceDate": "2026-11-17"
+    },
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "build-your-own-trade-off-analysis",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms that optimizing a single metric (read-replica lag) without a multi-dimensional trade-off matrix hides severe secondary costs: >1 TB/day cross-AZ HA bandwidth at `archive_timeout=2s`, 31% idle 2-vCPU replica load, 12–17% primary TPS loss, and p99 tail-latency inversion under sub-second `pg_switch_wal()` loops.",
+        "pt": "Confirma que otimizar uma única métrica (lag de réplica) sem matriz multidimensional de trade-offs esconde custos secundários severos: >1 TB/dia de tráfego HA cross-AZ com `archive_timeout=2s`, 31% de CPU ociosa em réplica de 2 vCPUs, perda de 12–17% de TPS no primário e inversão de latência de cauda p99 em loops sub-segundo de `pg_switch_wal()`."
+      },
+      "evidenceDate": "2026-11-17"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "designing-for-performance",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's measure-before-optimizing principle: tracing the exact 0.8 s WAL-G poll sequence exposed Postgres's non-persisted segment re-fetch floor and proved that daemonizing WAL-G (-55 ms/hit, -85 ms/miss) yields zero gain under sensible 5 s / 500 ms tuning while halving p99 only inside an aggressive 250 ms loop.",
+        "pt": "Confirma o princípio de Ousterhout de medir antes de otimizar: rastrear a sequência exata de 0,8 s do polling WAL-G expôs o piso de re-fetch de segmentos não persistidos do Postgres e provou que usar daemon WAL-G (-55 ms/acerto, -85 ms/falta) gera ganho zero sob tuning sensato de 5 s / 500 ms, cortando o p99 pela metade apenas dentro de um loop agressivo de 250 ms."
+      },
+      "evidenceDate": "2026-11-17"
+    },
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "measuring-and-governing-architecture-characteristics",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms that replication freshness must be governed with end-to-end heartbeat probes across full throughput sweeps and both p50/p99 percentiles—because idle staging tests falsely signal 60 s delays while overly aggressive switch loops mask worsening p99 tails behind improving medians.",
+        "pt": "Confirma que o frescor de replicação deve ser governado com sondas de heartbeat ponta a ponta por toda a faixa de vazão e com percentis p50 e p99 — pois testes ociosos em staging sinalizam falsamente atrasos de 60 s enquanto loops agressivos mascaram piora do p99 atrás de medianas melhores."
+      },
+      "evidenceDate": "2026-11-17"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/30-clickhouse-tuning-postgres-read-replicas.ledger.json",
+    "ledgerStats": { "total": 17, "extracted": 14, "merged": 1, "skipped": 2 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Default ClickHouse Managed Postgres read-replica sync mechanism, WAL switching thresholds, and long-query replay failure mode",
+        "passed": true,
+        "note": "Exact match: WAL archive shipping (reusing backup WAL), 16 MB or 60 s switching threshold, and no hot_standby_feedback causing long replica queries to block WAL replay until completion or timeout."
+      },
+      {
+        "num": 2,
+        "question": "Cause of U-shaped lag curve tails and moderate-load baseline lag",
+        "passed": true,
+        "note": "Exact match: left tail waits on 60 s archive_timeout under low write load, right tail saturates archive uploads at 100+ MB/s, and 12 MB/s moderate baseline produced 2.7 s p50 (~3 s in prose)."
+      },
+      {
+        "num": 3,
+        "question": "Baseline hardware, PG version, heartbeat methodology, idle definition, and impact of 2 quorum sync HA standbys",
+        "passed": true,
+        "note": "Exact match: PG 18.6 on i8g.large (16 GB RAM, 2 vCPU, 468 GB NVMe), pgbench + 200 ms heartbeat writer/continuous poller, idle includes 200 ms heartbeat writes, and 2 quorum sync HA standbys cut throughput ~10% (120 to 105 MB/s peak WAL) with no measurable lag effect."
+      },
+      {
+        "num": 4,
+        "question": "Recommended safe starting config and why 16 MB WAL segment size is impractical to tune",
+        "passed": true,
+        "note": "Exact match: archive_timeout=5s and wal_retrieve_retry_interval=500ms; changing 16 MB WAL segment size requires initdb --wal-segsize at creation or pg_resetwal --wal-segsize in a maintenance window."
+      },
+      {
+        "num": 5,
+        "question": "Sub-1s polling floor (~0.8 s WAL-G trace), segment N re-fetch cause, and .history timeline tradeoff",
+        "passed": true,
+        "note": "Exact match: full t+0.00 to t+0.80 sequential WAL-G cycle, Postgres not persisting archive-restored WAL segments locally, and pinning recovery_target_timeline instead of latest breaking HA failover survival."
+      },
+      {
+        "num": 6,
+        "question": "Sync HA network bandwidth calculation at aggressive archive_timeout, replica CPU poll mechanism, and untested caveat",
+        "passed": true,
+        "note": "Exact match: 16 MB/switch per standby -> 17 MB/s and >1 TB/day at 2 s with 2 standbys (costly cross-AZ), missed polls re-downloading/decompressing segment N as a fixed CPU cost, and 8+ core expectation explicitly untested."
+      },
+      {
+        "num": 7,
+        "question": "Integer-second archive_timeout limit, pg_switch_wal() loop bypass, p99 backlog cascade, and primary/HA overhead",
+        "passed": true,
+        "note": "Exact match: integer-second lower bound, 250 ms/100 ms pg_switch_wal() loops, per-segment WAL-G fetch latency cascading into p99 backlogs, ~15% (12-17%) primary TPS drop, and 16 MB shipped per switch to each HA standby."
+      },
+      {
+        "num": 8,
+        "question": "WAL-G daemon restore_command bypass, hit/miss savings, effective intervals, and production warning",
+        "passed": true,
+        "note": "Exact match: exact walg-daemon-client restore_command, ~55 ms hit / ~85 ms miss savings, major win only on 250 ms loop (modest at 1 s, negligible at 5 s/500 ms), discouraged in production due to external daemon dependency in WAL replay path."
+      },
+      {
+        "num": 9,
+        "question": "Maximally tuned archive vs. streaming lag and four downsides of streaming read replicas",
+        "passed": true,
+        "note": "Exact match: archive-only (890-960 ms p99) did not beat streaming (20 ms p99), plus all four downsides (hot_standby_feedback VACUUM bloat, stuck slot primary disk exhaustion without max_slot_wal_keep_size, extra primary load, and HA failover fragility)."
+      },
+      {
+        "num": 10,
+        "question": "Where ClickHouse still uses streaming replication and what mitigates its downsides there",
+        "passed": true,
+        "note": "Exact match: HA standbys, where zero read activity and guaranteed hardware parity with the primary mitigate downsides while sub-second lag minimizes failover downtime."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "postgres-archive-replica-tuning",
+      "domain": "performance-engineering",
+      "sectionIds": [
+        "archive-shipping-and-low-load-paradox",
+        "baseline-u-shaped-lag-curve",
+        "sensible-archive-and-poll-tuning",
+        "forced-wal-switching-and-walg-daemon",
+        "archive-shipping-vs-streaming-replication"
+      ],
+      "title": {
+        "en": "PostgreSQL WAL-Archive Read Replica Tuning & Topology Selection",
+        "pt": "Tuning e Escolha de Topologia para Réplicas de Leitura PostgreSQL por Arquivo WAL"
+      },
+      "description": "Use when diagnosing high PostgreSQL read-replica lag, tuning WAL-archive shipping (`archive_timeout`, `wal_retrieve_retry_interval`, WAL-G upload concurrency), budgeting synchronous HA cross-AZ bandwidth and replica poll CPU, or deciding between WAL-archive shipping and streaming replication for read replicas vs. HA standbys.",
+      "descriptionPt": "Use ao diagnosticar lag alto em réplicas de leitura do PostgreSQL, tunar envio de arquivo WAL (`archive_timeout`, `wal_retrieve_retry_interval`, concorrência de upload WAL-G), orçar banda cross-AZ de HA síncrono e CPU de polling na réplica, ou decidir entre arquivamento de WAL e replicação por streaming para réplicas de leitura vs. standbys de HA.",
+      "defaultRule": "Sweep lag across write rates to diagnose U-curve regime first; start archive read replicas at `archive_timeout=5s` and `wal_retrieve_retry_interval=500ms` with `recovery_target_timeline='latest'`, and reserve streaming replication for matched-hardware, read-free HA standbys.",
+      "defaultRulePt": "Mapeie primeiro o lag por taxa de escrita para diagnosticar o regime na curva em U; comece réplicas de leitura por arquivo em `archive_timeout=5s` e `wal_retrieve_retry_interval=500ms` com `recovery_target_timeline='latest'`, e reserve replicação por streaming para standbys de HA sem leituras e com hardware idêntico.",
+      "checklist": {
+        "en": [
+          "Measure end-to-end replica visibility lag (both p50 and p99) using a 200 ms heartbeat writer + continuous replica poller across idle, moderate (2–12 MB/s), sweet-spot (25–50 MB/s), and peak write rates before tuning.",
+          "Classify the bottleneck regime on the U-curve: left-leg timer wait (`WAL rate << 16 MB / archive_timeout`), replay blocking (long replica queries without `hot_standby_feedback`), or right-leg upload saturation (increase `WALG_UPLOAD_CONCURRENCY`, not timer aggressiveness).",
+          "Apply the safe starting preset (`archive_timeout=5s`, `wal_retrieve_retry_interval=500ms`) while preserving `recovery_target_timeline='latest'` so read replicas survive HA failovers automatically.",
+          "Before lowering `archive_timeout` below 5 s, calculate synchronous HA cross-AZ traffic (`16 MB / archive_timeout × num_standbys`, e.g., 17 MB/s and >1 TB/day at 2 s with 2 standbys) and verify replica CPU & object-storage `GET` costs from missed-poll segment re-fetches.",
+          "Reject sub-second `pg_switch_wal()` loops and external daemon dependencies in `restore_command` for production (avoiding p99 backlog cascades, 12–17% primary TPS loss, and fragile WAL replay paths).",
+          "Split replication mechanisms by role: default read replicas to WAL archive shipping to protect primary VACUUM/disk/CPU, use streaming replication for HA standbys (~20 ms p99), and enforce `max_slot_wal_keep_size` on any streaming slot."
+        ],
+        "pt": [
+          "Meça o lag ponta a ponta de visibilidade na réplica (p50 e p99) usando um gravador de heartbeat a cada 200 ms + leitor contínuo da réplica entre ocioso, moderado (2–12 MB/s), zona ideal (25–50 MB/s) e pico antes de fazer tuning.",
+          "Classifique o regime do gargalo na curva em U: espera de timer na perna esquerda (`taxa WAL << 16 MB / archive_timeout`), bloqueio de replay (consultas longas sem `hot_standby_feedback`) ou saturação de upload na perna direita (aumente `WALG_UPLOAD_CONCURRENCY`, não a agressividade do timer).",
+          "Aplique o preset inicial seguro (`archive_timeout=5s`, `wal_retrieve_retry_interval=500ms`) mantendo `recovery_target_timeline='latest'` para que réplicas de leitura sobrevivam automaticamente a failovers de HA.",
+          "Antes de baixar `archive_timeout` abaixo de 5 s, calcule o tráfego cross-AZ de HA síncrono (`16 MB / archive_timeout × num_standbys`, ex.: 17 MB/s e >1 TB/dia em 2 s com 2 standbys) e valide CPU da réplica e requisições `GET` no object storage geradas pelos re-fetches em polling falho.",
+          "Rejeite loops sub-segundo de `pg_switch_wal()` e dependências externas de daemon no `restore_command` em produção (evitando cascatas p99, perda de 12–17% de TPS no primário e caminhos frágeis de replay).",
+          "Separe os mecanismos por papel: mantenha réplicas de leitura em arquivamento WAL para proteger VACUUM/disco/CPU do primário, use streaming em standbys HA (~20 ms p99) e imponha `max_slot_wal_keep_size` em todo slot de streaming."
+        ]
+      },
+      "blueprint": "PostgreSQL Lag Diagnosis & Tuning Flow:\n  1. Measure p50/p99 via 200ms heartbeat across write rates (idle -> max)\n  2. Identify U-curve regime:\n       ├── Left leg (idle / low MB/s) -> Set archive_timeout=5s + wal_retrieve_retry_interval=500ms\n       ├── Right leg (>50-100 MB/s)   -> Increase WAL-G upload concurrency (e.g., 8), NOT lower timeout\n       └── Query stall on replica     -> Check long queries blocking replay (no hot_standby_feedback)\n  3. Cost & Tail Guardrails before going <5s:\n       ├── Sync HA egress = (16 MB / archive_timeout) * HA_standbys  [2s x 2 = ~17 MB/s >1 TB/day]\n       ├── Poll floor ~0.8s (Postgres re-fetches segment N on every miss -> fixed replica CPU)\n       └── Hard Ban: pg_switch_wal() sub-second loops (-12-17% TPS, p99 cascade) & daemon replay deps\n  4. Role-Split Topology:\n       ├── HA Standbys   -> Streaming replication (~20ms p99, matched HW, no reads, max_slot_wal_keep_size)\n       └── Read Replicas -> WAL archive shipping (~2-6s p99, recovery_target_timeline='latest')",
+      "gotchas": {
+        "en": [
+          "Testing replica lag in an idle staging database and mistaking 60 s `archive_timeout` waiting for broken replication performance.",
+          "Lowering `archive_timeout` to 1–2 s on a multi-AZ synchronous HA cluster without realizing each switch ships 16 MB to every standby (>1 TB/day at 2 s with 2 standbys).",
+          "Setting `wal_retrieve_retry_interval=10ms` without accounting for Postgres's ~0.8 s sequential re-fetch cycle (re-downloading and decompressing segment N on every miss, spiking CPU on 2 vCPU replicas).",
+          "Pinning `recovery_target_timeline` to skip the `.history` file lookup (~100 ms), which silently breaks read-replica continuity on HA failover.",
+          "Running `pg_switch_wal()` loops below 1 s and trusting lower p50 median lag while p99 tail latency worsens (1.6 s -> 2.6 s) and primary TPS drops 12–17%.",
+          "Converting read replicas to streaming replication without configuring `max_slot_wal_keep_size` or monitoring `hot_standby_feedback` VACUUM bloat on the primary."
+        ],
+        "pt": [
+          "Testar lag de réplica em staging ocioso e confundir a espera de 60 s do `archive_timeout` com performance quebrada da replicação.",
+          "Baixar `archive_timeout` para 1–2 s em um cluster HA síncrono multi-AZ sem perceber que cada troca envia 16 MB para cada standby (>1 TB/dia em 2 s com 2 standbys).",
+          "Definir `wal_retrieve_retry_interval=10ms` sem considerar o ciclo sequencial de ~0,8 s de re-fetch do Postgres (baixando e descompactando o segmento N a cada falha e elevando CPU em réplicas de 2 vCPUs).",
+          "Fixar `recovery_target_timeline` para evitar a consulta ao arquivo `.history` (~100 ms), quebrando silenciosamente a continuidade da réplica em failover de HA.",
+          "Rodar loops de `pg_switch_wal()` abaixo de 1 s confiando na queda da mediana p50 enquanto o p99 piora (1,6 s -> 2,6 s) e o TPS do primário cai 12–17%.",
+          "Converter réplicas de leitura para streaming sem configurar `max_slot_wal_keep_size` nem monitorar bloat de `VACUUM` por `hot_standby_feedback` no primário."
+        ]
+      },
+      "validation": {
+        "en": "Verify via a 200 ms heartbeat sweep that Moderate (`5s / 500ms`) holds idle lag near ~3–6 s (p50/p99), confirm cross-AZ HA bandwidth and replica CPU stay within budget, verify no `pg_switch_wal()` loop or daemon socket sits in production WAL replay, and pass an HA failover drill confirming archive replicas follow the new timeline automatically.",
+        "pt": "Valide via varredura com heartbeat de 200 ms que o modo Moderate (`5s / 500ms`) mantém o lag ocioso em ~3–6 s (p50/p99), confirme que banda HA cross-AZ e CPU da réplica ficam dentro do orçamento, garanta ausência de loops de `pg_switch_wal()` ou sockets de daemon no replay de produção e passe em um drill de failover HA confirmando que réplicas por arquivo seguem a nova timeline automaticamente."
+      },
+      "aiEraTip": {
+        "en": "When an AI coding or SRE agent suggests lowering PostgreSQL `archive_timeout` or switching to streaming replication to fix a staging lag alert, prompt it to compute the `16 MB / archive_timeout × sync_ha_standbys` daily cross-AZ egress bill and check whether the symptom sits on the left or right leg of the WAL-archive U-curve before generating any config PR.",
+        "pt": "Quando um agente de código ou SRE sugerir baixar `archive_timeout` no PostgreSQL ou migrar para streaming para resolver um alerta de lag em staging, peça que calcule antes o custo diário de egresso cross-AZ (`16 MB / archive_timeout × sync_ha_standbys`) e verifique se o sintoma está na perna esquerda ou direita da curva em U de arquivamento WAL antes de abrir qualquer PR de configuração."
+      }
+    }
+  ]
+}

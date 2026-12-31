@@ -1,0 +1,1267 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "thinking-machines-zero-train-inference-mismatch",
+    "num": 23,
+    "code": "ART-23",
+    "track": "performance-engineering",
+    "title": {
+      "en": "Zero Train-Inference Mismatch on Tinker",
+      "pt": "Zero Divergência entre Treino e Inferência no Tinker"
+    },
+    "subtitle": {
+      "en": "Why bitwise-identical trainer and sampler outputs (KL0) matter less as an RL stabilizer alone and more as a zero-noise correctness oracle that exposes subtle bugs from PyTorch to NVIDIA drivers.",
+      "pt": "Por que saídas bit a bit idênticas entre treinador e amostrador (KL0) importam não só para estabilizar RL, mas sobretudo como um oráculo de correção sem ruído capaz de expor bugs sutis do PyTorch até o driver da NVIDIA."
+    },
+    "author": "Thinking Machines Lab",
+    "org": "Thinking Machines Lab",
+    "publishedDate": "2026-12-14",
+    "sourceUrl": "https://thinkingmachines.ai/news/zero-train-inference-mismatch/",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#2563eb",
+    "understanding": {
+      "problemSolved": {
+        "en": "In reinforcement learning for LLMs, trainers optimize for large-batch throughput while samplers balance throughput with small-batch low latency, producing KL divergence > 0 between forward passes of the exact same weights. Even when algorithmic tricks like importance sampling and clipping absorb unbiased noise, that persistent background KL floor conceals compounding biased bugs—scheduler race conditions, attention off-by-one errors, precision truncations, and broken checkpoint loaders—especially on managed RL services where users have no infrastructure visibility.",
+        "pt": "No aprendizado por reforço (RL) para LLMs, treinadores otimizam vazão em lotes grandes enquanto amostradores equilibram vazão com baixa latência em lotes pequenos, gerando divergência KL > 0 nos passes forward dos mesmos pesos. Mesmo quando truques algorítmicos como importance sampling e clipping absorvem ruído sem viés, esse piso constante de KL esconde bugs enviesados cumulativos — condições de corrida no scheduler, erros off-by-one em atenção, truncamentos de precisão e carregadores de checkpoint incorretos — sobretudo em serviços gerenciados de RL onde o cliente não enxerga a infraestrutura."
+      },
+      "targetAudience": {
+        "en": "ML systems and performance engineers building LLM RL stacks (PyTorch, SGLang, vLLM, Triton, CuteDSL), post-training researchers debugging reward collapse, and AI platform leads operating managed fine-tuning and RL services.",
+        "pt": "Engenheiros de sistemas e performance de ML construindo stacks de RL para LLMs (PyTorch, SGLang, vLLM, Triton, CuteDSL), pesquisadores de pós-treinamento depurando colapso de recompensa e líderes de plataforma de IA operando serviços gerenciados de fine-tuning e RL."
+      },
+      "centralArgument": {
+        "en": "Achieving bitwise-identical trainer and sampler forward passes (KL0) at negligible throughput cost turns KL divergence from an ambiguous background noise metric into a razor-sharp correctness invariant: any non-zero KL on identical weights and inputs immediately exposes silent infrastructure bugs that tolerance-based monitoring misses—from one-in-millions-of-tokens KV-cache races to FlashAttention sliding-window off-by-one parameters, BF16 LM-head truncations, and partial-precision checkpoint loads.",
+        "pt": "Alcançar passes forward bit a bit idênticos entre treinador e amostrador (KL0) com impacto desprezível na vazão transforma a divergência KL de uma métrica ambígua de ruído de fundo em um invariante cirúrgico de correção: qualquer KL diferente de zero com pesos e entradas idênticos expõe imediatamente bugs silenciosos de infraestrutura que verificações por tolerância deixam passar — de corridas de cache KV a cada milhões de tokens até parâmetros off-by-one na janela deslizante do FlashAttention, truncamentos BF16 na LM head e carregamentos parciais de checkpoint."
+      },
+      "progression": {
+        "en": "The report introduces Tinker's zero-cost KL0 rollout across 5 model families and explains the trainer-vs-sampler systems mismatch via a bit-by-bit Galton-board analogy, contrasts unbiased floating-point noise against compounding biased bugs using synchronous DeepMath LoRA benchmarks (Qwen3.6-35B-A3B and Qwen3.8-27B), walks through four real production bugs caught exclusively because of KL0 (overlap scheduler/Mamba radix cache races, FlashAttention window_size=W-1 off-by-one, Inkling LM-head BF16 truncation, and BF16/FP32 checkpoint mismatch), and closes by mapping the three legitimate non-zero KL regimes (async policy lag with StableReinforce, transient restarts/rolling updates, and non-free-lunch architectures like MLA and SWA bounded replay).",
+        "pt": "O relato apresenta o lançamento do KL0 sem custo adicional no Tinker para 5 famílias de modelos e explica a divergência de sistemas entre treinador e amostrador pela analogia bit a bit de um tabuleiro de Galton, contrasta ruído sem viés de ponto flutuante contra bugs enviesados cumulativos em benchmarks síncronos de LoRA no DeepMath (Qwen3.6-35B-A3B e Qwen3.8-27B), detalha quatro bugs reais de produção pegos exclusivamente graças ao KL0 (corridas entre overlap scheduler e Mamba radix cache, off-by-one window_size=W-1 no FlashAttention, truncamento BF16 na LM head do Inkling e divergência BF16/FP32 em checkpoint), e encerra mapeando os três regimes legítimos de KL não nulo (atraso de política em RL assíncrono com StableReinforce, reinícios/atualizações contínuas e arquiteturas sem almoço grátis como MLA e SWA bounded replay)."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of LLM reinforcement learning loops (rollout sampling, logprobs, KL divergence, importance sampling, and clipping).",
+          "Familiarity with floating-point arithmetic (BF16 vs. FP32 accumulation, non-associativity across batch-dependent GPU reductions).",
+          "Basic understanding of modern LLM inference engines (KV/prefix/radix caches, overlap scheduling, and FlashAttention sliding windows)."
+        ],
+        "pt": [
+          "Conhecimento prático de loops de aprendizado por reforço para LLMs (amostragem de rollouts, logprobs, divergência KL, importance sampling e clipping).",
+          "Familiaridade com aritmética de ponto flutuante (acumulação BF16 vs. FP32 e não-associatividade em reduções na GPU dependentes do tamanho do lote).",
+          "Entendimento básico de motores modernos de inferência de LLMs (caches KV/prefixo/radix, overlap scheduling e janelas deslizantes no FlashAttention)."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Imagine two machines dropping balls down the exact same pegboard. Normally, tiny floating-point rounding differences scatter the balls randomly, so if one peg is secretly bent and sends one machine left and the other right, you never notice it inside the jitter. KL0 makes both machines follow the exact same bit-for-bit path with zero jitter—so the instant even one peg in PyTorch, SGLang, Triton, or a checkpoint loader is bent, a red alarm goes off immediately.",
+        "pt": "Imagine duas máquinas soltando bolinhas pelo exatamente mesmo tabuleiro de pinos. Normalmente, pequenas diferenças de arredondamento de ponto flutuante espalham as bolinhas de forma ruidosa; se um único pino estiver torto mandando uma máquina para a esquerda e a outra para a direita, ninguém percebe no meio do ruído. O KL0 faz as duas máquinas percorrerem exatamente o mesmo caminho bit a bit sem nenhum ruído — assim, no instante em que um único pino no PyTorch, SGLang, Triton ou no carregador de checkpoint entorta, o alarme dispara na hora."
+      },
+      "forLLMs": {
+        "en": "Operationalize KL0 whenever designing, auditing, or debugging an LLM RL or fine-tuning stack: (1) treat bitwise trainer-sampler logprob parity (`KL = 0.0` in synchronous mode) primarily as a zero-noise correctness invariant rather than merely an RL stabilizer; (2) replace fuzzy tolerance thresholds with exact-zero checks so rare KV-cache/overlap-scheduler races, off-by-one attention API parameters (`window_size = W - 1`), BF16 matmul truncations (`torch.mm(..., out_dtype=torch.float32)`), and partial-BF16 checkpoint loads surface immediately; (3) in async RL, keep bitwise-matched numerics alongside off-policy stabilizers like `StableReinforce`; and (4) on architectures where runtime KL0 has throughput overhead (`MLA`, `SWA bounded replay`), keep an internal KL0 build as a CI correctness oracle.",
+        "pt": "Operacionalize o KL0 sempre que projetar, auditar ou depurar uma stack de RL ou fine-tuning de LLMs: (1) trate a paridade bit a bit de logprobs entre treinador e amostrador (`KL = 0,0` em modo síncrono) primeiro como um invariante de correção sem ruído, e não apenas como estabilizador de RL; (2) troque limiares frouxos de tolerância por checagens de zero exato para que corridas raras de cache KV/overlap scheduler, parâmetros off-by-one de atenção (`window_size = W - 1`), truncamentos BF16 em matmul (`torch.mm(..., out_dtype=torch.float32)`) e cargas parciais em BF16 de checkpoint apareçam na hora; (3) em RL assíncrono, mantenha numérica bit a bit alinhada com estabilizadores off-policy como `StableReinforce`; e (4) em arquiteturas onde KL0 em produção custa vazão (`MLA`, `SWA bounded replay`), mantenha um build interno com KL0 como oráculo de correção no CI."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Synchronous RL KL (Qwen3.6-35B-A3B)", "pt": "KL em RL Síncrono (Qwen3.6-35B-A3B)" },
+        "value": { "en": "0.00112 -> 0 (every step)", "pt": "0,00112 -> 0 (em todo passo)" },
+        "context": {
+          "en": "Mean sampler-trainer KL with KL0 off vs. exactly 0 at every step with KL0 on; Tinker LoRA (rank 32) on DeepMath, 100 steps, 256 rollouts/step.",
+          "pt": "KL médio entre amostrador e treinador com KL0 desligado vs. exatamente 0 em cada passo com KL0 ligado; Tinker LoRA (rank 32) no DeepMath, 100 passos, 256 rollouts/passo."
+        }
+      },
+      {
+        "label": { "en": "Synchronous RL KL (Qwen3.8-27B)", "pt": "KL em RL Síncrono (Qwen3.8-27B)" },
+        "value": { "en": "0.00019 -> 0 (every step)", "pt": "0,00019 -> 0 (em todo passo)" },
+        "context": {
+          "en": "Mean sampler-trainer KL with KL0 off vs. exactly 0 at every step with KL0 on under the same DeepMath LoRA rank-32 synchronous RL benchmark.",
+          "pt": "KL médio entre amostrador e treinador com KL0 desligado vs. exatamente 0 em cada passo com KL0 ligado no mesmo benchmark síncrono LoRA rank 32 no DeepMath."
+        }
+      },
+      {
+        "label": { "en": "Supported Models & Cost", "pt": "Modelos Suportados e Custo" },
+        "value": { "en": "5 model families · $0 extra · ~0 throughput hit", "pt": "5 famílias de modelos · US$ 0 extra · impacto ~0 na vazão" },
+        "context": {
+          "en": "Enabled by default at no extra cost across Inkling (4), Kimi 3.1 Pro, GLM 5.3 (2), Qwen (5 entries), and Nemotron (3) models; negligible throughput impact.",
+          "pt": "Habilitado por padrão sem custo adicional nas famílias Inkling (4), Kimi 3.1 Pro, GLM 5.3 (2), Qwen (5 entradas) e Nemotron (3); impacto desprezível na vazão."
+        }
+      },
+      {
+        "label": { "en": "FlashAttention SWA Off-by-One", "pt": "Off-by-One no SWA do FlashAttention" },
+        "value": { "en": "Window 1024 -> pass 1023", "pt": "Janela 1024 -> passar 1023" },
+        "context": {
+          "en": "Passing window_size = W attends to W tokens left of current token; mispassing 1024 instead of 1023 hit SGLang, unsloth, Miles, and Thinking Machines' internal stack.",
+          "pt": "Passar window_size = W faz o token atender a W tokens à esquerda do atual; passar 1024 em vez de 1023 afetou SGLang, unsloth, Miles e a própria stack interna da Thinking Machines."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "zero-baseline-beats-tolerance",
+        "name": { "en": "An Exact Zero Baseline Beats Tolerance Thresholds", "pt": "Uma Linha de Base Zero Exata Supera Limiares de Tolerância" },
+        "statement": {
+          "en": "When normal operation produces KL > 0 noise (even 0.00019–0.00112), subtle bugs hide indefinitely inside the tolerance band; enforcing bitwise equality (KL = 0) turns any unexpected non-zero signal into an immediate, unambiguous fault detector.",
+          "pt": "Quando a operação normal gera ruído KL > 0 (mesmo 0,00019–0,00112), bugs sutis ficam escondidos indefinidamente dentro da faixa de tolerância; exigir igualdade bit a bit (KL = 0) transforma qualquer sinal diferente de zero em detector imediato e inequívoco de falhas."
+        }
+      },
+      {
+        "id": "kl0-is-an-infra-oracle-not-just-rl-tuning",
+        "name": { "en": "KL0's Highest Leverage Is Full-Stack Correctness Verification", "pt": "A Maior Alavanca do KL0 É a Verificação de Correção Full-Stack" },
+        "statement": {
+          "en": "Even when algorithmic fixes like importance sampling and clipping can tolerate small unbiased mismatches, bitwise train-inference parity catches silent bugs across PyTorch, SGLang, vLLM, Triton, CuteDSL, checkpoint loaders, and GPU drivers.",
+          "pt": "Mesmo quando correções algorítmicas como importance sampling e clipping toleram pequenas divergências sem viés, a paridade bit a bit entre treino e inferência captura bugs silenciosos em PyTorch, SGLang, vLLM, Triton, CuteDSL, carregadores de checkpoint e drivers de GPU."
+        }
+      },
+      {
+        "id": "separate-unbiased-noise-from-compounding-bias",
+        "name": { "en": "Separate Unbiased Noise from Compounding Biased Errors", "pt": "Separe Ruído Sem Viés de Erros Enviesados Cumulativos" },
+        "statement": {
+          "en": "Unbiased noise from batch-order non-associativity or async policy lag can be mitigated statistically, whereas systematic biased errors from kernel or checkpoint bugs compound across steps and destabilize RL runs.",
+          "pt": "Ruído sem viés vindo da não-associatividade de lotes ou atraso de política assíncrono pode ser mitigado estatisticamente, enquanto erros sistemáticos enviesados de bugs em kernels ou checkpoints se acumulam ao longo dos passos e desestabilizam execuções de RL."
+        }
+      },
+      {
+        "id": "use-kl0-internally-even-without-free-lunch",
+        "name": { "en": "Keep KL0 as an Internal Correctness Oracle When Runtime Is Expensive", "pt": "Mantenha o KL0 como Oráculo Interno Mesmo Quando o Custo em Runtime É Alto" },
+        "statement": {
+          "en": "For architectures where batch-invariant bitwise parity is not a free lunch in production (such as MLA or SWA bounded replay), implementing KL0 internally still pays off by verifying kernel, cache, and checkpoint correctness.",
+          "pt": "Para arquiteturas nas quais a paridade bit a bit invariante a lote não é gratuita em produção (como MLA ou SWA bounded replay), implementar KL0 internamente ainda compensa para verificar a correção de kernels, caches e checkpoints."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "kl0-bitwise-parity-and-systems-gap",
+      "num": "1",
+      "sourceHeading": "# Zero Train-Inference Mismatch on Tinker",
+      "title": {
+        "en": "Bitwise Train-Inference Parity (KL0) and the Systems Divergence Gap",
+        "pt": "Paridade Bit a Bit entre Treino e Inferência (KL0) e a Lacuna de Sistemas"
+      },
+      "plainIdea": {
+        "en": "RL trainers and inference samplers are engineered for opposing goals—large-batch throughput versus small-batch low latency—so the same weights normally output slightly different token logprobs (KL > 0). Tinker's KL0 eliminates that gap bit-for-bit across mainstream models at no extra cost, turning any unexpected mismatch into an instant infrastructure bug detector.",
+        "pt": "Treinadores de RL e amostradores de inferência são projetados para objetivos opostos — vazão em lotes grandes contra baixa latência em lotes pequenos — fazendo os mesmos pesos emitirem logprobs ligeiramente diferentes (KL > 0). O KL0 do Tinker elimina essa lacuna bit a bit em modelos principais sem custo extra, transformando qualquer divergência inesperada em detector instantâneo de bugs de infraestrutura."
+      },
+      "fullTheory": {
+        "en": [
+          "On December 14, 2026, Thinking Machines Lab announced that Tinker now supports reinforcement learning training with zero trainer-sampler mismatch (`KL0`) for most models, with negligible impact on throughput and at no additional cost to customers. Under KL0, the trainer and sampler produce bitwise-identical outputs on forward passes, guaranteeing identical logprobs for every token. At launch, KL0 is enabled by default across five model families: Inkling (`Inkling 2 Small`, `Inkling 2 Mini`, `Inkling`, `Inkling Small`), Kimi (`Kimi 3.1 Pro`), GLM (`GLM 5.3` and `GLM 5.3 Flash`), Qwen (`Qwen3.8 27B`, `Qwen3.5 4B`, `Qwen3.5 9B`, `Qwen3.6/3.5 35B-A3B`, `Qwen4 35B-A3B`), and Nemotron (`Nemotron 3.5 Super`, `Nemotron 3.5 Lightning`, `Nemotron 3 Super 120B-A12B`).",
+          "The root cause of train-inference mismatch is architectural specialization inside RL systems. A trainer can optimize exclusively for the throughput of large batches, while a sampler must balance throughput against low latency at small batch sizes. Running different execution paths, batch shapes, and kernels causes the exact same model weights to emit slightly different token probabilities on forward passes in training versus inference—yielding Kullback–Leibler (`KL`) divergence greater than zero.",
+          "Thinking Machines illustrates what bitwise parity achieves through a pegboard (Galton-board) trajectory model: each ball represents one trajectory whose path through the pegs is a string of bits, histogram bars compare where sampler and trainer balls land, and red markers beneath bins highlight count discrepancies. Without KL0, random numerical scatter creates noisy mismatches across bins even with no bug, completely masking a deterministic small sampler bug (represented by the fourth peg on the fifth row always sending the sampler right and the trainer left). With KL0 enabled, bug-free trajectories follow identical paths with zero histogram KL—so the single faulty peg immediately creates an unmistakable, isolated divergence.",
+          "Although `KL > 0` can directly hurt RL stability and is often patched algorithmically, the authors emphasize a deeper second property: expecting bitwise-identical outputs turns any unexpected divergence into a sharp diagnostic for hidden bugs in the training and inference engines. That property proved invaluable while training their own `Inkling` models, surfacing subtle correctness bugs across even the most battle-tested layers of the ML infrastructure stack—`PyTorch`, `SGLang`, `vLLM`, `Triton`, `CuteDSL`, and even the `NVIDIA driver` (many of which Thinking Machines' own engineers helped build). For users of managed RL platforms like Tinker, who have minimal visibility into the underlying infrastructure and no way to debug engine internals themselves, KL0 establishes operational trust that failing runs stem from data, rewards, or environments rather than silent platform bugs."
+        ],
+        "pt": [
+          "Em 14 de dezembro de 2026, a Thinking Machines Lab anunciou que o Tinker passou a oferecer treinamento de RL com zero divergência entre treinador e amostrador (`KL0`) para a maioria dos modelos, com impacto desprezível na vazão e sem custo adicional para os clientes. Sob KL0, treinador e amostrador geram saídas bit a bit idênticas nos passes forward, garantindo logprobs idênticos para cada token. No lançamento, o KL0 está ativado por padrão em cinco famílias de modelos: Inkling (`Inkling 2 Small`, `Inkling 2 Mini`, `Inkling`, `Inkling Small`), Kimi (`Kimi 3.1 Pro`), GLM (`GLM 5.3` e `GLM 5.3 Flash`), Qwen (`Qwen3.8 27B`, `Qwen3.5 4B`, `Qwen3.5 9B`, `Qwen3.6/3.5 35B-A3B`, `Qwen4 35B-A3B`) e Nemotron (`Nemotron 3.5 Super`, `Nemotron 3.5 Lightning`, `Nemotron 3 Super 120B-A12B`).",
+          "A causa raiz da divergência treino-inferência é a especialização de sistemas dentro de pipelines de RL. O treinador pode otimizar exclusivamente para a vazão de lotes grandes, enquanto o amostrador precisa equilibrar vazão com baixa latência em lotes pequenos. Executar caminhos, tamanhos de lote e kernels distintos faz com que exatamente os mesmos pesos produzam probabilidades ligeiramente diferentes por token no forward de treino versus inferência — resultando em divergência de Kullback–Leibler (`KL`) maior que zero.",
+          "A Thinking Machines ilustra o que a paridade bit a bit entrega por meio de uma analogia visual de tabuleiro de pinos (Galton board): cada bola é uma trajetória cujo percurso pelos pinos forma uma sequência de bits, as barras comparam onde as bolas do amostrador e do treinador caem, e marcas vermelhas sob cada faixa indicam diferenças de contagem. Sem KL0, a dispersão numérica aleatória cria divergências ruidosas mesmo sem nenhum bug, escondendo totalmente um pequeno bug determinístico no amostrador (o quarto pino da quinta fileira sempre mandando o amostrador para a direita e o treinador para a esquerda). Com KL0 ligado, trajetórias sem bug seguem caminhos idênticos com KL zero — logo o único pino defeituoso gera imediatamente uma divergência isolada e impossível de ignorar.",
+          "Embora `KL > 0` possa prejudicar diretamente a estabilidade do RL e seja frequentemente mitigado de forma algorítmica, os autores destacam uma segunda propriedade ainda mais valiosa: esperar saídas bit a bit idênticas transforma qualquer divergência inesperada em um diagnóstico preciso de bugs nos motores de treino e inferência. Essa propriedade foi decisiva durante o treinamento dos modelos `Inkling`, revelando bugs sutis até nas camadas mais testadas da infraestrutura de ML — `PyTorch`, `SGLang`, `vLLM`, `Triton`, `CuteDSL` e até o `driver da NVIDIA` (muitas delas desenvolvidas por membros da própria equipe). Para usuários de serviços gerenciados como o Tinker, que têm pouca visibilidade da infraestrutura subjacente e nenhuma forma de diagnosticar falhas internas sozinhos, o KL0 entrega confiança real de que um treino falhou por escolhas de dados, recompensas ou ambiente — e não por falhas ocultas da plataforma."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Turn Determinism Into a Zero-Noise Correctness Invariant", "pt": "Transforme Determinismo em Invariante de Correção Sem Ruído" },
+        "rule": {
+          "en": "When two execution engines (trainer and sampler) evaluate the same model weights on the same inputs, enforce bitwise-identical forward passes whenever throughput allows so any non-zero KL immediately triggers a correctness investigation.",
+          "pt": "Quando dois motores de execução (treinador e amostrador) avaliam os mesmos pesos nas mesmas entradas, imponha passes forward bit a bit idênticos sempre que a vazão permitir, de modo que qualquer KL diferente de zero dispare imediatamente uma investigação de correção."
+        },
+        "rationale": {
+          "en": "Full-stack ML bugs occur across PyTorch, inference engines, Triton/CuteDSL kernels, and GPU drivers; an exact-zero baseline removes the ambiguity that lets platform bugs masquerade as normal RL variance.",
+          "pt": "Bugs full-stack de ML ocorrem em PyTorch, motores de inferência, kernels Triton/CuteDSL e drivers de GPU; uma linha de base zero exata remove a ambiguidade que permite que bugs de plataforma se passem por variância normal de RL."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Tinker offers zero trainer-sampler mismatch (`KL0`) for most models with negligible impact on throughput and at no additional cost; trainer and sampler generate bitwise-identical outputs, ensuring identical logprobs for every token.",
+            "Currently enabled models: `Inkling 2 Small`, `Inkling 2 Mini`, `Inkling`, `Inkling Small`; `Kimi 3.1 Pro`; `GLM 5.3` and `GLM 5.3 Flash`; `Qwen3.8 27B`, `Qwen3.5 4B`, `Qwen3.5 9B`, `Qwen3.6/3.5 35B-A3B`, `Qwen4 35B-A3B`; `Nemotron 3.5 Super`, `Nemotron 3.5 Lightning`, `Nemotron 3 Super 120B-A12B`.",
+            "Systems split: trainer optimizes solely for large-batch throughput; sampler balances throughput with low latency at small batch sizes, causing KL divergence > 0.",
+            "Pegboard illustration: each ball is a trajectory (bit string through pegs); red under a bin marks trainer/sampler count mismatch; the bug highlights the fourth peg on the fifth row sending sampler right and trainer left.",
+            "Correctness bugs were uncovered while training `Inkling` models across `PyTorch`, `SGLang`, `vLLM`, `Triton`, `CuteDSL`, and even the `NVIDIA driver`; managed-service customers have little infra visibility and need trust that runs aren't failing for reasons out of their control."
+          ],
+          "pt": [
+            "O Tinker oferece zero divergência treinador-amostrador (`KL0`) para a maioria dos modelos com impacto desprezível na vazão e sem custo adicional; treinador e amostrador geram saídas bit a bit idênticas, garantindo logprobs idênticos para todo token.",
+            "Modelos habilitados atualmente: `Inkling 2 Small`, `Inkling 2 Mini`, `Inkling`, `Inkling Small`; `Kimi 3.1 Pro`; `GLM 5.3` e `GLM 5.3 Flash`; `Qwen3.8 27B`, `Qwen3.5 4B`, `Qwen3.5 9B`, `Qwen3.6/3.5 35B-A3B`, `Qwen4 35B-A3B`; `Nemotron 3.5 Super`, `Nemotron 3.5 Lightning`, `Nemotron 3 Super 120B-A12B`.",
+            "Divisão de sistemas: o treinador otimiza apenas vazão em lotes grandes; o amostrador equilibra vazão com baixa latência em lotes pequenos, causando divergência KL > 0.",
+            "Ilustração do tabuleiro de pinos: cada bola é uma trajetória (sequência de bits pelos pinos); vermelho sob uma barra indica divergência de contagem; no bug, o quarto pino da quinta fileira envia o amostrador para a direita e o treinador para a esquerda.",
+            "Bugs de correção foram descobertos ao treinar modelos `Inkling` em `PyTorch`, `SGLang`, `vLLM`, `Triton`, `CuteDSL` e até no `driver da NVIDIA`; clientes de serviços gerenciados têm pouca visibilidade da infraestrutura e precisam confiar que seus treinos não falham por fatores fora de seu controle."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "For multi-tenant managed AI platforms, publishing an exact, customer-observable invariant like synchronous `KL = 0.0` at every step is a stronger reliability SLA than opaque internal QA because every training run continuously audits the serving-and-training stack end to end.",
+            "The fact that bugs appeared even in layers authored by the team's own engineers implies that code-review rigor alone cannot substitute for runtime bitwise cross-verification between two independently optimized execution paths."
+          ],
+          "pt": [
+            "Para plataformas gerenciadas multi-tenant de IA, expor um invariante exato observável pelo cliente como `KL = 0,0` síncrono a cada passo funciona como um SLA de confiabilidade mais forte que QA interno opaco, pois cada treino audita continuamente treino e inferência ponta a ponta.",
+            "O fato de surgirem bugs até em camadas construídas por membros da própria equipe indica que rigor de revisão de código sozinho não substitui a verificação cruzada bit a bit em tempo de execução entre dois motores otimizados separadamente."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The synchronous KL0 invariant assertion hook below is an original creation illustrating how an RL platform enforces bitwise logprob equality between rollout sampler and trainer.",
+          "pt": "O hook de asserção do invariante KL0 síncrono abaixo é uma criação original ilustrando como uma plataforma de RL impõe igualdade bit a bit de logprobs entre amostrador de rollout e treinador."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Synchronous RL Bitwise Logprob Parity Gate (`KL0` Assertion Hook)",
+          "pt": "Barreira de Paridade Bit a Bit de Logprobs em RL Síncrono (Hook de Asserção `KL0`)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your RL platform runs a separate inference engine (SGLang/vLLM) for rollouts and a PyTorch trainer for policy updates on the same synchronous policy weight version, and you want zero-noise detection of any silent numerical or engine regression.",
+          "pt": "Sua plataforma de RL executa um motor de inferência separado (SGLang/vLLM) para rollouts e um treinador PyTorch para atualizações de política na mesma versão síncrona de pesos, e você precisa detectar sem ruído qualquer regressão numérica ou de motor."
+        },
+        "implementation": {
+          "en": "Compare raw IEEE-754 bit representations (via `view(torch.int32)`) of sampler logprobs and trainer logprobs whenever `sampler_weight_version == trainer_weight_version` and `kl0_enabled` is true; fail fast and capture a reproducer bundle on the first mismatched token.",
+          "pt": "Compare a representação bruta de bits IEEE-754 (via `view(torch.int32)`) dos logprobs do amostrador e do treinador sempre que `sampler_weight_version == trainer_weight_version` e `kl0_enabled` estiver ativo; falhe rápido e capture um pacote mínimo de reprodução no primeiro token divergente."
+        },
+        "codeOrBlueprint": "import torch\n\ndef assert_synchronous_kl0(\n    sampler_logprobs: torch.Tensor,\n    trainer_logprobs: torch.Tensor,\n    sampler_step: int,\n    trainer_step: int,\n    kl0_enabled: bool,\n) -> float:\n    kl = (sampler_logprobs.exp() * (sampler_logprobs - trainer_logprobs)).sum(dim=-1).mean().item()\n    if kl0_enabled and sampler_step == trainer_step:\n        s_bits = sampler_logprobs.contiguous().view(torch.int32)\n        t_bits = trainer_logprobs.contiguous().view(torch.int32)\n        mismatch_mask = (s_bits != t_bits)\n        if mismatch_mask.any():\n            first_idx = mismatch_mask.nonzero(as_tuple=False)[0].tolist()\n            raise RuntimeError(\n                f\"KL0 violation at step={trainer_step} idx={first_idx}: \"\n                f\"sampler={sampler_logprobs[tuple(first_idx)].item():.9g} \"\n                f\"trainer={trainer_logprobs[tuple(first_idx)].item():.9g} kl={kl:.3e}\"\n            )\n    return kl",
+        "outcome": {
+          "en": "Turns silent engine regressions into deterministic, token-localized stack failures with exact reproducer coordinates instead of letting them corrupt reward curves weeks later.",
+          "pt": "Transforma regressões silenciosas de motor em falhas determinísticas localizadas no token exato com coordenadas de reprodução, em vez de deixá-las corromper curvas de recompensa semanas depois."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit whether your trainer and inference engine currently run different kernels, batch-dependent reductions, or precision paths on identical weights.",
+            "Adopt batch-invariant deterministic kernels where supported so synchronous rollouts and trainer forward passes match bit-for-bit (`KL = 0.0`).",
+            "Expose per-step sampler-trainer KL as a first-class telemetry metric to both platform engineers and RL users.",
+            "Wire an automated failure or reproducer-dump alert on any non-zero synchronous KL when KL0 is enabled and no rolling update is active."
+          ],
+          "pt": [
+            "Audite se seu treinador e seu motor de inferência hoje executam kernels, reduções dependentes de lote ou caminhos de precisão diferentes sobre pesos idênticos.",
+            "Adote kernels determinísticos invariantes ao tamanho do lote onde suportado para que rollouts síncronos e passes forward do treinador coincidam bit a bit (`KL = 0,0`).",
+            "Exponha o KL por passo entre amostrador e treinador como métrica de telemetria de primeira classe tanto para engenheiros de plataforma quanto para usuários de RL.",
+            "Conecte um alerta automático com captura de reprodutor para qualquer KL síncrono não nulo quando o KL0 estiver habilitado fora de janelas de atualização."
+          ]
+        },
+        "whereToUse": {
+          "en": "Managed or internal LLM post-training/RL platforms pairing separate inference and training engines (e.g., SGLang/vLLM + PyTorch/FSDP/Megatron).",
+          "pt": "Plataformas gerenciadas ou internas de pós-treinamento/RL de LLMs que combinam motores separados de inferência e treino (ex.: SGLang/vLLM + PyTorch/FSDP/Megatron)."
+        },
+        "whenToAvoid": {
+          "en": "Single-engine supervised fine-tuning (SFT) with no rollout sampler, or production architectures like MLA / SWA bounded replay where runtime KL0 throughput cost is prohibitive (restrict KL0 to CI correctness suites there).",
+          "pt": "Fine-tuning supervisionado (SFT) em motor único sem amostrador de rollout, ou arquiteturas em produção como MLA / SWA bounded replay onde o custo de vazão do KL0 em runtime é proibitivo (restrinja o KL0 a suítes de correção em CI nesses casos)."
+        },
+        "verificationCheck": {
+          "en": "Run 100 synchronous RL steps with `kl0_enabled=True` across varying batch sizes and verify `max_abs_logprob_diff == 0.0` and `KL == 0.0` at every single step, plus verify that injecting a synthetic single-token perturbation triggers the parity alarm immediately.",
+          "pt": "Execute 100 passos de RL síncrono com `kl0_enabled=True` variando tamanhos de lote e confirme `max_abs_logprob_diff == 0.0` e `KL == 0.0` em absolutamente todos os passos, validando também que injetar uma perturbação sintética em um único token dispara o alarme na hora."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Enforce bitwise KL0 parity vs. accept small KL > 0 and rely on RL algorithms?", "pt": "Exigir paridade bit a bit KL0 vs. aceitar pequeno KL > 0 e depender dos algoritmos de RL?" },
+          "analysis": {
+            "en": "Accepting small KL > 0 avoids kernel alignment engineering up front, but permanently blinds your team and managed-service customers to silent engine, cache, precision, and driver bugs hiding below the noise floor.",
+            "pt": "Aceitar pequeno KL > 0 evita o trabalho inicial de alinhamento de kernels, mas cega permanentemente sua equipe e clientes de serviços gerenciados para bugs silenciosos de motor, cache, precisão e driver escondidos abaixo do piso de ruído."
+          }
+        },
+        {
+          "decision": { "en": "Include KL0 by default at zero customer surcharge vs. offer it as a paid debug tier?", "pt": "Ativar KL0 por padrão sem custo extra vs. oferecer como plano pago de depuração?" },
+          "analysis": {
+            "en": "Making KL0 default at no extra cost (when throughput impact is negligible) turns every customer's RL workload into continuous correctness assurance and removes platform-blame doubt from post-training.",
+            "pt": "Tornar o KL0 padrão sem custo extra (quando o impacto na vazão é desprezível) transforma cada carga de RL dos clientes em garantia contínua de correção e elimina a desconfiança sobre a plataforma no pós-treinamento."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming battle-tested OSS/vendor layers (PyTorch, SGLang, vLLM, Triton, CuteDSL, NVIDIA drivers) are bug-free simply because standard unit tests pass.",
+          "Hiding trainer-sampler KL metrics from users of a managed RL service, leaving them unable to tell reward/data flaws apart from infrastructure bugs."
+        ],
+        "pt": [
+          "Assumir que camadas consagradas open source ou de fornecedores (PyTorch, SGLang, vLLM, Triton, CuteDSL, drivers NVIDIA) estão livres de bugs apenas porque testes unitários passam.",
+          "Esconder métricas de KL entre treinador e amostrador dos usuários de um serviço gerenciado de RL, impedindo-os de distinguir falhas de dados/recompensa de bugs de infraestrutura."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "finetuning",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends AIE Ch. 7 post-training coverage with 2026 systems evidence showing that zero-cost bitwise train-inference parity (`KL0`) is practical in production across major LLM families.",
+            "pt": "Estende a cobertura de pós-treinamento do Cap. 7 de AIE com evidência de sistemas de 2026 mostrando que a paridade bit a bit sem custo extra (`KL0`) é viável em produção nas principais famílias de LLMs."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2 Ch. 6: an automated, exact fitness function (`KL == 0` every step) governs system correctness continuously far better than manual audits.",
+            "pt": "Confirma o Cap. 6 de FSA2: uma fitness function automatizada e exata (`KL == 0` em todo passo) governa a correção do sistema continuamente muito melhor que auditorias manuais."
+          }
+        }
+      ],
+      "searchTerms": "KL0 Tinker Thinking Machines zero train-inference mismatch bitwise identical logprobs Inkling Kimi GLM Qwen Nemotron PyTorch SGLang vLLM Triton CuteDSL NVIDIA driver Galton pegboard divergência treino inferência"
+    },
+    {
+      "id": "unbiased-noise-vs-compounding-bias",
+      "num": "2",
+      "sourceHeading": "## Where Bitwise Identical Outputs Matter in RL",
+      "title": {
+        "en": "Floating-Point Non-Associativity, Unbiased Noise, and Compounding Bias",
+        "pt": "Não-Associatividade de Ponto Flutuante, Ruído Sem Viés e Viés Acumulado"
+      },
+      "plainIdea": {
+        "en": "Floating-point non-associativity makes batched LLM inference non-deterministic, creating small baseline KL noise (like 0.00019–0.00112). Importance sampling and clipping can tolerate unbiased noise, but compounding biased errors from bugs hide inside that noise unless KL0 flattens the baseline to exact zero.",
+        "pt": "A não-associatividade do ponto flutuante torna a inferência em lote de LLMs não determinística, gerando um pequeno ruído base de KL (como 0,00019–0,00112). Importance sampling e clipping toleram ruído sem viés, mas erros enviesados cumulativos vindos de bugs se escondem dentro desse ruído a menos que o KL0 zere exatamente a linha de base."
+      },
+      "fullTheory": {
+        "en": [
+          "Thinking Machines Lab traces KL0 back to their post published more than a year earlier on LLM nondeterminism: because floating-point addition is non-associative, changing batch sizes changes the reduction order of operations in GPU kernels, making LLM inference non-deterministic. Eliminating batch-order non-associativity makes it possible to achieve exact `KL0` between trainer and sampler. In that earlier work, they also showed that trainer-sampler mismatch can destabilize RL runs and cause reward collapse.",
+          "In everyday RL practice, however, train-inference divergence is frequently treated as harmless unbiased noise whose impact can be absorbed algorithmically via importance sampling and clipping. Furthermore, asynchronous RL introduces additional divergence due to policy lag, where the trainer has already stepped to a newer policy/weight version than the version the samplers held when generating a rollout.",
+          "To quantify the synchronous baseline empirically, the authors measured sampler-trainer KL at every step of synchronous RL using Tinker LoRA (rank 32) on `DeepMath` for `100 steps` with `256 rollouts per step`. With KL0 turned off, `Qwen3.6-35B-A3B` exhibited a mean KL of `0.00112` and `Qwen3.8-27B` exhibited a mean KL of `0.00019`. With KL0 turned on, both models recorded exactly `0` at every single step across all 100 steps.",
+          "Those seemingly tiny means (`0.00019` and `0.00112`) explain why noisy baselines are so treacherous. The far greater danger in RL is not unbiased jitter, but biased errors that compound over many training steps until they destabilize the run. Biased errors can arise from the mismatch itself—such as applying a systematic positive or negative shift to the reward—or, more commonly, from software bugs. The article's step-change comparison ('The same bug, with and without an exact reference') drives the signal-to-noise lesson home: when a subtle change makes trainer and sampler disagree slightly at a specific step, the jump blends invisibly into the fluctuating non-KL0 curve, whereas against a flat zero KL0 baseline the bug has nowhere to hide and becomes immediately obvious."
+        ],
+        "pt": [
+          "A Thinking Machines Lab conecta o KL0 ao seu artigo publicado mais de um ano antes sobre não-determinismo em LLMs: como a adição em ponto flutuante não é associativa, mudar o tamanho do lote altera a ordem das operações de redução nos kernels de GPU, tornando a inferência de LLMs não determinística. Eliminar essa não-associatividade dependente do lote permite alcançar `KL0` exato entre treinador e amostrador. Naquele trabalho anterior, a equipe também mostrou que a divergência entre treinador e amostrador pode desestabilizar o RL e derrubar a recompensa.",
+          "Na prática cotidiana de RL, contudo, essa divergência costuma ser tratada como um ruído sem viés cujo efeito é mitigado algoritmicamente com importance sampling e clipping. Além disso, o RL assíncrono introduz ruído adicional devido ao atraso de política (policy lag), no qual o treinador já avançou para uma versão mais nova dos pesos do que aquela usada pelos amostradores ao gerar o rollout.",
+          "Para quantificar empiricamente a linha de base síncrona, os autores mediram o KL entre amostrador e treinador a cada passo de RL síncrono usando Tinker LoRA (rank 32) no `DeepMath` por `100 passos` com `256 rollouts por passo`. Com o KL0 desligado, o `Qwen3.6-35B-A3B` apresentou KL médio de `0,00112` e o `Qwen3.8-27B` apresentou KL médio de `0,00019`. Com o KL0 ligado, ambos os modelos registraram exatamente `0` em todos os 100 passos.",
+          "Essas médias aparentemente minúsculas (`0,00019` e `0,00112`) explicam por que linhas de base ruidosas são tão traiçoeiras. O perigo mais grave no RL não é a oscilação sem viés, mas erros enviesados que se acumulam ao longo de muitos passos até desestabilizar o treino. Erros enviesados podem vir da própria divergência — como um deslocamento sistemático positivo ou negativo na recompensa — ou, mais comumente, de bugs. A comparação de degrau do artigo ('O mesmo bug, com e sem referência exata') resume a lição de sinal-ruído: quando uma mudança sutil faz amostrador e treinador discordarem levemente em um passo específico, o salto desaparece na curva flutuante sem KL0, enquanto sobre a linha plana em zero do KL0 o bug não tem onde se esconder e fica imediatamente evidente."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Eliminate the Noise Floor to Expose Compounding Bias", "pt": "Elimine o Piso de Ruído para Expor Viés Cumulativo" },
+        "rule": {
+          "en": "Do not mistake a tiny average divergence (1e-4 to 1e-3) for safety; remove avoidable non-associativity noise so small biased shifts stand out with infinite signal-to-noise ratio.",
+          "pt": "Não confunda uma divergência média pequena (1e-4 a 1e-3) com segurança; remova o ruído evitável de não-associatividade para que pequenos desvios enviesados apareçam com razão sinal-ruído infinita."
+        },
+        "rationale": {
+          "en": "Importance sampling and clipping smooth over zero-mean noise, but systematic biased bugs compound across steps and remain undetectable whenever their magnitude is smaller than the background numerical jitter.",
+          "pt": "Importance sampling e clipping amortecem ruído de média zero, mas bugs sistemáticos enviesados se acumulam ao longo dos passos e permanecem invisíveis sempre que sua magnitude fica abaixo da oscilação numérica de fundo."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Prior post (>1 year ago) on LLM nondeterminism explained how floating-point non-associativity makes LLM inference non-deterministic when batching changes operation order, and fixing this enables KL0.",
+            "Trainer-sampler mismatch is commonly treated as unbiased noise mitigated by importance sampling and clipping; async RL adds further noise via policy lag (trainer at newer weight version than rollout samplers).",
+            "Synchronous RL benchmark (`Tinker LoRA rank 32`, `DeepMath`, `100 steps`, `256 rollouts per step`): `Qwen3.6-35B-A3B` KL0-off mean `0.00112`, `Qwen3.8-27B` KL0-off mean `0.00019`; both hit `0` at every step with KL0 on.",
+            "Biased errors compounding over many steps are more concerning than unbiased noise—caused by mismatch itself (e.g., positive/negative reward shift) or more commonly by bugs.",
+            "Step-change interactive ('The same bug, with and without an exact reference'): a slight trainer-sampler disagreement at a marked step is hard to distinguish from noise without KL0, but immediately clear with KL0."
+          ],
+          "pt": [
+            "Artigo anterior (>1 ano atrás) sobre não-determinismo em LLMs explicou como a não-associatividade de ponto flutuante torna a inferência não determinística quando o batching muda a ordem das operações, e corrigir isso viabiliza o KL0.",
+            "A divergência treinador-amostrador é comumente tratada como ruído sem viés mitigado por importance sampling e clipping; RL assíncrono adiciona mais ruído pelo policy lag (treinador em versão de pesos mais nova que os amostradores).",
+            "Benchmark de RL síncrono (`Tinker LoRA rank 32`, `DeepMath`, `100 passos`, `256 rollouts por passo`): `Qwen3.6-35B-A3B` média com KL0 off `0,00112`, `Qwen3.8-27B` média com KL0 off `0,00019`; ambos ficam em `0` em todos os passos com KL0 ligado.",
+            "Erros enviesados cumulativos ao longo de muitos passos são mais preocupantes que ruído sem viés — causados pela própria divergência (ex.: deslocamento positivo ou negativo na recompensa) ou, mais comumente, por bugs.",
+            "Visualização interativa de degrau ('O mesmo bug, com e sem referência exata'): uma leve discordância em um passo marcado se mistura ao ruído sem KL0, mas fica imediatamente clara com KL0."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Notice that the MoE model (`Qwen3.6-35B-A3B`, mean KL `0.00112`) exhibited ~5.9× higher non-KL0 baseline divergence than the dense model (`Qwen3.8-27B`, mean KL `0.00019`) on the same DeepMath LoRA setup—making sparse/MoE pipelines even more vulnerable to hidden bugs without KL0.",
+            "Any monitoring system that sets a static alert threshold like `KL > 0.005` on a noisy stack mathematically guarantees blindness to every bug whose per-step KL footprint is `1e-5` to `1e-3`, even though such bugs easily poison long-horizon RL training."
+          ],
+          "pt": [
+            "Note que o modelo MoE (`Qwen3.6-35B-A3B`, KL médio `0,00112`) exibiu divergência base sem KL0 ~5,9× maior que o modelo denso (`Qwen3.8-27B`, KL médio `0,00019`) no mesmo setup LoRA no DeepMath — tornando pipelines MoE ainda mais vulneráveis a bugs ocultos sem KL0.",
+            "Qualquer monitoramento que defina um limiar estático como `KL > 0,005` em uma stack ruidosa garante matematicamente cegueira para todo bug cujo impacto por passo fique entre `1e-5` e `1e-3`, mesmo que esses bugs envenenem facilmente treinos longos de RL."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The signal-to-noise comparison script below is an original creation illustrating why a 5e-4 biased bug disappears in a 0.00112 noisy baseline yet triggers an immediate alert on a KL0 reference.",
+          "pt": "O script de comparação sinal-ruído abaixo é uma criação original ilustrando por que um bug enviesado de 5e-4 desaparece em uma linha de base ruidosa de 0,00112, mas dispara um alerta imediato em uma referência KL0."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Detecting a Subtle 5e-4 Step-Change Bug: Tolerance Band vs. KL0 Reference",
+          "pt": "Detectando um Bug Sutil de 5e-4: Faixa de Tolerância vs. Referência KL0"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "At step 42 of a 100-step synchronous RL run on a 35B MoE model, a kernel upgrade introduces a small biased discrepancy adding ~5e-4 to per-step KL.",
+          "pt": "No passo 42 de um treino de RL síncrono de 100 passos em um modelo MoE de 35B, uma atualização de kernel introduz uma pequena discrepância enviesada somando ~5e-4 ao KL por passo."
+        },
+        "implementation": {
+          "en": "Compare a traditional 3-sigma tolerance detector calibrated on noisy non-KL0 runs (mean `0.00112`, std `~0.0004`) against a strict KL0 exact-reference detector (`kl > 0.0`).",
+          "pt": "Compare um detector tradicional de tolerância 3-sigma calibrado em execuções ruidosas sem KL0 (média `0,00112`, desvio `~0,0004`) contra um detector estrito de referência exata KL0 (`kl > 0.0`)."
+        },
+        "codeOrBlueprint": "def evaluate_step_alert(step: int, kl: float, mode: str) -> str:\n    if mode == \"tolerance_non_kl0\":\n        # Calibrated on noisy Qwen3.6-35B-A3B baseline (mean ~0.00112, std ~0.0004)\n        upper_bound = 0.00112 + 3 * 0.0004  # 0.00232\n        # A +0.0005 biased bug lifts mean to 0.00162 -> STILL BELOW 0.00232!\n        return \"ALERT\" if kl > upper_bound else \"SILENT_PASS\"\n    if mode == \"kl0_exact_reference\":\n        # Exact zero reference: any non-zero bit triggers immediately at step 42\n        return \"ALERT_BUG_EXPOSED\" if kl > 0.0 else \"EXACT_ZERO_OK\"\n\n# Step 42 with +0.0005 biased kernel bug:\n# tolerance_non_kl0  (kl=0.00162) -> SILENT_PASS (compounds for 58+ steps)\n# kl0_exact_reference (kl=0.00050) -> ALERT_BUG_EXPOSED (caught at step 42)",
+        "outcome": {
+          "en": "The tolerance-based monitor silently passes the biased regression across the remaining 58 steps, while the KL0 exact-reference check catches it on the very first step it activates.",
+          "pt": "O monitor baseado em tolerância deixa a regressão enviesada passar em silêncio pelos 58 passos restantes, enquanto a checagem de referência exata KL0 a captura no primeiro passo em que ela ocorre."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Measure baseline synchronous KL across 100 steps on both dense and MoE models before and after enabling batch-invariant kernels.",
+            "Distinguish explicitly in dashboards between synchronous KL (expected `0.0` under KL0) and asynchronous policy-lag KL so teams never conflate policy staleness with numerical bugs.",
+            "Eliminate fuzzy static tolerance bands (e.g., `KL < 1e-2`) on synchronous parity checks; enforce exact zero (`0.0`) whenever weights and inputs match.",
+            "Run a short synchronous KL0 canary (e.g., 10–100 steps) on every kernel, runtime, or driver upgrade before rolling it out to long async RL jobs."
+          ],
+          "pt": [
+            "Meça o KL síncrono base ao longo de 100 passos em modelos densos e MoE antes e depois de ativar kernels invariantes ao lote.",
+            "Separe explicitamente nos dashboards o KL síncrono (esperado `0,0` com KL0) do KL por policy lag em RL assíncrono para que o time nunca misture defasagem de política com bug numérico.",
+            "Elimine faixas frouxas de tolerância estática (ex.: `KL < 1e-2`) nas checagens síncronas de paridade; exija zero exato (`0,0`) sempre que pesos e entradas forem iguais.",
+            "Execute um canário curto de RL síncrono com KL0 (ex.: 10–100 passos) a cada atualização de kernel, runtime ou driver antes de liberar para jobs longos de RL assíncrono."
+          ]
+        },
+        "whereToUse": {
+          "en": "RL post-training monitoring, release qualification for inference/training upgrades, and debugging unexplained reward degradation.",
+          "pt": "Monitoramento de pós-treinamento em RL, qualificação de releases de atualizações de inferência/treino e depuração de quedas inexplicáveis de recompensa."
+        },
+        "whenToAvoid": {
+          "en": "Do not apply synchronous `KL == 0` assertions directly to off-policy async rollouts where policy lag legitimately produces non-zero KL (validate KL0 on a synchronous shadow or canary pass instead).",
+          "pt": "Não aplique asserções de `KL == 0` diretamente sobre rollouts assíncronos off-policy onde o policy lag gera KL legítimo diferente de zero (valide o KL0 em um passo sombra síncrono ou canário)."
+        },
+        "verificationCheck": {
+          "en": "Verify that synchronous KL sits flat at `0.0` across 100 steps on a benchmark like DeepMath LoRA, and confirm that an injected `1e-4` logit bias fires an alert on step 1.",
+          "pt": "Verifique se o KL síncrono permanece plano em `0,0` ao longo de 100 passos em um benchmark como DeepMath LoRA, e confirme que um viés injetado de `1e-4` nos logits dispara alerta já no passo 1."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Rely on importance sampling + clipping vs. fix root-cause non-associativity?", "pt": "Confiar em importance sampling + clipping vs. corrigir a não-associatividade na raiz?" },
+          "analysis": {
+            "en": "Importance sampling and clipping remain essential for genuine off-policy/async drift, but using them as an excuse to leave synchronous non-determinism unfixed sacrifices your best diagnostic against compounding bugs.",
+            "pt": "Importance sampling e clipping continuam essenciais para deriva real off-policy/assíncrona, mas usá-los como desculpa para deixar o não-determinismo síncrono sem correção sacrifica o melhor diagnóstico contra bugs cumulativos."
+          }
+        },
+        {
+          "decision": { "en": "Track mean KL over steps vs. alert on any single-step non-zero spike?", "pt": "Monitorar a média de KL nos passos vs. alertar em qualquer pico não nulo em um único passo?" },
+          "analysis": {
+            "en": "Averaging smooths out rare one-in-millions-of-tokens failures; under KL0, alerting on the very first non-zero token or step preserves exact fault localization.",
+            "pt": "Tirar médias dilui falhas raras de uma em milhões de tokens; sob KL0, alertar no primeiro token ou passo diferente de zero preserva a localização exata da falha."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Dismissing `0.0002`–`0.001` baseline KL as 'small enough' without realizing that biased bugs of similar scale compound across hundreds of RL steps.",
+          "Blending synchronous numeric mismatch and asynchronous policy lag into a single unlabeled KL chart, making it impossible to attribute regressions."
+        ],
+        "pt": [
+          "Descartar um KL base de `0,0002`–`0,001` como 'pequeno o suficiente' sem perceber que bugs enviesados da mesma escala se acumulam ao longo de centenas de passos de RL.",
+          "Misturar divergência numérica síncrona e atraso de política assíncrono em um único gráfico de KL sem separação, impossibilitando atribuir regressões."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 4 ('Crash Early' and assertive invariants): replacing fuzzy tolerance checks with an exact `KL = 0` invariant stops silent corruption from compounding unnoticed.",
+            "pt": "Confirma o Cap. 4 de PRAG ('Falhe Cedo' e invariantes assertivos): trocar checagens por tolerância frouxa por um invariante exato `KL = 0` impede que corrupção silenciosa se acumule sem aviso."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces AIE Ch. 3 measurement rigor: distinguishing zero-mean variance from systematic bias is essential before diagnosing model degradation.",
+            "pt": "Reforça o rigor de medição do Cap. 3 de AIE: separar variância de média zero de viés sistemático é essencial antes de diagnosticar degradação do modelo."
+          }
+        }
+      ],
+      "searchTerms": "floating point non-associativity LLM nondeterminism unbiased noise biased errors importance sampling clipping policy lag DeepMath LoRA rank 32 256 rollouts Qwen3.6-35B-A3B 0.00112 Qwen3.8-27B 0.00019 não-associatividade ponto flutuante"
+    },
+    {
+      "id": "catching-concurrency-and-kernel-api-bugs",
+      "num": "3",
+      "sourceHeading": "### Race conditions in the scheduler & ### FlashAttention sliding window API subtleties",
+      "title": {
+        "en": "Exposing Rare Scheduler Races and Kernel API Off-by-One Bugs",
+        "pt": "Expondo Condições de Corrida Raras no Scheduler e Bugs Off-by-One em APIs de Kernel"
+      },
+      "plainIdea": {
+        "en": "KL0 caught two notoriously slippery classes of systems bugs: one-in-millions-of-tokens KV/radix-cache race conditions inside overlap schedulers, and a widespread FlashAttention sliding-window off-by-one bug (passing 1024 instead of 1023) that lurked in SGLang, unsloth, Miles, and Thinking Machines' own internal stack.",
+        "pt": "O KL0 capturou duas classes notoriamente escorregadias de bugs de sistemas: condições de corrida de um em milhões de tokens no cache KV/radix dentro de overlap schedulers, e um bug off-by-one disseminado na janela deslizante do FlashAttention (passar 1024 em vez de 1023) que existia no SGLang, unsloth, Miles e na própria stack interna da Thinking Machines."
+      },
+      "fullTheory": {
+        "en": [
+          "Modern LLM inference engines aggressively overlap CPU/metadata preparation of the next batch while the GPU computes the current batch, all while concurrently reading and writing shared KV caches and prefix caches. Without airtight synchronization between these overlapping phases, concurrent steps race and interfere with one another. Thinking Machines reports observing such races corrupt the KV-cache, leak information across independent requests, and trigger other severe failure modes. Because a given race might occur only once in millions of tokens, traditional evals or noisy KL baselines almost never catch it. Under KL0, even a single corrupted token in millions produces an immediate non-zero signal.",
+          "As a concrete field example, the team highlights a race condition between the `Mamba radix cache` and the `overlap scheduler`. KL0 allowed them to both detect and root-cause the interaction. Even more tellingly, after the bug was fixed, the `SGLang` core developer did not feel confident that the patch had truly eliminated the race without verifying it on a KL0 RL setup—which Thinking Machines Lab assisted in providing. Beyond that case, KL0 continued to uncover many additional bugs around KV cache management.",
+          "A second bug class revealed by KL0 lives at the semantic boundary of high-performance kernel APIs—specifically FlashAttention's sliding window parameter. In FlashAttention's API, setting `window_size = W` allows each token to attend to `W` tokens to the left of the current token (excluding the current token itself). Consequently, to implement a sliding window of size `1024`, callers must pass `1023` to the FlashAttention kernel, not `1024`.",
+          "Passing `1024` instead of `1023` is extraordinarily easy to overlook—especially when an inference engine uses a different attention kernel from the trainer—because a single extra attended token on long sequences shifts probabilities subtly enough to vanish into standard non-KL0 noise. Without bitwise-identical trainer-sampler outputs, teams rarely suspect anything is wrong. Thinking Machines notes they encountered this exact bug across multiple widely used open-source libraries—including `SGLang`, `unsloth`, and `Miles` (several with PRs in progress)—and candidly admits their own internal stack carried the exact same bug until they implemented KL0."
+        ],
+        "pt": [
+          "Motores modernos de inferência de LLMs sobrepõem agressivamente a preparação do próximo lote enquanto a GPU computa o lote atual, ao mesmo tempo em que leem e escrevem concorrentemente em caches KV e caches de prefixo compartilhados. Sem sincronização rigorosa entre essas fases sobrepostas, etapas concorrentes entram em condição de corrida e interferem entre si. A Thinking Machines relata ter observado essas corridas corromperem o cache KV, vazarem informações entre requisições independentes e causarem outros efeitos indesejados. Como uma corrida pode ocorrer apenas uma vez a cada milhões de tokens, avaliações comuns ou linhas de base ruidosas quase nunca a detectam. Sob KL0, até um único token corrompido em milhões dispara um sinal não nulo imediato.",
+          "Como exemplo concreto, a equipe destaca a interação entre o `Mamba radix cache` e o `overlap scheduler`. O KL0 permitiu tanto detectar quanto identificar a causa raiz do problema. Ainda mais revelador: mesmo após a correção, o desenvolvedor core do `SGLang` não se sentiu confiante no patch sem validá-lo em um ambiente de RL com KL0 — no qual a Thinking Machines Lab prestou suporte. Além desse caso, o KL0 continuou revelando muitos outros bugs ligados ao gerenciamento de cache KV.",
+          "Uma segunda classe de bug revelada pelo KL0 mora na fronteira semântica de APIs de kernels de alta performance — especificamente o parâmetro de janela deslizante (sliding window) do FlashAttention. Na API do FlashAttention, definir `window_size = W` permite que cada token atenda a `W` tokens à esquerda do token atual (além do próprio token). Portanto, para obter uma janela deslizante de tamanho `1024`, é obrigatório passar `1023` ao kernel do FlashAttention, e não `1024`.",
+          "Passar `1024` em vez de `1023` é extremamente fácil de deixar escapar — especialmente quando o motor de inferência usa um kernel de atenção diferente do treinador — porque um único token extra atendido em sequências longas desloca as probabilidades de maneira sutil o bastante para sumir no ruído normal sem KL0. Sem saídas bit a bit idênticas entre treinador e amostrador, quase ninguém percebe que algo está errado. A Thinking Machines relata ter visto esse mesmo bug em diversas bibliotecas open source populares — incluindo `SGLang`, `unsloth` e `Miles` (várias com PRs em andamento) — e admite abertamente que sua própria stack interna tinha exatamente esse bug até implementar o KL0."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Use Bitwise Parity to Catch Rare Concurrency and Off-by-One Boundary Bugs", "pt": "Use Paridade Bit a Bit para Capturar Corridas Raras e Bugs Off-by-One de Fronteira" },
+        "rule": {
+          "en": "Validate overlap schedulers, shared prefix/radix caches, and divergent attention kernels against a bitwise-identical trainer oracle across millions of tokens and sequence lengths exceeding every sliding-window boundary.",
+          "pt": "Valide overlap schedulers, caches compartilhados de prefixo/radix e kernels de atenção distintos contra um oráculo treinador bit a bit idêntico ao longo de milhões de tokens e comprimentos de sequência que excedam todas as fronteiras de janela deslizante."
+        },
+        "rationale": {
+          "en": "One-in-millions-of-tokens KV-cache races (including cross-request data leaks) and off-by-one kernel API semantics (`window_size = W - 1`) produce tiny aggregate metric shifts that escape tolerance tests yet immediately break exact bitwise parity.",
+          "pt": "Corridas de cache KV de uma em milhões de tokens (incluindo vazamento de dados entre requisições) e semânticas off-by-one de APIs de kernel (`window_size = W - 1`) geram variações agregadas minúsculas que escapam de testes de tolerância, mas quebram na hora a paridade bit a bit."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Inference engines overlap next-batch prep with current-batch compute and concurrently read/write shared KV and prefix caches; missing synchronization corrupts KV-cache and leaks information across requests.",
+            "Races may occur only once in millions of tokens; KL0 turns rare races into an immediate nonzero signal.",
+            "Illustrative bug: interaction between `Mamba radix cache` and `overlap scheduler` detected and root-caused via KL0; even after fixing, the `SGLang` core developer didn't feel confident without a KL0 RL setup (which Thinking Machines assisted with); KL0 continued finding many more KV cache management bugs.",
+            "FlashAttention sliding window API: setting `window_size = W` attends to `W` tokens to the left of the current token, so a sliding window of `1024` requires passing `1023`.",
+            "Seen across popular OSS libraries (`SGLang`, `unsloth`, `Miles`, with PRs in progress) and in Thinking Machines' own internal stack until KL0 was implemented."
+          ],
+          "pt": [
+            "Motores de inferência sobrepõem a preparação do próximo lote ao cálculo do lote atual e leem/escrevem concorrentemente caches KV e de prefixo compartilhados; falta de sincronização corrompe o cache KV e vaza informações entre requisições.",
+            "Corridas podem ocorrer apenas uma vez em milhões de tokens; o KL0 converte corridas raras em sinal não nulo imediato.",
+            "Bug ilustrativo: interação entre `Mamba radix cache` e `overlap scheduler` detectada e diagnosticada via KL0; mesmo após o fix, o desenvolvedor core do `SGLang` não confiou na correção sem um setup de RL com KL0 (com ajuda da Thinking Machines); o KL0 seguiu encontrando muitos outros bugs de cache KV.",
+            "API de janela deslizante do FlashAttention: definir `window_size = W` atende a `W` tokens à esquerda do atual, logo uma janela de `1024` exige passar `1023`.",
+            "Visto em bibliotecas open source populares (`SGLang`, `unsloth`, `Miles`, com PRs em andamento) e na própria stack interna da Thinking Machines até implementarem o KL0."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Cross-request KV-cache leakage under an overlap scheduler is not merely an RL convergence bug—it is also a multi-tenant data-isolation and security vulnerability, making KL0 stress testing valuable even for pure inference serving teams.",
+            "Unit tests for sliding-window attention must explicitly include sequences with length `L > W` (e.g., `L = 1025` for `W = 1024`) comparing both kernels; short-sequence unit tests (`L <= W`) never exercise the off-by-one boundary at all."
+          ],
+          "pt": [
+            "Vazamento de cache KV entre requisições sob um overlap scheduler não é apenas um bug de convergência de RL — é também uma vulnerabilidade de isolamento de dados e segurança multi-tenant, tornando o teste de estresse com KL0 valioso mesmo para times focados apenas em serving de inferência.",
+            "Testes unitários de atenção com janela deslizante precisam incluir explicitamente sequências com comprimento `L > W` (ex.: `L = 1025` para `W = 1024`) comparando os dois kernels; testes com sequências curtas (`L <= W`) jamais exercitam a fronteira off-by-one."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The FlashAttention window boundary check and overlap-scheduler stress harness below are original creations encoding the exact `1024 -> 1023` contract and multi-million-token KL0 soak validation.",
+          "pt": "A checagem de fronteira do FlashAttention e o harness de estresse do overlap scheduler abaixo são criações originais codificando o contrato exato `1024 -> 1023` e a validação contínua por milhões de tokens via KL0."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Explicit Sliding-Window Kernel Adapter & Multi-Request KL0 Cache Soak Test",
+          "pt": "Adaptador Explícito de Janela Deslizante e Teste de Estresse KL0 de Cache Multi-Requisição"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You are integrating a FlashAttention sliding-window kernel alongside an overlap-scheduled radix KV cache in your inference engine and want to prevent both the `W` vs `W-1` trap and rare cross-request cache corruption.",
+          "pt": "Você está integrando um kernel FlashAttention de janela deslizante junto a um cache KV radix com overlap scheduler no seu motor de inferência e quer evitar tanto a armadilha `W` vs `W-1` quanto corrupções raras de cache entre requisições."
+        },
+        "implementation": {
+          "en": "Wrap the kernel boundary in a typed helper converting inclusive `sliding_window_tokens` to FlashAttention's `left_window = sliding_window_tokens - 1`, and gate PRs with a long-sequence (`L > W`) + concurrent shared-prefix KL0 soak test.",
+          "pt": "Encapsule a fronteira do kernel em um helper tipado convertendo `sliding_window_tokens` inclusivo para `left_window = sliding_window_tokens - 1` do FlashAttention, e proteja PRs com um teste de estresse KL0 com sequências longas (`L > W`) e prefixos compartilhados concorrentes."
+        },
+        "codeOrBlueprint": "def flash_attn_window_arg(sliding_window_tokens: int) -> tuple[int, int]:\n    \"\"\"FlashAttention window_size=(W_left, 0) attends to W_left tokens LEFT of current.\n    For a total causal sliding window of 1024 tokens (including self), pass (1023, 0).\"\"\"\n    assert sliding_window_tokens >= 1\n    return (sliding_window_tokens - 1, 0)\n\n# Mandatory CI gate before merging scheduler/cache or attention PRs:\n# 1. Sequence lengths MUST exceed window boundary (e.g., L = 1025, 2048 for window=1024)\n# 2. Mix overlapping shared prefixes + cache evictions + overlap scheduling across >=10M tokens\n# 3. Assert trainer_logprobs == sampler_logprobs BIT-FOR-BIT (KL == 0.0) on every token",
+        "outcome": {
+          "en": "Eliminates off-by-one sliding-window regressions at compile/test time and gives engine maintainers high-confidence verification that scheduler/KV-cache race fixes actually hold under load.",
+          "pt": "Elimina regressões off-by-one de janela deslizante em tempo de teste e entrega aos mantenedores do motor verificação de alta confiança de que correções de corrida no scheduler/cache KV realmente se sustentam sob carga."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every FlashAttention `window_size` call site across both training and inference stacks to ensure inclusive window `N` passes `N - 1` left-context tokens.",
+            "Write differential KL0 tests specifically at sequence lengths `L = N + 1` and `L = 2 * N` so any off-by-one attention boundary triggers immediate bit divergence.",
+            "Require a multi-million-token KL0 soak test with overlap scheduling and prefix/radix caching enabled before declaring any KV-cache concurrency fix complete.",
+            "Treat any rare non-zero KL spike under concurrent serving as a potential cross-request cache corruption or privacy leak, not benign noise."
+          ],
+          "pt": [
+            "Audite todos os pontos de chamada de `window_size` do FlashAttention tanto no treino quanto na inferência para garantir que uma janela inclusiva `N` passe `N - 1` tokens de contexto à esquerda.",
+            "Escreva testes diferenciais KL0 especificamente nos comprimentos de sequência `L = N + 1` e `L = 2 * N` para que qualquer erro off-by-one na fronteira de atenção dispare divergência imediata de bits.",
+            "Exija um teste contínuo de estresse com KL0 por milhões de tokens com overlap scheduling e cache de prefixo/radix ativos antes de declarar qualquer correção de concorrência em cache KV concluída.",
+            "Trate qualquer pico raro de KL não nulo sob serving concorrente como potencial corrupção de cache ou vazamento entre requisições, nunca como ruído inofensivo."
+          ]
+        },
+        "whereToUse": {
+          "en": "Inference engine development (SGLang, vLLM, custom Triton/FlashAttention kernels), radix/KV/Mamba cache refactors, and overlap-scheduler changes.",
+          "pt": "Desenvolvimento de motores de inferência (SGLang, vLLM, kernels Triton/FlashAttention customizados), refatorações de cache radix/KV/Mamba e mudanças em overlap schedulers."
+        },
+        "whenToAvoid": {
+          "en": "Models without sliding-window attention do not need the `W - 1` check (though full-attention prefix/radix cache soak testing under KL0 still applies).",
+          "pt": "Modelos sem atenção de janela deslizante não precisam da checagem `W - 1` (embora o teste contínuo de cache de prefixo/radix sob KL0 continue plenamente aplicável)."
+        },
+        "verificationCheck": {
+          "en": "Confirm `flash_attn_window_arg(1024) == (1023, 0)`, run a `seq_len = 1025` trainer-vs-sampler comparison asserting `KL == 0.0`, and run an overlap-scheduler + prefix-cache stress test confirming zero bit mismatches across millions of tokens.",
+          "pt": "Confirme `flash_attn_window_arg(1024) == (1023, 0)`, rode uma comparação treinador vs. amostrador em `seq_len = 1025` exigindo `KL == 0,0`, e execute um teste de estresse com overlap scheduler + cache de prefixo confirmando zero divergências de bits em milhões de tokens."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Enable overlap scheduling + radix caching for throughput vs. simplify synchronization?", "pt": "Ativar overlap scheduling + cache radix por vazão vs. simplificar a sincronização?" },
+          "analysis": {
+            "en": "Overlap scheduling and prefix/radix caching deliver huge serving speedups, but introduce subtle concurrency races; pairing them with a KL0 soak gate captures the throughput win without accepting silent KV corruption or cross-request leaks.",
+            "pt": "Overlap scheduling e cache de prefixo/radix trazem grandes ganhos de vazão no serving, mas introduzem corridas sutis de concorrência; combiná-los com um gate de estresse KL0 captura o ganho de velocidade sem aceitar corrupção silenciosa de KV nem vazamento entre requisições."
+          }
+        },
+        {
+          "decision": { "en": "Use different specialized attention kernels for train vs. serve vs. share one kernel?", "pt": "Usar kernels de atenção especializados diferentes para treino e serving vs. compartilhar um único kernel?" },
+          "analysis": {
+            "en": "Separate kernels optimize each workload's memory layout (prefill/decode vs. training backward), but double the risk of subtle API mismatches like `1024` vs. `1023` unless locked together by a KL0 differential test.",
+            "pt": "Kernels separados otimizam o layout de memória de cada carga (prefill/decode vs. backward no treino), mas dobram o risco de desalinhamentos sutis de API como `1024` vs. `1023` se não forem travados juntos por um teste diferencial KL0."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Testing sliding-window attention only on short prompts (`L <= window_size`), which leaves off-by-one `window_size` bugs completely unexercised.",
+          "Signing off on a concurrency/KV-cache race fix using small smoke tests instead of a multi-million-token KL0 soak test."
+        ],
+        "pt": [
+          "Testar atenção de janela deslizante apenas em prompts curtos (`L <= window_size`), o que deixa bugs off-by-one de `window_size` totalmente sem cobertura.",
+          "Aprovar uma correção de condição de corrida em cache KV usando apenas testes curtos de fumaça em vez de um teste de estresse com KL0 por milhões de tokens."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 6: shared mutable state (KV/radix caches) accessed across overlapping concurrent steps produces rare, non-deterministic corruption unless synchronization is explicitly designed and verified.",
+            "pt": "Confirma o Cap. 6 de PRAG: estado mutável compartilhado (caches KV/radix) acessado em etapas concorrentes sobrepostas produz corrupção rara e não determinística se a sincronização não for desenhada e verificada explicitamente."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 9 inference optimization practices with 2026 production evidence that prefix/radix caching, overlap scheduling, and attention kernels require bitwise parity testing to prevent silent correctness and cross-request leakage bugs.",
+            "pt": "Atualiza as práticas de otimização de inferência do Cap. 9 de AIE com evidência de produção de 2026 de que cache de prefixo/radix, overlap scheduling e kernels de atenção exigem testes de paridade bit a bit para evitar bugs silenciosos de correção e vazamento entre requisições."
+          }
+        }
+      ],
+      "searchTerms": "race condition overlap scheduler KV cache prefix cache Mamba radix cache SGLang cross-request leak FlashAttention sliding window window_size 1024 1023 off-by-one unsloth Miles condição de corrida janela deslizante"
+    },
+    {
+      "id": "catching-precision-and-checkpoint-bugs",
+      "num": "4",
+      "sourceHeading": "### Extra truncation & ### Incorrect checkpoints",
+      "title": {
+        "en": "Uncovering Silent Precision Truncation and Asymmetric Checkpoint Loading",
+        "pt": "Descobrindo Truncamento Silencioso de Precisão e Carregamento Assimétrico de Checkpoints"
+      },
+      "plainIdea": {
+        "en": "Even when concurrency and kernel arguments are spotless, tiny precision mismatches between trainer and sampler—such as truncating LM-head matmul outputs to BF16 before upcasting to FP32, or loading a small subset of FP32 parameters as BF16—slip straight past tolerance checks and only show up under KL0.",
+        "pt": "Mesmo quando concorrência e argumentos de kernel estão impecáveis, pequenas diferenças de precisão entre treinador e amostrador — como truncar a saída da matmul da LM head para BF16 antes de converter para FP32, ou carregar um pequeno subconjunto de parâmetros FP32 como BF16 — passam direto por checagens de tolerância e só aparecem sob KL0."
+      },
+      "fullTheory": {
+        "en": [
+          "Because trainers and inference samplers typically maintain separate codebases, custom kernels, and quantization/dtype pipelines, tiny numerical precision divergences easily creep in even when the mathematical formulas look identical on paper. Thinking Machines highlights two concrete precision bugs that their KL0 oracle exposed in production.",
+          "First, under `Extra truncation`, the team caught a subtle LM-head precision bug while training `Inkling`. On the trainer side, logits in the LM head were computed from two `BF16` inputs directly into an `FP32` output using PyTorch's native `out_dtype` argument in `torch.mm`, preserving full accumulation precision without intermediate truncation. On the sampling side, however, the kernel produced the `torch.mm` output in `BF16`—truncating precision—and only afterward cast it back up to `FP32`. Because the output tensor ended up in `FP32` on both sides, a naive dtype check on the final logits would look identical; KL0 caught the precision loss, and Thinking Machines upstreamed the fix to `SGLang`.",
+          "Second, under `Incorrect checkpoints`, the authors point out that checkpoint-loading logic for trainers and samplers is generally convoluted and maintained along two divergent code paths. In an internal checkpoint, a small subset of parameters was accidentally stored in `BF16` even though those parameters were meant to remain in `FP32` for the trainer. The sampler's separate checkpoint-loading logic happened to avoid this bug, creating an asymmetric weight precision gap between the two engines.",
+          "Crucially, this tiny precision discrepancy produced a non-zero KL under KL0 that immediately led engineers to the bad checkpoint subset—whereas Thinking Machines explicitly notes that their previous tolerance-based, non-KL0 validation path failed to detect the issue. Together, these two incidents prove why 'close enough in FP32/BF16' tolerances fail in real ML engineering: precision loss concentrated in high-leverage tensors (like LM-head logits or FP32-sensitive parameters such as norms/router weights) silently skews logprobs while remaining invisible below conventional floating-point tolerances."
+        ],
+        "pt": [
+          "Como treinadores e amostradores de inferência normalmente mantêm bases de código, kernels customizados e pipelines de precisão separados, pequenas divergências numéricas surgem com facilidade mesmo quando as fórmulas matemáticas parecem idênticas no papel. A Thinking Machines destaca dois bugs concretos de precisão que o oráculo KL0 expôs em produção.",
+          "Primeiro, em `Extra truncation`, a equipe pegou um bug sutil de precisão na LM head durante o treinamento do `Inkling`. No lado do treinador, os logits da LM head eram calculados a partir de duas entradas `BF16` diretamente em saída `FP32` usando o argumento nativo `out_dtype` do `torch.mm`, evitando perda de precisão por truncamento intermediário. No lado do amostrador, porém, o kernel emitia a saída do `torch.mm` em `BF16` — truncando a precisão — e só depois convertia de volta para `FP32`. Como o tensor final terminava em `FP32` nos dois lados, uma checagem ingênua do dtype final pareceria idêntica; o KL0 capturou a perda de precisão e a Thinking Machines enviou a correção upstream para o `SGLang`.",
+          "Segundo, em `Incorrect checkpoints`, os autores ressaltam que a lógica de carregamento de checkpoints para treinadores e amostradores costuma ser bastante convoluta e mantida em caminhos separados. Em um checkpoint interno, um pequeno subconjunto de parâmetros foi armazenado em `BF16` quando deveria estar em `FP32` para o treinador. A lógica separada de carregamento do amostrador acabou evitando esse bug, criando uma assimetria silenciosa de precisão nos pesos entre os dois motores.",
+          "De forma decisiva, essa minúscula diferença de precisão gerou um KL diferente de zero sob KL0 que levou os engenheiros direto ao subconjunto incorreto do checkpoint — enquanto a Thinking Machines registra explicitamente que seu caminho anterior sem KL0, baseado em tolerância, falhou em detectar o problema. Juntos, esses dois incidentes provam por que tolerâncias do tipo 'perto o bastante em FP32/BF16' falham na engenharia real de ML: perda de precisão concentrada em tensores sensíveis (como logits da LM head ou subconjuntos em FP32) distorce silenciosamente os logprobs permanecendo invisível abaixo das tolerâncias convencionais."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Verify Intermediate Accumulation Precision and End-to-End Weight Parity", "pt": "Verifique Precisão Intermediária de Acumulação e Paridade de Pesos Ponta a Ponta" },
+        "rule": {
+          "en": "Treat final-tensor dtype checks and loose numerical tolerances as insufficient; verify both intermediate kernel accumulation (`out_dtype`) and per-tensor loaded checkpoint dtypes across trainer and sampler via bitwise KL0 parity.",
+          "pt": "Trate checagens de dtype apenas no tensor final e tolerâncias numéricas frouxas como insuficientes; verifique tanto a acumulação intermediária dos kernels (`out_dtype`) quanto os dtypes carregados tensor a tensor entre treinador e amostrador via paridade bit a bit KL0."
+        },
+        "rationale": {
+          "en": "Truncating BF16 before upcasting to FP32 or loading a small parameter subset in BF16 instead of FP32 produces matching final tensor types and sub-tolerance errors while silently corrupting token logprobs.",
+          "pt": "Truncar em BF16 antes de converter para FP32 ou carregar um pequeno subconjunto de parâmetros em BF16 em vez de FP32 mantém o mesmo tipo final e erros abaixo da tolerância, enquanto corrompe silenciosamente os logprobs."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Inkling LM-head bug (`Extra truncation`): trainer computed logits from 2 `BF16` inputs with `FP32` output using native `out_dtype` in `torch.mm`, preventing truncation loss; sampling side truncated `torch.mm` output to `BF16` and cast back up to `FP32`.",
+            "Their fix for the LM-head truncation bug was upstreamed to `SGLang`.",
+            "Checkpoint bug (`Incorrect checkpoints`): checkpoint loading logic for trainers and samplers is convoluted; an internal checkpoint stored a small subset of parameters in `BF16` that were meant to be `FP32` for the trainer, while the sampler's separate loader avoided the bug.",
+            "Non-zero KL under KL0 revealed this tiny precision difference; their previous tolerance-based, non-KL0 path failed to detect the issue."
+          ],
+          "pt": [
+            "Bug da LM head no Inkling (`Extra truncation`): o treinador calculava logits com 2 entradas `BF16` e saída `FP32` usando o argumento nativo `out_dtype` do `torch.mm`, evitando truncamento; o amostrador truncava a saída do `torch.mm` para `BF16` e depois convertia de volta para `FP32`.",
+            "A correção do bug de truncamento na LM head foi enviada upstream para o `SGLang`.",
+            "Bug de checkpoint (`Incorrect checkpoints`): a lógica de carregamento de checkpoints para treinadores e amostradores é convoluta; um checkpoint interno salvou um pequeno subconjunto de parâmetros em `BF16` que deveriam ser `FP32` para o treinador, enquanto o carregador separado do amostrador evitou o bug.",
+            "O KL não nulo sob KL0 revelou essa diferença mínima de precisão; o caminho anterior sem KL0, baseado em tolerância, falhou em detectar o problema."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because the LM head projects directly to vocabulary-sized logits feeding `log_softmax`, even 7-bit BF16 mantissa truncation on large logits causes noticeable tail-probability shifts that distort importance-sampling ratios.",
+            "Any stack with two separate checkpoint loaders (trainer vs. inference engine) should run an automated manifest comparison of `(parameter_name, loaded_dtype, sha256_of_raw_bytes)` on every checkpoint sync in addition to KL0 forward parity."
+          ],
+          "pt": [
+            "Como a LM head projeta diretamente para logits do tamanho do vocabulário que alimentam `log_softmax`, mesmo o truncamento de mantissa de 7 bits do BF16 em logits grandes provoca deslocamentos relevantes nas caudas de probabilidade que distorcem razões de importance sampling.",
+            "Qualquer stack com dois carregadores de checkpoint separados (treinador vs. motor de inferência) deve executar uma comparação automatizada de manifesto `(nome_parametro, dtype_carregado, sha256_dos_bytes)` a cada sincronização de checkpoint, além da paridade forward KL0."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Python diagnostic below is an original creation demonstrating both the `torch.mm(..., out_dtype=torch.float32)` vs. BF16-truncation pitfall and a trainer-vs-sampler checkpoint dtype manifest diff.",
+          "pt": "O diagnóstico em Python abaixo é uma criação original demonstrando tanto a armadilha `torch.mm(..., out_dtype=torch.float32)` vs. truncamento BF16 quanto um diff de manifesto de dtypes de checkpoint entre treinador e amostrador."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Catching LM-Head BF16 Truncation and Checkpoint Dtype Asymmetry",
+          "pt": "Capturando Truncamento BF16 na LM Head e Assimetria de Dtype em Checkpoints"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your inference engine returns `FP32` logits and loads the same checkpoint path as your trainer, yet synchronous KL0 fires a small non-zero mismatch.",
+          "pt": "Seu motor de inferência retorna logits em `FP32` e carrega o mesmo caminho de checkpoint do treinador, mas o KL0 síncrono dispara uma pequena divergência não nula."
+        },
+        "implementation": {
+          "en": "First diff loaded parameter dtypes and raw tensor digests between trainer and sampler; second audit LM-head projection kernels to ensure native `out_dtype=torch.float32` rather than `BF16` output followed by `.float()`.",
+          "pt": "Primeiro compare os dtypes carregados e hashes brutos dos tensores entre treinador e amostrador; em seguida audite os kernels da LM head garantindo `out_dtype=torch.float32` nativo em vez de saída `BF16` seguida de `.float()`."
+        },
+        "codeOrBlueprint": "import torch\n\n# 1) LM-Head Precision Contract (Trainer vs Sampler)\ndef lm_head_correct(hidden_bf16: torch.Tensor, weight_t_bf16: torch.Tensor) -> torch.Tensor:\n    # Native FP32 output directly from BF16 matmul (no intermediate BF16 truncation)\n    return torch.mm(hidden_bf16, weight_t_bf16, out_dtype=torch.float32)\n\ndef lm_head_buggy(hidden_bf16: torch.Tensor, weight_t_bf16: torch.Tensor) -> torch.Tensor:\n    # BUG: truncates matmul output to BF16, then upcasts -> looks FP32, breaks KL0!\n    return torch.mm(hidden_bf16, weight_t_bf16).to(torch.float32)\n\n# 2) Checkpoint Loader Parity Audit\ndef audit_checkpoint_dtypes(trainer_state: dict, sampler_state: dict) -> list[str]:\n    diffs = []\n    for name in sorted(set(trainer_state) | set(sampler_state)):\n        t_dt = trainer_state[name].dtype\n        s_dt = sampler_state[name].dtype\n        if t_dt != s_dt:\n            diffs.append(f\"{name}: trainer={t_dt} vs sampler={s_dt}\")\n    return diffs  # Must be [] before trusting any RL run",
+        "outcome": {
+          "en": "Pinpoints hidden BF16 truncation inside FP32-typed wrappers and immediately flags any subset of checkpoint weights loaded in mismatched precision between trainer and sampler.",
+          "pt": "Aponta exatamente truncamentos BF16 escondidos dentro de wrappers tipados como FP32 e sinaliza na hora qualquer subconjunto de pesos carregado em precisão divergente entre treinador e amostrador."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit LM-head and precision-sensitive projections on both trainer and inference engines to verify native `out_dtype=torch.float32` accumulation without hidden BF16 output truncation.",
+            "Compare `(param_name, dtype, exact_bytes)` manifests between trainer and sampler after checkpoint save/load and after weight-sync transfers.",
+            "Never rely solely on `torch.allclose(..., atol=1e-3, rtol=1e-2)` for trainer-sampler parity tests when KL0 is supported—assert bitwise equality on logits/logprobs.",
+            "Upstream fixes discovered via internal KL0 audits (as Thinking Machines did to SGLang) so future engine upgrades do not reintroduce the same precision regression."
+          ],
+          "pt": [
+            "Audite a LM head e projeções sensíveis à precisão tanto no treinador quanto no motor de inferência para verificar acumulação nativa com `out_dtype=torch.float32` sem truncamento oculto para BF16.",
+            "Compare manifestos `(nome_param, dtype, bytes_exatos)` entre treinador e amostrador após salvar/carregar checkpoints e após sincronizações de pesos.",
+            "Nunca confie apenas em `torch.allclose(..., atol=1e-3, rtol=1e-2)` em testes de paridade treinador-amostrador quando o KL0 for suportado — exija igualdade bit a bit em logits/logprobs.",
+            "Envie correções descobertas via auditorias KL0 upstream (como a Thinking Machines fez no SGLang) para que futuras atualizações do motor não reintroduzam a mesma regressão de precisão."
+          ]
+        },
+        "whereToUse": {
+          "en": "Mixed-precision LLM training/serving pipelines (BF16/FP8/FP32), custom LM-head or fused matmul kernels, and dual-loader checkpoint architectures.",
+          "pt": "Pipelines de treino/serving de LLMs em precisão mista (BF16/FP8/FP32), kernels customizados de LM head ou matmul fundida e arquiteturas com dois carregadores de checkpoint."
+        },
+        "whenToAvoid": {
+          "en": "Intentional post-training quantization experiments where the inference engine deliberately serves lower-precision quantized weights (e.g., FP8/INT4) relative to an FP16/BF16 trainer—though you should still run a full-precision KL0 check first to separate quantization error from loader bugs.",
+          "pt": "Experimentos intencionais de quantização pós-treinamento em que o motor de inferência serve deliberadamente pesos quantizados em precisão menor (ex.: FP8/INT4) frente a um treinador FP16/BF16 — ainda assim, rode antes uma checagem KL0 em precisão alinhada para separar erro de quantização de bug no carregador."
+        },
+        "verificationCheck": {
+          "en": "Run `audit_checkpoint_dtypes` returning zero mismatches, verify LM-head logits match bit-for-bit across trainer and sampler (`(t_logits.view(torch.int32) == s_logits.view(torch.int32)).all()`), and verify upstream tests guard the `out_dtype` path.",
+          "pt": "Execute `audit_checkpoint_dtypes` retornando zero divergências, verifique se os logits da LM head coincidem bit a bit entre treinador e amostrador (`(t_logits.view(torch.int32) == s_logits.view(torch.int32)).all()`), e confirme testes protegendo o caminho `out_dtype`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Maintain separate trainer and sampler checkpoint loaders vs. unify behind one schema/loader?", "pt": "Manter carregadores de checkpoint separados para treino e amostrador vs. unificar em um único schema/carregador?" },
+          "analysis": {
+            "en": "Separate loaders accommodate distinct sharding topologies (FSDP/PP vs. TP), but multiply silent dtype and key-mapping bugs; if separation is unavoidable, enforce automated dtype-manifest diffs plus KL0 forward checks on every load.",
+            "pt": "Carregadores separados acomodam topologias distintas de sharding (FSDP/PP vs. TP), mas multiplicam bugs silenciosos de dtype e mapeamento de chaves; se a separação for inevitável, imponha diffs automáticos de manifesto de dtype e checagens forward KL0 a cada carga."
+          }
+        },
+        {
+          "decision": { "en": "Output FP32 directly via `out_dtype` vs. write BF16 logits to save memory bandwidth?", "pt": "Emitir FP32 direto via `out_dtype` vs. gravar logits em BF16 para economizar banda de memória?" },
+          "analysis": {
+            "en": "Writing BF16 logits halves LM-head output traffic at the cost of precision truncation right before softmax; if trainer uses FP32 output while sampler truncates to BF16, the hidden mismatch breaks KL0 and subtly biases RL updates.",
+            "pt": "Gravar logits em BF16 reduz pela metade o tráfego de saída da LM head ao custo de truncamento bem antes do softmax; se o treinador usa saída FP32 enquanto o amostrador trunca para BF16, a divergência oculta quebra o KL0 e enviesa sutilmente as atualizações de RL."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Trusting `torch.allclose` tolerance checks to validate trainer-sampler parity, which explicitly failed to catch the BF16-vs-FP32 checkpoint subset bug.",
+          "Assuming two kernels have identical precision simply because their final returned tensors share the same `torch.float32` dtype."
+        ],
+        "pt": [
+          "Confiar em checagens de tolerância `torch.allclose` para validar paridade treinador-amostrador, o que falhou explicitamente em detectar o bug do subconjunto de checkpoint BF16 vs. FP32.",
+          "Assumir que dois kernels têm precisão idêntica apenas porque os tensores finais retornados compartilham o mesmo dtype `torch.float32`."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "characterization-tests",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends Feathers' Characterization Tests into mixed-precision ML infrastructure: bitwise KL0 acts as an exact behavioral lock catching tiny precision regressions across convoluted dual checkpoint loaders.",
+            "pt": "Estende os Testes de Caracterização de Feathers para infraestrutura de ML em precisão mista: o KL0 bit a bit atua como trava comportamental exata capturando pequenas regressões de precisão em carregadores duplos convolutos."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluate-ai-systems",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 4: subtle infrastructure and precision discrepancies distort model outputs silently unless measured with high-resolution verification checks.",
+            "pt": "Confirma o Cap. 4 de AIE: discrepâncias sutis de infraestrutura e precisão distorcem saídas do modelo silenciosamente a menos que sejam medidas com verificações de alta resolução."
+          }
+        }
+      ],
+      "searchTerms": "extra truncation LM head Inkling BF16 FP32 torch.mm out_dtype SGLang upstream incorrect checkpoints checkpoint loader tolerance-based non-KL0 precision mismatch truncamento precisão checkpoint"
+    },
+    {
+      "id": "nonzero-kl-regimes-and-architectural-tradeoffs",
+      "num": "5",
+      "sourceHeading": "## Non-zero KL cases & ## Conclusion",
+      "title": {
+        "en": "Legitimate Non-Zero KL Regimes, Architectural Limits, and Operational Trade-Offs",
+        "pt": "Regimes Legítimos de KL Não Nulo, Limites Arquiteturais e Trade-Offs Operacionais"
+      },
+      "plainIdea": {
+        "en": "KL0 guarantees zero KL only when trainer and sampler run identical inputs on identical weights. Three real-world regimes still produce non-zero KL or disable KL0 by default—async RL policy lag, transient restarts/rolling updates, and architectures like MLA or SWA bounded replay where KL0 is not a free lunch—yet bitwise numerics still help in every one of them.",
+        "pt": "O KL0 garante KL zero apenas quando treinador e amostrador executam entradas idênticas sobre pesos idênticos. Três regimes reais ainda produzem KL não nulo ou deixam o KL0 desligado por padrão — policy lag em RL assíncrono, reinícios/atualizações contínuas e arquiteturas como MLA ou SWA bounded replay onde o KL0 não sai de graça — mas a numérica bit a bit continua ajudando em todos eles."
+      },
+      "fullTheory": {
+        "en": [
+          "Thinking Machines is careful to define the exact contract boundary of KL0: it guarantees bitwise-identical logprobs when the trainer and sampler run the exact same inputs with the exact same weights. Outside that synchronous identical-weight regime, engineers must understand three distinct cases where KL can legitimately be non-zero or where KL0 is not enabled by default.",
+          "First, in asynchronous RL, KL will naturally be non-zero due to policy lag because the trainer has advanced to a newer policy/weight version than the samplers used when generating rollouts. Crucially, the authors report that even in asynchronous RL, keeping bitwise-matched numerics between training and sampling performs as well as or better than default non-KL0 baselines—because you still eliminate engine-level numerical bias on top of policy staleness. For intentional off-policy drift where trainer and sampler cannot be identical, Tinker also offers `StableReinforce`, a method specifically designed to stabilize RL runs under trainer-sampler divergence.",
+          "Second, operational lifecycle events on a managed distributed platform can cause brief policy mismatches: specifically, system restarts and rolling updates on Tinker can temporarily produce mismatched policies. Thinking Machines flags this transparently as a current known limitation, noting that `KL = 0` is restored shortly afterwards once the restart or rollout settles.",
+          "Third, KL0 is not enabled by default on every model architecture because certain architectural mechanisms prevent doing KL0 efficiently—specifically citing `MLA` (Multi-Head Latent Attention) and `SWA bounded replay` (Sliding Window Attention bounded replay). In those architectures, KL0 is no longer a 'free lunch' in production throughput. Even so, Thinking Machines frequently still implements KL0 internally for correctness verification so engine bugs cannot hide during development. Closing the post, the authors frame the big-picture goal: RL already forces teams to make plenty of hard choices around data, rewards, and environments—KL0 on Tinker's most used models frees users from second-guessing the infrastructure and worrying about subtle numerics bugs, just as it simplified Thinking Machines' own post-training."
+        ],
+        "pt": [
+          "A Thinking Machines define com cuidado a fronteira exata do contrato do KL0: ele garante logprobs bit a bit idênticos quando o treinador e o amostrador executam exatamente as mesmas entradas com exatamente os mesmos pesos. Fora desse regime síncrono de pesos idênticos, engenheiros precisam conhecer três casos distintos nos quais o KL pode legitimamente ser diferente de zero ou nos quais o KL0 não vem ligado por padrão.",
+          "Primeiro, no RL assíncrono, o KL será naturalmente diferente de zero devido ao atraso de política (policy lag), já que o treinador avançou para uma versão de pesos mais nova do que a usada pelos amostradores ao gerar os rollouts. De forma importante, os autores relatam que, mesmo no RL assíncrono, manter a numérica bit a bit alinhada entre treino e amostragem tem desempenho igual ou superior às linhas de base padrão sem KL0 — porque você ainda elimina o viés numérico dos motores sobre a defasagem de política. Para deriva off-policy intencional em que treinador e amostrador não podem ser idênticos, o Tinker também oferece o `StableReinforce`, um método para estabilizar execuções de RL sob divergência treinador-amostrador.",
+          "Segundo, eventos operacionais de ciclo de vida em uma plataforma distribuída gerenciada podem causar divergências temporárias de política: especificamente, reinícios de sistema e atualizações contínuas (rolling updates) no Tinker podem gerar políticas desalinhadas por um breve período. A Thinking Machines documenta isso com transparência como uma limitação conhecida atual, observando que `KL = 0` volta a valer logo em seguida.",
+          "Terceiro, o KL0 não é ativado por padrão em todas as arquiteturas porque certos mecanismos arquiteturais impedem fazê-lo com eficiência — citando especificamente `MLA` (Multi-Head Latent Attention) e `SWA bounded replay` (Sliding Window Attention bounded replay). Nessas arquiteturas, o KL0 deixa de ser um 'almoço grátis' em vazão de produção. Ainda assim, a Thinking Machines frequentemente implementa o KL0 internamente para fins de verificação de correção, impedindo que bugs se escondam no desenvolvimento. Encerrando o relato, os autores resumem o objetivo maior: RL já envolve escolhas difíceis o bastante em dados, recompensas e ambientes — o KL0 nos modelos mais usados do Tinker libera os usuários de desconfiar da infraestrutura e de se preocupar com bugs numéricos sutis, assim como facilitou o próprio pós-treinamento da empresa."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Decouple Numerical Parity From Policy Staleness and Runtime Cost", "pt": "Desacople Paridade Numérica de Defasagem de Política e Custo em Runtime" },
+        "rule": {
+          "en": "Preserve bitwise-matched numerics in async RL alongside off-policy stabilizers (`StableReinforce`), annotate transient restart/rolling-update windows explicitly, and run KL0 as an internal CI correctness gate when production architectures (`MLA`, `SWA bounded replay`) make runtime KL0 expensive.",
+          "pt": "Preserve numérica bit a bit alinhada em RL assíncrono junto de estabilizadores off-policy (`StableReinforce`), anote explicitamente janelas transitórias de reinício/rolling update e rode o KL0 como gate interno de correção em CI quando arquiteturas em produção (`MLA`, `SWA bounded replay`) tornarem o KL0 caro em runtime."
+        },
+        "rationale": {
+          "en": "Confusing legitimate policy lag or operational restarts with engine bugs causes alert fatigue, while abandoning KL0 entirely on expensive architectures forfeits its bug-finding power during kernel and checkpoint development.",
+          "pt": "Confundir policy lag legítimo ou reinícios operacionais com bugs de motor gera fadiga de alertas, enquanto abandonar totalmente o KL0 em arquiteturas caras desperdiça seu poder de detecção de bugs durante o desenvolvimento de kernels e checkpoints."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "KL0 guarantees bitwise-identical logprobs when trainer and sampler run the same inputs with the same weights, but three non-zero KL regimes exist.",
+            "Async RL: KL is nonzero due to policy lag, yet bitwise matching of numerics performs as well or better than default non-KL0 baselines; Tinker handles intentional off-policy drift with `StableReinforce`.",
+            "System restarts and rolling updates on Tinker: mismatched policies can temporarily occur (current known limitation), returning to KL = 0 shortly afterwards.",
+            "Models without default KL0: architectural aspects prevent doing KL0 efficiently—specifically `MLA` and `SWA bounded replay`—so it is no longer a 'free lunch'; Thinking Machines often still implements KL0 internally for correctness purposes.",
+            "Conclusion: RL involves plenty of hard choices (data, rewards, environments); KL0 frees Tinker users from second-guessing infrastructure and subtle numerics bugs, and made their own post-training easier."
+          ],
+          "pt": [
+            "O KL0 garante logprobs bit a bit idênticos quando treinador e amostrador rodam as mesmas entradas com os mesmos pesos, mas existem três regimes de KL não nulo.",
+            "RL assíncrono: o KL é não nulo devido ao policy lag, porém o alinhamento numérico bit a bit performa igual ou melhor que baselines sem KL0; o Tinker lida com deriva off-policy intencional usando `StableReinforce`.",
+            "Reinícios de sistema e atualizações contínuas (rolling updates) no Tinker: políticas desalinhadas podem ocorrer temporariamente (limitação conhecida atual), retornando a KL = 0 logo depois.",
+            "Modelos sem KL0 por padrão: aspectos arquiteturais impedem executar o KL0 com eficiência — especificamente `MLA` e `SWA bounded replay` — deixando de ser 'almoço grátis'; a Thinking Machines ainda costuma implementar o KL0 internamente para verificar correção.",
+            "Conclusão: RL já envolve muitas escolhas difíceis (dados, recompensas, ambientes); o KL0 libera usuários do Tinker de desconfiar da infraestrutura e de bugs numéricos sutis, e facilitou o próprio pós-treinamento deles."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Separating 'production KL0 default-on' from 'CI-only KL0 verification mode' lets platform teams keep 100% bug-detection coverage on MLA and SWA bounded replay architectures without paying a permanent production GPU tax.",
+            "Annotating rollout telemetry with `restart_or_rolling_update_epoch` metadata prevents automated KL0 parity monitors from paging on-call engineers during planned rolling updates while still guaranteeing immediate recovery checks right afterward."
+          ],
+          "pt": [
+            "Separar 'KL0 ativo por padrão em produção' de 'modo de verificação KL0 apenas no CI' permite que times de plataforma mantenham 100% de detecção de bugs em arquiteturas MLA e SWA bounded replay sem pagar imposto permanente de GPU em produção.",
+            "Anotar a telemetria de rollouts com metadados de `restart_or_rolling_update_epoch` evita que monitores automáticos de KL0 acionem plantonistas durante rolling updates planejados, ao mesmo tempo em que valida o retorno imediato ao zero logo após o evento."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The operational mode router configuration below is an original creation codifying Tinker's three non-zero KL regimes and CI-only fallback for MLA/SWA bounded replay.",
+          "pt": "A configuração de roteamento de modos operacionais abaixo é uma criação original codificando os três regimes de KL não nulo do Tinker e o fallback em CI para MLA/SWA bounded replay."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "KL0 Operational Policy Matrix Across Sync, Async, Rolling Updates, and MLA/SWA Models",
+          "pt": "Matriz Operacional de Política KL0 entre Síncrono, Assíncrono, Rolling Updates e Modelos MLA/SWA"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your post-training platform serves standard dense/MoE models alongside MLA and SWA bounded replay models, runs both synchronous and asynchronous RL jobs, and performs rolling infrastructure updates.",
+          "pt": "Sua plataforma de pós-treinamento atende modelos densos/MoE padrão junto com modelos MLA e SWA bounded replay, executa jobs de RL síncronos e assíncronos e faz atualizações contínuas de infraestrutura."
+        },
+        "implementation": {
+          "en": "Classify every model and job into an explicit KL0 policy profile so alerts fire strictly on real bugs while preserving throughput on non-free-lunch architectures.",
+          "pt": "Classifique cada modelo e job em um perfil explícito de política KL0 para que alertas disparem apenas em bugs reais preservando a vazão em arquiteturas onde KL0 tem custo."
+        },
+        "codeOrBlueprint": "kl0_policy_profiles:\n  standard_sync_rl:        # e.g. Inkling, Qwen3.8/3.6/4, GLM 5.3, Kimi 3.1, Nemotron\n    prod_kl0_default: true\n    kl_invariant: \"exact_zero_unless_rolling_update\"\n    rolling_update_grace_steps: 2  # Must return to KL == 0 immediately after\n\n  async_rl_with_policy_lag:\n    prod_kl0_numerics: true        # Matches/beats non-KL0 baseline even with lag\n    off_policy_stabilizer: \"StableReinforce\"\n    ci_sync_shadow_kl0_gate: true  # Verifies zero numeric drift on equal weights\n\n  non_free_lunch_arch:     # e.g. MLA, SWA bounded replay\n    prod_kl0_default: false        # Avoid runtime throughput tax\n    internal_ci_kl0_oracle: true   # Still run KL0 internally on kernel/checkpoint PRs",
+        "outcome": {
+          "en": "Prevents false alarms during async policy lag or rolling updates, preserves production GPU throughput on MLA/SWA bounded replay, and retains full bitwise bug detection across every architecture in CI.",
+          "pt": "Evita falsos alarmes durante policy lag assíncrono ou rolling updates, preserva vazão de GPU em produção para MLA/SWA bounded replay e mantém detecção completa de bugs bit a bit em todas as arquiteturas no CI."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Keep bitwise-matched KL0 numerics turned on during asynchronous RL runs and pair them with an off-policy stabilizer such as `StableReinforce` to handle legitimate policy lag.",
+            "Instrument system restarts and rolling updates with explicit step tags so temporary policy-mismatch spikes are separated from persistent bugs and automatically verified to return to `KL = 0`.",
+            "Benchmark KL0 throughput overhead per model architecture; enable KL0 by default wherever overhead is negligible and opt out of default runtime KL0 only for high-overhead designs like `MLA` or `SWA bounded replay`.",
+            "Maintain an internal KL0 correctness suite even for non-default architectures so scheduler, kernel, and checkpoint bugs are still caught before release."
+          ],
+          "pt": [
+            "Mantenha a numérica bit a bit KL0 ativada durante execuções de RL assíncrono e combine-a com um estabilizador off-policy como `StableReinforce` para lidar com policy lag legítimo.",
+            "Instrumente reinícios de sistema e rolling updates com tags explícitas por passo para separar picos temporários de desalinhamento de bugs persistentes e verificar automaticamente o retorno a `KL = 0`.",
+            "Meça o overhead de vazão do KL0 por arquitetura de modelo; ative KL0 por padrão onde o custo for desprezível e desative em produção apenas para designs de alto custo como `MLA` ou `SWA bounded replay`.",
+            "Mantenha uma suíte interna de correção KL0 mesmo para arquiteturas sem KL0 padrão em produção, garantindo que bugs de scheduler, kernel e checkpoint continuem sendo pegos antes do release."
+          ]
+        },
+        "whereToUse": {
+          "en": "Multi-model RL platforms supporting both synchronous and asynchronous training, rolling deployments, and heterogeneous attention architectures (GQA, MoE, MLA, SWA).",
+          "pt": "Plataformas multi-modelo de RL que suportam treino síncrono e assíncrono, deploys contínuos e arquiteturas heterogêneas de atenção (GQA, MoE, MLA, SWA)."
+        },
+        "whenToAvoid": {
+          "en": "Never use 'we run async RL' or 'we use MLA' as an excuse to drop KL0 correctness testing altogether—at minimum run a synchronous KL0 oracle in pre-release CI.",
+          "pt": "Nunca use 'rodamos RL assíncrono' ou 'usamos MLA' como desculpa para abandonar totalmente os testes de correção KL0 — no mínimo execute um oráculo KL0 síncrono no CI de pré-release."
+        },
+        "verificationCheck": {
+          "en": "Verify that async runs with KL0 numerics match or beat non-KL0 baselines, that rolling updates return to `KL = 0` within the bounded grace window, and that MLA/SWA models pass an internal synchronous KL0 CI gate.",
+          "pt": "Verifique se execuções assíncronas com numérica KL0 empatam ou superam baselines sem KL0, se rolling updates voltam a `KL = 0` dentro da janela de tolerância definida e se modelos MLA/SWA passam em um gate síncrono interno de KL0 no CI."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Production KL0 always-on vs. CI-only KL0 for MLA and SWA bounded replay?", "pt": "KL0 sempre ligado em produção vs. KL0 apenas no CI para MLA e SWA bounded replay?" },
+          "analysis": {
+            "en": "When an architecture prevents efficient batch-invariant execution, running KL0 only in internal correctness pipelines preserves production GPU throughput while still catching deterministic kernel, cache, and checkpoint bugs—at the cost of not detecting rare live-traffic races during customer runs.",
+            "pt": "Quando uma arquitetura impede execução eficiente invariante a lote, rodar o KL0 apenas em pipelines internos de correção preserva a vazão de GPU em produção mantendo a captura de bugs determinísticos de kernel, cache e checkpoint — ao custo de não detectar corridas raras ao vivo durante jobs de clientes."
+          }
+        },
+        {
+          "decision": { "en": "Tolerate brief restart/rolling-update KL spikes vs. drain all rollouts synchronously?", "pt": "Tolerar breves picos de KL em reinícios/rolling updates vs. drenar todos os rollouts sincronamente?" },
+          "analysis": {
+            "en": "Allowing transient policy mismatches during rolling updates preserves cluster availability and utilization, provided the platform documents the limitation transparently and asserts rapid return to `KL = 0`.",
+            "pt": "Permitir desalinhamentos transitórios durante rolling updates preserva disponibilidade e utilização do cluster, desde que a plataforma documente a limitação com transparência e valide o retorno rápido a `KL = 0`."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Turning off bitwise-matched numerics in async RL simply because policy lag already makes KL non-zero.",
+          "Leaving MLA or SWA bounded replay stacks with zero internal KL0 testing just because KL0 is disabled by default in production."
+        ],
+        "pt": [
+          "Desligar a numérica bit a bit alinhada em RL assíncrono apenas porque o policy lag já deixa o KL diferente de zero.",
+          "Deixar stacks de MLA ou SWA bounded replay sem nenhum teste interno de KL0 apenas porque o KL0 fica desativado por padrão em produção."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms APOSD Ch. 20: measure actual performance cost before assuming a clean invariant is expensive—KL0 has negligible overhead on most models and is selectively deferred to CI only where MLA/SWA bounded replay proves costly.",
+            "pt": "Confirma o Cap. 20 de APOSD: meça o custo real de performance antes de assumir que um invariante limpo é caro — o KL0 tem overhead desprezível na maioria dos modelos e só é adiado para o CI onde MLA/SWA bounded replay realmente cobra caro."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Refines APOSD Ch. 10 for ML numerics: eliminating avoidable non-determinism defines away the ambiguous 'noise vs. bug' class of failures, leaving only genuine off-policy drift or real bugs.",
+            "pt": "Refina o Cap. 10 de APOSD para numérica de ML: eliminar o não-determinismo evitável define para fora da existência a classe ambígua 'ruído vs. bug', deixando apenas deriva off-policy genuína ou bugs reais."
+          }
+        }
+      ],
+      "searchTerms": "non-zero KL async RL policy lag StableReinforce off-policy drift system restarts rolling updates MLA Multi-Head Latent Attention SWA bounded replay free lunch internal correctness KL0"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-galton-kl0-oracle",
+      "figRef": "Figure 1 (Interactive Galton Pegboard)",
+      "sourceContext": "Interactive visual 'What KL0 means: sampler and trainer, bit for bit' (L20-L33)",
+      "title": {
+        "en": "Galton Pegboard Analogy: Bitwise Trajectory Parity vs. Hidden Sampler Bug",
+        "pt": "Analogia do Tabuleiro de Galton: Paridade Bit a Bit de Trajetórias vs. Bug Oculto no Amostrador"
+      },
+      "whatItShows": {
+        "en": "Compares sampler and trainer trajectories as balls dropping through pegs (each path = a string of bits) under 'Without KL0' vs. 'With KL0', with and without a small deterministic sampler bug at the fourth peg on the fifth row (sending sampler right and trainer left).",
+        "pt": "Compara trajetórias do amostrador e do treinador como bolas descendo por pinos (cada caminho = sequência de bits) em 'Sem KL0' vs. 'Com KL0', com e sem um pequeno bug determinístico no quarto pino da quinta fileira (enviando o amostrador para a direita e o treinador para a esquerda)."
+      },
+      "howToRead": {
+        "en": "Compare the bottom histogram bars left vs. right: red mismatch markers (`!`) beneath bins show where trainer counts differ from sampler counts. On the left (Without KL0), noisy scatter produces red markers across almost every bin, hiding the faulty peg; on the right (With KL0), bug-free paths match 100% (`KL = 0`), so the faulty peg creates an isolated, unmistakable spike.",
+        "pt": "Compare as barras do histograma na base esquerda vs. direita: marcadores vermelhos (`!`) sob as colunas mostram onde as contagens do treinador diferem das do amostrador. À esquerda (Sem KL0), a dispersão ruidosa gera marcas vermelhas em quase todas as colunas, escondendo o pino defeituoso; à direita (Com KL0), trajetórias sem bug coincidem 100% (`KL = 0`), então o pino defeituoso cria um pico isolado e inconfundível."
+      },
+      "keyInsight": {
+        "en": "A deterministic single-point bug (4th peg, 5th row) disappears inside floating-point scatter without KL0, but immediately shatters exact bit-for-bit path identity when KL0 is enabled.",
+        "pt": "Um bug determinístico pontual (4º pino, 5ª fileira) desaparece dentro da dispersão de ponto flutuante sem KL0, mas quebra imediatamente a identidade exata bit a bit quando o KL0 está ativado."
+      },
+      "asciiDiagram": "        WITHOUT KL0 (Noisy Scatter)                  WITH KL0 (Bitwise Identical)\n       ============================                 ==============================\n                 ( ball )                                     ( ball )\n                o  o  o  o                                   o  o  o  o\n               o  o  o  o  o                                o  o  o  o  o\n  Row 5 -->  o  o  o [BUG] o  o   (4th peg: S->R, T->L)   o  o  o [BUG] o  o\n             / \\  / \\  / \\  / \\                           |      /  \\      |\n  Bins:   [S!=T] [S!=T] [S!=T] [S!=T]                   [S=T]  [T>S] [S>T]  [S=T]\n  Red:      !      !      !      !                        .      !     !      .\n  Result: Noise hides faulty peg (KL > 0 always)        No bug: 100% identical, KL=0\n          Cannot tell bug from batch jitter             Bug: exact isolated mismatch!"
+    },
+    {
+      "id": "fig-synchronous-kl-and-step-bug",
+      "figRef": "Figure 2 & 3 (DeepMath LoRA KL Chart + Step-Change Reference)",
+      "sourceContext": "Synchronous RL KL benchmark (L43-L50) & 'The same bug, with and without an exact reference' (L54-L57)",
+      "title": {
+        "en": "Synchronous RL KL Baselines (DeepMath LoRA) and Exact-Reference Bug Detection",
+        "pt": "Linhas de Base de KL em RL Síncrono (DeepMath LoRA) e Detecção de Bugs com Referência Exata"
+      },
+      "whatItShows": {
+        "en": "Top: empirical per-step KL over 100 synchronous RL steps (Tinker LoRA rank 32, DeepMath, 256 rollouts/step) comparing KL0 off (`Qwen3.6-35B-A3B` mean `0.00112`; `Qwen3.8-27B` mean `0.00019`) against KL0 on (`0` at every step). Bottom: the same small sampler-trainer bug injected at a marked step, obscured by noise without KL0 vs. jumping cleanly off zero with KL0.",
+        "pt": "Topo: KL empírico por passo ao longo de 100 passos de RL síncrono (Tinker LoRA rank 32, DeepMath, 256 rollouts/passo) comparando KL0 desligado (`Qwen3.6-35B-A3B` média `0,00112`; `Qwen3.8-27B` média `0,00019`) contra KL0 ligado (`0` em todo passo). Base: o mesmo pequeno bug injetado em um passo marcado, oculto pelo ruído sem KL0 vs. saltando limpo do zero com KL0."
+      },
+      "howToRead": {
+        "en": "Trace horizontally across training steps 0 to 100: without KL0, both models oscillate above zero (5.9x higher on MoE 35B-A3B than dense 27B), swallowing a small step-change bug at the dashed marker; with KL0, the curve stays flat on the x-axis until the exact step where a bug introduces non-zero divergence.",
+        "pt": "Acompanhe horizontalmente nos passos de treino 0 a 100: sem KL0, ambos os modelos oscilam acima de zero (5,9× mais alto no MoE 35B-A3B do que no denso 27B), engolindo um pequeno bug de degrau na linha tracejada; com KL0, a curva fica totalmente plana no eixo x até o passo exato em que um bug introduz divergência não nula."
+      },
+      "keyInsight": {
+        "en": "Flattening synchronous KL from 0.00019–0.00112 down to exact 0 turns subtle infrastructure regressions into unmistakable step-change alarms on the exact step they occur.",
+        "pt": "Zerar o KL síncrono de 0,00019–0,00112 para exatamente 0 transforma regressões sutis de infraestrutura em alarmes inconfundíveis de degrau no passo exato em que ocorrem."
+      },
+      "asciiDiagram": "1) SYNCHRONOUS RL KL (Tinker LoRA rank 32, DeepMath, 100 steps, 256 rollouts/step)\nKL\n0.0015 |  ~^~v~~^~~v~^~~v~~^~v~~^~   Qwen3.6-35B-A3B (KL0 off, mean 0.00112)\n0.0005 |  ._.-._.-._.-._.-._.-._.-   Qwen3.8-27B     (KL0 off, mean 0.00019)\n0.0000 |__________________________   BOTH MODELS     (KL0 on:  0 EVERY STEP)\n       0                        100 (steps)\n\n2) THE SAME SMALL BUG: NOISY BASELINE vs. EXACT ZERO REFERENCE\nWithout KL0:  ~^~v~~^~|~~^~v~^~~v~   <-- Bug starts at '|', invisible in jitter\nWith KL0:     ________|^^^^^^^^^^^   <-- Exact 0 before '|', instant alarm at '|'\n                      ^ bug injected"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Train-Inference Parity Regimes: Signal Quality, Bug Visibility, and Operational Cost",
+      "pt": "Regimes de Paridade Treino-Inferência: Qualidade do Sinal, Visibilidade de Bugs e Custo Operacional"
+    },
+    "columns": {
+      "en": ["Regime", "Expected KL Signal", "Hidden-Bug Detection Power", "Throughput / Cost Profile", "Best Operational Use"],
+      "pt": ["Regime", "Sinal Esperado de KL", "Poder de Detecção de Bugs Ocultos", "Perfil de Vazão / Custo", "Melhor Uso Operacional"]
+    },
+    "rows": [
+      {
+        "en": [
+          "Non-KL0 (Tolerance-Based)",
+          "Noisy > 0 (e.g., 0.00019–0.00112 sync mean)",
+          "Low — misses rare KV races, SWA 1024 vs 1023, BF16 LM-head truncation, BF16/FP32 checkpoint subsets",
+          "Baseline throughput; relies on importance sampling & clipping",
+          "Legacy baseline only; unsafe as sole correctness gate"
+        ],
+        "pt": [
+          "Sem KL0 (Baseado em Tolerância)",
+          "Ruidoso > 0 (ex.: média síncrona 0,00019–0,00112)",
+          "Baixo — deixa passar corridas raras de KV, SWA 1024 vs 1023, truncamento BF16 na LM head e subconjuntos BF16/FP32 em checkpoint",
+          "Vazão base; depende de importance sampling e clipping",
+          "Apenas baseline legado; inseguro como único gate de correção"
+        ]
+      },
+      {
+        "en": [
+          "KL0 Synchronous RL (Default on Tinker)",
+          "Exact 0 at every step (bitwise identical logprobs)",
+          "Maximum — turns 1-in-millions scheduler races and 1-bit precision/API bugs into instant alarms",
+          "Negligible throughput impact; $0 extra on Inkling/Kimi/GLM/Qwen/Nemotron",
+          "Default production RL & continuous full-stack correctness oracle"
+        ],
+        "pt": [
+          "RL Síncrono com KL0 (Padrão no Tinker)",
+          "Zero exato em todo passo (logprobs bit a bit idênticos)",
+          "Máximo — transforma corridas de 1 em milhões no scheduler e bugs de 1 bit de precisão/API em alarmes imediatos",
+          "Impacto desprezível na vazão; custo extra zero em Inkling/Kimi/GLM/Qwen/Nemotron",
+          "RL padrão em produção e oráculo contínuo de correção full-stack"
+        ]
+      },
+      {
+        "en": [
+          "KL0 Numerics + Async RL (Policy Lag)",
+          "Non-zero due solely to policy staleness (weight lag)",
+          "High when paired with sync KL0 canary; eliminates numeric bias on top of policy lag",
+          "Full async throughput; matches/beats non-KL0 baselines (+ StableReinforce for drift)",
+          "High-throughput async RL where intentional off-policy lag is required"
+        ],
+        "pt": [
+          "Numérica KL0 + RL Assíncrono (Policy Lag)",
+          "Não nulo apenas devido à defasagem de política (atraso de pesos)",
+          "Alto quando combinado com canário síncrono KL0; elimina viés numérico sobre o policy lag",
+          "Vazão assíncrona total; empata/supera baselines sem KL0 (+ StableReinforce para deriva)",
+          "RL assíncrono de alta vazão onde policy lag off-policy é intencional"
+        ]
+      },
+      {
+        "en": [
+          "Internal CI-Only KL0 (MLA / SWA Bounded Replay)",
+          "Exact 0 in internal CI; prod KL0 off by default",
+          "High pre-release (catches kernel, cache, checkpoint bugs); no live-run zero baseline",
+          "Avoids production runtime overhead where KL0 is not a free lunch",
+          "Architectures where batch-invariant runtime execution carries real throughput cost"
+        ],
+        "pt": [
+          "KL0 Interno Só no CI (MLA / SWA Bounded Replay)",
+          "Zero exato no CI interno; KL0 em produção desligado por padrão",
+          "Alto em pré-release (pega bugs de kernel, cache e checkpoint); sem linha de base zero ao vivo",
+          "Evita overhead em produção onde o KL0 não é almoço grátis",
+          "Arquiteturas em que a execução invariante a lote em produção cobra custo real de vazão"
+        ]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "finetuning",
+      "stance": "updates",
+      "summary": {
+        "en": "Demonstrates in Dec 2026 that bitwise-identical trainer-sampler RL (`KL0`) can ship by default at negligible throughput overhead across 5 major LLM families (Inkling, Kimi 3.1, GLM 5.3, Qwen3.5–4, Nemotron 3–3.5), shifting KL monitoring from noisy reward-stability tuning into an exact full-stack correctness invariant while pairing with `StableReinforce` under async policy lag.",
+        "pt": "Demonstra em dez/2026 que RL com treinador e amostrador bit a bit idênticos (`KL0`) pode rodar por padrão com impacto desprezível na vazão em 5 grandes famílias de LLMs (Inkling, Kimi 3.1, GLM 5.3, Qwen3.5–4, Nemotron 3–3.5), mudando o monitoramento de KL de ajuste ruidoso de estabilidade para um invariante exato de correção full-stack, combinável com `StableReinforce` sob policy lag assíncrono."
+      },
+      "evidenceDate": "2026-12-14"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "inference-optimization",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates inference optimization trade-offs with production bug evidence: aggressive serving optimizations (overlap scheduling, Mamba/prefix radix KV caches, specialized FlashAttention sliding-window kernels passing `1024` instead of `1023`, and BF16-truncated LM-head matmuls) introduce rare corruption, cross-request leaks, and biased logprob shifts unless verified against a KL0 oracle—while noting `MLA` and `SWA bounded replay` still impose runtime efficiency trade-offs.",
+        "pt": "Atualiza os trade-offs de otimização de inferência com evidências reais de bugs em produção: otimizações agressivas de serving (overlap scheduling, caches KV radix/prefixo/Mamba, kernels FlashAttention de janela deslizante passando `1024` em vez de `1023` e matmuls de LM head truncadas em BF16) introduzem corrupções raras, vazamentos entre requisições e deslocamentos enviesados de logprobs se não forem verificadas contra um oráculo KL0 — ressaltando que `MLA` e `SWA bounded replay` ainda impõem custo de eficiência em runtime."
+      },
+      "evidenceDate": "2026-12-14"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-paranoia",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Pragmatic Paranoia ('Crash Early' and assertive contracts) in modern GPU/ML infrastructure: replacing tolerance-based numerical checks (which missed an internal BF16-vs-FP32 checkpoint bug) with an exact `KL = 0` invariant exposes silent faults across PyTorch, SGLang, vLLM, Triton, CuteDSL, and NVIDIA drivers.",
+        "pt": "Confirma a Paranoia Pragmática ('Falhe Cedo' e contratos assertivos) na infraestrutura moderna de GPU/ML: trocar checagens numéricas por tolerância (que deixaram passar um bug interno de checkpoint BF16 vs. FP32) por um invariante exato `KL = 0` expõe falhas silenciosas em PyTorch, SGLang, vLLM, Triton, CuteDSL e drivers da NVIDIA."
+      },
+      "evidenceDate": "2026-12-14"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "define-errors-out-of-existence",
+      "stance": "updates",
+      "summary": {
+        "en": "Applies Ousterhout's principle to numerical ML systems: removing batch-order floating-point non-associativity eliminates the entire ambiguous 'benign noise vs. compounding bug' failure state on synchronous runs, leaving only clean zero baselines or unmistakable bug signals.",
+        "pt": "Aplica o princípio de Ousterhout a sistemas numéricos de ML: remover a não-associatividade de ponto flutuante dependente do lote elimina toda a classe ambígua de falhas 'ruído benigno vs. bug cumulativo' em execuções síncronas, deixando apenas linhas de base zero limpas ou sinais inconfundíveis de bug."
+      },
+      "evidenceDate": "2026-12-14"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/23-thinking-machines-zero-train-inference-mismatch.ledger.json",
+    "ledgerStats": { "total": 13, "extracted": 11, "merged": 1, "skipped": 1 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Synchronous RL benchmark setup, evaluated models, and KL0 off vs. on mean KL values",
+        "passed": true,
+        "note": "Exact match: Tinker LoRA rank 32, DeepMath, 100 steps, 256 rollouts/step; Qwen3.6-35B-A3B (0.00112) and Qwen3.8-27B (0.00019) with KL0 off vs. 0 at every step with KL0 on."
+      },
+      {
+        "num": 2,
+        "question": "Trainer vs. sampler conflicting requirements, floating-point non-associativity mechanism, and six cited bug layers",
+        "passed": true,
+        "note": "Exact match: large-batch throughput vs. small-batch low latency, floating-point non-associativity under batch-dependent operation order, and PyTorch, SGLang, vLLM, Triton, CuteDSL, NVIDIA driver."
+      },
+      {
+        "num": 3,
+        "question": "Unbiased KL noise mitigations, compounding biased failure modes, and managed-service visibility/trust",
+        "passed": true,
+        "note": "Exact match: importance sampling and clipping; compounding biased errors from mismatch/reward shift or bugs hiding in noise; managed-service customers lack infra visibility and need trust."
+      },
+      {
+        "num": 4,
+        "question": "Overlap scheduler race mechanism, KV-cache failure modes/rarity, and Mamba radix cache + SGLang verification hurdle",
+        "passed": true,
+        "note": "Exact match: overlap batch prep with concurrent shared KV/prefix cache read-writes causing KV corruption and cross-request leaks once in millions of tokens; Mamba radix cache + overlap scheduler and SGLang core dev needing KL0 RL setup to trust fix."
+      },
+      {
+        "num": 5,
+        "question": "FlashAttention sliding-window API semantics, 1024->1023 parameter, why unnoticed without KL0, and affected codebases",
+        "passed": true,
+        "note": "Exact match: window_size = W attends to W tokens left of current token so 1024 requires passing 1023; missed across different attention kernels without bitwise parity; hit SGLang, unsloth, Miles, and Thinking Machines' internal stack."
+      },
+      {
+        "num": 6,
+        "question": "Inkling LM-head extra-truncation bug ops/dtypes on trainer vs. sampler and upstream fix location",
+        "passed": true,
+        "note": "Exact match: trainer used torch.mm with 2 BF16 inputs and FP32 output via native out_dtype; sampler truncated torch.mm output to BF16 then cast up to FP32; upstreamed to SGLang."
+      },
+      {
+        "num": 7,
+        "question": "Incorrect-checkpoint BF16/FP32 mismatch between trainer and sampler paths and why prior check missed it",
+        "passed": true,
+        "note": "Exact match: separate convoluted loaders left a small parameter subset in BF16 meant to be FP32 for trainer while sampler avoided it; prior tolerance-based non-KL0 path missed it."
+      },
+      {
+        "num": 8,
+        "question": "Two operational/training non-zero KL conditions, async RL performance with KL0 numerics, and off-policy stabilizer",
+        "passed": true,
+        "note": "Exact match: async RL policy lag and system restarts/rolling updates (known limitation returning to KL=0 shortly after); async bitwise matching matches/beats non-KL0 baselines; StableReinforce."
+      },
+      {
+        "num": 9,
+        "question": "Architectural features excluding default KL0, reason for exclusion, and internal usage",
+        "passed": true,
+        "note": "Exact match: MLA and SWA bounded replay prevent efficient KL0 (no longer a 'free lunch'); still implemented internally for correctness verification."
+      },
+      {
+        "num": 10,
+        "question": "KL0 cost/throughput claims, exact Dec 14 2026 supported models across 5 families, and three core RL choices",
+        "passed": true,
+        "note": "Exact match: no extra cost, negligible throughput impact, all 15 model entries across Inkling/Kimi/GLM/Qwen/Nemotron verbatim, and data, rewards, environments."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "kl0-train-inference-parity-auditing",
+      "domain": "performance-engineering",
+      "sectionIds": [
+        "kl0-bitwise-parity-and-systems-gap",
+        "unbiased-noise-vs-compounding-bias",
+        "catching-concurrency-and-kernel-api-bugs",
+        "catching-precision-and-checkpoint-bugs",
+        "nonzero-kl-regimes-and-architectural-tradeoffs"
+      ],
+      "title": {
+        "en": "KL0 Train-Inference Bitwise Parity Auditing",
+        "pt": "Auditoria de Paridade Bit a Bit Treino-Inferência (KL0)"
+      },
+      "description": "Use when building, upgrading, or debugging an LLM reinforcement learning (RL) or post-training stack with separate training and inference engines (PyTorch, SGLang, vLLM, Triton, FlashAttention). Establishes a bitwise-identical KL0 parity invariant to eliminate numerical noise and systematically hunt scheduler/KV-cache races, sliding-window off-by-one parameters, BF16/FP32 truncation mismatches, and asymmetric checkpoint loads across sync, async, and MLA/SWA regimes.",
+      "descriptionPt": "Use ao construir, atualizar ou depurar uma stack de aprendizado por reforço (RL) ou pós-treinamento de LLMs com motores separados de treino e inferência (PyTorch, SGLang, vLLM, Triton, FlashAttention). Estabelece um invariante de paridade bit a bit KL0 para eliminar ruído numérico e caçar sistematicamente corridas de scheduler/cache KV, parâmetros off-by-one de janela deslizante, truncamentos BF16/FP32 e carregamentos assimétricos de checkpoint nos regimes síncrono, assíncrono e MLA/SWA.",
+      "defaultRule": "Enforce exact bitwise trainer-sampler logprob parity (KL = 0.0 on synchronous identical weights) as your primary ML-stack correctness oracle—never trust fuzzy tolerance bands to catch kernel, cache, or checkpoint bugs.",
+      "defaultRulePt": "Exija paridade bit a bit exata de logprobs entre treinador e amostrador (KL = 0,0 em pesos síncronos idênticos) como principal oráculo de correção da stack de ML — nunca confie em faixas frouxas de tolerância para pegar bugs de kernel, cache ou checkpoint.",
+      "checklist": {
+        "en": [
+          "Enable batch-invariant deterministic kernels across trainer and sampler and benchmark synchronous RL KL over >=100 steps (confirming exact `0.0` at every step vs. noisy baseline) plus throughput delta.",
+          "Replace `torch.allclose` / static tolerance gates on synchronous forward parity with raw IEEE-754 bit equality (`view(torch.int32)`) so any single-token mismatch fails fast with reproducer coordinates.",
+          "Audit all FlashAttention sliding-window call sites across both engines to guarantee inclusive window `W` passes `W - 1` left-context tokens (e.g., `1023` for window `1024`), and test explicitly at `seq_len > W`.",
+          "Audit precision-sensitive projections (especially LM head) to ensure trainer and sampler share identical accumulation/output precision (e.g., `torch.mm(..., out_dtype=torch.float32)` with zero intermediate BF16 truncation).",
+          "Diff trainer vs. sampler checkpoint loaders tensor-by-tensor for `(name, dtype, raw_bytes)` parity so no FP32 parameter subset is silently loaded as BF16 on one side.",
+          "Run a multi-million-token KL0 soak test with overlap scheduling and prefix/radix/Mamba KV caching enabled to catch one-in-millions concurrency races and cross-request leaks before approving engine fixes.",
+          "Configure operational regimes cleanly: keep bitwise-matched numerics on during async RL (paired with `StableReinforce` for policy lag), tag transient restart/rolling-update windows with recovery assertions, and maintain an internal CI-only KL0 oracle for high-overhead architectures (`MLA`, `SWA bounded replay`)."
+        ],
+        "pt": [
+          "Habilite kernels determinísticos invariantes ao lote no treinador e no amostrador e meça o KL em RL síncrono por >=100 passos (confirmando `0,0` exato em todo passo vs. linha de base ruidosa) além do impacto na vazão.",
+          "Substitua gates `torch.allclose` / tolerância estática na paridade forward síncrona por igualdade bruta de bits IEEE-754 (`view(torch.int32)`) para que qualquer token divergente falhe rápido com coordenadas de reprodução.",
+          "Audite todos os pontos de chamada de janela deslizante do FlashAttention nos dois motores garantindo que uma janela inclusiva `W` passe `W - 1` tokens à esquerda (ex.: `1023` para janela `1024`), testando explicitamente em `seq_len > W`.",
+          "Audite projeções sensíveis à precisão (especialmente a LM head) garantindo que treinador e amostrador compartilhem a mesma precisão de acumulação/saída (ex.: `torch.mm(..., out_dtype=torch.float32)` sem truncamento intermediário para BF16).",
+          "Compare carregadores de checkpoint de treinador e amostrador tensor a tensor em `(nome, dtype, bytes_brutos)` para que nenhum subconjunto FP32 seja carregado silenciosamente como BF16 em um dos lados.",
+          "Execute um teste de estresse KL0 por milhões de tokens com overlap scheduling e cache KV de prefixo/radix/Mamba habilitados para capturar corridas de uma em milhões e vazamentos entre requisições antes de aprovar correções do motor.",
+          "Configure os regimes operacionais com clareza: mantenha numérica bit a bit ativa no RL assíncrono (combinada com `StableReinforce` para policy lag), marque janelas transitórias de reinício/rolling update com verificação de retorno a zero e mantenha um oráculo KL0 interno no CI para arquiteturas caras (`MLA`, `SWA bounded replay`)."
+        ]
+      },
+      "blueprint": "KL0 FULL-STACK CORRECTNESS PIPELINE\n===================================\n[1] Checkpoint Sync Gate : diff (param_name, dtype, raw_sha256) trainer vs. sampler\n[2] Kernel Boundary Gate : SWA window_size=(W-1, 0) tested at L=W+1; LM head out_dtype=FP32\n[3] Sync KL0 Parity Gate : assert sampler_logprobs.view(int32) == trainer_logprobs.view(int32)\n                           (KL == 0.0 on EVERY token & step; zero tolerance band)\n[4] Concurrency Soak     : >=10M tokens with overlap scheduler + prefix/radix KV cache\n                           (any KL > 0 => KV corruption / cross-request leak alert)\n[5] Runtime Policy Router:\n    ├── Standard Sync RL          -> KL0 ON by default (tag rolling updates; expect KL->0)\n    ├── Async RL (Policy Lag)     -> KL0 numerics ON + StableReinforce + CI sync canary\n    └── MLA / SWA Bounded Replay  -> Prod KL0 OFF (throughput) + Internal CI KL0 ON (correctness)",
+      "gotchas": {
+        "en": [
+          "Relying on `KL < 1e-3` or `torch.allclose` tolerances, which hide `0.00019`–`0.00112`-scale biased bugs such as partial-BF16 checkpoints and LM-head truncation.",
+          "Passing `window_size = 1024` instead of `1023` to FlashAttention and only testing on short prompts (`L <= 1024`), leaving the off-by-one bug invisible.",
+          "Checking only final logit tensor dtypes (`FP32`) while missing intermediate `torch.mm` BF16 truncation followed by `.to(torch.float32)`.",
+          "Signing off on overlap-scheduler or radix/KV-cache race fixes without verifying them under a multi-million-token KL0 RL soak setup.",
+          "Disabling bitwise-matched numerics in async RL because policy lag makes KL non-zero, or abandoning internal CI KL0 tests on `MLA` / `SWA bounded replay` models."
+        ],
+        "pt": [
+          "Confiar em tolerâncias como `KL < 1e-3` ou `torch.allclose`, que escondem bugs enviesados na casa de `0,00019`–`0,00112` como checkpoints parcialmente em BF16 e truncamento na LM head.",
+          "Passar `window_size = 1024` em vez de `1023` para o FlashAttention e testar apenas em prompts curtos (`L <= 1024`), deixando o bug off-by-one invisível.",
+          "Checar apenas o dtype final dos logits (`FP32`) deixando escapar truncamento intermediário em BF16 no `torch.mm` seguido de `.to(torch.float32)`.",
+          "Aprovar correções de corrida no overlap scheduler ou cache KV/radix sem validá-las em um teste contínuo de RL com KL0 por milhões de tokens.",
+          "Desligar a numérica bit a bit alinhada em RL assíncrono porque o policy lag torna o KL não nulo, ou abandonar testes internos de KL0 no CI para modelos `MLA` / `SWA bounded replay`."
+        ]
+      },
+      "validation": {
+        "en": "Run a 100-step synchronous RL benchmark asserting exact `KL == 0.0` at every step, verify `audit_checkpoint_dtypes` returns zero diffs, verify `seq_len = W + 1` sliding-window parity, and confirm that injecting a synthetic 1-bit logit/dtype/window fault triggers an immediate non-zero KL failure.",
+        "pt": "Execute um benchmark de RL síncrono de 100 passos exigindo `KL == 0,0` exato em cada passo, confirme zero divergências em `audit_checkpoint_dtypes`, valide paridade da janela deslizante em `seq_len = W + 1` e confirme que injetar uma falha sintética de 1 bit em logit/dtype/janela dispara falha imediata de KL não nulo."
+      },
+      "aiEraTip": {
+        "en": "Before letting an AI coding agent optimize an inference kernel, KV cache, or checkpoint loader, give it a single-command synchronous KL0 parity harness (`assert KL == 0.0`) as its verifier—agents eagerly introduce 'fast' BF16 casts, unsafe cache overlaps, or off-by-one window arguments that pass loose `allclose` tests but fail bitwise KL0 immediately.",
+        "pt": "Antes de deixar um agente de código de IA otimizar um kernel de inferência, cache KV ou carregador de checkpoint, entregue a ele um harness síncrono de paridade KL0 em comando único (`assert KL == 0.0`) como verificador — agentes adoram introduzir casts 'rápidos' para BF16, sobreposições inseguras de cache ou argumentos off-by-one de janela que passam em testes frouxos de `allclose`, mas falham na hora no KL0 bit a bit."
+      }
+    }
+  ]
+}

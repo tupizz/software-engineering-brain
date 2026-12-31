@@ -1,0 +1,202 @@
+{
+  "schemaVersion": "1.0.0",
+  "articleId": "clickhouse-tuning-postgres-read-replicas",
+  "articleNum": 30,
+  "code": "ART-30",
+  "title": "More load is faster: Tuning Postgres read replicas",
+  "author": "Colton Shepard",
+  "org": "ClickHouse",
+  "publishedDate": "2026-11-17",
+  "sourceUrl": "https://clickhouse.com/blog/tuning-postgres-read-replicas",
+  "localSnapshot": "sources/articles/30-clickhouse-tuning-postgres-read-replicas.md",
+  "snapshotLines": 203,
+  "items": [
+    {
+      "id": "art30-site-chrome-nav",
+      "kind": "metadata",
+      "sourceHeading": "Site Header, Navigation & Author Byline (L1-L63)",
+      "lineRange": "L1-L63",
+      "summary": "ClickHouse blog navigation chrome, language selector, share/AI buttons, and author byline (Colton Shepard, Nov 17, 2026, 12 minutes read).",
+      "status": "skipped",
+      "targetPath": null,
+      "mergedInto": null,
+      "skipReason": "Website navigation chrome and UI links with no technical content; publication metadata (title, author, date, sourceUrl) is recorded in the top-level article object."
+    },
+    {
+      "id": "art30-tldr-and-intro",
+      "kind": "section",
+      "sourceHeading": "## TL;DR# & Introduction (L65-L74)",
+      "lineRange": "L65-L74",
+      "summary": "TL;DR summary, recommended safe tuning starting point (archive_timeout=5s, wal_retrieve_retry_interval=500ms), sync HA network cost caveat, archive-shipping vs streaming architecture in ClickHouse Managed Postgres, absence of hot_standby_feedback, default 16MB or 60s WAL segment switching, and why low-throughput staging/testing sees up to 60s replica lag.",
+      "status": "extracted",
+      "targetPath": "article.understanding + article.corePrinciples + sections[0]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-baseline-tests-setup",
+      "kind": "section",
+      "sourceHeading": "## Baseline tests# (L76-L78)",
+      "lineRange": "L76-L78",
+      "summary": "Benchmark methodology: ClickHouse Managed Postgres on PG 18.6, i8g.large (16GB RAM, 2 vCPU, 468GB NVMe SSD), pgbench load simulation, 200ms heartbeat probe defining 'idle', adding 2 quorum synchronous commit HA standbys (-10% throughput from 120MB/s to 105MB/s, zero measurable replica lag impact), and U-shaped lag curve explanation.",
+      "status": "extracted",
+      "targetPath": "sections[1] + article.keyMetrics",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-fig1-baseline-u-curve",
+      "kind": "figure",
+      "sourceHeading": "Chart 1: Replica lag vs. write rate, stock config (L80)",
+      "lineRange": "L80",
+      "summary": "Log-scale U-curve chart of p50 and p99 replica lag across idle, 0.5, 2, 5, 12, 25, 50, 100, and max (~123 MB/s unthrottled) WAL write rates under stock 60s/5s config: idle 31s p50/62s p99 -> 12 MB/s 2.7s p50 -> sweet spot 25-50 MB/s (940ms and 730ms p50, 1.9s p99) -> upload saturation at 100 MB/s (12s p50) and max (31s p50).",
+      "status": "extracted",
+      "targetPath": "sections[1] + diagramsAndVisuals[0]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-baseline-moderate-takeaway",
+      "kind": "concept",
+      "sourceHeading": "Baseline moderate-load conclusion (L82)",
+      "lineRange": "L82",
+      "summary": "Moderate 12 MB/s write load yields ~3s replication delay out of the box, confirming stock config is viable for most production systems before pursuing tuning.",
+      "status": "merged",
+      "targetPath": null,
+      "mergedInto": "art30-baseline-tests-setup",
+      "skipReason": null
+    },
+    {
+      "id": "art30-sensible-tuning-params",
+      "kind": "section",
+      "sourceHeading": "## Sensible tuning# — Parameters (L84-L87)",
+      "lineRange": "L84-L87",
+      "summary": "Why 16MB WAL segment size is impractical to change on existing clusters (requires initdb --wal-segsize or pg_resetwal --wal-segsize in maintenance), and pairing archive_timeout with wal_retrieve_retry_interval (effective poll interval).",
+      "status": "extracted",
+      "targetPath": "sections[2]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-fig2-sensible-tuning-curves",
+      "kind": "figure",
+      "sourceHeading": "Chart 2: Tuning archive_timeout and wal_retrieve_retry_interval (L89)",
+      "lineRange": "L89",
+      "summary": "Side-by-side Median (p50) and Worst 1% (p99) charts from idle to 12 MB/s for Stock (60s/5s: 31s/62s), Moderate (5s/500ms: 3.1s/5.7s), Aggressive (2s/200ms: 1.5s/2.6s), and Extreme (1s/10ms: 1s/1.6s).",
+      "status": "extracted",
+      "targetPath": "sections[2] + comparisonTable",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-poll-floor-trace",
+      "kind": "code-listing",
+      "sourceHeading": "WAL-G 0.8s Sequential Poll Trace & Re-Fetch Mechanics (L91-L102)",
+      "lineRange": "L91-L102",
+      "summary": "Constructed 6-line timing breakdown (t+0.00 to t+0.80) showing why polling floors around ~0.8s: Postgres does not persist archive-restored WAL segments locally, forcing a re-fetch of segment N whenever N+1 is missing, plus the 00000002.history check under recovery_target_timeline=latest (which cannot be safely pinned without breaking HA failover survival).",
+      "status": "extracted",
+      "targetPath": "sections[2] + diagramsAndVisuals[1]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-tuning-costs-network-cpu",
+      "kind": "concept",
+      "sourceHeading": "Synchronous HA Network & Replica CPU Overhead (L103-L104)",
+      "lineRange": "L103-L104",
+      "summary": "Hidden costs of aggressive archive_timeout: shipping 16MB per timeout to each sync HA standby (2s archive_timeout = 17 MB/s, >1 TB/day with 2 standbys, costly cross-AZ); missed polls force object-storage re-download and decompression on the replica, driving fixed-cost CPU proportional to poll rate (high % on 2 vCPU, expected to fade on 8+ cores, untested).",
+      "status": "extracted",
+      "targetPath": "sections[2] + article.keyMetrics",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-fig3-replica-cpu",
+      "kind": "figure",
+      "sourceHeading": "Chart 3: Replica CPU at idle tracks how often it actually polls (L106)",
+      "lineRange": "L106",
+      "summary": "Bar chart of idle replica CPU (% of 2 vCPU, user+system) and failed lookups/s: Stock ~6% (0.5/s), Moderate ~20% (4.1/s), Aggressive ~31% (7.0/s), Extreme 22-30% (5.9/s).",
+      "status": "extracted",
+      "targetPath": "sections[2] + comparisonTable",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-less-sensible-switch-loop",
+      "kind": "section",
+      "sourceHeading": "## Less sensible tuning# — pg_switch_wal() loop (L108-L114)",
+      "lineRange": "L108-L114",
+      "summary": "Integer-second lower bound of archive_timeout (1s), forcing sub-second WAL switches via pg_switch_wal() loops, per-segment WAL-G fetch overhead causing cascading segment backlogs and p99 tail degradation, 16MB-per-switch HA standby traffic, and ~15% primary throughput drop.",
+      "status": "extracted",
+      "targetPath": "sections[3]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-fig4-switch-loop-diminishing",
+      "kind": "figure",
+      "sourceHeading": "Chart 4: Shipping segments more often: diminishing returns below 1 s (L111)",
+      "lineRange": "L111",
+      "summary": "Range plot of idle p50 and p99 across archive_timeout (60s, 5s, 2s, 1s) and pg_switch_wal() loops on top of 1s/10ms: 250ms loop hits 630ms p50 / 1.9s p99, while 100ms loop regresses to 760ms p50 / 2.6s p99 ('median keeps improving, but the tail gets worse').",
+      "status": "extracted",
+      "targetPath": "sections[3] + comparisonTable",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-walg-daemon-bypass",
+      "kind": "code-listing",
+      "sourceHeading": "WAL-G Daemon restore_command Hack (L115-L121)",
+      "lineRange": "L115-L121",
+      "summary": "Eliminating fresh WAL-G process startup overhead via restore_command = '/usr/bin/walg-daemon-client /tmp/wal-g wal-fetch %f %p', saving ~55ms on hits and ~85ms on misses, along with the production warning against adding external daemon dependencies to the WAL replay path.",
+      "status": "extracted",
+      "targetPath": "sections[3]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-fig5-walg-daemon-comparison",
+      "kind": "figure",
+      "sourceHeading": "Chart 5: Fetching through the WAL-G daemon only helps when segments arrive fast (L123)",
+      "lineRange": "L123",
+      "summary": "Grouped bar chart comparing new wal-g process vs WAL-G daemon at idle: Moderate (3.13s->3.23s p50, 5.69s->5.68s p99), 1s timer (1.03s->0.86s p50, 1.63s->1.41s p99), and 250ms loop (0.63s->0.48s p50, 1.91s->0.88s p99); per-fetch latency drops 121->65ms on hit and 166->81ms on miss.",
+      "status": "extracted",
+      "targetPath": "sections[3]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-fig6-archive-vs-streaming",
+      "kind": "figure",
+      "sourceHeading": "Chart 6: Archive shipping vs. streaming replication (worst 1%) (L125-L127)",
+      "lineRange": "L125-L127",
+      "summary": "p99 comparison across idle, 2, 12, 50 MB/s: Stock archive (62s idle -> 1.9s at 50 MB/s), Moderate archive (5.7s idle -> 2.1s at 12 MB/s), Best archive-only (1s archive_timeout + 250ms pg_switch_wal() loop + daemon fetch + WAL-G upload concurrency 8 costing 12-17% primary TPS: 960ms idle -> 890ms at 50 MB/s), vs Streaming replication flat at 20ms p99.",
+      "status": "extracted",
+      "targetPath": "sections[4] + diagramsAndVisuals[1] + comparisonTable + article.keyMetrics",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-streaming-downsides-and-ha-split",
+      "kind": "section",
+      "sourceHeading": "Streaming Replication Downsides & HA Standby Split (L129-L134)",
+      "lineRange": "L129-L134",
+      "summary": "Four production reasons ClickHouse avoids streaming as the default for read replicas (hot_standby_feedback blocking VACUUM, stuck replication slots filling primary disk without max_slot_wal_keep_size, extra load on resource-constrained primaries, fragile HA failovers), contrasted with using streaming replication specifically for HA standbys where zero read traffic and matched hardware mitigate downsides and sub-second lag minimizes downtime.",
+      "status": "extracted",
+      "targetPath": "sections[4]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art30-footer-cta-recent-posts",
+      "kind": "section",
+      "sourceHeading": "Promotional CTAs, Newsletter & Recent Posts Footer (L136-L203)",
+      "lineRange": "L136-L203",
+      "summary": "ClickHouse Cloud signup CTAs ($300 free credits), social share icons, newsletter signup, and cards for unrelated recent blog posts.",
+      "status": "skipped",
+      "targetPath": null,
+      "mergedInto": null,
+      "skipReason": "Marketing call-to-action banners, social sharing chrome, and unrelated recent-post links with no technical substance for this article."
+    }
+  ]
+}

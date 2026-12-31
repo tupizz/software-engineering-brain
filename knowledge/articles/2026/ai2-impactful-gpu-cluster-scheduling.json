@@ -1,0 +1,1373 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "ai2-impactful-gpu-cluster-scheduling",
+    "num": 21,
+    "code": "ART-21",
+    "track": "performance-engineering",
+    "title": {
+      "en": "Impactful scheduling for GPU clusters",
+      "pt": "Agendamento de alto impacto para clusters de GPU"
+    },
+    "subtitle": {
+      "en": "How Ai2 replaced a gamed priority queue with hierarchical GPU time budgets, 7-day sliding fair-share, and a time-slicing contract—delivering 98% of owed compute while slashing debug p90 waits from 2 hours to 30 seconds and human maintenance repairs by 74%.",
+      "pt": "Como o Ai2 substituiu uma fila de prioridades burlada por orçamentos hierárquicos de tempo de GPU, fair-share deslizante de 7 dias e contrato de time-slicing — entregando 98% da computação devida enquanto derrubou a espera p90 de debug de 2 horas para 30 segundos e reduziu reparos manuais em 74%."
+    },
+    "author": "Jeremy Tryba",
+    "org": "Ai2",
+    "publishedDate": "2026-10-09",
+    "sourceUrl": "https://allenai.org/blog/impactful-scheduling",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#0f766e",
+    "understanding": {
+      "problemSolved": {
+        "en": "Under 2–3x GPU oversubscription across thousands of H100/B200/B300 GPUs, priority-based scheduling with optional preemptability degenerated into a tragedy of the commons: 100% of jobs declared HIGH priority, researchers parked no-op 'squatting' jobs to avoid multi-hour debug queues, static GPU monopolies wasted capacity during research lulls, and on-call engineers spent most ticket response time negotiating manual shutdowns of non-preemptable jobs on failing hosts.",
+        "pt": "Sob sobredemanda de 2 a 3 vezes em milhares de GPUs H100/B200/B300, o agendamento baseado em prioridades com preempção opcional degenerou em uma tragédia dos comuns: 100% dos jobs declaravam prioridade HIGH, pesquisadores estacionavam jobs no-op ('squatting') para evitar filas de horas ao depurar, monopólios estáticos de GPU deixavam hardware ocioso na sazonalidade da pesquisa e engenheiros de plantão gastavam a maior parte do tempo negociando desligamentos manuais de jobs não preemptíveis em hosts defeituosos."
+      },
+      "targetAudience": {
+        "en": "ML infrastructure engineers, HPC/GPU cluster architects, platform engineering leads, SREs managing distributed training fleets, and research engineering managers governing shared compute budgets.",
+        "pt": "Engenheiros de infraestrutura de ML, arquitetos de clusters de GPU/HPC, líderes de engenharia de plataforma, SREs operando frotas de treinamento distribuído e gestores de engenharia de pesquisa governando orçamentos compartilhados de computação."
+      },
+      "centralArgument": {
+        "en": "When compute demand exceeds supply by 2–3x, scheduling is an economic mechanism-design problem, not just a queue-tuning exercise. Replacing free priorities and static hardware monopolies with hierarchical GPU time budgets, a 7-day sliding fair-share tree, free unallocated backfill, and a bounded minimum-runtime time-slicing contract aligns individual incentives with organizational impact—making gaming costlier than honest budget debate while preserving 98% occupancy and automating host maintenance.",
+        "pt": "Quando a demanda de computação supera a oferta em 2 a 3 vezes, agendamento é um problema de desenho de mecanismos econômicos, não apenas ajuste de filas. Substituir prioridades gratuitas e monopólios estáticos de hardware por orçamentos hierárquicos de tempo de GPU, fair-share em janela deslizante de 7 dias, preenchimento gratuito não alocado e contrato de time-slicing com tempo mínimo limitado alinha incentivos individuais ao impacto organizacional — tornando burlar o sistema mais caro do que debater orçamento de forma honesta, mantendo 98% de ocupação e automatizando a manutenção de hosts."
+      },
+      "progression": {
+        "en": "The article establishes Ai2's four-metric infrastructure pyramid (Availability → Occupancy → Impact → Utilization), diagnoses the pathologies of priority scheduling as a tragedy of the commons, introduces proportional hierarchical GPU time budgets ('budgets not schedules'), pairs them with sliding-window hierarchical fair-share and a 6-step minimum-runtime scheduling contract, validates policy knobs via discrete-event simulation before a cluster-by-cluster rollout, reports 30-day production metrics, and candidly examines adoption friction, stateful interactive-session regressions, capacity fragmentation risk, and the next frontier (utilization).",
+        "pt": "O artigo estabelece a pirâmide de quatro métricas de infraestrutura do Ai2 (Disponibilidade → Ocupação → Impacto → Utilização), diagnostica as patologias do agendamento por prioridade como tragédia dos comuns, apresenta orçamentos hierárquicos proporcionais de tempo de GPU ('orçamentos, não agendas'), combina-os com fair-share hierárquico em janela deslizante e um contrato de agendamento em 6 etapas com tempo mínimo, valida parâmetros via simulação de eventos discretos antes do rollout cluster a cluster, reporta métricas de 30 dias em produção e examina com franqueza atritos de adoção, regressões em sessões interativas com estado, risco de fragmentação de capacidade e a próxima fronteira (utilização)."
+      },
+      "prerequisites": {
+        "en": [
+          "Basic familiarity with distributed ML training jobs, GPU clusters (SLURM/YARN/Kubernetes batch scheduling), and job checkpointing/preemption.",
+          "Understanding of fair-share scheduling, queue latency percentiles (median, p90), and oversubscribed multi-tenant resource allocation.",
+          "Awareness of mechanism design concepts such as tragedy of the commons and incentive alignment in shared engineering platforms."
+        ],
+        "pt": [
+          "Familiaridade básica com jobs de treinamento distribuído de ML, clusters de GPU (agendamento em lote estilo SLURM/YARN/Kubernetes) e checkpointing/preempção.",
+          "Entendimento de agendamento fair-share, percentis de latência de fila (mediana, p90) e alocação de recursos compartilhados sob sobredemanda.",
+          "Noção de desenho de mecanismos, como tragédia dos comuns e alinhamento de incentivos em plataformas compartilhadas de engenharia."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of a shared GPU cluster like a busy commercial kitchen with 3x more chefs than stoves. Giving everyone a free 'URGENT' stamp means every order becomes urgent; assigning each chef permanent private stoves leaves half the burners cold while someone else waits. Ai2 solved this by handing out weekly stove-hour budgets instead of permanent stoves, letting anyone cook for free on unused burners if they can step aside immediately, and requiring every chef to declare a short protected cooking slice (capped at 8 hours) so dishes rotate fairly and broken stoves can be repaired automatically.",
+        "pt": "Pense em um cluster compartilhado de GPUs como uma cozinha industrial com 3 vezes mais chefs do que fogões. Dar a todos um carimbo gratuito de 'URGENTE' faz todo pedido virar urgente; entregar fogões privados permanentes a cada chef deixa metade das bocas frias enquanto outro espera. O Ai2 resolveu isso distribuindo orçamentos semanais de horas de fogão em vez de fogões permanentes, deixando qualquer um usar bocas vazias de graça se puder sair imediatamente e exigindo que todo chef declare uma fatia mínima protegida (limitada a 8 horas) para que os pratos rodem com justiça e fogões quebrados sejam consertados automaticamente."
+      },
+      "forLLMs": {
+        "en": "Apply this framework whenever designing or auditing multi-tenant GPU or batch compute schedulers under >1x demand: separate resource strategy (hierarchical time budgets owned by context-rich managers) from runtime dispatch (sliding-window fair-share with 7-day lookback), require every protected job to pay budget and declare a bounded `min_runtime` (e.g., <=8h) plus `resumable` status, keep occupancy near 100% via zero-cost preemptible unallocated backfill (`min_runtime=0`), scope job priority strictly intra-team, validate zero-sum policy knobs in a discrete-event simulator including synthetic short debug jobs, expose the exact queue-sorting metric in dashboards, and decouple stateful interactive dev sessions onto CPU/restorable infrastructure.",
+        "pt": "Aplique este framework sempre que projetar ou auditar agendadores multi-tenant de GPU ou computação em lote sob demanda >1×: separe estratégia de recursos (orçamentos hierárquicos de tempo gerenciados por líderes com contexto) do despacho em tempo real (fair-share em janela deslizante de 7 dias), exija que todo job protegido pague orçamento e declare um `min_runtime` limitado (ex.: <=8h) mais flag `resumable`, mantenha ocupação perto de 100% via preenchimento não alocado gratuito e preemptível (`min_runtime=0`), restrinja prioridades estritamente ao escopo interno do time, valide parâmetros de soma zero em um simulador de eventos discretos incluindo jobs curtos sintéticos de debug, exponha a métrica exata de ordenação da fila em painéis e desacople sessões interativas com estado para infraestrutura CPU/restaurável."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Cluster Scale & Oversubscription", "pt": "Escala do Cluster e Sobredemanda" },
+        "value": { "en": "1,000s GPUs (88–1024/cluster) · 2–3× demand", "pt": "Milhares de GPUs (88–1024/cluster) · demanda 2–3×" },
+        "context": {
+          "en": "NVIDIA H100, B200, and B300 clusters serving ~150 internal researchers across LLM/VLM training, robotics RL simulation, and scientific agentic post-training.",
+          "pt": "Clusters NVIDIA H100, B200 e B300 atendendo ~150 pesquisadores internos em treinamento de LLM/VLM, simulação de RL para robótica e pós-treinamento agêntico científico."
+        }
+      },
+      {
+        "label": { "en": "Allocation Accuracy & Occupancy", "pt": "Precisão de Alocação e Ocupação" },
+        "value": { "en": "98% owed hours · 98% occupancy (18% unallocated)", "pt": "98% das horas devidas · 98% ocupação (18% não alocada)" },
+        "context": {
+          "en": "30-day production test: 13 of 15 team allocations received >=95% of demand-capped owed hours (worst case 90%), while unallocated backfill held occupancy steady at 98%.",
+          "pt": "Teste de 30 dias em produção: 13 de 15 alocações de times receberam >=95% das horas devidas limitadas pela demanda (pior caso 90%), enquanto o backfill não alocado manteve a ocupação estável em 98%."
+        }
+      },
+      {
+        "label": { "en": "Queue Wait Latency Improvement", "pt": "Melhoria na Latência de Fila" },
+        "value": { "en": "Debug p90: 2h → 30s · H100 med: 5m → 24s", "pt": "Debug p90: 2h → 30s · H100 med: 5m → 24s" },
+        "context": {
+          "en": "Outperformed simulator prediction (debug p90 6h → 5m); largest H100 cluster general p90 wait also fell by ~1/3 (2.8h → 1.8h).",
+          "pt": "Superou a previsão do simulador (debug p90 6h → 5m); a espera p90 geral no maior cluster H100 também caiu ~1/3 (2,8h → 1,8h)."
+        }
+      },
+      {
+        "label": { "en": "On-Call Maintenance Reduction", "pt": "Redução de Manutenção em Plantão" },
+        "value": { "en": "-74% human-in-the-loop repairs", "pt": "-74% reparos com humano no loop" },
+        "context": {
+          "en": "Bounded minimum-runtime contracts (<=8h cap) let unhealthy hosts drain workloads automatically instead of on-call engineers negotiating manual shutdowns.",
+          "pt": "Contratos com tempo mínimo limitado (teto de 8h) deixam hosts com defeito drenarem workloads automaticamente em vez de engenheiros de plantão negociarem desligamentos manuais."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "pyramid-of-compute-metrics",
+        "name": { "en": "Optimize the Compute Pyramid in Order", "pt": "Otimize a Pirâmide de Computação na Ordem Certa" },
+        "statement": {
+          "en": "GPU infrastructure builds sequentially from Availability (healthy hardware), to Occupancy (assigned time), to Impact (highest-value workloads chosen), and finally Utilization (active GPU efficiency during runs).",
+          "pt": "A infraestrutura de GPU se constrói sequencialmente da Disponibilidade (hardware saudável), para Ocupação (tempo atribuído), para Impacto (workloads de maior valor escolhidos) e finalmente Utilização (eficiência ativa da GPU durante a execução)."
+        }
+      },
+      {
+        "id": "make-gaming-costlier-than-honesty",
+        "name": { "en": "Make Gaming Costlier Than Honest Budget Debate", "pt": "Torne Burlar Mais Caro do que Debater Orçamento" },
+        "statement": {
+          "en": "Any free scheduling privilege (costless HIGH priority, opt-out preemption) will be maxed out by rational users; charge every protected GPU-hour against a team budget so squatting and inflation hurt the abuser directly.",
+          "pt": "Qualquer privilégio gratuito de agendamento (prioridade HIGH sem custo, preempção opcional) será levado ao máximo por usuários racionais; cobre cada hora-GPU protegida de um orçamento de time para que squatting e inflação prejudiquem diretamente quem abusa."
+        }
+      },
+      {
+        "id": "budgets-over-static-hardware-monopolies",
+        "name": { "en": "Allocate Time Budgets, Not Static GPU Monopolies", "pt": "Aloque Orçamentos de Tempo, Não Monopólios Estáticos de GPU" },
+        "statement": {
+          "en": "Assigning fixed physical GPUs creates idle troughs during research seasonality; hierarchical proportional time budgets over a sliding window preserve strategic ownership while letting bursty teams reclaim unused capacity.",
+          "pt": "Atribuir GPUs físicas fixas cria vales ociosos na sazonalidade da pesquisa; orçamentos hierárquicos proporcionais de tempo em janela deslizante preservam senso de dono estratégico enquanto permitem que times com demanda em rajada recuperem capacidade não usada."
+        }
+      },
+      {
+        "id": "bounded-time-slicing-contract",
+        "name": { "en": "Trade Bounded Protection for Universal Preemptability", "pt": "Troque Proteção Limitada por Preemptibilidade Universal" },
+        "statement": {
+          "en": "Replacing opt-out preemption with a bounded minimum-runtime contract (e.g., <=8h) guarantees meaningful progress for researchers while empowering the scheduler to converge fair-share and drain unhealthy hosts automatically.",
+          "pt": "Substituir preempção opcional por um contrato de tempo mínimo limitado (ex.: <=8h) garante progresso concreto aos pesquisadores enquanto dá ao agendador o poder de convergir o fair-share e drenar hosts com falha automaticamente."
+        }
+      },
+      {
+        "id": "simulate-zero-sum-policies-first",
+        "name": { "en": "Simulate Zero-Sum Policies with Synthetic Edge Cases", "pt": "Simule Políticas de Soma Zero com Casos de Borda Sintéticos" },
+        "statement": {
+          "en": "Because scheduling redistributes finite compute, replay historical traces alongside hand-crafted underrepresented workloads (like short debug jobs) in a discrete-event simulator before rolling out policy knobs.",
+          "pt": "Como o agendamento redistribui computação finita, reproduza traces históricos junto com workloads sintéticos sub-representados (como jobs curtos de debug) em um simulador de eventos discretos antes de lançar novos parâmetros de política."
+        }
+      },
+      {
+        "id": "expose-the-sorting-metric",
+        "name": { "en": "Expose the Exact Queue-Sorting Metric to End Folk Theories", "pt": "Exponha a Métrica Exata de Ordenação da Fila para Acabar com Teorias Folclóricas" },
+        "statement": {
+          "en": "Opaque scheduling algorithms breed frustration and workarounds; live walkthroughs paired with dashboards displaying the exact queue-sorting metric and budget tracking turn operational friction into transparent trade-off discussions.",
+          "pt": "Algoritmos opacos de agendamento geram frustração e gambiarras; sessões ao vivo combinadas com painéis que mostram a métrica exata de ordenação da fila e o consumo do orçamento transformam atrito operacional em discussões transparentes de trade-off."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "metrics-pyramid-and-commons-pathologies",
+      "num": "1",
+      "sourceHeading": "Introduction, Overcommitting & Tragedy of the commons",
+      "title": {
+        "en": "The Four-Metric Compute Pyramid and Priority-Queue Tragedy of the Commons",
+        "pt": "A Pirâmide de Quatro Métricas de Computação e a Tragédia dos Comuns em Filas de Prioridade"
+      },
+      "plainIdea": {
+        "en": "Ai2 manages thousands of GPUs where researcher demand is 2–3x higher than supply. Their old priority scheduler with optional preemption broke down because free HIGH priority and unpreemptible slots incentivized 100% priority inflation, no-op GPU squatting, and constant on-call negotiations to repair failing machines.",
+        "pt": "O Ai2 gerencia milhares de GPUs onde a demanda dos pesquisadores é 2 a 3 vezes maior que a oferta. O antigo agendador por prioridade com preempção opcional quebrou porque prioridade HIGH gratuita e slots não preemptíveis incentivaram 100% de inflação de prioridade, squatting de GPUs com jobs no-op e negociações constantes de plantão para reparar máquinas defeituosas."
+      },
+      "fullTheory": {
+        "en": [
+          "Ai2's AI Infrastructure team frames large-scale distributed training capacity around a four-layer pyramid of metrics that build strictly on each other: Availability (the foundation: how often hardware is healthy and ready for work), Occupancy (the fraction of available time assigned to a specific workload), Impact (how often the most valuable workloads are chosen to receive resources), and Utilization (the capstone: the fraction of GPU capacity actively used over a workload's lifetime). Having achieved high availability and occupancy, the team targeted Impact—transforming who gets compute from an ad-hoc operational battle into a transparent administrative budgeting process.",
+          "The operational scale makes scheduling errors expensive: Ai2 runs thousands of NVIDIA H100, B200, and B300 GPUs organized into clusters ranging from 88 to 1024 GPUs, serving roughly 150 internal researchers across the full model lifecycle of LLM and VLM training, robotics reinforcement learning (RL) simulation, and post-training for scientific agentic use cases. Demand chronically outstrips supply: at any moment, submitted workloads request 2–3x more GPUs than exist, meaning every available GPU hour has 2–3 competing research workloads.",
+          "Under their legacy priority-based scheduler, workloads could opt out of preemptability up to a per-team concurrent GPU cap, while preemptible workloads could burst above that cap onto idle GPUs. This structure produced three classic pathologies: (1) GPU 'squatting'—researchers parked no-op workloads they could attach to later because launching real-time debugging workloads had unacceptably high queue latency; (2) priority inflation—eventually 100% of scheduled workloads declared HIGH priority, completely starving lower priority tiers; and (3) severe on-call toil—because preemption was optional, on-call engineers spent a majority of their ticket response time manually negotiating organized shutdowns of non-preemptable workloads sitting on hosts with known hardware maintenance problems.",
+          "Early attempts to patch the system—tighter policing of priority flags and bypassing the scheduler via explicit GPU monopolies for important projects—treated symptoms rather than incentives. The root cause was a textbook 'tragedy of the commons': rational individuals competing for a scarce shared resource maximized local outcomes at the expense of global throughput and hardware health. As Jeremy Tryba notes via Ghodsi et al.'s 2011 Dominant Resource Fairness (DRF) paper, this economic dynamic transcends hardware generations: when a search company granted dedicated machines only to jobs guaranteeing high utilization, users quickly sprinkled infinite loops into their code to artificially inflate utilization metrics. Users always know their own job's value better than the organization does, and will hide that value or hoard capacity whenever the rules reward doing so."
+        ],
+        "pt": [
+          "O time de Infraestrutura de IA do Ai2 estrutura a capacidade de treinamento distribuído em larga escala como uma pirâmide de quatro métricas que se apoiam em sequência: Disponibilidade (a base: com que frequência o hardware está saudável e pronto para trabalho), Ocupação (fração do tempo disponível atribuída a um workload específico), Impacto (com que frequência os workloads mais valiosos são escolhidos para receber recursos) e Utilização (o topo: fração da capacidade da GPU efetivamente usada ao longo da vida de um workload). Com disponibilidade e ocupação já altas, o time mirou o Impacto — transformando quem recebe computação de uma disputa operacional caso a caso em um processo administrativo transparente de orçamento.",
+          "A escala operacional torna erros de agendamento muito caros: o Ai2 opera milhares de GPUs NVIDIA H100, B200 e B300 organizadas em clusters de 88 a 1024 GPUs, atendendo cerca de 150 pesquisadores internos no fluxo completo de treinamento de LLMs e VLMs, simulação de aprendizado por reforço (RL) para robótica e pós-treinamento para casos de uso agênticos científicos. A demanda supera cronicamente a oferta: a qualquer instante, workloads submetidos requisitam 2 a 3 vezes mais GPUs do que existem, ou seja, cada hora-GPU disponível tem 2 a 3 workloads competindo por ela.",
+          "No agendador legado baseado em prioridades, workloads podiam optar por não serem preemptíveis até um limite de GPUs concorrentes por time, enquanto workloads preemptíveis podiam exceder esse limite em GPUs ociosas. Essa estrutura gerou três patologias previsíveis: (1) 'squatting' de GPU — pesquisadores estacionavam workloads no-op aos quais podiam se conectar depois porque lançar workloads de depuração em tempo real tinha latência de fila alta demais; (2) inflação de prioridade — 100% dos workloads agendados acabaram usando prioridade HIGH, matando de fome os níveis inferiores; e (3) desgaste pesado no plantão — como a preempção era opcional, engenheiros de plantão gastavam a maior parte do tempo de resposta a chamados negociando desligamentos organizados de workloads não preemptíveis rodando em hosts com problemas conhecidos de manutenção.",
+          "Tentativas iniciais de remendar o sistema — controle mais rígido sobre quem marcava prioridade e contornos ao agendador via monopólios explícitos de GPU para projetos importantes — atacavam sintomas, não incentivos. A causa raiz era uma clássica 'tragédia dos comuns': indivíduos racionais competindo por um recurso escasso compartilhado maximizavam resultados locais às custas do resultado global e da saúde da infraestrutura. Como Jeremy Tryba destaca citando o artigo de 2011 de Ghodsi et al. sobre Dominant Resource Fairness (DRF), essa dinâmica econômica atravessa gerações de hardware: quando uma empresa de buscas concedia máquinas dedicadas apenas a jobs que garantissem alta utilização, usuários logo espalharam loops infinitos no código para inflar artificialmente a utilização. Usuários sempre conhecem o valor dos próprios jobs melhor que a organização e vão esconder esse valor ou reter recursos sempre que as regras premiarem esse comportamento."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Diagnose Queue Pathologies as Incentive Failures", "pt": "Diagnostique Patologias de Fila como Falhas de Incentivo" },
+        "rule": {
+          "en": "Before tightening priority policies or adding manual overrides on an oversubscribed cluster, audit what rational users gain for free—any unpriced privilege (HIGH priority, opt-out preemption, utilization thresholds) will be gamed until it collapses.",
+          "pt": "Antes de endurecer políticas de prioridade ou adicionar exceções manuais em um cluster sobredemandado, audite o que usuários racionais ganham de graça — qualquer privilégio sem custo (prioridade HIGH, dispensa de preempção, limiares de utilização) será explorado até colapsar."
+        },
+        "rationale": {
+          "en": "Policy enforcement cannot outrun rational self-interest under 2–3x oversubscription; only mechanism design that prices scarce guarantees restores global efficiency.",
+          "pt": "Fiscalização manual de regras não consegue vencer o interesse próprio racional sob demanda 2–3× maior que a oferta; apenas desenho de mecanismos que precifique garantias escassas restaura a eficiência global."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Four-metric pyramid from foundation to capstone: Availability -> Occupancy -> Impact -> Utilization.",
+            "Hardware & scale: thousands of NVIDIA H100, B200, and B300 GPUs in clusters of 88 to 1024 GPUs serving ~150 internal researchers across LLM/VLM training, robotics RL simulation, and scientific agentic post-training, with 2–3x more GPUs requested than available at any moment.",
+            "Old scheduler allowed opt-out of preemptability up to a per-team concurrent GPU cap (with preemptible jobs exceeding the cap on idle GPUs), leading to GPU squatting (no-op workloads due to slow debug launch latency), 100% of scheduled workloads using HIGH priority (starving lower tiers), and on-call engineers spending a majority of ticket response time negotiating shutdowns on hosts with known maintenance problems.",
+            "Cites Ghodsi et al. (2011) Dominant Resource Fairness anecdote: a search company gave dedicated machines only to high-utilization jobs, causing users to sprinkle infinite loops into code to artificially inflate utilization."
+          ],
+          "pt": [
+            "Pirâmide de quatro métricas da base ao topo: Disponibilidade -> Ocupação -> Impacto -> Utilização.",
+            "Hardware e escala: milhares de GPUs NVIDIA H100, B200 e B300 em clusters de 88 a 1024 GPUs atendendo ~150 pesquisadores internos em treinamento de LLM/VLM, simulação de RL para robótica e pós-treinamento agêntico científico, com demanda 2–3× superior às GPUs disponíveis a qualquer momento.",
+            "O agendador antigo permitia dispensar preempção até um limite concorrente por time (com jobs preemptíveis excedendo o limite em GPUs ociosas), gerando squatting de GPU (jobs no-op pela alta latência para debug), 100% dos jobs usando prioridade HIGH (matando níveis menores de fome) e plantonistas gastando a maior parte do tempo de resposta negociando desligamentos em hosts com manutenção pendente.",
+            "Cita a anedota de Ghodsi et al. (2011) em Dominant Resource Fairness: uma empresa de buscas dava máquinas dedicadas só a jobs de alta utilização, levando usuários a inserir loops infinitos no código para inflar artificialmente a utilização."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Measuring Occupancy separately from Utilization is critical because a cluster can report 98% occupancy while actual FLOP utilization is crippled by parked no-op squatting jobs or stalled I/O—masking massive compute waste.",
+            "On-call ticket categorization (tagging tickets spent negotiating job drains) provides a concrete quantitative signal that opt-out preemption is taxing platform reliability."
+          ],
+          "pt": [
+            "Medir Ocupação separadamente de Utilização é essencial porque um cluster pode reportar 98% de ocupação enquanto a utilização real de FLOPs está destruída por jobs no-op estacionados ou I/O travado — mascarando desperdício massivo.",
+            "Categorizar chamados de plantão (marcando tickets gastos negociando drenagem de jobs) fornece um sinal quantitativo objetivo de que a preempção opcional está corroendo a confiabilidade da plataforma."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The cluster incentive-pathology audit rubric below is an original diagnostic artifact translating Ai2's observations into concrete telemetry queries for any shared compute platform.",
+          "pt": "A rubrica de auditoria de patologias de incentivo abaixo é um artefato diagnóstico original traduzindo as observações do Ai2 em consultas concretas de telemetria para qualquer plataforma compartilhada de computação."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Shared GPU Cluster Incentive-Pathology Diagnostic Audit",
+          "pt": "Auditoria Diagnóstica de Patologias de Incentivo em Cluster de GPU"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your ML platform team runs a 512-GPU cluster with 2.5x oversubscription. Occupancy looks healthy at 96%, yet researchers complain debug jobs take hours and SREs are drowning in hardware maintenance tickets.",
+          "pt": "Seu time de plataforma de ML opera um cluster de 512 GPUs com sobredemanda de 2,5×. A ocupação parece saudável em 96%, mas pesquisadores reclamam que jobs de debug levam horas e SREs estão afogados em tickets de manutenção de hardware."
+        },
+        "implementation": {
+          "en": "Instrument all four layers of the compute pyramid and run four targeted pathology checks: priority-tier entropy, low-SM-utilization long-lived holds (squatting proxy), small-job p90 queue latency, and share of on-call tickets blocked on non-preemptable host drains.",
+          "pt": "Instrumente as quatro camadas da pirâmide de computação e execute quatro checagens de patologia: entropia das faixas de prioridade, alocações longas com utilização mínima de SM (proxy de squatting), latência p90 de fila para jobs pequenos e fração de chamados de plantão travados em drenagem de hosts não preemptíveis."
+        },
+        "codeOrBlueprint": "CLUSTER PATHOLOGY DIAGNOSTIC CHECKLIST:\n1. Priority Inflation Check:\n   share_high_priority = jobs_scheduled[priority == 'HIGH'] / total_jobs_scheduled\n   # Red flag: > 80% (Ai2 hit 100%, starving all lower tiers)\n\n2. Squatting Proxy Check:\n   squat_gpu_hours = sum(gpu_hours where sm_util < 5% and duration > 30m)\n   # Correlate with p90 queue wait of jobs requesting <= 8 GPUs & <= 15m runtime\n\n3. Maintenance Toil Check:\n   drain_negotiation_ratio = oncall_minutes_draining_non_preemptible / total_oncall_ticket_minutes\n   # Red flag: > 25% (Ai2 saw > 50% of ticket response time)\n\n4. Pyramid Separation Report:\n   Availability (healthy_gpus / total_gpus) -> Occupancy (assigned / available)\n   -> Impact (% owed hours delivered to funded priorities) -> Utilization (active_compute / assigned)",
+        "outcome": {
+          "en": "Exposes hidden tragedy-of-the-commons failure modes behind a deceptive 96% occupancy number, giving leadership objective evidence to replace priority queues with budgeted fair-share.",
+          "pt": "Expõe modos ocultos de falha de tragédia dos comuns atrás de um número enganoso de 96% de ocupação, dando à liderança evidência objetiva para substituir filas de prioridade por fair-share orçamentado."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Report Availability, Occupancy, Impact, and Utilization as four separate top-level metrics—never conflate occupancy with utilization or research impact.",
+            "Measure priority-level distribution across scheduled jobs to detect priority inflation before lower tiers silently starve.",
+            "Correlate low-utilization long-running jobs against small-job queue wait latency to identify whether researchers are squatting because debug launches are too slow.",
+            "Track on-call hours spent coordinating manual job shutdowns on degraded hosts to quantify the hidden operational cost of non-preemptable jobs."
+          ],
+          "pt": [
+            "Reporte Disponibilidade, Ocupação, Impacto e Utilização como quatro métricas separadas de primeiro nível — nunca confunda ocupação com utilização ou impacto de pesquisa.",
+            "Meça a distribuição de níveis de prioridade entre jobs agendados para detectar inflação de prioridade antes que faixas menores sofram inanição silenciosa.",
+            "Correlacione jobs longos de baixíssima utilização com a latência de fila de jobs pequenos para identificar se pesquisadores estão fazendo squatting por causa de debug lento.",
+            "Acompanhe horas de plantão gastas coordenando desligamentos manuais em hosts degradados para quantificar o custo operacional oculto de jobs não preemptíveis."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any multi-tenant GPU, TPU, or HPC batch compute environment where aggregate demand consistently exceeds 1.2x available capacity.",
+          "pt": "Qualquer ambiente multi-tenant de computação em lote (GPU, TPU ou HPC) onde a demanda agregada supera consistentemente 1,2× da capacidade disponível."
+        },
+        "whenToAvoid": {
+          "en": "Underutilized clusters (<60% occupancy) where queue waits are near zero and simple FIFO or coarse priority queues introduce no contention or gaming behavior.",
+          "pt": "Clusters subutilizados (<60% de ocupação) onde esperas em fila são quase zero e filas FIFO simples ou prioridades grosseiras não geram contenção nem comportamento oportunista."
+        },
+        "verificationCheck": {
+          "en": "Confirm your infrastructure dashboard separates all four pyramid metrics and flags priority-tier collapse (>80% top tier), idle parked allocations, and manual host-drain ticket load.",
+          "pt": "Confirme que o painel de infraestrutura separa as quatro métricas da pirâmide e sinaliza colapso de prioridades (>80% no topo), alocações estacionadas ociosas e carga de chamados de drenagem manual."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Tighter priority policing vs. redesigning scheduler incentives?", "pt": "Policiamento mais rígido de prioridades vs. redesenhar os incentivos do agendador?" },
+          "analysis": {
+            "en": "Policing priorities is fast to attempt but creates permanent administrative friction and social escalation; redesigning incentives takes engineering investment upfront but scales cleanly without human gatekeepers on every job.",
+            "pt": "Policiar prioridades é rápido de tentar, mas cria atrito administrativo permanente e escalação social; redesenhar incentivos exige investimento inicial de engenharia, mas escala com limpeza sem fiscais humanos em cada job."
+          }
+        },
+        {
+          "decision": { "en": "Allowing opt-out preemption for critical runs vs. universal bounded preemptability?", "pt": "Permitir dispensa de preempção em treinos críticos vs. preemptibilidade universal limitada?" },
+          "analysis": {
+            "en": "Opt-out preemption comforts job owners in the short term, but lets single jobs block maintenance on failing nodes and starve peers for weeks; universal preemptability after a protected slice requires resumable checkpointing but unlocks automated repairs.",
+            "pt": "Dispensar preempção conforta donos de jobs no curto prazo, mas deixa jobs isolados travarem manutenção em nós defeituosos e bloquearem pares por semanas; preemptibilidade universal após fatia protegida exige checkpointing retomável, mas destrava reparos automatizados."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Tying dedicated hardware rewards directly to raw utilization thresholds, which invites Goodhart's Law gaming (like Ghodsi et al.'s infinite-loop padding).",
+          "Celebrating high cluster occupancy (>95%) without checking whether parked no-op squatting jobs or inflated HIGH-priority queues are starving high-impact or short debug workloads."
+        ],
+        "pt": [
+          "Vincular recompensas de hardware dedicado diretamente a limiares brutos de utilização, o que convida a manipulação pela Lei de Goodhart (como o preenchimento com loops infinitos relatado por Ghodsi et al.).",
+          "Celebrar alta ocupação de cluster (>95%) sem verificar se jobs no-op em squatting ou filas infladas com prioridade HIGH estão sufocando workloads de alto impacto ou jobs curtos de debug."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Shows how a layered governance pyramid (Availability -> Occupancy -> Impact -> Utilization) prevents local metric gaming in shared AI infrastructure.",
+            "pt": "Mostra como uma pirâmide de governança em camadas (Disponibilidade -> Ocupação -> Impacto -> Utilização) evita manipulação local de métricas em infraestrutura compartilhada de IA."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "ai-architecture-user-feedback",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends AIE platform architecture discussions to multi-tenant training cluster economics where user incentives shape real-world throughput.",
+            "pt": "Estende discussões de arquitetura de plataforma de AIE para a economia de clusters multi-tenant de treinamento onde incentivos dos usuários moldam a vazão real."
+          }
+        }
+      ],
+      "searchTerms": "GPU cluster scheduling availability occupancy impact utilization pyramid H100 B200 B300 2-3x oversubscription priority inflation GPU squatting tragedy of the commons Ghodsi 2011 Dominant Resource Fairness DRF infinite loops on-call toil pirâmide métricas agendamento"
+    },
+    {
+      "id": "hierarchical-gpu-time-budgets",
+      "num": "2",
+      "sourceHeading": "Budgets not schedules",
+      "title": {
+        "en": "Budgets Not Schedules: Hierarchical GPU Time Ownership and Governance",
+        "pt": "Orçamentos, Não Agendas: Propriedade Hierárquica de Tempo de GPU e Governança"
+      },
+      "plainIdea": {
+        "en": "Giving teams permanent monopolies over physical GPUs fixes incentives but wastes hardware whenever research cycles lull. Instead, Ai2 gave leaders a hierarchical tree of proportional GPU-time budgets—making managers think like investors, charging every protected request to a real budget, and pushing allocation trade-offs to the manager closest to the work.",
+        "pt": "Dar aos times monopólios permanentes sobre GPUs físicas corrige incentivos, mas desperdiça hardware sempre que o ciclo de pesquisa desacelera. Em vez disso, o Ai2 deu aos líderes uma árvore hierárquica de orçamentos proporcionais de tempo de GPU — fazendo gestores pensarem como investidores, cobrando todo pedido protegido de um orçamento real e delegando trade-offs ao gestor mais próximo do trabalho."
+      },
+      "fullTheory": {
+        "en": [
+          "The textbook cure for a tragedy of the commons is privatization: owners take care of property they control. Ai2 initially approximated privatization by carving out physical GPU monopolies for high-priority teams, but physical monopolies were far too coarse. Research compute demand is inherently seasonal—teams oscillate between data preparation, coding, debugging, and massive training runs. Whenever a monopoly holder had no jobs ready, their reserved GPUs sat idle while another team waited in the queue. Infrastructure engineers ended up manually solving a dynamic knapsack problem, trying to pack unpredictable research demand into static hardware schedules.",
+          "The conceptual breakthrough was shifting ownership from physical GPUs to a proportional share of GPU time. Because predicting exact future compute demand would require knowing the outcomes of novel scientific experiments in advance, demand cannot be forecast precisely. Strategic priority across research efforts, however, can be debated and funded upfront. Leadership shifts from micromanaging operational queues to thinking like investors: before workloads even exist, allocate percentages of cluster capacity down a hierarchical tree mirroring the organization.",
+          "In Ai2's hierarchical budget model (illustrated in the article's concentric allocation diagram), 100% of Cluster Capacity is split across top-level programs—for example, Program A (70%), Program B (20%), and Program C (10%)—and each program subdivides its share among leaf projects: Program A allocates 50% to Project A1 (35% of total cluster), 30% to Project A2 (21%), and 20% to Project A3 (14%); Program B allocates 80% to Project B1 (16%) and 20% to B2 (4%); Program C allocates 100% to Project C1 (10%). Thus Project A1 knows it holds a guaranteed 35% claim on total cluster capacity regardless of how many other projects queue elsewhere.",
+          "Crucially, nothing is free anymore: every GPU-time request must either be funded by a budget or forfeit preemption protection. Under the old system, HIGH priority and concurrent non-preemptible caps carried zero opportunity cost; under budgets, any squatting workload directly burns the owning team's own allocation on no-ops. Ai2 explicitly designed the economics to make gaming the scheduler more expensive than honestly engaging in the debate for a larger budget. To keep that debate healthy and fast, budget reviews occur frequently and are delegated to the manager with the richest local context: a lead researcher decides allocations within a project, a principal investigator (PI) decides within a research program, and a lead program manager or the CEO decides across programs."
+        ],
+        "pt": [
+          "A cura clássica para a tragédia dos comuns é privatizar o recurso compartilhado: donos cuidam melhor da propriedade que controlam. O Ai2 tentou inicialmente uma versão disso entregando monopólios físicos de GPU para times prioritários, mas o grão era grosseiro demais. A demanda de pesquisa é intrinsecamente sazonal — times oscilam entre preparação de dados, escrita de código, depuração e grandes rodadas de treinamento. Sempre que o dono de um monopólio não tinha jobs prontos, suas GPUs reservadas ficavam ociosas enquanto outro time esperava na fila. Os engenheiros de infraestrutura acabavam resolvendo manualmente um problema da mochila (knapsack) dinâmico, tentando encaixar necessidades científicas mutáveis em agendas estáticas de hardware.",
+          "O salto conceitual foi transferir a propriedade de GPUs físicas para uma fatia proporcional de tempo de GPU. Como prever a demanda exata futura exigiria saber antecipadamente o resultado de experimentos científicos inéditos, a demanda não pode ser prevista com precisão. A prioridade estratégica entre esforços de pesquisa, porém, pode ser debatida e financiada de antemão. A liderança deixa de microgerenciar filas operacionais e passa a pensar como investidores: antes mesmo de os workloads existirem, decide como financiar cada frente de pesquisa com tempo de GPU segundo seu julgamento de impacto provável.",
+          "No modelo hierárquico de orçamento do Ai2 (ilustrado no diagrama concêntrico do artigo), 100% da Capacidade do Cluster é dividida entre programas de topo — por exemplo, Programa A (70%), Programa B (20%) e Programa C (10%) — e cada programa subdivide sua fatia entre projetos folha: o Programa A destina 50% ao Projeto A1 (35% do cluster total), 30% ao Projeto A2 (21%) e 20% ao Projeto A3 (14%); o Programa B destina 80% ao Projeto B1 (16%) e 20% ao B2 (4%); o Programa C destina 100% ao Projeto C1 (10%). Assim, o Projeto A1 sabe que possui um direito garantido a 35% da capacidade total independentemente de quantos outros projetos estejam na fila em outros ramos.",
+          "Fundamentalmente, nada mais é gratuito: toda requisição de tempo de GPU precisa ser financiada por um orçamento ou abre mão da proteção contra preempção. No sistema antigo, prioridade HIGH e limites concorrentes não preemptíveis não tinham custo de oportunidade; com orçamentos, um workload de squatting queima diretamente a alocação do próprio time sem produzir nada. A estratégia explícita do Ai2 é tornar burlar o agendador mais caro do que participar honestamente do debate por um orçamento maior. Para que esse processo funcione bem, há revisões frequentes e as decisões ficam com quem tem mais contexto sobre os trade-offs: dentro de um projeto decide o pesquisador líder; dentro de um programa de pesquisa decide o investigador principal (PI); entre programas decide o gerente líder de programa ou o CEO."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Fund Proportional Time Shares at Context-Localized Decision Nodes", "pt": "Financie Fatias Proporcionais de Tempo nos Nós com Melhor Contexto" },
+        "rule": {
+          "en": "Replace static hardware reservations with a hierarchical tree of percentage GPU-time budgets summing to 100% at every branch, and delegate budget rebalancing to the manager closest to each trade-off boundary.",
+          "pt": "Substitua reservas estáticas de hardware por uma árvore hierárquica de orçamentos percentuais de tempo de GPU somando 100% em cada ramo, e delegue o rebalanceamento orçamentário ao gestor mais próximo de cada fronteira de trade-off."
+        },
+        "rationale": {
+          "en": "Proportional time shares decouple strategic funding from volatile daily demand, eliminate idle physical monopolies, and internalize the cost of wasteful jobs inside the team that submitted them.",
+          "pt": "Fatias proporcionais de tempo desacoplam financiamento estratégico da demanda diária volátil, eliminam monopólios físicos ociosos e internalizam o custo de jobs desperdiçadores dentro do próprio time que os submeteu."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Assigning GPU monopolies failed due to research seasonality (idle GPUs while other teams wait), forcing infrastructure engineers to manually solve a dynamic knapsack problem into a static schedule.",
+            "Future demand cannot be predicted precisely because it depends on novel science experiment outcomes, whereas strategic priority across research efforts can be debated and decided in advance ('think like investors').",
+            "Hierarchical proportional diagram shows Cluster Capacity 100%: Program A 70% (Project A1 50% -> 35% total, A2 30% -> 21%, A3 20% -> 14%), Program B 20% (Project B1 80% -> 16%, B2 20% -> 4%), Program C 10% (Project C1 100% -> 10%).",
+            "Every request must be funded by a budget or forfeit preemption protection ('nothing is free'); squatting spends team budget on nothing; strategy is to make gaming more expensive than honestly advocating for a larger budget.",
+            "Context-localized governance: within a research project -> lead researcher; within a research program -> principal investigator; across programs -> lead program manager or CEO."
+          ],
+          "pt": [
+            "Atribuir monopólios de GPU falhou pela sazonalidade da pesquisa (GPUs ociosas enquanto outros times esperam), forçando a equipe de infraestrutura a resolver manualmente um problema da mochila em agenda estática.",
+            "A demanda futura não pode ser prevista com precisão porque depende de resultados de experimentos científicos inéditos, enquanto a prioridade estratégica entre esforços pode ser debatida antecipadamente ('pensar como investidores').",
+            "O diagrama hierárquico proporcional mostra Capacidade do Cluster 100%: Programa A 70% (Projeto A1 50% -> 35% total, A2 30% -> 21%, A3 20% -> 14%), Programa B 20% (Projeto B1 80% -> 16%, B2 20% -> 4%), Programa C 10% (Projeto C1 100% -> 10%).",
+            "Todo pedido precisa ser financiado por orçamento ou perde proteção contra preempção ('nada é de graça'); squatting gasta orçamento do time à toa; a estratégia é tornar burlar mais caro que debater honestamente por orçamento maior.",
+            "Governança localizada por contexto: dentro de um projeto -> pesquisador líder; dentro de um programa -> investigador principal; entre programas -> gerente líder de programa ou CEO."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because sibling percentages always normalize to 100% of their parent node, adding or scaling cluster hardware (e.g., bringing a new B200 pod online) automatically scales every project's effective GPU-hour claim without renegotiating absolute quotas.",
+            "Frequent, predictable budget review cadences are a structural safety valve: if researchers feel budget reviews are too rare or opaque, they will revert to hoarding or shadow workarounds even under a budget model."
+          ],
+          "pt": [
+            "Como porcentagens irmãs sempre somam 100% do nó pai, adicionar ou expandir hardware no cluster (ex.: ativar um novo pod B200) escala automaticamente o direito efetivo de horas-GPU de cada projeto sem renegociar cotas absolutas.",
+            "Cadências frequentes e previsíveis de revisão orçamentária são uma válvula de escape estrutural: se pesquisadores sentirem que revisões são raras ou opacas, voltarão a estocar recursos ou buscar contornos mesmo sob o modelo de orçamentos."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The YAML budget-tree specification and validator below are an original creation implementing Ai2's concentric hierarchical allocation model with explicit decision owners.",
+          "pt": "A especificação YAML da árvore orçamentária e o validador abaixo são uma criação original implementando o modelo hierárquico concêntrico do Ai2 com donos de decisão explícitos."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Hierarchical GPU-Time Budget Tree Specification & Effective-Share Resolver",
+          "pt": "Especificação de Árvore Hierárquica de Orçamento de Tempo de GPU e Resolvedor de Fatias"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An AI research lab with three programs wants to translate executive research strategy into machine-readable cluster allocations without assigning fixed physical nodes.",
+          "pt": "Um laboratório de pesquisa em IA com três programas quer traduzir a estratégia executiva de pesquisa em alocações legíveis pelo agendador sem reservar nós físicos fixos."
+        },
+        "implementation": {
+          "en": "Store the allocation tree in version-controlled config with explicit owner roles at each tier and a CI validator asserting every sibling group sums to 100% and computing leaf global claims.",
+          "pt": "Armazene a árvore de alocação em configuração versionada com papéis explícitos de decisão em cada nível e um validador de CI garantindo que cada grupo de irmãos some 100% e calculando o direito global de cada folha."
+        },
+        "codeOrBlueprint": "cluster_budget:\n  owner: \"CEO / Lead Program Manager\"\n  total_share: 1.00\n  programs:\n    - id: program-a\n      owner: \"PI - Foundation Models\"\n      share: 0.70\n      projects:\n        - { id: project-a1, owner: \"Lead Researcher A1\", share: 0.50 } # effective: 35%\n        - { id: project-a2, owner: \"Lead Researcher A2\", share: 0.30 } # effective: 21%\n        - { id: project-a3, owner: \"Lead Researcher A3\", share: 0.20 } # effective: 14%\n    - id: program-b\n      owner: \"PI - Robotics\"\n      share: 0.20\n      projects:\n        - { id: project-b1, owner: \"Lead Researcher B1\", share: 0.80 } # effective: 16%\n        - { id: project-b2, owner: \"Lead Researcher B2\", share: 0.20 } # effective: 4%\n    - id: program-c\n      owner: \"PI - Science Agents\"\n      share: 0.10\n      projects:\n        - { id: project-c1, owner: \"Lead Researcher C1\", share: 1.00 } # effective: 10%\n# Invariant: sum(program.share) == 1.00 AND for each program, sum(project.share) == 1.00\n# Effective leaf share = parent_share * leaf_share (immune to sibling queue depth elsewhere)",
+        "outcome": {
+          "en": "Strategic compute shifts become auditable config edits approved by the right organizational owner, eliminating ad-hoc infrastructure tickets while guaranteeing every project's exact global share.",
+          "pt": "Mudanças estratégicas de computação viram edições auditáveis de configuração aprovadas pelo dono organizacional certo, eliminando chamados ad-hoc para infraestrutura e garantindo a fatia global exata de cada projeto."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Model your organization's programs and projects as a hierarchical tree where each node's children declare proportional weights summing to 100%.",
+            "Assign an explicit decision owner at every level (lead researcher for intra-project, PI for intra-program, program manager or executive for cross-program splits).",
+            "Enforce budget accounting on all preemption-protected requests—eliminating free priority flags that bypass budget attribution.",
+            "Establish a recurring, lightweight budget-advocacy cadence so teams adjust weights transparently as experiments succeed or pivot."
+          ],
+          "pt": [
+            "Modele os programas e projetos da organização como uma árvore hierárquica em que os filhos de cada nó declaram pesos proporcionais somando 100%.",
+            "Defina um responsável explícito por decisão em cada nível (pesquisador líder no projeto, PI no programa, gerente de programa ou executivo entre programas).",
+            "Imponha contabilização orçamentária em todas as requisições protegidas contra preempção — eliminando flags gratuitas de prioridade que burlem o orçamento.",
+            "Estabeleça uma cadência recorrente e leve de revisão orçamentária para que os times ajustem pesos com transparência conforme experimentos avançam ou mudam de rumo."
+          ]
+        },
+        "whereToUse": {
+          "en": "Multi-team R&D, ML training, and simulation clusters where workloads have unpredictable seasonality and strategic importance varies across programs.",
+          "pt": "Clusters multi-time de P&D, treinamento de ML e simulação onde workloads têm sazonalidade imprevisível e a importância estratégica varia entre programas."
+        },
+        "whenToAvoid": {
+          "en": "Hard real-time production inference fleets with strict latency SLAs where physical isolation or dedicated reserved replicas are legally or contractually required.",
+          "pt": "Frotas de inferência em produção em tempo real com SLAs rígidos de latência onde isolamento físico ou réplicas dedicadas reservadas são obrigação contratual ou regulatória."
+        },
+        "verificationCheck": {
+          "en": "Verify that every protected job in the cluster maps to a leaf budget node, sibling weights sum to 100% at every tree level, and no unbudgeted job can acquire preemption protection.",
+          "pt": "Verifique se todo job protegido no cluster aponta para um nó folha de orçamento, se pesos irmãos somam 100% em todos os níveis da árvore e se nenhum job sem orçamento consegue proteção contra preempção."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Proportional time budgets vs. static physical GPU reservations?", "pt": "Orçamentos proporcionais de tempo vs. reservas físicas estáticas de GPU?" },
+          "analysis": {
+            "en": "Static reservations guarantee instant zero-queue access for the owner, but severely degrade cluster occupancy during research lulls; proportional time budgets maintain ~98% occupancy and support bursting while requiring jobs to tolerate queueing and preemption.",
+            "pt": "Reservas estáticas garantem acesso imediato sem fila para o dono, mas degradam fortemente a ocupação do cluster em períodos de baixa; orçamentos proporcionais de tempo mantêm ~98% de ocupação e suportam rajadas, exigindo que jobs tolerem fila e preempção."
+          }
+        },
+        {
+          "decision": { "en": "Centralized exec-only allocation vs. delegated hierarchical budget tree?", "pt": "Alocação centralizada só na diretoria vs. árvore orçamentária hierárquica delegada?" },
+          "analysis": {
+            "en": "Centralized allocation bottlenecks leadership on project-level tradeoffs they lack context to judge; hierarchical delegation lets leadership set macro program bets while PIs and lead researchers reallocate rapidly inside their own budgets.",
+            "pt": "Alocação centralizada cria gargalo na diretoria sobre trade-offs de projeto que ela não tem contexto para julgar; delegação hierárquica deixa a liderança definir apostas macro de programa enquanto PIs e líderes de pesquisa realocam rápido dentro dos próprios orçamentos."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Carving permanent physical GPU silos for top projects, forcing infrastructure engineers to act as human knapsack solvers while idle GPUs mock queued teams.",
+          "Leaving an unbudgeted 'VIP override' escape hatch that lets urgent jobs skip budget accounting, rapidly recreating 100% priority inflation."
+        ],
+        "pt": [
+          "Criar silos permanentes de GPUs físicas para projetos prioritários, forçando engenheiros de infraestrutura a atuar como solucionadores humanos do problema da mochila enquanto GPUs ociosas irritam times na fila.",
+          "Manter uma porta de escape 'VIP sem orçamento' que permita jobs urgentes pularem a contabilização orçamentária, recriando rapidamente 100% de inflação de prioridade."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "architecture-decisions",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces pushing resource allocation decisions to the organizational level with the highest context while codifying global constraints structurally.",
+            "pt": "Reforça empurrar decisões de alocação de recursos para o nível organizacional com maior contexto enquanto codifica restrições globais estruturalmente."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "no-best-practices",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Demonstrates why 'privatize the commons' via static GPU monopolies had fatal seasonality trade-offs and required iterating to time-budget ownership.",
+            "pt": "Demonstra por que 'privatizar os comuns' via monopólios estáticos de GPU trouxe trade-offs fatais de sazonalidade e exigiu evoluir para propriedade de orçamentos de tempo."
+          }
+        }
+      ],
+      "searchTerms": "budgets not schedules hierarchical GPU time budgets proportional allocation knapsack problem research seasonality investor mindset Project A1 35% lead researcher principal investigator CEO governance orçamentos hierárquicos"
+    },
+    {
+      "id": "fair-share-and-scheduling-contract",
+      "num": "3",
+      "sourceHeading": "Fair-share & The scheduling contract",
+      "title": {
+        "en": "Sliding-Window Hierarchical Fair-Share and the Time-Slicing Scheduling Contract",
+        "pt": "Fair-Share Hierárquico em Janela Deslizante e o Contrato de Time-Slicing"
+      },
+      "plainIdea": {
+        "en": "Budgets only work when enforced dynamically over time. Ai2 combined a 7-day sliding-window hierarchical fair-share scheduler (with free preemptible backfill for unused GPUs) and a scheduling contract requiring every job to declare a bounded minimum runtime so long training runs rotate fairly and unhealthy hosts drain automatically.",
+        "pt": "Orçamentos só funcionam quando aplicados dinamicamente ao longo do tempo. O Ai2 combinou um agendador fair-share hierárquico com janela deslizante de 7 dias (com backfill gratuito e preemptível para GPUs ociosas) e um contrato de agendamento exigindo que cada job declare um tempo mínimo limitado para que treinos longos rotacionem com justiça e hosts com defeito drenem automaticamente."
+      },
+      "fullTheory": {
+        "en": [
+          "To turn manager-set budgets into live dispatch decisions, Ai2 paired its budgeting tool with a hierarchical fair-share scheduler. Jeremy Tryba explicitly notes the algorithm belongs to a proven lineage—dating back to the Hadoop Fair Scheduler (2009) and actively used in SLURM's Fair Tree and YARN's Fair Scheduler—while Ai2's innovation lies in the inputs: a hierarchy mirroring the live research program tree whose weights are dynamically governed manager budgets rather than static quotas.",
+          "The scheduler tracks actual occupancy over a sliding lookback window (defaulting to 7 days) and prioritizes workloads from under-utilized allocations above those from over-utilized allocations based on the ratio of actual occupancy to allocated time. Over a week-long horizon, every actively submitting group converges to its funded share. For bursty teams, this creates a dramatic experiential gain—researcher Chris Clark reported that 'the new scheduler makes it feel like we have an extra 30% compute,' because idle moments no longer forfeit a fixed concurrent slot limit forever; instead, the team can later burst beyond its steady allocation limit and get scheduled quickly without preemption to reclaim that compute.",
+          "To keep cluster occupancy near 100% even when funded teams temporarily have lower demand, the scheduler splits occupancy into two explicit classes: Allocated occupancy (charged to a budget, shifts the fair-share ratio, and is protected from preemption during its minimum runtime) and Unallocated occupancy (triggered by setting minimum runtime to 0; free of budget charge, immediately preemptible by any allocated request). Unallocated occupancy guarantees GPUs stay busy and teams never turn down spare compute cycles.",
+          "Fair-share alone still breaks on distributed training because training jobs routinely run for hours, days, or weeks—allowing a scheduled workload to monopolize GPUs long enough to prevent fair-share convergence, enable squatting, and block hardware repairs. Ai2 solved this with a 'scheduling contract' introducing time-slicing through a 6-step workload lifecycle: (1) the workload is submitted declaring its minimum runtime (the shortest occupancy needed for meaningful progress, capped at 8 hours) and whether it is resumable; (2) it is scheduled via fair-share weighted by actual-to-allocated occupancy ratio in the lookback window; (3) it runs protected for its minimum runtime, charged to its budget; (4) it continues running (still charged) as long as its allocation keeps prioritizing it over competing jobs; (5) once past minimum runtime, it may be preempted and automatically requeued back to step 2 if resumable; and (6) it completes and releases its resources. Beyond fairness, this contract produced an unexpectedly massive operational win: unhealthy hosts simply drain workloads as they cross their minimum runtime, automating repairs and reducing repairs requiring a human-in-the-loop by 74%."
+        ],
+        "pt": [
+          "Para transformar orçamentos definidos por gestores em decisões de despacho em tempo real, o Ai2 acoplou sua ferramenta de orçamento a um agendador fair-share hierárquico. Jeremy Tryba destaca explicitamente que o algoritmo vem de uma linhagem consolidada — remontando ao Hadoop Fair Scheduler (2009) e em uso ativo hoje no SLURM Fair Tree e no YARN Fair Scheduler — enquanto a novidade do Ai2 está nas entradas: a árvore espelha a estrutura real dos programas de pesquisa e os pesos são orçamentos definidos por gestores em vez de cotas estáticas.",
+          "O agendador acompanha a ocupação real em uma janela deslizante de lookback (padrão de 7 dias) e ordena workloads de alocações subutilizadas acima de alocações superutilizadas conforme a razão entre ocupação real e tempo alocado. Ao longo de uma semana, todo grupo com demanda suficiente converge para seu tempo de GPU financiado. Para times com carga em rajadas, o ganho percebido é enorme — o pesquisador Chris Clark relatou que 'o novo agendador faz parecer que temos 30% a mais de computação', pois momentos sem usar o teto concorrente não perdem mais aquela computação para sempre; o time pode depois estourar acima da sua alocação média e ser agendado rápido sem preempção para recuperar esse crédito.",
+          "Para manter a ocupação perto de 100% mesmo quando projetos financiados não têm jobs prontos, o agendador separa duas classes explícitas de ocupação: Ocupação Alocada (cobrada de um orçamento, impacta o cálculo de fair-share e fica protegida de preempção durante a janela de tempo mínimo) e Ocupação Não Alocada (acionada definindo tempo mínimo igual a zero; gratuita, não cobrada de nenhum orçamento e preemptível desde o início por qualquer pedido alocado). Isso mantém as GPUs cheias e impede que times recusem ciclos ociosos gratuitos.",
+          "O fair-share sozinho ainda falha no treinamento distribuído porque jobs rodam por horas, dias ou semanas — deixando um job monopolizar GPUs tempo demais, travando a convergência justa, viabilizando squatting e bloqueando reparos de hardware. O Ai2 resolveu isso com um 'contrato de agendamento' que adiciona time-slicing em um ciclo de vida de 6 etapas: (1) o workload é submetido declarando seu tempo mínimo (menor ocupação necessária para progresso útil, com teto de 8 horas) e se é retomável (`resumable`); (2) é agendado pelo algoritmo fair-share ponderado pela razão entre ocupação real e tempo alocado na janela de lookback; (3) executa protegido pelo seu tempo mínimo, cobrado da alocação; (4) continua rodando (também cobrado) enquanto suas alocações continuarem priorizando-o sobre outros; (5) pode ser preemptido e reenfileirado automaticamente voltando à etapa 2; e (6) termina e libera os recursos. Além da justiça, o contrato gerou um ganho operacional inesperado: hosts com falha drenam workloads automaticamente ao atingirem o tempo mínimo, automatizando reparos e reduzindo em 74% os reparos que exigem humano no loop."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Pair Sliding Fair-Share with Bounded Minimum-Runtime Time-Slicing", "pt": "Combine Fair-Share Deslizante com Time-Slicing de Tempo Mínimo Limitado" },
+        "rule": {
+          "en": "Enforce hierarchical budgets over a multi-day sliding window (e.g., 7 days), offer zero-cost unallocated backfill (`min_runtime=0`), and require every protected job to accept preemption once its declared minimum progress slice elapses.",
+          "pt": "Aplique orçamentos hierárquicos em uma janela deslizante de vários dias (ex.: 7 dias), ofereça backfill não alocado gratuito (`min_runtime=0`) e exija que todo job protegido aceite preempção após decorrer sua fatia mínima declarada de progresso."
+        },
+        "rationale": {
+          "en": "Sliding windows let bursty teams reclaim idle periods without wasting hardware, free backfill holds occupancy near 100%, and bounded minimum-runtime protection unlocks both fair-share convergence and zero-touch host draining.",
+          "pt": "Janelas deslizantes deixam times em rajada recuperarem períodos ociosos sem desperdiçar hardware, backfill gratuito mantém ocupação perto de 100% e proteção limitada destrava convergência justa e drenagem automática de hosts."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Algorithmic lineage: hierarchical fair-share over a time window traces back to Hadoop Fair Scheduler (2009) and is active in SLURM's Fair Tree and YARN's Fair Scheduler; Ai2's novelty is feeding a research-program tree weighted by manager-set budgets.",
+            "Default sliding lookback window is 7 days; sorts workloads from under-utilized allocations above over-utilized ones by ratio of actual occupancy to allocated time.",
+            "Chris Clark quote: 'The new scheduler makes it feel like we have an extra 30% compute' because bursty teams can now burst beyond their allocation limit and reclaim unused capacity instead of permanently losing unused concurrent slot limits.",
+            "Two occupancy classes: Allocated occupancy (charged to budget, affects fair-share, protected during min runtime) vs Unallocated occupancy (min_runtime = 0, free, unprotected from the outset, preemptible by any allocated request).",
+            "Scheduling contract 6-step lifecycle: submit (min_runtime + resumable flag) -> schedule by fair-share ratio -> run protected & charged for min_runtime -> continue running & charged while prioritized -> preempt & requeue to step 2 -> complete & release.",
+            "Unhealthy hosts drain workloads automatically as they reach minimum runtime, reducing repairs requiring a human-in-the-loop by 74%."
+          ],
+          "pt": [
+            "Linhagem algorítmica: fair-share hierárquico em janela de tempo remonta ao Hadoop Fair Scheduler (2009) e segue ativo no SLURM Fair Tree e no YARN Fair Scheduler; a novidade do Ai2 é alimentar uma árvore de programas de pesquisa com pesos de orçamentos definidos por gestores.",
+            "Janela deslizante padrão de lookback é de 7 dias; ordena workloads de alocações subutilizadas acima de superutilizadas pela razão entre ocupação real e tempo alocado.",
+            "Citação de Chris Clark: 'O novo agendador faz parecer que temos 30% a mais de computação', pois times com carga em rajadas podem estourar o limite de alocação depois e recuperar capacidade não usada em vez de perder permanentemente o teto concorrente ocioso.",
+            "Duas classes de ocupação: Ocupação Alocada (cobrada do orçamento, afeta fair-share, protegida no tempo mínimo) vs. Ocupação Não Alocada (`min_runtime = 0`, gratuita, desprotegida desde o início, preemptível por qualquer pedido alocado).",
+            "Ciclo de vida em 6 etapas do contrato: submeter (`min_runtime` + flag `resumable`) -> agendar pela razão fair-share -> rodar protegido e cobrado pelo `min_runtime` -> continuar rodando e cobrado enquanto priorizado -> preemptir e reenfileirar na etapa 2 -> concluir e liberar.",
+            "Hosts defeituosos drenam workloads automaticamente ao atingirem o tempo mínimo, reduzindo reparos que exigem humano no loop em 74%."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Choosing the right `min_runtime` must balance checkpoint overhead against queue responsiveness: if a training job checkpoints every 30–60 minutes, setting `min_runtime` to 2–4 hours banks multiple checkpoints while letting the cluster rebalance rapidly.",
+            "Non-resumable workloads (`resumable=false`) with long runtimes face higher wasted-work risk if preempted after `min_runtime`; explicitly exposing the `resumable` flag encourages teams to invest in automated checkpoint-and-resume."
+          ],
+          "pt": [
+            "Escolher o `min_runtime` certo equilibra o overhead de checkpoint contra a responsividade da fila: se um treino grava checkpoints a cada 30–60 minutos, configurar `min_runtime` em 2–4 horas consolida vários checkpoints enquanto permite rebalanceamento rápido.",
+            "Workloads não retomáveis (`resumable=false`) muito longos correm maior risco de perder trabalho se preemptidos após o `min_runtime`; expor explicitamente a flag `resumable` incentiva times a investir em checkpoint e retomada automatizados."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The scheduling-contract state machine and job submission spec below are an original creation codifying Ai2's 6-step workload lifecycle and automated host-draining rule.",
+          "pt": "A máquina de estados do contrato de agendamento e a especificação de submissão abaixo são uma criação original codificando o ciclo de vida em 6 etapas do Ai2 e a regra de drenagem automática de hosts."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Scheduling Contract Lifecycle & Automated Host-Drain Evaluator",
+          "pt": "Ciclo de Vida do Contrato de Agendamento e Avaliador de Drenagem Automática de Host"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A cluster scheduler must dispatch both 256-GPU multi-day LLM training runs and opportunistic backfill jobs while safely draining a node flagged with NVLink/ECC errors without waking an on-call engineer.",
+          "pt": "Um agendador de cluster precisa despachar tanto treinos de LLM de 256 GPUs de vários dias quanto jobs oportunistas de backfill enquanto drena com segurança um nó marcado com erros de NVLink/ECC sem acordar um engenheiro de plantão."
+        },
+        "implementation": {
+          "en": "Enforce the `min_runtime` (0..8h) and `resumable` fields at submission time, compute the 7-day hierarchical fair-share ratio for queue ordering, and trigger automatic drain-preemption on cordoned unhealthy hosts the instant `elapsed >= min_runtime`.",
+          "pt": "Exija os campos `min_runtime` (0..8h) e `resumable` na submissão, calcule a razão hierárquica de fair-share em 7 dias para ordenação da fila e dispare preempção automática de drenagem em hosts isolados com defeito no instante em que `elapsed >= min_runtime`."
+        },
+        "codeOrBlueprint": "# Job Submission Contract\njob_spec:\n  budget_node: \"program-a/project-a1\"  # 35% global cluster share\n  gpus: 64\n  min_runtime_minutes: 240             # Protected 4h slice (cap: 480m; 0 = free unallocated)\n  resumable: true                      # Auto-requeue on preemption\n  intra_team_priority: high            # Sorts ONLY within project-a1\n\n# Scheduler Core Loop (6-Step Contract + Auto-Drain)\ndef fair_share_score(budget_node, window_days=7):\n    return actual_allocated_gpu_hours(budget_node, window_days) / target_gpu_hours(budget_node, window_days)\n\ndef is_preemptible(job, host_unhealthy):\n    if job.min_runtime_minutes == 0:\n        return True  # Unallocated occupancy: free & immediately preemptible\n    if job.elapsed_minutes < job.min_runtime_minutes:\n        return False # Protected progress window\n    if host_unhealthy:\n        return True  # Automatic drain -> requeue if job.resumable else fail cleanly\n    return exists_higher_priority_queued_job(lower_fair_share_score_than=job.budget_node)",
+        "outcome": {
+          "en": "Long training runs guarantee banked checkpoint progress, bursty teams reclaim idle capacity over 7 days, opportunistic backfill keeps occupancy near 98%, and failing nodes enter automated repair within <=8 hours with zero human negotiation.",
+          "pt": "Treinos longos garantem progresso salvo em checkpoint, times em rajada recuperam capacidade ociosa em 7 dias, backfill oportunista mantém ocupação perto de 98% e nós defeituosos entram em reparo automático em <=8 horas sem negociação humana."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Implement hierarchical fair-share dispatch (e.g., SLURM Fair Tree, YARN Fair Scheduler, or custom tree) using a 7-day sliding lookback window weighted by manager-set budget shares.",
+            "Require every job submission to declare `min_runtime` (with a hard ceiling like 8 hours) and `resumable`, treating `min_runtime = 0` as free, immediately preemptible unallocated occupancy.",
+            "Restrict user-specified job priority flags so they only break ties within the same team's budget node, never across competing teams.",
+            "Wire health-check cordoning directly to the scheduling contract so unhealthy hosts automatically preempt and requeue jobs as soon as `elapsed >= min_runtime`, triggering automated repair workflows."
+          ],
+          "pt": [
+            "Implemente despacho fair-share hierárquico (ex.: SLURM Fair Tree, YARN Fair Scheduler ou árvore customizada) usando janela deslizante de 7 dias ponderada pelas fatias orçamentárias dos gestores.",
+            "Exija que toda submissão declare `min_runtime` (com teto rígido como 8 horas) e `resumable`, tratando `min_runtime = 0` como ocupação não alocada gratuita e imediatamente preemptível.",
+            "Restrinja flags de prioridade definidas por usuários para que só desempatem dentro do nó orçamentário do próprio time, nunca entre times concorrentes.",
+            "Conecte o isolamento por health-check diretamente ao contrato de agendamento para que hosts defeituosos preemptam e reenfileirem jobs automaticamente assim que `elapsed >= min_runtime`, disparando reparo automatizado."
+          ]
+        },
+        "whereToUse": {
+          "en": "Distributed training, RL simulation, and batch ML clusters running multi-hour/multi-day checkpointable workloads under heavy contention.",
+          "pt": "Clusters de treinamento distribuído, simulação de RL e ML em lote rodando workloads de várias horas/dias com suporte a checkpoint sob forte contenção."
+        },
+        "whenToAvoid": {
+          "en": "Workloads that genuinely cannot checkpoint or resume within the maximum protected window (e.g., 8 hours) and would lose days of unrecoverable work on any preemption.",
+          "pt": "Workloads que genuinamente não conseguem fazer checkpoint ou retomar dentro da janela máxima protegida (ex.: 8 horas) e perderiam dias de trabalho irrecuperável a cada preempção."
+        },
+        "verificationCheck": {
+          "en": "Verify that `min_runtime = 0` jobs incur zero budget deduction and yield immediately to budgeted jobs, and test cordoning a node with an active job to confirm automatic preemption + requeue occurs right after `min_runtime`.",
+          "pt": "Verifique se jobs com `min_runtime = 0` têm dedução zero de orçamento e cedem imediatamente a jobs orçamentados, e teste isolar um nó com job ativo para confirmar preempção automática + reenfileiramento logo após `min_runtime`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Longer sliding lookback window (e.g., 14–30 days) vs. shorter window (7 days)?", "pt": "Janela deslizante mais longa (ex.: 14–30 dias) vs. janela mais curta (7 dias)?" },
+          "analysis": {
+            "en": "Longer windows let teams bank larger burst credits across multi-week lulls, but allow a dormant team returning with massive debt-free credit to starve active teams for days; a 7-day default balances burst reclamation with responsive fairness.",
+            "pt": "Janelas mais longas deixam times acumularem créditos maiores de rajada após semanas ociosas, mas permitem que um time adormecido volte com crédito enorme e sufoque times ativos por dias; o padrão de 7 dias equilibra recuperação de rajadas com justiça responsiva."
+          }
+        },
+        {
+          "decision": { "en": "Higher `min_runtime` cap (e.g., 24h) vs. tighter cap (8h)?", "pt": "Teto maior de `min_runtime` (ex.: 24h) vs. teto mais apertado (8h)?" },
+          "analysis": {
+            "en": "A higher cap reduces preemption/checkpoint overhead for slow-converging runs, but slows fair-share rebalancing, delays automated unhealthy-host draining, and increases queue latency for incoming jobs.",
+            "pt": "Um teto maior reduz overhead de preempção/checkpoint em execuções lentas, mas atrasa o rebalanceamento do fair-share, retarda a drenagem automática de hosts defeituosos e aumenta a latência de fila para novos jobs."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Charging idle-capacity backfill jobs against team budgets, which discourages teams from using spare GPUs and collapses cluster occupancy.",
+          "Allowing jobs to set unbounded `min_runtime` (e.g., 1 week), silently re-introducing non-preemptable squatting and manual on-call maintenance negotiations."
+        ],
+        "pt": [
+          "Cobrar jobs de backfill em capacidade ociosa do orçamento dos times, o que desestimula o uso de GPUs livres e derruba a ocupação do cluster.",
+          "Permitir que jobs configurem `min_runtime` sem limite (ex.: 1 semana), reintroduzindo silenciosamente squatting não preemptível e negociações manuais de manutenção no plantão."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Applies explicit concurrency contracts and bounded resource holds to prevent indefinite starvation and livelock across shared compute.",
+            "pt": "Aplica contratos explícitos de concorrência e retenções limitadas de recursos para evitar inanição indefinida em computação compartilhada."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Eliminates the entire operational exception class of 'negotiating manual host drains with job owners' by building bounded preemption directly into the normal scheduling contract.",
+            "pt": "Elimina toda a classe de exceção operacional de 'negociar drenagem manual de hosts com donos de jobs' ao embutir preempção limitada diretamente no contrato normal de agendamento."
+          }
+        }
+      ],
+      "searchTerms": "hierarchical fair-share Hadoop Fair Scheduler 2009 SLURM Fair Tree YARN 7-day sliding lookback window Chris Clark 30% extra compute allocated vs unallocated occupancy scheduling contract minimum runtime 8 hours resumable time-slicing 74% fewer human-in-the-loop repairs"
+    },
+    {
+      "id": "discrete-event-simulation-and-results",
+      "num": "4",
+      "sourceHeading": "Simulations & Results",
+      "title": {
+        "en": "Discrete-Event Policy Simulation and 30-Day Production Rollout Results",
+        "pt": "Simulação de Políticas por Eventos Discretos e Resultados de 30 Dias em Produção"
+      },
+      "plainIdea": {
+        "en": "Because scheduling is zero-sum, Ai2 built a fast discrete-event simulator to tune parameters (7-day lookback, 8-hour max minimum runtime) and test synthetic short debug workloads before rollout. In production across a 30-day test window, teams received 98% of owed GPU hours, occupancy stayed at 98%, debug p90 waits plunged from 2 hours to 30 seconds, and H100 median queue waits fell from 5 minutes to 24 seconds.",
+        "pt": "Como agendamento é um jogo de soma zero, o Ai2 construiu um simulador rápido de eventos discretos para ajustar parâmetros (lookback de 7 dias, teto de 8 horas de tempo mínimo) e testar workloads sintéticos curtos de debug antes do rollout. Em produção numa janela de 30 dias, os times receberam 98% das horas-GPU devidas, a ocupação ficou em 98%, a espera p90 de debug despencou de 2 horas para 30 segundos e a espera mediana no maior cluster H100 caiu de 5 minutos para 24 segundos."
+      },
+      "fullTheory": {
+        "en": [
+          "Changing cluster scheduling rules is inherently zero-sum: every GPU hour awarded to one researcher comes directly from another, and anyone who feels worse off will immediately look for new workarounds. Before touching production clusters, Ai2 built a compact discrete-event simulator that ingests a workload set with submission timestamps, requested GPU counts, and total runtimes, and jumps directly between schedulable events—simulating many days of preemptions, queue waits, and per-project GPU distributions in just a few seconds. They used this simulator to calibrate key policy knobs, including lookback window length (7 days) and the maximum allowed minimum runtime (8 hours).",
+          "Historical production logs alone were insufficient for validation. One pivotal hypothesis concerned 'debug workloads'—small GPU-count jobs declaring a minimum runtime of 15 minutes or less, just long enough to verify whether a training script launches cleanly or crashes on a bug or misconfiguration. Precise latency mattered enormously: a 1–2 minute wait unlocks interactive launch-and-fix development, whereas a 10-minute wait makes the workflow unusable. Because the old scheduler's slow queues had suppressed debug submissions, historical traces lacked enough debug-like jobs; Ai2 therefore constructed hand-built synthetic test cases. Simulation confirmed the hypothesis, predicting p90 debug wait times dropping from roughly 6 hours to 5 minutes, while side-by-side 24-hour Gantt visualizations (8 nodes / 64 GPUs across 5 teams: agents, earth, robotics, scaling, science) showed long 12–14 hour monolithic protected blocks giving way to smooth cross-team rotation.",
+          "Armed with simulation results, Ai2 rolled out the new scheduler cluster-by-cluster starting at the end of July (2026) and evaluated three criteria: (1) whether funded workloads received their time, (2) whether full occupancy held, and (3) whether researchers could reason about the scheduler. Defining 'time owed' as each team's allocation capped hour-by-hour at its actual demand, the 30-day production test delivered 98% of owed GPU hours across the board: 13 of 15 team allocations received 95% or more, with the worst case still receiving 90%. Cluster occupancy held steady at 98% both before and after the change under 2–3x oversubscription, with 18% of delivered GPU time coming from unallocated occupancy that filled gaps when funded projects were not ready to run.",
+          "Real-world latency outcomes beat the simulator's directional predictions. Debug workload p90 wait time plunged from 2 hours to 30 seconds (compared against the hand-crafted simulation's 6 hours to 5 minutes, with the author carefully noting that the smaller baseline sample of debug jobs carried higher measurement variance). General queue responsiveness improved across the board as a side effect of time-slicing: on Ai2's largest H100 cluster, median queue wait fell from 5 minutes to 24 seconds, and p90 wait dropped by roughly a third from 2.8 hours to 1.8 hours. Measured against all three original pathologies: (1) squatting lost both its upside (debug jobs start in under a minute) and gained a direct cost (squatting charges the abuser's budget); (2) priority inflation was neutralized by keeping priority declarations strictly intra-team so managers optimize their own budgets; and (3) automated host draining cut human-in-the-loop hardware repairs by 74%."
+        ],
+        "pt": [
+          "Mudar regras de agendamento em cluster é intrinsecamente um jogo de soma zero: cada hora-GPU dada a um pesquisador sai diretamente de outro, e quem se sentir prejudicado logo procurará novos contornos. Antes de mexer nos clusters de produção, o Ai2 construiu um simulador compacto de eventos discretos que recebe um conjunto de workloads com timestamps de submissão, quantidade de GPUs solicitadas e tempo total de execução, saltando diretamente entre momentos agendáveis — simulando vários dias de preempções, esperas em fila e distribuição de tempo por projeto em poucos segundos. Esse simulador calibrou parâmetros críticos como o tamanho da janela de lookback (7 dias) e o teto do tempo mínimo permitido (8 horas).",
+          "Apenas logs históricos de produção não bastavam para validar o design. Uma hipótese decisiva envolvia 'workloads de debug' — jobs com poucas GPUs e tempo mínimo de 15 minutos ou menos, o suficiente para saber se o script inicializa bem ou falha cedo por bug ou erro de configuração. A latência exata importava muito: esperar 1 a 2 minutos destrava uma nova prática de desenvolvimento, enquanto 10 minutos inviabilizam o fluxo. Como as filas lentas do agendador antigo haviam sufocado esse tipo de job, o histórico não tinha volume suficiente de workloads de debug; o Ai2 então criou cenários sintéticos feitos à mão. A simulação confirmou a hipótese, prevendo queda do tempo de espera p90 de debug de cerca de 6 horas para 5 minutos, enquanto gráficos de Gantt comparativos de 24 horas (8 nós / 64 GPUs entre 5 times: agents, earth, robotics, scaling, science) mostraram blocos monolíticos protegidos de 12–14 horas dando lugar a uma rotação equilibrada entre times.",
+          "Com os resultados de simulação em mãos, o Ai2 iniciou o rollout cluster a cluster no final de julho (2026) avaliando três critérios: (1) se os workloads financiados receberam seu tempo, (2) se a ocupação cheia foi mantida e (3) se os pesquisadores conseguiam raciocinar sobre o agendador. Definindo 'tempo devido' como a alocação do time limitada hora a hora pela sua demanda real, o teste de 30 dias em produção entregou 98% das horas-GPU devidas no geral: 13 de 15 alocações de times receberam 95% ou mais, e o pior caso ainda recebeu 90%. A ocupação do cluster permaneceu estável em 98% antes e depois da mudança sob sobredemanda de 2–3×, com 18% do tempo entregue vindo de ocupação não alocada que preencheu lacunas quando projetos financiados não estavam prontos para rodar.",
+          "Na produção, os resultados de latência superaram as previsões direcionais do simulador. A espera p90 de workloads de debug caiu de 2 horas para 30 segundos (frente à previsão simulada de 6 horas para 5 minutos, com o autor ressalvando honestamente que a amostra menor de jobs de debug no baseline tinha maior variância). A responsividade geral da fila melhorou como efeito colateral do time-slicing: no maior cluster H100 do Ai2, a espera mediana caiu de 5 minutos para 24 segundos, e a espera p90 caiu cerca de um terço, de 2,8 horas para 1,8 hora. Frente às três patologias originais: (1) o squatting perdeu o incentivo (debug inicia em menos de 1 minuto) e passou a custar orçamento do próprio infrator; (2) a inflação de prioridade foi neutralizada restringindo declarações de prioridade ao escopo interno do time; e (3) a drenagem automática de hosts reduziu reparos com humano no loop em 74%."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Validate Scheduling Policies on Both Historical Traces and Suppressed Workloads", "pt": "Valide Políticas de Agendamento com Traces Históricos e Workloads Suprimidos" },
+        "rule": {
+          "en": "Build a fast discrete-event simulator to sweep policy parameters before rollout, and inject synthetic scenarios for workloads that the old scheduler's pathologies suppressed from historical logs.",
+          "pt": "Construa um simulador rápido de eventos discretos para varrer parâmetros de política antes do rollout e injete cenários sintéticos para workloads que as patologias do agendador antigo suprimiram dos logs históricos."
+        },
+        "rationale": {
+          "en": "Historical traces suffer from survivorship bias—users stop submitting short debug jobs when queues take hours—so hand-crafted synthetic benchmarks are essential to verify unlocked workflows before exposing production users to zero-sum shifts.",
+          "pt": "Traces históricos sofrem de viés de sobrevivência — usuários param de submeter jobs curtos de debug quando filas levam horas — portanto benchmarks sintéticos feitos à mão são essenciais para validar novos fluxos antes de expor usuários de produção a mudanças de soma zero."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Built a small discrete-event simulator taking workloads (requested GPUs, total runtime) and submission schedules, jumping ahead to schedulable moments to simulate many days in a few seconds and tune lookback window (7 days) and max minimum runtime (8 hours).",
+            "Hand-built test cases were required for debug workloads (small GPU count, <=15 min minimum runtime; 1–2 min feasible vs 10 min infeasible) because historical records lacked volume; simulator predicted debug p90 wait falling from ~6 hours to 5 minutes.",
+            "Cluster-by-cluster rollout began at the end of July.",
+            "30-day production results (time owed = allocation capped hour-by-hour at actual demand): 98% of owed GPU hours delivered overall; 13 of 15 team allocations received >=95%, worst case 90%; occupancy stayed at 98% before and after under 2–3x demand; 18% of delivered GPU time was unallocated.",
+            "Production latency: debug p90 fell from 2 hours to 30 seconds (noting smaller baseline sample size had higher variance); largest H100 cluster median wait fell from 5 minutes to 24 seconds and p90 wait fell by ~1/3 from 2.8 hours to 1.8 hours.",
+            "Three pathologies resolved: squatting (<1 min debug start + charges squatter budget), priority inflation (priority only sorts within a team), on-call toil (-74% human-in-the-loop repairs)."
+          ],
+          "pt": [
+            "Construíram um pequeno simulador de eventos discretos recebendo workloads (GPUs pedidas, duração total) e agenda de submissões, saltando para momentos agendáveis para simular vários dias em poucos segundos e ajustar lookback (7 dias) e teto de tempo mínimo (8 horas).",
+            "Casos de teste construídos à mão foram necessários para workloads de debug (poucas GPUs, tempo mínimo <=15 min; 1–2 min viável vs. 10 min inviável) porque o histórico não tinha volume suficiente; o simulador previu queda da espera p90 de debug de ~6 horas para 5 minutos.",
+            "O rollout cluster a cluster começou no final de julho.",
+            "Resultados de 30 dias em produção (tempo devido = alocação limitada hora a hora pela demanda real): 98% das horas-GPU devidas entregues no geral; 13 de 15 alocações de times receberam >=95%, pior caso 90%; ocupação permaneceu em 98% antes e depois sob demanda 2–3×; 18% do tempo entregue foi não alocado.",
+            "Latência em produção: p90 de debug caiu de 2 horas para 30 segundos (ressalvando maior variância pela amostra menor no baseline); no maior cluster H100 a espera mediana caiu de 5 minutos para 24 segundos e a p90 caiu ~1/3, de 2,8 horas para 1,8 hora.",
+            "Três patologias resolvidas: squatting (debug inicia em <1 min + cobra orçamento do infrator), inflação de prioridade (prioridade só ordena dentro do time) e desgaste de plantão (-74% reparos com humano no loop)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Defining 'time owed' with an hour-by-hour demand cap prevents a crucial measurement fallacy: a team that submitted zero jobs on Tuesday should not count as 'under-delivered' when evaluating scheduler accuracy.",
+            "Using the exact same simulator codebase after launch (as Ai2 later did to investigate capacity fragmentation) turns a pre-launch validation script into a durable regression laboratory for future policy tweaks."
+          ],
+          "pt": [
+            "Definir 'tempo devido' com teto hora a hora pela demanda real evita uma falácia crucial de medição: um time que submeteu zero jobs na terça-feira não deve contar como 'subentregue' ao avaliar a precisão do agendador.",
+            "Manter o mesmo simulador após o lançamento (como o Ai2 fez depois para investigar fragmentação de capacidade) transforma um script de validação pré-rollout em um laboratório durável de regressão para futuros ajustes de política."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The discrete-event simulator loop and demand-capped owed-hours metric formula below are original creations illustrating Ai2's event-jumping methodology and 30-day evaluation protocol.",
+          "pt": "O loop do simulador de eventos discretos e a fórmula da métrica de horas devidas limitadas pela demanda abaixo são criações originais ilustrando a metodologia de salto entre eventos do Ai2 e seu protocolo de avaliação de 30 dias."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Discrete-Event Scheduler Simulator & Demand-Capped Delivery Metric",
+          "pt": "Simulador de Eventos Discretos para Agendador e Métrica de Entrega Limitada pela Demanda"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Before changing `max_min_runtime` from 12h to 8h on a 1,024-GPU cluster, you need to compare debug-job p90 latency, large-job wait times, and owed-hour delivery accuracy across candidate settings.",
+          "pt": "Antes de alterar `max_min_runtime` de 12h para 8h em um cluster de 1.024 GPUs, você precisa comparar latência p90 de debug, espera de jobs grandes e precisão de entrega de horas devidas entre configurações candidatas."
+        },
+        "implementation": {
+          "en": "Use a min-heap of discrete timestamps (job arrival, `min_runtime` expiry, job completion) to jump directly between scheduling decisions, combine 30 days of historical traces with injected 15-minute debug jobs, and compute hour-by-hour demand-capped delivery.",
+          "pt": "Use uma min-heap de timestamps discretos (chegada de job, expiração de `min_runtime`, conclusão de job) para saltar direto entre decisões de agendamento, combine 30 dias de traces históricos com jobs sintéticos de debug de 15 minutos e calcule a entrega limitada hora a hora pela demanda."
+        },
+        "codeOrBlueprint": "import heapq\n\ndef simulate(trace_jobs, synthetic_debug_jobs, lookback_h=168, max_min_rt_h=8):\n    events = []  # min-heap of (timestamp, event_type, job)\n    for job in trace_jobs + synthetic_debug_jobs:\n        heapq.heappush(events, (job.submit_ts, 'ARRIVE', job))\n\n    while events:\n        now, ev_type, job = heapq.heappop(events)  # Jump directly to next schedulable moment\n        apply_event(now, ev_type, job)\n        for started in dispatch_fair_share(now, lookback_h, max_min_rt_h):\n            heapq.heappush(events, (now + started.min_rt, 'MIN_RT_END', started))\n            heapq.heappush(events, (now + started.remaining_rt, 'FINISH', started))\n\n# 30-day evaluation metric (Ai2 hour-by-hour demand-capped formula)\ndef delivery_accuracy(team, hours):\n    owed = sum(min(team.allocated_gpus_at(h), team.demanded_gpus_at(h)) for h in hours)\n    delivered = sum(team.delivered_allocated_gpus_at(h) for h in hours)\n    return delivered / owed if owed > 0 else 1.0",
+        "outcome": {
+          "en": "Simulates weeks of cluster behavior in seconds, surfaces debug-job latency gains and preemption churn before rollout, and aligns offline scoring with the exact production accuracy definition.",
+          "pt": "Simula semanas de comportamento do cluster em segundos, revela ganhos de latência em debug e taxa de preempção antes do rollout e alinha a avaliação offline com a definição exata usada em produção."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Build a fast event-jumping simulator (arrival, min-runtime expiration, completion events) so parameter sweeps run in seconds rather than real time.",
+            "Replay recent production traces AND construct synthetic scenarios for suppressed workloads (such as 1–8 GPU, <=15-minute debug jobs) to avoid survivorship bias.",
+            "Render side-by-side Gantt visualizations comparing baseline vs. candidate policies across nodes, teams, protected windows, interruptible windows, and preemption edges.",
+            "Roll out cluster-by-cluster and audit 30-day production accuracy using hour-by-hour demand-capped owed hours alongside occupancy, unallocated share, and median/p90 wait times."
+          ],
+          "pt": [
+            "Construa um simulador rápido por salto de eventos (chegada, expiração do tempo mínimo, conclusão) para que varreduras de parâmetros rodem em segundos em vez de tempo real.",
+            "Reproduza traces recentes de produção E construa cenários sintéticos para workloads suprimidos (como jobs de debug de 1–8 GPUs e <=15 minutos) para evitar viés de sobrevivência.",
+            "Gere visualizações de Gantt lado a lado comparando baseline vs. política candidata entre nós, times, janelas protegidas, janelas interruptíveis e bordas de preempção.",
+            "Faça rollout cluster a cluster e audite a precisão em 30 dias usando horas devidas limitadas hora a hora pela demanda junto com ocupação, fatia não alocada e esperas mediana/p90."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any major scheduling policy migration, knob tuning (lookback window, protection cap), or capacity-fragmentation investigation on shared clusters.",
+          "pt": "Qualquer migração relevante de política de agendamento, ajuste de parâmetros (janela de lookback, teto de proteção) ou investigação de fragmentação de capacidade em clusters compartilhados."
+        },
+        "whenToAvoid": {
+          "en": "Over-investing in high-fidelity GPU kernel/network-level physics simulation when discrete-event job-level timing already gives directional accuracy on queue waits and fairness.",
+          "pt": "Investir demais em simulação física de alta fidelidade em nível de kernel/rede GPU quando a simulação de eventos discretos em nível de job já entrega precisão direcional sobre filas e justiça."
+        },
+        "verificationCheck": {
+          "en": "Compare simulated directional shifts (debug p90, general p90, occupancy, per-team delivery) against the first rolled-out cluster's 30-day telemetry and confirm simulator assumptions match production behavior.",
+          "pt": "Compare as tendências direcionais simuladas (p90 de debug, p90 geral, ocupação, entrega por time) contra a telemetria de 30 dias do primeiro cluster migrado e confirme que as premissas do simulador batem com a produção."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Historical trace replay alone vs. historical traces + hand-crafted synthetic scenarios?", "pt": "Replay de traces históricos sozinhos vs. traces históricos + cenários sintéticos?" },
+          "analysis": {
+            "en": "Historical traces preserve realistic job sizes and bursts, but hide behaviors users gave up on (like short debug runs); synthetic scenarios carry modeling assumptions but are the only way to test newly unlocked user workflows.",
+            "pt": "Traces históricos preservam tamanhos reais de jobs e rajadas, mas escondem comportamentos dos quais os usuários desistiram (como debug curto); cenários sintéticos trazem premissas de modelagem, mas são a única forma de testar novos fluxos destravados."
+          }
+        },
+        {
+          "decision": { "en": "Big-bang cluster cutover vs. incremental cluster-by-cluster rollout?", "pt": "Virada simultânea em todos os clusters vs. rollout incremental cluster a cluster?" },
+          "analysis": {
+            "en": "Cluster-by-cluster rollout bounds blast radius and lets engineers validate real outcomes safely, at the temporary cost of researcher confusion when different clusters behave differently during migration.",
+            "pt": "O rollout cluster a cluster limita o raio de impacto e deixa a engenharia validar resultados reais com segurança, ao custo temporário de confusão dos pesquisadores enquanto clusters diferentes se comportam de formas distintas durante a migração."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Deploying zero-sum scheduling policy changes straight to production without simulation, discovering unintended queue-latency regressions only after user revolt.",
+          "Evaluating fairness on raw uncapped allocation percentages instead of demand-capped hour-by-hour owed hours, which falsely penalizes the scheduler when a team had zero queued demand."
+        ],
+        "pt": [
+          "Implantar mudanças de soma zero em políticas de agendamento direto em produção sem simulação, descobrindo regressões de latência de fila apenas após revolta dos usuários.",
+          "Avaliar justiça por porcentagens brutas de alocação sem teto de demanda em vez de horas devidas limitadas hora a hora pela demanda real, penalizando falsamente o agendador quando um time não tinha fila."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "build-your-own-trade-off-analysis",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Shows quantitative trade-off modeling in action: simulating zero-sum contention knobs before changing production invariants.",
+            "pt": "Mostra modelagem quantitativa de trade-offs na prática: simular parâmetros de contenção de soma zero antes de alterar invariantes de produção."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Demonstrates order-of-magnitude latency gains (debug p90 2h -> 30s, median 5m -> 24s) from a structural time-slicing redesign rather than micro-tuning legacy priority queues.",
+            "pt": "Demonstra ganhos de ordens de magnitude em latência (debug p90 2h -> 30s, mediana 5m -> 24s) a partir de um redesenho estrutural com time-slicing em vez de microajustes em filas legadas."
+          }
+        }
+      ],
+      "searchTerms": "discrete-event simulator debug workloads 15 minutes p90 wait 6 hours 5 minutes 2 hours 30 seconds H100 median 24 seconds 2.8 hours 1.8 hours 98% owed hours 13 of 15 allocations 95% 90% 98% occupancy 18% unallocated simulador eventos discretos"
+    },
+    {
+      "id": "adoption-challenges-fragmentation-and-utilization",
+      "num": "5",
+      "sourceHeading": "Challenges & The future",
+      "title": {
+        "en": "Rollout Friction, Stateful Dev-Session Regressions, Fragmentation Risk, and the Utilization Capstone",
+        "pt": "Atritos de Adoção, Regressão em Sessões Interativas, Risco de Fragmentação e o Topo de Utilização"
+      },
+      "plainIdea": {
+        "en": "Shipping the scheduler was only half the battle: mixed cluster behavior and legacy terminology confused researchers until live Q&A sessions and queue-sorting dashboards replaced folk theories. Meanwhile, the 8-hour protection cap hurt stateful interactive dev sessions (prompting a CPU-only cluster + restorable sessions roadmap), capacity fragmentation for huge jobs requires active investigation, and GPU utilization is the next frontier.",
+        "pt": "Colocar o agendador no ar foi só metade da batalha: comportamento misto entre clusters e terminologia legada confundiram pesquisadores até sessões ao vivo de explicação e painéis expondo a métrica de ordenação acabarem com teorias folclóricas. Enquanto isso, o teto de proteção de 8 horas prejudicou sessões interativas com estado (gerando roadmap de cluster só de CPU + sessões restauráveis), a fragmentação de capacidade para jobs enormes segue sob investigação e a utilização de GPU é a próxima fronteira."
+      },
+      "fullTheory": {
+        "en": [
+          "The organizational learning curve proved steeper than Ai2 anticipated. Incremental cluster-by-cluster rollout meant researchers experienced inconsistent scheduling behavior depending on which cluster they targeted, and existing UIs kept legacy terminology—such as 'workload priority'—whose actual semantics had fundamentally changed (from global precedence to intra-team sorting). Written documentation alone failed to clear up the confusion, leading to early frustration and 'folk theories' about how the scheduler worked. The turning point was holding live explanatory sessions where engineers walked through real production scheduling decisions and answered questions directly, shifting research groups toward open communication about experimental GPU needs and informed budget trade-offs.",
+          "To sustain that clarity without perpetual meetings, Ai2 shipped new post-launch observability visualizations showing how actual assigned GPU time tracks expected allocations over time—and critically, directly exposing the exact metric used to sort the workload queue. Whenever a workload gets preempted, researchers now have one transparent screen to see exactly why, while budget owners gain clear visibility into GPU consumption across all projects under their purview.",
+          "Not every workflow improved under time-slicing. Beyond large distributed training runs, researchers launch interactive development sessions for data analysis and live testing of training code. Under the old scheduler, a researcher could hold such a session for up to a week; under time-slicing, sessions hit the 8-hour protected runtime cap and became preemptible whenever exceeding allocation. Ai2 had underestimated researchers' reliance on the volatile state inside those sessions—getting preempted meant waiting for a new session and painstakingly rebuilding state by hand. Rather than poking holes back into the GPU scheduling contract, Ai2 surveyed researchers and launched two roadmap projects: (1) investing in a dedicated CPU-only cluster adjacent to on-prem storage for data-prep dev sessions (preserving precious GPU clusters for GPU workloads), and (2) building restorable sessions for those CPU-only workloads so maintenance or time-slicing preemptions can seamlessly restore state elsewhere without manual rebuilding.",
+          "Two major technical fronts remain open. First, Ai2 is actively monitoring an emerging risk: capacity fragmentation potentially increasing queue wait times for the largest multi-node workloads. Their hypothesis is that jobs which previously relied on immediately interruptible preemptible slots (above a team's concurrent cap) now receive bounded minimum-runtime protection—reducing waste for those jobs, but giving the scheduler fewer simultaneous preemption opportunities to clear a huge contiguous block for a giant pending job. They are using both their simulator and production ground-truth telemetry to measure and reproduce this effect. Second, looking beyond Impact, Ai2 is now targeting the capstone of its four-metric pyramid—Utilization—optimizing bootstrapping, checkpointing, and training application efficiency so every scheduled GPU hour produces maximum scientific progress."
+        ],
+        "pt": [
+          "A curva de aprendizado organizacional foi mais íngreme do que o Ai2 previa. O rollout incremental cluster a cluster fez pesquisadores vivenciarem comportamentos diferentes conforme o cluster escolhido, e as interfaces mantiveram termos legados — como 'prioridade do workload' — cujo significado real havia mudado radicalmente (de precedência global para ordenação interna ao time). Documentação escrita sozinha não resolveu a confusão, gerando frustração inicial e 'teorias folclóricas' sobre o funcionamento do agendador. O ponto de virada foram sessões explicativas ao vivo onde engenheiros percorreram decisões reais de agendamento em produção respondendo dúvidas diretamente, levando os grupos de pesquisa a se comunicarem melhor sobre necessidades de GPU e trade-offs orçamentários.",
+          "Para sustentar essa clareza sem depender de reuniões eternas, o Ai2 lançou novas visualizações pós-rollout mostrando como o tempo de GPU atribuído acompanha as alocações esperadas ao longo do tempo — e, ponto crucial, expondo diretamente a métrica exata usada para ordenar a fila de workloads. Sempre que um job sofre preempção, pesquisadores têm um lugar simples para entender exatamente o porquê, e donos de orçamento enxergam o consumo de tempo de GPU entre todos os projetos sob sua gestão.",
+          "Nem todo caso de uso melhorou com o time-slicing. Além de treinamento distribuído, pesquisadores abrem sessões interativas para análise de dados e teste de código de treinamento enquanto escrevem. No sistema antigo, era possível segurar uma sessão dessas por até uma semana; com o time-slicing, elas passaram a se sujeitar ao teto de 8 horas de tempo protegido, ficando preemptíveis depois se excedessem a alocação. O Ai2 subestimou o quanto pesquisadores dependiam do estado volátil dessas sessões — ser preemptido significava esperar outra sessão e reconstruir o estado manualmente. Em vez de abrir brechas no contrato das GPUs, o time pesquisou os usuários e criou dois projetos de roadmap: (1) investir em um cluster somente de CPU ao lado do armazenamento on-prem para sessões de dev focadas em preparação de dados (preservando GPUs para quem realmente precisa) e (2) construir sessões restauráveis para esses workloads de CPU, mantendo os benefícios de manutenção e time-slicing sem forçar reconstrução manual de estado.",
+          "Duas frentes técnicas importantes seguem abertas. Primeiro, o Ai2 monitora ativamente um risco emergente: fragmentação de capacidade podendo aumentar a espera em fila dos maiores workloads multi-nó. A intuição é que jobs que antes usavam slots preemptíveis interrompíveis a qualquer momento (acima do limite concorrente do time) agora recebem proteção de tempo mínimo — desperdiçando menos trabalho nesses jobs, mas reduzindo o número de jobs que o agendador pode interromper simultaneamente para abrir espaço para um grande workload pendente. O time usa o simulador junto com medições reais em produção para investigar o fenômeno. Segundo, olhando além do Impacto, o Ai2 mira agora o topo da pirâmide de quatro métricas — Utilização — garantindo que bootstrapping, checkpointing e as próprias aplicações de treinamento rodem com máxima eficiência em cada hora-GPU agendada."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Fix Workload Mismatches with Purpose-Built Tiers, Not Contract Exceptions", "pt": "Resolva Descasamentos de Workload com Camadas Dedicadas, Não Exceções no Contrato" },
+        "rule": {
+          "en": "When a scheduling invariant hurts a distinct secondary workflow (like stateful interactive dev sessions), route that workflow to dedicated appropriate hardware (CPU-only + restorable sessions) rather than weakening the primary cluster's preemption contract—and expose the exact queue-sorting metric to eliminate user folk theories.",
+          "pt": "Quando uma invariante de agendamento prejudica um fluxo secundário distinto (como sessões interativas com estado), roteie esse fluxo para hardware adequado dedicado (cluster só de CPU + sessões restauráveis) em vez de enfraquecer o contrato de preempção do cluster principal — e exponha a métrica exata de ordenação da fila para eliminar teorias folclóricas."
+        },
+        "rationale": {
+          "en": "Carving non-preemptable exceptions back into GPU clusters recreates squatting and maintenance toil, while dedicated storage-adjacent CPU clusters and restorable sessions solve the real user need at far lower cost.",
+          "pt": "Reabrir exceções não preemptíveis em clusters de GPU recria squatting e desgaste de manutenção, enquanto clusters de CPU próximos ao storage e sessões restauráveis resolvem a necessidade real do usuário a custo muito menor."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Learning curve was steeper than assumed due to mixed cluster behavior during incremental rollout and legacy UI terms ('workload priority') with changed semantics; documentation alone did not resolve confusion.",
+            "Live explanatory sessions using real examples pivoted researchers from frustration and 'folk theories' to broader budget communication.",
+            "Post-launch visualizations show assigned GPU time tracking expected allocations over time and directly expose the queue-sorting metric so users see why jobs were preempted and budget owners monitor projects.",
+            "Interactive dev sessions (data analysis & testing training code) regressed from 1-week holds to an 8-hour protected cap, losing volatile state on preemption -> surveyed researchers -> two roadmap projects: CPU-only cluster next to on-prem storage for data-prep dev sessions, plus restorable sessions for CPU-only workloads.",
+            "Investigating emerging capacity fragmentation risk: minimum-runtime protection on previously freely-interruptible jobs may reduce simultaneous preemption opportunities and increase wait times for the largest workloads (reproducing in simulator + measuring production ground truth).",
+            "Next focus ('The future'): capstone of the pyramid — utilization — optimizing bootstrapping, checkpointing, and training applications."
+          ],
+          "pt": [
+            "A curva de aprendizado foi mais íngreme que o esperado pelo comportamento misto durante o rollout incremental e termos legados de UI ('prioridade do workload') com semântica alterada; documentação sozinha não resolveu a confusão.",
+            "Sessões explicativas ao vivo com exemplos reais tiraram os pesquisadores da frustração e das 'teorias folclóricas' para uma comunicação mais ampla sobre orçamentos.",
+            "Visualizações pós-lançamento mostram o tempo de GPU atribuído frente às alocações esperadas ao longo do tempo e expõem diretamente a métrica de ordenação da fila para explicar preempções e ajudar donos de orçamento.",
+            "Sessões interativas de dev (análise de dados e teste de código de treino) regrediram de retenções de até 1 semana para teto protegido de 8 horas, perdendo estado volátil na preempção -> pesquisa com usuários -> dois projetos de roadmap: cluster só de CPU ao lado do storage on-prem para preparação de dados, e sessões restauráveis para esses workloads.",
+            "Investigando risco emergente de fragmentação de capacidade: proteção de tempo mínimo em jobs antes livremente interrompíveis pode reduzir oportunidades simultâneas de preempção e elevar a espera dos maiores workloads (reproduzindo no simulador + medindo em produção).",
+            "Próximo foco ('O futuro'): topo da pirâmide — utilização — otimizando bootstrapping, checkpointing e aplicações de treinamento."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Renaming legacy UI concepts at cutover (e.g., changing 'Priority' to 'Intra-Team Priority' in CLI flags and web forms) directly prevents the semantic confusion Ai2 hit during incremental rollout.",
+            "Monitoring p90 wait time segmented by job GPU-size bucket (e.g., 1–8 GPUs vs 64–256 GPUs vs 512+ GPUs) is the fastest way to catch capacity fragmentation before large flagship training runs quietly stall."
+          ],
+          "pt": [
+            "Renomear conceitos legados na UI no momento da virada (ex.: mudar 'Priority' para 'Intra-Team Priority' em flags de CLI e formulários) evita diretamente a confusão semântica que o Ai2 enfrentou no rollout incremental.",
+            "Monitorar latência p90 de fila segmentada por faixa de tamanho de job (ex.: 1–8 GPUs vs. 64–256 GPUs vs. 512+ GPUs) é a forma mais rápida de detectar fragmentação de capacidade antes que grandes treinos estratégicos travem silenciosamente."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The post-launch observability & fragmentation-monitoring dashboard blueprint below is an original creation operationalizing Ai2's post-launch lessons and roadmap safeguards.",
+          "pt": "O blueprint de observabilidade pós-lançamento e monitoramento de fragmentação abaixo é uma criação original operacionalizando as lições pós-rollout e salvaguardas de roadmap do Ai2."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Transparent Scheduler Observability & Size-Bucket Fragmentation Guardrail",
+          "pt": "Observabilidade Transparente do Agendador e Guardrail de Fragmentação por Faixa de Tamanho"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "After launching a fair-share GPU scheduler, users complain about mysterious preemptions, interactive notebook users lose work after 8 hours, and a 512-GPU run waits longer than expected.",
+          "pt": "Após lançar um agendador fair-share de GPU, usuários reclamam de preempções misteriosas, usuários de notebooks interativos perdem trabalho após 8 horas e um treino de 512 GPUs espera mais que o previsto."
+        },
+        "implementation": {
+          "en": "Ship a self-service queue-transparency panel exposing the exact fair-share sorting ratio and preemption cause, split queue-latency alerts by GPU-count bucket to detect fragmentation, and route stateful data-prep sessions to a storage-adjacent CPU tier with checkpoint/restore.",
+          "pt": "Entregue um painel self-service de transparência de fila expondo a razão exata de ordenação fair-share e o motivo da preempção, separe alertas de latência por faixa de quantidade de GPUs para detectar fragmentação e direcione sessões interativas de preparação de dados para uma camada CPU ao lado do storage com checkpoint/restore."
+        },
+        "codeOrBlueprint": "POST-LAUNCH SCHEDULER OBSERVABILITY & ROUTING SPEC:\n1. Queue Transparency Panel (per job / preemption event):\n   - Budget Path           : program-a / project-a1 (35% target)\n   - 7d Fair-Share Ratio   : 1.18 (over-allocated) vs Preemptor Ratio: 0.72 (under-allocated)\n   - Protection Status     : elapsed 9h12m >= min_runtime 8h00m (eligible for rebalance)\n   - Legacy UI Rename      : `priority` -> `intra_team_priority` (tooltip: sorts within project-a1 only)\n\n2. Fragmentation Telemetry (alert if large-job p90 drifts upward while occupancy >= 95%):\n   - Bucket S (1-8 GPUs)   : p90 wait target < 2m  (debug workflow health)\n   - Bucket M (16-128 GPUs): p90 wait target < 2h\n   - Bucket L (256+ GPUs)  : p90 wait + count of concurrent protected small jobs blocking gang-fit\n\n3. Workload Tier Routing (preserve GPU contract purity):\n   - Distributed Training / RL / GPU Debug -> GPU Cluster (<=8h min_runtime contract)\n   - Interactive Data Prep / Code Editing  -> Storage-Adjacent CPU Cluster (restorable sessions)",
+        "outcome": {
+          "en": "Eliminates user folk theories, protects interactive developer productivity without re-introducing GPU squatting, and detects large-job fragmentation early enough to tune policies in simulation.",
+          "pt": "Elimina teorias folclóricas dos usuários, protege a produtividade em sessões interativas sem reintroduzir squatting em GPUs e detecta fragmentação para jobs grandes cedo o bastante para ajustar políticas no simulador."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Rename legacy scheduler terms in UIs and CLIs (e.g., 'priority' -> 'intra-team priority') before rollout so old mental models do not linger.",
+            "Schedule live interactive walkthroughs using real cluster jobs during rollout—never rely on written documentation alone.",
+            "Expose the exact queue-sorting metric, 7-day allocation-vs-actual chart, and explicit preemption reason on every job page.",
+            "Survey affected interactive users and offload stateful data-prep dev sessions onto storage-adjacent CPU infrastructure with restorable sessions instead of exempting them from GPU preemption.",
+            "Track queue wait latency segmented by job GPU size (small debug vs. largest multi-node runs) alongside simulator experiments to detect capacity fragmentation early, then focus next on utilization (bootstrapping, checkpointing, training efficiency)."
+          ],
+          "pt": [
+            "Renomeie termos legados do agendador nas UIs e CLIs (ex.: 'prioridade' -> 'prioridade intra-time') antes do rollout para que modelos mentais antigos não persistam.",
+            "Agende sessões explicativas ao vivo usando jobs reais do cluster durante o rollout — nunca confie apenas em documentação escrita.",
+            "Exponha a métrica exata de ordenação da fila, o gráfico de alocação esperada vs. real em 7 dias e o motivo explícito da preempção em cada página de job.",
+            "Pesquise usuários interativos impactados e mova sessões de dev com estado para preparação de dados a uma infraestrutura CPU próxima ao storage com sessões restauráveis, em vez de isentá-las da preempção de GPU.",
+            "Acompanhe a latência de fila segmentada por tamanho de job em GPUs (debug pequeno vs. maiores treinos multi-nó) junto a experimentos no simulador para detectar fragmentação cedo, mirando em seguida a utilização (bootstrapping, checkpointing e eficiência do treinamento)."
+          ]
+        },
+        "whereToUse": {
+          "en": "Post-launch adoption, change management, and steady-state operations for any shared compute scheduler migration.",
+          "pt": "Adoção pós-lançamento, gestão de mudança e operação contínua em qualquer migração de agendador de computação compartilhada."
+        },
+        "whenToAvoid": {
+          "en": "Building custom restorable-session infrastructure prematurely before surveying users to verify whether stateless notebooks or automated checkpointing already suffice.",
+          "pt": "Construir infraestrutura customizada de sessões restauráveis prematuramente antes de pesquisar usuários para confirmar se notebooks sem estado ou checkpointing automatizado já bastam."
+        },
+        "verificationCheck": {
+          "en": "Confirm any researcher can click a preempted job and read both its 7-day fair-share sorting ratio and the competing allocation's ratio, and verify p90 queue latency is tracked separately for the largest multi-node job bucket.",
+          "pt": "Confirme que qualquer pesquisador consegue clicar em um job preemptido e ler tanto sua razão fair-share de 7 dias quanto a da alocação concorrente, e verifique se a latência p90 é monitorada separadamente para a faixa dos maiores jobs multi-nó."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Exempting interactive GPU dev sessions from the 8-hour cap vs. building a CPU-only restorable-session tier?", "pt": "Isentar sessões interativas de GPU do teto de 8 horas vs. construir camada CPU com sessões restauráveis?" },
+          "analysis": {
+            "en": "Exempting dev sessions is an instant workaround but re-opens GPU squatting and manual maintenance drains; a storage-adjacent CPU cluster with restorable sessions takes roadmap investment but preserves GPU cluster economics and improves interactive UX simultaneously.",
+            "pt": "Isentar sessões de dev é um atalho imediato, mas reabre squatting de GPU e drenagem manual para manutenção; um cluster só de CPU próximo ao storage com sessões restauráveis exige investimento de roadmap, mas preserva a economia do cluster de GPU e melhora a UX interativa ao mesmo tempo."
+          }
+        },
+        {
+          "decision": { "en": "Protecting smaller burst jobs with `min_runtime` vs. keeping them freely interruptible for gang-scheduling huge jobs?", "pt": "Proteger jobs menores com `min_runtime` vs. mantê-los livremente interrompíveis para agendar jobs enormes?" },
+          "analysis": {
+            "en": "Minimum-runtime protection prevents wasted work on small and medium jobs, but can fragment cluster topology and delay giant multi-node jobs that need many contiguous GPUs freed at once—requiring active telemetry and possible cap tuning.",
+            "pt": "Proteção de tempo mínimo evita desperdício de trabalho em jobs pequenos e médios, mas pode fragmentar a topologia do cluster e atrasar jobs gigantes multi-nó que exigem muitas GPUs contíguas liberadas de uma só vez — exigindo telemetria ativa e eventual ajuste de limites."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming written docs alone will drive adoption of a new scheduling paradigm while leaving legacy UI terms ('priority') unchanged, inviting user folk theories.",
+          "Evaluating scheduler success solely by aggregate median queue wait while ignoring size-bucketed p90 latency for the largest distributed training jobs (masking capacity fragmentation)."
+        ],
+        "pt": [
+          "Assumir que documentação escrita sozinha garantirá a adoção de um novo paradigma de agendamento mantendo termos legados de UI ('prioridade') intactos, alimentando teorias folclóricas.",
+          "Avaliar o sucesso do agendador apenas pela espera mediana agregada ignorando a latência p90 por faixa de tamanho para os maiores jobs distribuídos (mascarando fragmentação de capacidade)."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "making-teams-effective",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms that sociotechnical adoption requires live alignment and shared observability—not just technical correctness and static wiki docs.",
+            "pt": "Confirma que adoção sociotécnica exige alinhamento ao vivo e observabilidade compartilhada — não apenas correção técnica e wikis estáticas."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Parallels compute utilization as the final optimization capstone (bootstrapping, checkpointing, kernel/app efficiency) after availability, occupancy, and scheduling impact are solved.",
+            "pt": "Faz paralelo com utilização de computação como o topo final de otimização (bootstrapping, checkpointing, eficiência de aplicação/kernel) após resolver disponibilidade, ocupação e impacto de agendamento."
+          }
+        }
+      ],
+      "searchTerms": "learning curve folk theories live explanatory sessions workload priority terminology allocation visualization queue sorting metric interactive dev sessions 8-hour cap volatile state CPU-only cluster restorable sessions capacity fragmentation GPU utilization bootstrapping checkpointing"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-budget-hierarchy",
+      "figRef": "Figure 1 (Inspected Sunburst Diagram — Budgets not schedules)",
+      "sourceContext": "Concentric ring diagram from 'Budgets not schedules' showing Cluster Capacity (100%) divided into Programs A/B/C and leaf Projects A1–C1 with parenthetical global shares",
+      "title": {
+        "en": "Hierarchical Proportional GPU-Time Budget Tree (Cluster → Programs → Projects)",
+        "pt": "Árvore Hierárquica Proporcional de Orçamento de Tempo de GPU (Cluster → Programas → Projetos)"
+      },
+      "whatItShows": {
+        "en": "A two-ring sunburst chart partitioning 100% of Cluster Capacity into three programs—Program A (70%), Program B (20%), Program C (10%)—and subdividing each program into leaf projects displaying both local program share and parenthetical total-cluster share: A1 50% (35%), A2 30% (21%), A3 20% (14%), B1 80% (16%), B2 20% (4%), and C1 100% (10%).",
+        "pt": "Um gráfico sunburst de dois anéis particionando 100% da Capacidade do Cluster em três programas — Programa A (70%), Programa B (20%), Programa C (10%) — e subdividindo cada programa em projetos folha com sua fatia local no programa e sua fatia total no cluster entre parênteses: A1 50% (35%), A2 30% (21%), A3 20% (14%), B1 80% (16%), B2 20% (4%) e C1 100% (10%)."
+      },
+      "howToRead": {
+        "en": "Read from root (center: 100% Cluster Capacity) outward to Programs (allocated by CEO / Lead Program Manager), then outward to Leaf Projects (allocated by Principal Investigators within each program; intra-project work governed by Lead Researchers). Multiply parent share by child share to obtain the parenthetical guaranteed claim on total cluster time.",
+        "pt": "Leia da raiz (centro: 100% Capacidade do Cluster) para fora até os Programas (alocados pelo CEO / Gerente Líder de Programa) e depois até os Projetos Folha (alocados por Investigadores Principais dentro de cada programa; trabalho interno ao projeto governado por Pesquisadores Líderes). Multiplique a fatia do pai pela do filho para obter a garantia entre parênteses sobre o tempo total do cluster."
+      },
+      "keyInsight": {
+        "en": "Project A1's 35% global claim is structurally insulated from queue surges in Program B or C, translating executive research strategy directly into enforceable fair-share weights without carving idle physical GPU silos.",
+        "pt": "A garantia global de 35% do Projeto A1 fica estruturalmente isolada de picos de fila nos Programas B ou C, traduzindo a estratégia executiva de pesquisa diretamente em pesos aplicáveis de fair-share sem criar silos físicos ociosos de GPU."
+      },
+      "asciiDiagram": "                        CLUSTER CAPACITY (100%)\n                     [Owner: CEO / Lead Program Mgr]\n          ___________________________|___________________________\n         |                           |                           |\n         v                           v                           v\n  +--------------+            +--------------+            +--------------+\n  |  Program A   |            |  Program B   |            |  Program C   |\n  |     70%      |            |     20%      |            |     10%      |\n  | [Owner: PI]  |            | [Owner: PI]  |            | [Owner: PI]  |\n  +------+-------+            +------+-------+            +------+-------+\n   ______|______                  ___|___                        |\n  |      |      |                |       |                       |\n  v      v      v                v       v                       v\n[A1]   [A2]   [A3]             [B1]    [B2]                    [C1]\n50%    30%    20%              80%     20%                     100%\n(35%)  (21%)  (14%)            (16%)   (4%)                    (10%)\n\nParenthetical values = effective share of total cluster capacity (sum = 100%).\nEvery protected GPU-hour deducts from its leaf node; unallocated (min_rt=0) is free."
+    },
+    {
+      "id": "fig-simulator-comparison",
+      "figRef": "Figure 2 (Inspected Simulator Gantt Visualization — Simulations)",
+      "sourceContext": "Side-by-side 24-hour simulator Gantt chart across 8 nodes (nodes 0–7, 8 GPUs/node = 64 GPUs) comparing 'baseline' (left) vs 'allocations' (right) across 5 teams: agents, earth, robotics, scaling, science",
+      "title": {
+        "en": "24-Hour Discrete-Event Simulator Comparison: Baseline Priority vs. Budgeted Allocations",
+        "pt": "Comparação de 24 Horas no Simulador de Eventos Discretos: Baseline de Prioridade vs. Alocações Orçamentadas"
+      },
+      "whatItShows": {
+        "en": "Two 24-hour GPU timelines across 8 nodes (nodes 0–7, 64 GPU rows) colored by 5 research teams (agents, earth, robotics, scaling, science), distinguishing solid protected execution, thin hatched interruptible execution, and vertical red/pink preemption edges. In baseline (left), scaling holds nodes 1–3 uninterrupted for 14 hours and agents holds node 0 for 12 hours; in allocations (right), jobs transition from solid protected slices (~2h) into hatched interruptible windows with frequent red preemption markers rotating all 5 teams smoothly across every node.",
+        "pt": "Duas linhas do tempo de 24 horas abrangendo 8 nós (nós 0–7, 64 linhas de GPU) coloridas por 5 times de pesquisa (agents, earth, robotics, scaling, science), distinguindo execução protegida sólida, execução interruptível hachurada e bordas verticais rosa/vermelhas de preempção. No baseline (esquerda), scaling segura os nós 1–3 sem interrupção por 14 horas e agents segura o nó 0 por 12 horas; em allocations (direita), jobs passam de fatias sólidas protegidas (~2h) para janelas hachuradas interruptíveis com marcadores frequentes de preempção rotacionando os 5 times suavemente em todos os nós."
+      },
+      "howToRead": {
+        "en": "Read horizontally along time (0 to 24 hours) and vertically by node/GPU (nodes 0–7). Solid blocks (`████`) cannot be preempted; hatched/striped bars (`====`) have crossed their `min_runtime` and can be rebalanced; vertical `|` bars mark preemption + requeue events. Compare color diversity per node between left and right panels.",
+        "pt": "Leia horizontalmente no tempo (0 a 24 horas) e verticalmente por nó/GPU (nós 0–7). Blocos sólidos (`████`) não podem ser preemptidos; barras hachuradas (`====`) já passaram do `min_runtime` e podem ser rebalanceadas; barras verticais `|` marcam eventos de preempção + reenfileiramento. Compare a diversidade de cores por nó entre os painéis esquerdo e direito."
+      },
+      "keyInsight": {
+        "en": "Time-slicing via bounded minimum-runtime protection breaks 12–14 hour monopolistic GPU holds without creating idle gaps, unlocking fast entry for small debug jobs and fair cross-team rotation at near-100% occupancy.",
+        "pt": "O time-slicing via proteção limitada de tempo mínimo quebra retenções monopolistas de 12–14 horas sem criar buracos ociosos, destravando entrada rápida para jobs curtos de debug e rotação justa entre times com ocupação próxima de 100%."
+      },
+      "asciiDiagram": "BASELINE (Priority + Opt-Out Preemption)      ALLOCATIONS (Fair-Share + Time-Slicing)\nNode | 0h    4h    8h   12h   16h   20h  24h  Node | 0h    4h    8h   12h   16h   20h  24h\n-----+--------------------------------------  -----+--------------------------------------\n  0  | [AGENTS ███████████]|[EARTH][SCAL]|E    0  | [AG]==|[EA]==|[SC]|[RO]==|[EA]|[AG]|\n  1  | [SCALING ██████████████]|[EA]|[RO]|R    1  | [SC]==|[EA]==|[SC]|[AG]==|[RO]|[SC]|\n  2  | [SCALING ██████████████]|[RO]|[EA]|R    2  | [SC]==|[RO]======|[EA]==|[SC]==|[RO]|\n  3  | [SCALING ██████████████]|[EA]|[RO]|S    3  | [SC]==|[EA]==|[RO]==|[SC]==|[EA]|[AG]|\n  4  | [SC]|[RO]|[EA]|[AG]|[SC]|[RO]|[EA]|E    4  | [SC]==|[EA]==|[SC]|[RO]==|[EA]|[SC]|\n  5  | [AG]|[EA]|[RO]|[SC]|[EA]|[SC]|[RO]|E    5  | [RO]=====|[EA]==|[RO]==|[EA]|[AG]|[R]\n  6  | [RO]|[EA]|[RO]|[SC]|[EA]|[RO]|[AG]|S    6  | [RO]=====|[EA]==|[RO]==|[EA]|[SC]|[R]\n  7  | [RO]|[SC]|[RO]|[AG]|[EA]|[RO]|[EA]|S    7  | [RO]==|[SC]|[RO]==|[EA]==|[AG]|[SC]|\n\nLegend: [████] = protected (non-preemptible)   [====] = interruptible (past min_runtime)\n        |      = preemption & auto-requeue     Teams: AG=agents EA=earth RO=robotics SC=scaling SCI=science"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "GPU Cluster Scheduling Models Compared: Priority Queue vs. Static Monopolies vs. Budgeted Fair-Share",
+      "pt": "Comparação de Modelos de Agendamento em Clusters de GPU: Fila de Prioridade vs. Monopólios Estáticos vs. Fair-Share Orçamentado"
+    },
+    "columns": {
+      "en": [
+        "Dimension",
+        "Legacy Priority + Opt-Out Preemption",
+        "Static Physical GPU Monopolies",
+        "Ai2 Budgeted Fair-Share + Time-Slicing"
+      ],
+      "pt": [
+        "Dimensão",
+        "Prioridade Legada + Preempção Opcional",
+        "Monopólios Estáticos de GPUs Físicas",
+        "Fair-Share Orçamentado + Time-Slicing (Ai2)"
+      ]
+    },
+    "rows": [
+      {
+        "en": [
+          "Resource Unit & Incentive",
+          "Free priority flags + concurrent non-preemptible caps; rewards gaming",
+          "Dedicated physical GPUs per team; strong ownership but rigid",
+          "Hierarchical % GPU-time budgets over 7-day window; gaming burns own team budget"
+        ],
+        "pt": [
+          "Unidade de Recurso e Incentivo",
+          "Flags de prioridade gratuitas + limites concorrentes não preemptíveis; premia abuso",
+          "GPUs físicas dedicadas por time; forte senso de dono, mas rígido",
+          "Orçamentos hierárquicos de % de tempo de GPU em janela de 7 dias; burlar queima o próprio orçamento"
+        ]
+      },
+      {
+        "en": [
+          "Priority Inflation & Squatting",
+          "100% HIGH priority starved lower tiers; widespread no-op squatting",
+          "Eliminates cross-team inflation, but silos waste unused capacity",
+          "Priority scoped strictly intra-team; debug jobs start in 30s (p90), removing squatting value"
+        ],
+        "pt": [
+          "Inflação de Prioridade e Squatting",
+          "100% prioridade HIGH sufocou níveis menores; squatting no-op disseminado",
+          "Elimina inflação entre times, mas silos desperdiçam capacidade ociosa",
+          "Prioridade restrita ao escopo intra-time; debug inicia em 30s (p90), eliminando valor do squatting"
+        ]
+      },
+      {
+        "en": [
+          "Occupancy & Bursty Demand",
+          "High occupancy (~98%) but unused slot caps lost forever",
+          "Poor occupancy during research seasonality (manual knapsack problem)",
+          "98% steady occupancy (18% free unallocated backfill) + burst reclamation ('+30% compute feel')"
+        ],
+        "pt": [
+          "Ocupação e Demanda em Rajadas",
+          "Alta ocupação (~98%), mas limites concorrentes não usados perdiam-se para sempre",
+          "Ocupação ruim na sazonalidade da pesquisa (problema manual da mochila)",
+          "98% de ocupação estável (18% backfill gratuito não alocado) + recuperação em rajadas ('sensação de +30% computação')"
+        ]
+      },
+      {
+        "en": [
+          "Hardware Maintenance & On-Call Toil",
+          "Majority of on-call ticket time spent negotiating manual job shutdowns",
+          "Owners still block repairs on long-running non-preemptable jobs",
+          "Unhealthy hosts drain automatically at min_runtime (<=8h); -74% human-in-the-loop repairs"
+        ],
+        "pt": [
+          "Manutenção de Hardware e Plantão",
+          "Maior parte do tempo de plantão gasta negociando desligamento manual de jobs",
+          "Donos ainda bloqueiam reparos em jobs longos não preemptíveis",
+          "Hosts defeituosos drenam automaticamente no `min_runtime` (<=8h); -74% reparos com humano no loop"
+        ]
+      },
+      {
+        "en": [
+          "Queue Latency & Allocation Delivery",
+          "Debug p90: 2h; H100 median: 5m, p90: 2.8h; poor strategic alignment",
+          "Zero wait for idle monopoly owner; severe starvation for unreserved teams",
+          "98% owed hours delivered (13/15 teams >=95%); debug p90: 30s; H100 median: 24s, p90: 1.8h"
+        ],
+        "pt": [
+          "Latência de Fila e Entrega de Alocação",
+          "Debug p90: 2h; H100 mediana: 5m, p90: 2,8h; baixo alinhamento estratégico",
+          "Espera zero para dono ocioso; inanição severa para times sem reserva",
+          "98% das horas devidas entregues (13/15 times >=95%); debug p90: 30s; H100 mediana: 24s, p90: 1,8h"
+        ]
+      },
+      {
+        "en": [
+          "Key Operational Risks",
+          "Tragedy of the commons, silent starvation, burned-out on-call SREs",
+          "Chronic idle GPUs and political battles over fixed hardware splits",
+          "Interactive stateful dev-session preemption (>8h) and potential large-job capacity fragmentation"
+        ],
+        "pt": [
+          "Principais Riscos Operacionais",
+          "Tragédia dos comuns, inanição silenciosa, SREs esgotados no plantão",
+          "GPUs cronicamente ociosas e disputas políticas por divisões fixas de hardware",
+          "Preempção de sessões interativas com estado (>8h) e potencial fragmentação de capacidade para jobs grandes"
+        ]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "ai-architecture-user-feedback",
+      "stance": "updates",
+      "summary": {
+        "en": "Extends AI infrastructure design in Oct 2026 with production cluster-scheduling economics: under 2–3x GPU oversubscription, hierarchical fair-share time budgets plus an 8-hour max minimum-runtime contract outperform priority queues and physical monopolies—delivering 98% of owed compute, cutting debug p90 waits from 2h to 30s, and reducing human-in-the-loop hardware repairs by 74%.",
+        "pt": "Estende o design de infraestrutura de IA em out/2026 com economia de agendamento de clusters em produção: sob sobredemanda de 2–3× em GPUs, orçamentos hierárquicos de tempo com fair-share mais um contrato de tempo mínimo limitado a 8h superam filas de prioridade e monopólios físicos — entregando 98% da computação devida, reduzindo espera p90 de debug de 2h para 30s e cortando reparos manuais em 74%."
+      },
+      "evidenceDate": "2026-10-09"
+    },
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "build-your-own-trade-off-analysis",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms that zero-sum architectural trade-offs cannot be resolved by policing legacy rules; discrete-event simulation with synthetic edge cases makes trade-offs explicit before rollout while still requiring post-launch vigilance for secondary regressions (stateful interactive dev sessions and large-job capacity fragmentation).",
+        "pt": "Confirma que trade-offs arquiteturais de soma zero não se resolvem policiando regras legadas; simulação de eventos discretos com casos de borda sintéticos explicita os trade-offs antes do rollout, ainda exigindo vigilância pós-lançamento para regressões secundárias (sessões interativas com estado e fragmentação de capacidade para jobs grandes)."
+      },
+      "evidenceDate": "2026-10-09"
+    },
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "measuring-and-governing-architecture-characteristics",
+      "stance": "updates",
+      "summary": {
+        "en": "Operationalizes a four-tier compute governance pyramid (Availability → Occupancy → Impact → Utilization) and proves that effective governance requires directly exposing the queue-sorting metric and budget tracking to users so transparent trade-offs replace gaming and folk theories.",
+        "pt": "Operacionaliza uma pirâmide de governança de computação em quatro níveis (Disponibilidade → Ocupação → Impacto → Utilização) e prova que governança eficaz exige expor diretamente a métrica de ordenação da fila e o consumo orçamentário aos usuários para que trade-offs transparentes substituam manipulações e teorias folclóricas."
+      },
+      "evidenceDate": "2026-10-09"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "designing-for-performance",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's principle that macro-level structural redesigns (time-slicing via bounded minimum-runtime contracts plus free unallocated backfill) deliver order-of-magnitude latency gains (debug p90 2h → 30s, H100 median 5m → 24s) unreachable by micro-tuning priority queues, while illustrating how new invariants can introduce secondary bottlenecks like fragmentation.",
+        "pt": "Confirma o princípio de Ousterhout de que redesenhos estruturais macro (time-slicing por contratos de tempo mínimo limitado mais backfill gratuito não alocado) entregam ganhos de ordens de magnitude em latência (debug p90 2h → 30s, mediana H100 5m → 24s) inalcançáveis por microajustes em filas de prioridade, ilustrando também como novas invariantes podem introduzir gargalos secundários como fragmentação."
+      },
+      "evidenceDate": "2026-10-09"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/21-ai2-impactful-gpu-cluster-scheduling.ledger.json",
+    "ledgerStats": { "total": 18, "extracted": 14, "merged": 2, "skipped": 2 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Four-layer GPU metric pyramid definitions, hardware types, cluster sizes, headcount, and demand-to-supply ratio",
+        "passed": true,
+        "note": "Exact match on Availability, Occupancy, Impact, Utilization, H100/B200/B300 GPUs, 88-1024 cluster sizes, ~150 researchers, and 2-3x demand."
+      },
+      {
+        "num": 2,
+        "question": "Legacy scheduler preemption opt-outs, three operational pathologies (including priority inflation %), and static monopoly failure",
+        "passed": true,
+        "note": "Exact match on per-team concurrent cap opt-out, squatting, 100% HIGH priority inflation, on-call drain toil, and seasonality/knapsack failure of static monopolies."
+      },
+      {
+        "num": 3,
+        "question": "Hierarchical budget decision-makers per organizational level and changed scope/incentive model of workload priority",
+        "passed": true,
+        "note": "Exact match on lead researcher, PI, lead program manager/CEO, intra-team priority scope, budget-funded protection, and squatting cost."
+      },
+      {
+        "num": 4,
+        "question": "Fair-share algorithmic lineage, default sliding lookback window, and allocated vs. unallocated occupancy mechanics",
+        "passed": true,
+        "note": "Exact match on Hadoop Fair Scheduler (2009), SLURM Fair Tree, YARN Fair Scheduler, 7-day lookback, actual/allocated ratio, and min_runtime=0 unallocated backfill."
+      },
+      {
+        "num": 5,
+        "question": "6-step scheduling contract lifecycle, minimum runtime cap, post-minimum budget accounting, and repair reduction",
+        "passed": true,
+        "note": "Exact match on all 6 lifecycle steps, 8-hour cap, continued charging beyond minimum runtime, and 74% reduction in human-in-the-loop repairs."
+      },
+      {
+        "num": 6,
+        "question": "Simulator acceleration, debug workload definition, need for hand-built data, and simulated vs. production p90 debug waits",
+        "passed": true,
+        "note": "Exact match on discrete-event jumping, <=15-min debug jobs, sparse historical debug traces, ~6h->5m simulated vs 2h->30s production, and baseline variance caveat."
+      },
+      {
+        "num": 7,
+        "question": "30-day evaluation: GPU time owed definition, delivery across 15 teams, occupancy/unallocated share, and H100 queue latency",
+        "passed": true,
+        "note": "Exact match on hour-by-hour demand-capped owed time, 98% overall (13/15 >=95%, worst 90%), 98% occupancy (18% unallocated), H100 median 5m->24s and p90 2.8h->1.8h."
+      },
+      {
+        "num": 8,
+        "question": "Two rollout/UX causes of confusion and folk theories, and two interventions enabling informed budgeting discussions",
+        "passed": true,
+        "note": "Exact match on incremental cluster-by-cluster rollout, legacy 'workload priority' UI terminology, live explanatory Q&A sessions, and allocation/queue-sorting visualizations."
+      },
+      {
+        "num": 9,
+        "question": "Regressed interactive session workflow, runtime cap & volatile state dependency, and two roadmap projects",
+        "passed": true,
+        "note": "Exact match on interactive dev sessions (1 week -> 8h cap + volatile state rebuilding) and roadmap for storage-adjacent CPU-only cluster plus restorable sessions."
+      },
+      {
+        "num": 10,
+        "question": "Emerging large-workload failure mode, hypothesized mechanism, study approach, and three next-frontier utilization targets",
+        "passed": true,
+        "note": "Exact match on capacity fragmentation, min_runtime protection reducing simultaneous preemptions, simulator + production telemetry study, and bootstrapping, checkpointing, and training applications."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "gpu-fair-share-budget-scheduling",
+      "domain": "performance-engineering",
+      "sectionIds": [
+        "metrics-pyramid-and-commons-pathologies",
+        "hierarchical-gpu-time-budgets",
+        "fair-share-and-scheduling-contract",
+        "adoption-challenges-fragmentation-and-utilization"
+      ],
+      "title": {
+        "en": "Budgeted Hierarchical Fair-Share GPU Cluster Scheduling",
+        "pt": "Agendamento Fair-Share Hierárquico Orçamentado para Clusters de GPU"
+      },
+      "description": "Use when designing, migrating, or fixing a multi-tenant GPU or batch compute cluster scheduler suffering from priority inflation, GPU squatting, idle hardware silos, slow debug queues, or manual on-call host-drain toil. Produces a hierarchical GPU-time budget tree, 7-day sliding fair-share policy, bounded minimum-runtime time-slicing contract, free unallocated backfill tier, automated unhealthy-host draining, transparent queue-sorting dashboards, and isolated CPU tiers for stateful dev sessions.",
+      "descriptionPt": "Use ao projetar, migrar ou corrigir um agendador multi-tenant de GPU ou computação em lote sofrendo com inflação de prioridade, squatting de GPU, silos de hardware ocioso, filas lentas de debug ou desgaste manual de plantão para drenar hosts. Entrega uma árvore hierárquica de orçamentos de tempo de GPU, política fair-share deslizante de 7 dias, contrato de time-slicing com tempo mínimo limitado, camada gratuita de backfill não alocado, drenagem automática de hosts defeituosos, painéis transparentes da métrica de ordenação e camadas CPU isoladas para sessões interativas com estado.",
+      "defaultRule": "Replace free global priorities and static GPU monopolies with hierarchical GPU-time budgets, a 7-day sliding fair-share tree, free preemptible backfill (`min_runtime=0`), and a bounded minimum-runtime contract (<=8h) wired to automated host draining.",
+      "defaultRulePt": "Substitua prioridades globais gratuitas e monopólios estáticos de GPU por orçamentos hierárquicos de tempo de GPU, árvore fair-share deslizante de 7 dias, backfill gratuito preemptível (`min_runtime=0`) e contrato de tempo mínimo limitado (<=8h) conectado à drenagem automática de hosts.",
+      "checklist": {
+        "en": [
+          "Separate infrastructure telemetry into the four-layer pyramid: Availability, Occupancy, Impact (hour-by-hour demand-capped owed GPU hours delivered), and Utilization.",
+          "Model organizational programs and projects as a hierarchical proportional budget tree summing to 100% at every branch, with context-localized owners (lead researcher, PI, program manager/exec) and regular budget-review cadences.",
+          "Implement sliding-window hierarchical fair-share (default 7-day lookback) sorting under-utilized allocations above over-utilized ones, and scope user-declared job priority strictly intra-team.",
+          "Enforce a scheduling contract requiring `min_runtime` (hard cap e.g. 8h) and `resumable`: charge allocated occupancy during and after `min_runtime`, protect only during `min_runtime`, and offer `min_runtime = 0` as free, immediately preemptible unallocated backfill.",
+          "Wire host health-check cordoning directly to `elapsed >= min_runtime` so unhealthy hosts automatically preempt, requeue resumable jobs, and enter automated repair without on-call negotiation.",
+          "Rename legacy UI terminology (e.g., 'priority' -> 'intra-team priority'), run live walkthrough sessions during rollout, expose the exact queue-sorting metric on every job/preemption view, and route stateful interactive dev sessions onto storage-adjacent CPU clusters with restorable sessions."
+        ],
+        "pt": [
+          "Separe a telemetria de infraestrutura na pirâmide de quatro camadas: Disponibilidade, Ocupação, Impacto (horas-GPU devidas limitadas hora a hora pela demanda) e Utilização.",
+          "Modele programas e projetos organizacionais como uma árvore hierárquica proporcional de orçamento somando 100% em cada ramo, com donos localizados por contexto (pesquisador líder, PI, gerente de programa/executivo) e cadências regulares de revisão.",
+          "Implemente fair-share hierárquico em janela deslizante (padrão de 7 dias) ordenando alocações subutilizadas acima de superutilizadas, e restrinja a prioridade declarada pelo usuário estritamente ao escopo intra-time.",
+          "Exija um contrato de agendamento com `min_runtime` (teto rígido ex.: 8h) e `resumable`: cobre a ocupação alocada durante e após o `min_runtime`, proteja apenas durante o `min_runtime` e ofereça `min_runtime = 0` como backfill não alocado gratuito e imediatamente preemptível.",
+          "Conecte o isolamento por health-check do host diretamente a `elapsed >= min_runtime` para que hosts defeituosos preemptam, reenfileirem jobs retomáveis e entrem em reparo automatizado sem negociação de plantão.",
+          "Renomeie termos legados na UI (ex.: 'prioridade' -> 'prioridade intra-time'), conduza sessões explicativas ao vivo durante o rollout, exponha a métrica exata de ordenação da fila em cada tela de job/preempção e roteie sessões interativas com estado para clusters de CPU próximos ao storage com sessões restauráveis."
+        ]
+      },
+      "blueprint": "Cluster Capacity (100%)\n  └─> Hierarchical Budget Tree (Programs -> Projects, sum=100%/branch)\n        └─> 7-Day Sliding Fair-Share Queue (sort by actual/allocated ratio; priority intra-team only)\n              ├─> Allocated Job (`0 < min_runtime <= 8h`, `resumable`)\n              │     ├─ Protected & budget-charged during `min_runtime`\n              │     ├─ Preemptible & auto-requeued after `min_runtime` (for fairness or host drain)\n              │     └─ Unhealthy host auto-drains at `elapsed >= min_runtime` -> auto-repair\n              └─> Unallocated Backfill (`min_runtime = 0`)\n                    └─ Zero budget cost, immediately preemptible -> keeps occupancy ~98%\nCompanion Safeguards: Exposed sorting-metric UI + Live Q&A + CPU-only cluster for stateful dev sessions",
+      "gotchas": {
+        "en": [
+          "Leaving an unbudgeted 'VIP non-preemptible' escape hatch or charging idle backfill to team budgets, which immediately breaks incentive alignment or collapses occupancy.",
+          "Keeping legacy UI labels like 'workload priority' after narrowing their scope to intra-team sorting, causing user confusion and folk theories during rollout.",
+          "Assuming written documentation alone will explain a budget-based scheduler without live walkthrough sessions using real production examples and an exposed queue-sorting metric.",
+          "Overlooking researchers' reliance on volatile state in multi-day interactive dev sessions and poking non-preemptible holes back into GPU clusters instead of moving dev sessions to storage-adjacent CPU clusters.",
+          "Ignoring size-bucketed p90 wait telemetry for the largest multi-node jobs, allowing `min_runtime` protection on smaller jobs to cause silent capacity fragmentation."
+        ],
+        "pt": [
+          "Deixar uma porta de escape 'VIP não preemptível' sem orçamento ou cobrar backfill ocioso do orçamento dos times, quebrando imediatamente o alinhamento de incentivos ou derrubando a ocupação.",
+          "Manter rótulos legados na UI como 'prioridade do workload' após restringir o escopo para ordenação intra-time, gerando confusão e teorias folclóricas durante o rollout.",
+          "Assumir que documentação escrita sozinha explicará um agendador baseado em orçamento sem sessões ao vivo com exemplos reais de produção e sem expor a métrica de ordenação da fila.",
+          "Subestimar a dependência de estado volátil em sessões interativas de vários dias e reabrir brechas não preemptíveis nos clusters de GPU em vez de mover essas sessões para clusters de CPU próximos ao storage.",
+          "Ignorar telemetria p90 segmentada por faixa de tamanho para os maiores jobs multi-nó, deixando a proteção de `min_runtime` em jobs menores gerar fragmentação silenciosa de capacidade."
+        ]
+      },
+      "validation": {
+        "en": "Run a 30-day post-rollout audit verifying >=95% hour-by-hour demand-capped owed-hour delivery across teams, steady ~98% occupancy with active unallocated backfill, sub-minute p90 debug launch latency, automatic host-drain completion within <=8h without on-call intervention, and flat/improving p90 wait times in the largest multi-node GPU bucket.",
+        "pt": "Execute uma auditoria de 30 dias pós-rollout verificando entrega >=95% das horas devidas limitadas hora a hora pela demanda entre os times, ocupação estável em ~98% com backfill não alocado ativo, latência p90 de debug abaixo de 1 minuto, drenagem automática de hosts em <=8h sem intervenção de plantão e espera p90 estável ou menor na faixa dos maiores jobs multi-nó."
+      },
+      "aiEraTip": {
+        "en": "Use coding agents to enforce hierarchical budget-tree sum invariants in CI and generate per-team weekly budget-vs-actual anomaly summaries, while keeping strategic allocation changes under human context-rich owners (lead researchers, PIs, program managers).",
+        "pt": "Use agentes de código para validar invariantes de soma da árvore orçamentária no CI e gerar resumos semanais de anomalias orçamento vs. realizado por time, mantendo as decisões estratégicas de alocação sob donos humanos com contexto (pesquisadores líderes, PIs e gerentes de programa)."
+      }
+    },
+    {
+      "name": "cluster-scheduler-policy-simulation",
+      "domain": "performance-engineering",
+      "sectionIds": [
+        "discrete-event-simulation-and-results",
+        "adoption-challenges-fragmentation-and-utilization"
+      ],
+      "title": {
+        "en": "Discrete-Event Cluster Scheduler Policy Simulation",
+        "pt": "Simulação por Eventos Discretos de Políticas de Agendamento em Clusters"
+      },
+      "description": "Use before rolling out zero-sum scheduling policy changes, tuning lookback windows or minimum-runtime caps, or diagnosing capacity fragmentation on shared GPU/batch clusters. Builds a fast event-jumping simulator over historical traces plus hand-crafted synthetic edge cases (such as <=15-minute debug workloads), produces side-by-side Gantt visualizations, and scores candidate policies with hour-by-hour demand-capped owed-hour accuracy and size-bucketed p90 wait latency.",
+      "descriptionPt": "Use antes de lançar mudanças de soma zero em políticas de agendamento, ajustar janelas de lookback ou tetos de tempo mínimo, ou diagnosticar fragmentação de capacidade em clusters compartilhados de GPU/lote. Constrói um simulador rápido por salto de eventos sobre traces históricos mais cenários sintéticos feitos à mão (como workloads de debug <=15 minutos), gera gráficos de Gantt lado a lado e avalia políticas candidatas por precisão de horas devidas limitadas pela demanda hora a hora e latência p90 por faixa de tamanho.",
+      "defaultRule": "Simulate every zero-sum scheduling policy change in a fast event-jumping discrete-event simulator combining historical traces with synthetic suppressed workloads before touching production clusters.",
+      "defaultRulePt": "Simule toda mudança de soma zero em políticas de agendamento em um simulador rápido de eventos discretos combinando traces históricos com workloads sintéticos suprimidos antes de alterar clusters em produção.",
+      "checklist": {
+        "en": [
+          "Model each job with submission timestamp, GPU count, budget node, declared `min_runtime`, `resumable` flag, and total runtime, jumping directly between discrete schedulable timestamps (arrival, `min_runtime` expiry, completion) so multi-day runs finish in seconds.",
+          "Combine historical production submission traces with hand-crafted synthetic workloads representing behaviors suppressed by the legacy scheduler (e.g., small-GPU, <=15-minute debug jobs).",
+          "Sweep key policy knobs (lookback window length, maximum `min_runtime` cap) and record queue wait percentiles (median, p90) segmented by job size bucket (debug, medium, largest multi-node runs) to expose capacity fragmentation.",
+          "Render side-by-side node-by-hour Gantt charts comparing baseline vs. candidate policies with explicit visual markers for protected time, interruptible time, preemption edges, and team rotation.",
+          "Evaluate fairness using hour-by-hour demand-capped owed GPU hours and retain the simulator post-launch to reproduce emerging production anomalies (like large-job fragmentation) against live telemetry."
+        ],
+        "pt": [
+          "Modele cada job com timestamp de submissão, quantidade de GPUs, nó orçamentário, `min_runtime` declarado, flag `resumable` e duração total, saltando diretamente entre timestamps agendáveis discretos (chegada, expiração do `min_runtime`, conclusão) para simular vários dias em segundos.",
+          "Combine traces históricos de submissão em produção com workloads sintéticos construídos à mão representando comportamentos suprimidos pelo agendador legado (ex.: jobs de debug com poucas GPUs e <=15 minutos).",
+          "Faça varredura dos parâmetros críticos (tamanho da janela de lookback, teto de `min_runtime`) e registre percentis de espera em fila (mediana, p90) segmentados por faixa de tamanho de job (debug, médio, maiores multi-nó) para expor fragmentação de capacidade.",
+          "Gere gráficos de Gantt nó-por-hora lado a lado comparando baseline vs. política candidata com marcadores visuais claros para tempo protegido, tempo interruptível, bordas de preempção e rotação entre times.",
+          "Avalie justiça usando horas-GPU devidas limitadas hora a hora pela demanda e mantenha o simulador após o lançamento para reproduzir anomalias emergentes em produção (como fragmentação de jobs grandes) frente à telemetria real."
+        ]
+      },
+      "blueprint": "Inputs: [Historical Production Traces] + [Hand-Crafted Synthetic Debug/Large-Job Scenarios]\n   └─> Discrete-Event Min-Heap Engine (jumps: ARRIVE -> MIN_RT_END -> FINISH)\n         ├─> Sweep Knobs: lookback_days={3,7,14}, max_min_runtime_h={4,8,12}\n         ├─> Outputs:\n         │     1. Demand-capped owed-hour delivery % (overall + worst-case team)\n         │     2. Queue wait median/p90 by GPU bucket (debug <=15m vs largest multi-node)\n         │     3. Preemption rate & side-by-side 24h Gantt (protected / interruptible / preempted)\n         └─> Post-Launch Loop: Calibrate simulator vs. 30-day cluster rollout & investigate fragmentation",
+      "gotchas": {
+        "en": [
+          "Relying exclusively on historical traces, which suffer from survivorship bias whenever legacy slow queues discouraged users from submitting short debug jobs.",
+          "Stepping simulation time tick-by-tick (e.g., per second) instead of jumping between schedulable events, making multi-week parameter sweeps painfully slow.",
+          "Treating simulator predictions as exact production guarantees rather than directional signals (baseline variance on sparse workloads can cause real outcomes to diverge significantly from synthetic assumptions).",
+          "Throwing the simulator away after launch instead of reusing it to diagnose emerging production trade-offs like capacity fragmentation for the largest training runs."
+        ],
+        "pt": [
+          "Confiar exclusivamente em traces históricos, que sofrem de viés de sobrevivência sempre que filas lentas legadas desencorajaram usuários de submeter jobs curtos de debug.",
+          "Avançar o tempo de simulação tick a tick (ex.: por segundo) em vez de saltar entre eventos agendáveis, tornando varreduras de várias semanas dolorosamente lentas.",
+          "Tratar previsões do simulador como garantias exatas de produção em vez de sinais direcionais (variância em workloads esparsos no baseline pode fazer resultados reais divergirem das premissas sintéticas).",
+          "Descartar o simulador após o lançamento em vez de reutilizá-lo para diagnosticar trade-offs emergentes em produção como fragmentação de capacidade para os maiores treinos."
+        ]
+      },
+      "validation": {
+        "en": "Confirm the simulator completes a >=14-day multi-cluster replay plus synthetic debug sweep in under 30 seconds, outputs side-by-side Gantt comparisons and size-bucketed p90 waits, and matches directional production trends on the first canary cluster rollout.",
+        "pt": "Confirme que o simulador conclui um replay multi-cluster de >=14 dias mais varredura sintética de debug em menos de 30 segundos, gera comparações Gantt lado a lado e esperas p90 por faixa de tamanho e acompanha as tendências direcionais de produção no rollout do primeiro cluster canário."
+      },
+      "aiEraTip": {
+        "en": "Pair an AI coding agent with the discrete-event simulator to automate multi-knob sensitivity sweeps and Gantt diff rendering whenever proposing scheduler changes, requiring a quantitative fragmentation report on the largest job bucket before merging policy PRs.",
+        "pt": "Combine um agente de código com o simulador de eventos discretos para automatizar varreduras de sensibilidade multi-parâmetro e renderização de diffs de Gantt sempre que propor mudanças no agendador, exigindo um relatório quantitativo de fragmentação na maior faixa de jobs antes de aprovar PRs de política."
+      }
+    }
+  ]
+}

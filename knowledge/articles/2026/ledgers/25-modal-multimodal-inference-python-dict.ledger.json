@@ -1,0 +1,213 @@
+{
+  "schemaVersion": "1.0.0",
+  "articleId": "modal-multimodal-inference-python-dict",
+  "articleNum": 25,
+  "code": "ART-25",
+  "title": "Boosting multimodal inference performance by >10% with a single Python dictionary",
+  "author": "Saatwik Nagpal & Charles Frye (Members of Technical Staff)",
+  "org": "Modal",
+  "publishedDate": "2026-05-04",
+  "sourceUrl": "https://modal.com/blog/boosting-multimodal-inference-performance-by-greater-than-10-with-a-single-python-dictionary",
+  "localSnapshot": "sources/articles/25-modal-multimodal-inference-python-dict.md",
+  "snapshotLines": 171,
+  "items": [
+    {
+      "id": "art25-site-nav-header",
+      "kind": "boilerplate",
+      "sourceHeading": "Site Navigation & Promo Banner (L1-L32)",
+      "lineRange": "L1-L32",
+      "summary": "Modal website navigation menu, Kimi K3.2 Flash launch banner, featured sandbox card, and login/signup controls.",
+      "status": "skipped",
+      "targetPath": null,
+      "mergedInto": null,
+      "skipReason": "Website navigation chrome, model launch marketing banner, and header UI unrelated to the article's technical content."
+    },
+    {
+      "id": "art25-meta-tldr-context",
+      "kind": "section",
+      "sourceHeading": "Title, TL;DR & VLM Performance Context (L33-L52)",
+      "lineRange": "L33-L52",
+      "summary": "Published May 4, 2026 by Saatwik Nagpal & Charles Frye; TL;DR (>10% throughput and latency gain merged in SGLang v0.5.10); VLM customer deployments (smaller VLMs for unstructured document parsing, large VLMs for multimodal coding agents); Qwen2.5-VL-3B-Instruct on H100s throughput plateau; golden rule of inference performance engineering ('never block the GPU').",
+      "status": "extracted",
+      "targetPath": "article.understanding + article.keyMetrics + sections[0]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-author-avatars",
+      "kind": "figure",
+      "sourceHeading": "Author Avatar Images (L37-L41)",
+      "lineRange": "L37-L41",
+      "summary": "Headshot thumbnails for Saatwik Nagpal and Charles Frye.",
+      "status": "skipped",
+      "targetPath": null,
+      "mergedInto": null,
+      "skipReason": "Decorative author avatar headshots with no technical diagrams, metrics, or architectural information."
+    },
+    {
+      "id": "art25-tldr-summary-table",
+      "kind": "table",
+      "sourceHeading": "TL;DR Headline Metrics Table (L44-L47)",
+      "lineRange": "L44-L47",
+      "summary": "3-row summary table showing Throughput (22.2 -> 25.7 req/s, +16.2%), TTFT mean (965 -> 838 ms, -13.2%), and TPOT mean (72 -> 60 ms, -17.2%).",
+      "status": "merged",
+      "targetPath": null,
+      "mergedInto": "art25-e2e-benchmark-table",
+      "skipReason": null
+    },
+    {
+      "id": "art25-identifying-host-overhead",
+      "kind": "section",
+      "sourceHeading": "## Identifying host overhead",
+      "lineRange": "L53-L59",
+      "summary": "Check host-side overhead before diving into Nsight Compute warp stalls or Torch Profiler; SGLang's scheduler is a single-threaded loop gating GPU work submission; every millisecond spent in the scheduler stalls prefill and decode iterations for all in-flight requests.",
+      "status": "extracted",
+      "targetPath": "sections[0]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-fig-sglang-processes",
+      "kind": "figure",
+      "sourceHeading": "Diagram of processes in SGLang (L56)",
+      "lineRange": "L56",
+      "summary": "Inspected diagram showing CPU processes (Server I/O Process, stacked Tokenizer Processes, Detokenizer Process, Scheduler Process) connected over IPC, with Scheduler Process exclusively driving GPU Model Forward Passes across the CPU/GPU boundary.",
+      "status": "extracted",
+      "targetPath": "diagramsAndVisuals[0] + sections[0]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-py-spy-introspection",
+      "kind": "section",
+      "sourceHeading": "## Introspecting overhead with py-spy",
+      "lineRange": "L60-L72",
+      "summary": "Attaching py-spy to the live SGLang scheduler for 30s (~3k samples); finding a ~13% CPU 'mesa' in process_input_requests; drilling into hash_feature (new multimodal KV-cache image hashing path since images lack natural vocab IDs); discovering ~25% of hash_feature (>3% total scheduler runtime) spent in reconstruct_on_target_device -> torch.UntypedStorage._new_shared_cuda.",
+      "status": "extracted",
+      "targetPath": "sections[1]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-code-pyspy-cmd",
+      "kind": "code-listing",
+      "sourceHeading": "py-spy Record Command (L63-L65)",
+      "lineRange": "L63-L65",
+      "summary": "Low-overhead production sampling command: py-spy record --pid ${scheduler_pid} --duration 30.",
+      "status": "extracted",
+      "targetPath": "sections[1].provenance.authorSays + sections[1].workedExample",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-fig-flamegraphs-before",
+      "kind": "figure",
+      "sourceHeading": "Pre-Optimization Scheduler Flamegraphs (L67 & L70)",
+      "lineRange": "L67-L70",
+      "summary": "Full scheduler flamegraph highlighting the ~13% process_input_requests mesa and zoomed flamegraph revealing hash_feature -> reconstruct_on_target_device -> torch.UntypedStorage._new_shared_cuda (~25% of hash_feature, >3% total scheduler runtime).",
+      "status": "extracted",
+      "targetPath": "sections[1]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-avoiding-bookkeeping-dict",
+      "kind": "section",
+      "sourceHeading": "## Avoiding book-keeping in the hot path with a Python dict",
+      "lineRange": "L73-L108",
+      "summary": "CUDA single-process default memory allocations; SGLang tokenizer-to-scheduler zero-copy CUDA IPC via per-worker GPU memory pools (pool handle + offset); per-tensor _new_shared_cuda scaling with entries x iterations instead of O(pools); PyTorch wrapper overhead (fresh StorageImpl, CUDA event recording, GIL interaction, allocator book-keeping) vs cheap reference-counted CUDA API opens; lock-free-read double-checked-locking Python dict cache with no invalidation because pools are never reallocated.",
+      "status": "extracted",
+      "targetPath": "sections[2]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-fig-ipc-before-after",
+      "kind": "figure",
+      "sourceHeading": "CUDA IPC Handle & Offset Diagrams Before vs. After (L78 & L82)",
+      "lineRange": "L78-L82",
+      "summary": "Inspected Before diagram showing Tokenizer Process sending multiple Handle + offset arrows that trigger a separate _new_shared_cuda() call per tensor in Scheduler Process, contrasted with After diagram where handle opening scales only with the number of pools (one per process).",
+      "status": "extracted",
+      "targetPath": "diagramsAndVisuals[1] + sections[2]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-code-pool-handle-cache",
+      "kind": "code-listing",
+      "sourceHeading": "CUDA IPC Pool Handle Cache Python Implementation (L88-L106)",
+      "lineRange": "L88-L106",
+      "summary": "16-line Python implementation using _pool_storage_cache dict, _pool_cache_lock threading.Lock, cache key (pool_device_index, tuple(pool_handle)), and double-checked locking around torch.UntypedStorage._new_shared_cuda(*pool_handle).",
+      "status": "extracted",
+      "targetPath": "sections[2].provenance.authorSays + sections[2].workedExample",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-spot-check-flamegraph",
+      "kind": "section",
+      "sourceHeading": "## Spot-checking the fix with another flamegraph",
+      "lineRange": "L109-L112",
+      "summary": "Post-fix py-spy comparison flamegraph under identical load showing the _new_shared_cuda hotspot completely disappeared and total samples in input processing were cut by more than half.",
+      "status": "extracted",
+      "targetPath": "sections[1] + sections[3]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-e2e-outcomes-section",
+      "kind": "section",
+      "sourceHeading": "## Measuring end-to-end outcomes: 16% more throughput and 10% lower latency",
+      "lineRange": "L113-L128",
+      "summary": "Why flamegraphs alone don't guarantee end-to-end wins; Qwen2.5-VL-3B-Instruct single-H100 validation (~16% higher throughput, ~10% lower mean E2E latency, improved tail latencies); generalizes to any multimodal model using SGLang's CUDA IPC transport and scales with total multimodal inputs.",
+      "status": "extracted",
+      "targetPath": "sections[3]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-e2e-benchmark-table",
+      "kind": "table",
+      "sourceHeading": "Full End-to-End Benchmark Table (L118-L125)",
+      "lineRange": "L118-L125",
+      "summary": "7-metric before/after table on Qwen2.5-VL-3B-Instruct (single H100): Throughput 22.2 -> 25.7 req/s (+16.2%), TTFT mean 965 -> 838 ms (-13.2%), TTFT p99 2058 -> 1819 ms (-11.6%), TPOT mean 72 -> 60 ms (-17.2%), ITL p99 627 -> 556 ms (-11.4%), E2E mean 1979 -> 1768 ms (-10.6%), E2E p99 4309 -> 3666 ms (-14.9%).",
+      "status": "extracted",
+      "targetPath": "article.keyMetrics + sections[3] + comparisonTable",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-decode-latency-improved",
+      "kind": "subsection",
+      "sourceHeading": "### Decode latency improved too!",
+      "lineRange": "L129-L133",
+      "summary": "Why average TPOT dropped 17% (-17.2%) from an input/prefill fix: (1) mixed-chunk scheduling lets prefill and decode tokens share a batch so slow prefill setup delays decodes, and (2) single-threaded scheduler loop means 'slowness anywhere means slowness everywhere'—CPU time in process_input_requests delays dispatching the next batch.",
+      "status": "extracted",
+      "targetPath": "sections[3] + bookUpdates[2]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-upstream-release-flag",
+      "kind": "section",
+      "sourceHeading": "## This perf improvement is already in released SGLang. Try it out now!",
+      "lineRange": "L134-L144",
+      "summary": "Upstreamed in PR sgl-project/sglang#21418, shipped in SGLang v0.5.10, enabled for CUDA IPC via export SGLANG_USE_IPC_POOL_HANDLE_CACHE=1.",
+      "status": "extracted",
+      "targetPath": "sections[3] + skills[0]",
+      "mergedInto": null,
+      "skipReason": null
+    },
+    {
+      "id": "art25-related-articles-footer",
+      "kind": "boilerplate",
+      "sourceHeading": "Related Articles, Hiring P.S. & Site Footer (L145-L171)",
+      "lineRange": "L145-L171",
+      "summary": "Recruiting P.S., three unrelated Modal blog links (Audit Logs, RBAC/SSO/SCIM, Modal-Bench), and site CTA footer ($30/month free compute).",
+      "status": "skipped",
+      "targetPath": null,
+      "mergedInto": null,
+      "skipReason": "Website related-articles promotional cards, hiring P.S., and marketing footer containing no technical content from this article."
+    }
+  ]
+}

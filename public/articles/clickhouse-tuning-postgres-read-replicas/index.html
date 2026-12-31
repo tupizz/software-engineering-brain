@@ -1,0 +1,1030 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ART-30 · More load is faster: Tuning Postgres read replicas · Software Engineering Brain</title>
+  <meta name="description" content="Why WAL-archive PostgreSQL read replicas exhibit a U-shaped lag curve—slow when idle, fast under moderate load—and the exact network, CPU, and tail-latency trade-offs of tuning them down to sub-second lag.">
+  <link rel="canonical" href="https://software-engineering-brain.vercel.app/articles/clickhouse-tuning-postgres-read-replicas">
+  <link rel="alternate" hreflang="en" href="https://software-engineering-brain.vercel.app/articles/clickhouse-tuning-postgres-read-replicas">
+  <link rel="alternate" hreflang="pt-BR" href="https://software-engineering-brain.vercel.app/pt/articles/clickhouse-tuning-postgres-read-replicas">
+  <link rel="alternate" hreflang="x-default" href="https://software-engineering-brain.vercel.app/articles/clickhouse-tuning-postgres-read-replicas">
+  <link rel="alternate" type="text/markdown" href="https://software-engineering-brain.vercel.app/articles/clickhouse-tuning-postgres-read-replicas.md">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M8 9.5h12M8 14h8M8 18.5h12' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='19.5' cy='14' r='2.4' fill='%23fb923c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <div class="reading-rail" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="24" height="24" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <path d="M8 9.5h12M8 14h8M8 18.5h12" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="19.5" cy="14" r="2.2" fill="#fb923c"/>
+  </svg>
+        <span>SE·BRAIN</span>
+        <span class="brand-tag">6 BOOKS · 2026 · LLMs</span>
+      </a>
+      <nav class="main-nav" aria-label="Primary navigation">
+        <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cmd-trigger" type="button" data-open-palette aria-label="Open command search">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+          <span class="cmd-label">Search…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="icon-btn" href="/pt/articles/clickhouse-tuning-postgres-read-replicas" data-lang-switch="pt" aria-label="Mudar para Português">PT</a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Toggle dark mode"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+  </nav>
+
+  <main class="shell">
+    
+    <div class="reader-layout">
+      <aside class="reader-left" aria-label="Article sections">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
+          <span>ART-30</span>
+          <span data-chapter-count>5 / 5</span>
+        </div>
+        <input class="toc-filter" type="search" data-toc-filter placeholder="Filter sections…" aria-label="Filter sections in this article">
+        <nav><div class="toc-part-lbl">ART-30 · Sections</div><a class="toc-link" href="#archive-shipping-and-low-load-paradox"><span class="toc-num">01</span><span>Why Low Load Makes Archive-Backed Postgres Read Replicas Slower</span></a><a class="toc-link" href="#baseline-u-shaped-lag-curve"><span class="toc-num">02</span><span>The Baseline U-Shaped Curve: Measuring Lag Across Throughput Regimes</span></a><a class="toc-link" href="#sensible-archive-and-poll-tuning"><span class="toc-num">03</span><span>Sensible Tuning: archive_timeout, Poll Floors, Re-Fetch Costs, and HA Network Bills</span></a><a class="toc-link" href="#forced-wal-switching-and-walg-daemon"><span class="toc-num">04</span><span>Less Sensible Tuning: pg_switch_wal() Loops, p99 Cascades, and the WAL-G Daemon Hack</span></a><a class="toc-link" href="#archive-shipping-vs-streaming-replication"><span class="toc-num">05</span><span>Archive Shipping vs. Streaming Replication: Splitting Read Replicas from HA Standbys</span></a><a class="toc-link" href="#diagrams"><span class="toc-num">VG</span><span>Diagrams & Visuals</span></a><a class="toc-link" href="#book-bridges"><span class="toc-num">26</span><span>2026 Book Bridges</span></a><a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>Verification Proof</span></a></nav>
+      </aside>
+
+      <div class="reader-main">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Brain</a><span>/</span>
+          <a href="/articles">Articles 2026</a><span>/</span>
+          <span>ART-30</span>
+        </nav>
+
+        <div class="book-header-row">
+          <div>
+            <div class="book-meta" style="margin-bottom:10px">
+              <span class="tag tag-accent">ART-30</span>
+              <span class="tag">ClickHouse</span>
+              <span class="tag">Performance Engineering</span>
+              <span class="tag">2026-11-17</span>
+              <span class="tag tag-ok">Verified 10/10</span>
+            </div>
+            <h1>More load is faster: Tuning Postgres read replicas</h1>
+            <p style="margin:8px 0 0;font-size:16.5px;color:var(--ink-muted)">Why WAL-archive PostgreSQL read replicas exhibit a U-shaped lag curve—slow when idle, fast under moderate load—and the exact network, CPU, and tail-latency trade-offs of tuning them down to sub-second lag.</p>
+            <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-faint)">
+              Colton Shepard · <a href="https://clickhouse.com/blog/tuning-postgres-read-replicas" target="_blank" rel="noopener">Read original primary source ↗</a>
+            </p>
+          </div>
+          <div class="copy-bar">
+            <button class="btn btn-secondary btn-sm" type="button" data-copy-url="/articles/clickhouse-tuning-postgres-read-replicas.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg> Copy .md</button>
+            <a class="btn btn-ghost btn-sm" href="/articles/clickhouse-tuning-postgres-read-replicas.md" download="clickhouse-tuning-postgres-read-replicas-en.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/></svg> Download .md</a>
+          </div>
+        </div>
+
+        
+          <div class="metrics-strip" style="border:1px solid var(--rule);border-radius:var(--r-md);margin-bottom:22px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">31 s idle → 730 ms @ 50 MB/s → 31 s @ max</span>
+                <span class="metric-lbl">Stock U-Curve Lag (60s / 5s)</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">5s / 500ms → 3.1 s p50 · 5.7 s p99</span>
+                <span class="metric-lbl">Recommended Safe Tuning</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">17 MB/s (&gt;1 TB/day) @ 2s · ~0.8 s floor</span>
+                <span class="metric-lbl">Sync HA Bandwidth Tax &amp; Poll Floor</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">890–960 ms (-12–17% TPS) vs. 20 ms</span>
+                <span class="metric-lbl">Best Archive-Only vs. Streaming (p99)</span>
+              </div>
+            
+          </div>
+        
+
+        <!-- Step 2 Understanding & Pedagogy Tabs -->
+        <div class="pedagogy-tabs" data-tabs>
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn" type="button" role="tab" aria-selected="true">Central Argument & Problem</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How to Explain to Humans</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How LLMs Should Use This</button>
+          </div>
+          <div class="tab-panel" role="tabpanel">
+            <p><strong>Problem solved:</strong> Engineering teams testing WAL-archive-backed PostgreSQL read replicas in low-traffic or staging environments often hit startling 30–60 second replication delays and assume the architecture is broken, or blindly crank WAL timeouts and polling intervals without realizing they are triggering massive cross-AZ HA bandwidth bills, replica CPU spikes, and p99 tail-latency cascades.</p>
+            <p><strong>Central argument:</strong> Archive-shipped PostgreSQL read replicas produce a U-shaped lag curve against write throughput because segments ship at 16 MB or archive_timeout (60 s), whichever comes first: low traffic waits on the timer, moderate load hits a sub-second-to-3-second sweet spot, and extreme write rates saturate archive uploads. Sensible tuning (archive_timeout=5s, wal_retrieve_retry_interval=500ms) solves low-load lag cheaply, whereas pushing below ~1 s hits Postgres's 0.8 s WAL-G re-fetch floor, multiplies synchronous HA cross-AZ bandwidth (&gt;1 TB/day at 2 s), and inverts p99 tail latency—yet archive shipping remains the safer default for read replicas while streaming replication belongs on HA standbys.</p>
+            <p style="margin-bottom:0"><strong>Audience:</strong> Database reliability engineers, backend architects, platform teams operating managed or self-hosted PostgreSQL with WAL-G/object-storage backups, and performance engineers tuning replication lag vs. infrastructure cost.</p>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>Think of WAL archive shipping like an airport shuttle bus that leaves either when all 16 seats fill up or after waiting 60 seconds. When the terminal is empty (staging or low load), a single passenger waits up to a minute for the bus to leave—so adding more passengers actually makes every trip faster, until so many people show up that the luggage loader (archive upload) backs up. Lowering the departure timer to 5 seconds fixes empty-terminal waits safely, but sending half-empty buses every 250 milliseconds clogs the loading dock and blows up your toll bill.</div>
+          <div class="tab-panel" role="tabpanel" hidden>Apply this article whenever diagnosing PostgreSQL read-replica lag or choosing between WAL archive shipping and streaming replication: first test under realistic write throughput because archive lag follows a U-curve (slow on idle due to archive_timeout, fast at 12–50 MB/s, slow again when archive uploads saturate). Use <code>archive_timeout=5s</code> and <code>wal_retrieve_retry_interval=500ms</code> as the safe starting point; before tuning lower, compute synchronous HA network amplification (16 MB × standby_count / archive_timeout) and account for Postgres's non-persisted segment re-fetch (~0.8 s WAL-G floor) and poll-driven CPU cost. Avoid sub-second <code>pg_switch_wal()</code> loops (which degrade p99 and cost 12–17% primary TPS) and external daemon dependencies in <code>restore_command</code>; choose streaming replication for HA standbys (20 ms p99) and reserve archive shipping for read replicas unless sub-second freshness outweighs VACUUM bloat, slot disk-fill, primary load, and failover fragility.</div>
+        </div>
+
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>postgres-archive-replica-tuning</code>
+            <a href="/skills/postgres-archive-replica-tuning">Open Agent Skill →</a>
+            <a href="/skills/postgres-archive-replica-tuning/SKILL.md">SKILL.md</a>
+            <a href="/skills/postgres-archive-replica-tuning/references/article.md">article.md</a>
+          </div>
+        
+
+        <div class="chapter-sub">Core Principles (4)</div>
+        <div class="principles-list" style="margin-bottom:28px">
+          
+            <div class="principle-row">
+              <div class="principle-name">WAL Archive Replica Lag Follows a U-Shaped Load Curve</div>
+              <div class="principle-rule">Because PostgreSQL switches WAL segments at 16 MB or archive_timeout (whichever comes first), replica lag spikes at both extremes—idle traffic stalls on the timer while peak write rates saturate archive uploads—making low-load staging a misleading proxy for production lag.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Budget Cross-AZ HA Amplification and Poll Re-Fetches Before Lowering Timers</div>
+              <div class="principle-rule">Every forced WAL switch sends a full 16 MB segment to each synchronous HA standby, and every missed archive poll re-downloads and decompresses the prior WAL segment on the replica—turning aggressive timer tuning into hidden network bills and fixed CPU burn.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Sub-Second Forced WAL Switching Inverts p99 Tail Latency</div>
+              <div class="principle-rule">Once WAL switches outpace per-segment archive fetch latency (~0.8 s sequential poll cycle), transient stalls cascade into queued segments—improving median lag briefly while pushing p99 worse and costing ~12–17% primary throughput.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Match Replication Mechanism to Node Role: Archive for Read Replicas, Streaming for HA</div>
+              <div class="principle-rule">Use WAL archive shipping for read replicas to insulate the primary from VACUUM bloat, stuck replication slots, extra load, and failover breakage; reserve streaming replication for matched-hardware, read-free HA standbys where 20 ms lag minimizes downtime.</div>
+            </div>
+          
+        </div>
+
+        
+      <article class="chapter" id="archive-shipping-and-low-load-paradox" data-search="1 Why Low Load Makes Archive-Backed Postgres Read Replicas Slower Por Que Carga Baixa Deixa Réplicas de Leitura por Arquivo Mais Lentas no Postgres When a Postgres read replica stays in sync by reading WAL files from backup object storage instead of streaming directly from the primary, Postgres only ships a WAL segment once 16 MB of writes accumulate or 60 seconds elapse. On a quiet staging database, changes sit unshipped for up to a full minute—so the replica actually speeds up once real write load arrives. Quando uma réplica de leitura do Postgres se sincroniza lendo arquivos WAL do object storage de backup em vez de fazer streaming direto do primário, o Postgres só envia um segmento WAL ao acumular 16 MB de escritas ou passar 60 segundos. Em um banco ocioso de staging, mudanças ficam retidas por até um minuto — logo, a réplica literalmente fica mais rápida quando chega carga real de escrita. postgres read replica lag archive_timeout 60s 16MB WAL segment low throughput staging slow archive shipping hot_standby_feedback wal_retrieve_retry_interval 5s 500ms lag réplica leitura">
+        <div class="marker">
+          <span class="marker-num">[SEC 01 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>TL;DR &amp; Introduction (L65-L74)</span>
+        </div>
+        <h2>Why Low Load Makes Archive-Backed Postgres Read Replicas Slower</h2>
+        <div class="chapter-core">When a Postgres read replica stays in sync by reading WAL files from backup object storage instead of streaming directly from the primary, Postgres only ships a WAL segment once 16 MB of writes accumulate or 60 seconds elapse. On a quiet staging database, changes sit unshipped for up to a full minute—so the replica actually speeds up once real write load arrives.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Relational read replicas separate read-only traffic from primary writes or scale read capacity by mirroring primary mutations onto one or more standbys. PostgreSQL supports two classic mechanisms: streaming replication (sending WAL changes nearly in real time over a direct primary-to-replica connection) and WAL archive shipping (reusing the WAL segments already uploaded to object storage for point-in-time backups). ClickHouse Managed Postgres intentionally chooses WAL archive shipping as its default for read replicas because streaming carries primary-impacting operational hazards detailed later in the benchmark.</p><p>Archive shipping comes with two immediate architectural consequences. First, it is inherently slower than a live TCP stream because changes must cross a segment boundary, upload to object storage, and be polled and restored by the replica. Second, without a streaming connection back to the primary, the replica cannot send <code>hot_standby_feedback</code>; consequently, long-running read queries on the replica block WAL replay until those queries finish or hit query-cancellation timeouts.</p><p>The counterintuitive 'more load is faster' paradox stems directly from PostgreSQL's WAL segment efficiency rule. Under ClickHouse Managed Postgres's stock defaults, PostgreSQL switches and archives a WAL segment whenever either 16 MB of WAL has been generated or 60 seconds have passed, whichever happens first. In a busy production environment, baseline write traffic fills 16 MB rapidly—so segments ship continuously and replicas typically trail by only a couple of seconds. Conversely, during platform evaluation, early staging tests, or low-write periods, 16 MB never fills quickly, leaving writes stranded on the primary for up to 60 seconds before archiving triggers.</p><p>Colton Shepard's headline guidance up front frames the entire investigation: out-of-the-box replica lag is much lower than conventional wisdom claims whenever real traffic is present; a safe starting point when low-load freshness matters is <code>archive_timeout=5s</code> paired with <code>wal_retrieve_retry_interval=500ms</code>; much lower lag is achievable if you accept steep trade-offs; and aggressive timeout settings can trigger surprisingly expensive network bills under synchronous high availability (HA).</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Distinguish Timer-Bound Idle Lag from Steady-State Throughput Lag</div>
+              <div class="principle-rule">Never diagnose or reject a WAL-archive read replica based solely on idle or low-write staging tests; verify whether observed lag is bounded by the 16 MB / <code>archive_timeout</code> flush threshold.</div>
+              <div class="principle-why">Batch-or-timeout shipping architectures naturally experience worst-case batching delay when traffic approaches zero, masking their true sub-3-second latency under normal production write rates.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Investigation was triggered by a ClickHouse Managed Postgres user reporting unexpectedly high read replica delay, typically discovered during early platform testing when throughput is low.</li><li>ClickHouse Managed Postgres defaults to WAL archive shipping (reusing backup WAL) rather than streaming replication; without a streaming connection, <code>hot_standby_feedback</code> cannot be used, so long-running replica queries block replay until completion or timeout.</li><li>Default config switches WAL segments every 16 MB of changes or 60 seconds, whichever comes first; moderate production load hits 16 MB quickly for ~a couple seconds of lag, whereas low throughput can wait up to 60 seconds.</li><li>TL;DR safe starting point: <code>archive_timeout=5s</code> and <code>wal_retrieve_retry_interval=500ms</code>; warns that some options cause high network bills with synchronous HA.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>In any batch-plus-timeout pipeline (Kafka linger.ms, WAL archiving, log shippers), QA teams evaluating latency with single synthetic transactions will systematically measure the timeout ceiling rather than production steady-state latency.</li><li>Because archive-backed replicas lack <code>hot_standby_feedback</code>, teams running heavy BI/analytical queries on them should explicitly tune <code>max_standby_archive_delay</code> to decide whether analytical queries cancel or replica lag stalls.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The diagnostic SQL check below is an original creation for quickly distinguishing timer-bound idle WAL archiving from actual replica replay stalls.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Diagnosing Idle Archive-Timer Lag vs. Replay Conflict on a Read Replica</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>A developer testing a freshly provisioned staging Postgres read replica inserts one row and complains it takes ~45 seconds to appear on the replica.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Inspect the primary's <code>archive_timeout</code>, WAL generation rate (MB/s), and archive cadence alongside the replica's <code>wal_retrieve_retry_interval</code> and active long-running queries before changing replication architecture.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-archive-shipping-and-low-load-paradox">Copy</button>
+                </div>
+                <pre id="ex-archive-shipping-and-low-load-paradox"><code>-- On PRIMARY: inspect timer config &amp; recent WAL fill rate
+SHOW archive_timeout;
+SHOW wal_segment_size;
+SELECT archived_count, last_archived_wal, last_archived_time,
+       now() - last_archived_time AS time_since_last_archive
+FROM pg_stat_archiver;
+
+-- Compute current WAL generation rate (sample over 10s)
+-- If WAL rate &lt;&lt; 16 MB / archive_timeout (e.g. &lt; 0.27 MB/s @ 60s),
+-- lag is timer-bound, NOT a replica throughput bottleneck.
+
+-- On REPLICA: check poll interval &amp; replay-blocking queries
+SHOW wal_retrieve_retry_interval;
+SHOW max_standby_archive_delay;
+SELECT now() - pg_last_xact_replay_timestamp() AS replay_lag,
+       pg_is_wal_replay_paused();</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Immediately confirms whether lag comes from low WAL write volume hitting the 60 s timer (solvable with <code>archive_timeout=5s</code> + <code>wal_retrieve_retry_interval=500ms</code>) or from long-running queries blocking archive replay.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Check whether your read replicas use WAL archive shipping (<code>restore_command</code> without <code>primary_conninfo</code>) or streaming replication.</li><li>Measure primary WAL write rate in MB/s and compare it against <code>16 MB / archive_timeout</code> (0.27 MB/s at 60 s) before escalating a lag incident.</li><li>Verify whether long-running queries on the replica are blocking replay due to the absence of <code>hot_standby_feedback</code>.</li><li>If low-throughput freshness is required (e.g., staging or read-after-write UX during quiet hours), start with <code>archive_timeout=5s</code> and <code>wal_retrieve_retry_interval=500ms</code>.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Any PostgreSQL cluster using WAL archive shipping (WAL-G, pgBackRest, S3/GCS) to feed read replicas—especially during onboarding, staging validation, or low-write off-peak windows.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Clusters already running synchronous or asynchronous streaming read replicas (where WAL bytes stream continuously without waiting for 16 MB segment closure).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Confirm via <code>pg_stat_archiver</code> that <code>last_archived_time</code> advances every ~5 s under idle load after tuning and that replica lag drops from ~30–60 s into the ~3–6 s range.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Keep default 60 s <code>archive_timeout</code> vs. lower to 5 s for low-load freshness?</div>
+                <p class="tradeoff-a">Keeping 60 s minimizes empty WAL segment churn and cross-AZ HA transfer when write traffic is low, relying on production volume to shrink lag naturally; lowering to 5 s cuts idle lag by ~10× (to ~3.1 s p50 / 5.7 s p99) at modest CPU and network cost.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Accept replay blocking on long replica queries vs. enable streaming + <code>hot_standby_feedback</code>?</div>
+                <p class="tradeoff-a">Archive shipping protects the primary from VACUUM bloat completely, shifting the trade-off onto the replica (where long queries either pause replay or get canceled on timeout).</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Benchmarking an archive-backed read replica with a single manual INSERT in an empty staging database and concluding the replica architecture has permanent 60-second lag.</li><li>Switching a production fleet to streaming read replicas solely to fix an idle staging delay without accounting for primary VACUUM bloat and replication-slot disk risks.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag ">extends</span>
+                    <a href="/books/arch-hard-parts#distributed-data-access">SAHP · Software Architecture: The Hard Parts</a>
+                  </div>
+                  <p class="tradeoff-a">Adds a concrete PostgreSQL WAL-shipping mechanism to SAHP's read-replication patterns, showing how batching semantics (16 MB or timeout) create non-monotonic lag behavior.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="baseline-u-shaped-lag-curve" data-search="2 The Baseline U-Shaped Curve: Measuring Lag Across Throughput Regimes A Curva Base em U: Medindo o Lag em Todos os Regimes de Throughput Benchmarking stock PostgreSQL 18.6 from idle to unthrottled (~123 MB/s) revealed a textbook U-shaped lag curve: lag starts high at 31 s median (62 s p99) when idle, plunges to a 730–940 ms sweet spot at 25–50 MB/s, and climbs back to 31 s once archive uploads fall behind at 100+ MB/s. O benchmark do PostgreSQL 18.6 padrão, de ocioso até sem limite (~123 MB/s), revelou uma curva clássica em U: o lag começa alto em 31 s de mediana (62 s p99) quando ocioso, despenca para a zona ideal de 730–940 ms entre 25 e 50 MB/s e volta a subir para 31 s quando o upload do arquivo não acompanha acima de 100 MB/s. U-shaped curve replica lag PG 18.6 i8g.large pgbench heartbeat 200ms 123 MB/s 105 MB/s quorum synchronous HA sweet spot 25 50 MB/s 730ms 940ms archive upload saturation curva em U">
+        <div class="marker">
+          <span class="marker-num">[SEC 02 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>Baseline tests (L76-L82)</span>
+        </div>
+        <h2>The Baseline U-Shaped Curve: Measuring Lag Across Throughput Regimes</h2>
+        <div class="chapter-core">Benchmarking stock PostgreSQL 18.6 from idle to unthrottled (~123 MB/s) revealed a textbook U-shaped lag curve: lag starts high at 31 s median (62 s p99) when idle, plunges to a 730–940 ms sweet spot at 25–50 MB/s, and climbs back to 31 s once archive uploads fall behind at 100+ MB/s.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>To measure replication delay accurately under realistic stress without masking bottlenecks behind oversized machines, Colton Shepard provisioned ClickHouse Managed Postgres instances on intentionally modest hardware: a primary and one read replica, each on <code>i8g.large</code> instances with 16 GB RAM, 2 vCPUs, and 468 GB of local NVMe SSD running PostgreSQL 18.6. Simulated write load was generated with <code>pgbench</code>, while end-to-end replica lag was measured by a dedicated heartbeat tool that wrote one row to the primary every 200 ms and continuously polled the same table on the replica. Even the 'idle' data points therefore represent zero <code>pgbench</code> load plus trivial heartbeat traffic (1 write every ~200 ms).</p><p>Midway through testing, Shepard added 2 quorum synchronous-commit HA standbys to mirror production topologies. Adding synchronous HA reduced maximum primary throughput by roughly 10%—bringing peak WAL generation from up to ~120 MB/s (chart footnote: ~123 MB/s unthrottled) down to ~105 MB/s—while producing zero measurable change in read-replica lag. Despite having only 2 vCPUs, generating 105–120 MB/s of WAL stressed the archiving and replay machinery at busy production levels.</p><p>With stock defaults (<code>archive_timeout=60s</code>, <code>wal_retrieve_retry_interval=5s</code>), replica lag plotted against WAL write rate (within ~20% of target rates) forms a dramatic U-shaped curve on a log scale. On the left leg ('waiting on <code>archive_timeout</code>'), median (p50) lag falls monotonically as write load increases: <code>idle</code> = 31 s (p99 = 62 s), <code>0.5 MB/s</code> = 19 s, <code>2 MB/s</code> = 6.7 s, <code>5 MB/s</code> = 3.8 s, and <code>12 MB/s</code> = 2.7 s (prose notes ~3 s, already acceptable for most production workloads, with p99 around ~5.2 s).</p><p>In the shaded 'sweet spot' (<code>25–50 MB/s</code>), segments fill fast enough to ship immediately without overwhelming the archiver: median lag drops to <code>940 ms</code> at <code>25 MB/s</code> and bottoms out at <code>730 ms</code> at <code>50 MB/s</code> (where p99 hits <code>1.9 s</code>). Beyond that inflection point, the right leg of the U ('archive upload can't keep up') surges sharply as WAL-G archive uploads fall behind WAL generation: median lag jumps to <code>12 s</code> at <code>100 MB/s</code> and hits <code>31 s</code> at unthrottled <code>max</code> (~123 MB/s), with p99 climbing back above 45–55 s.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Sweep Across Full Load Regimes to Uncover Non-Monotonic Bottlenecks</div>
+              <div class="principle-rule">Benchmark replication and asynchronous pipelines across orders of magnitude of throughput—from idle heartbeat to saturation—so both timer-starvation and upload-saturation cliffs appear on the same curve.</div>
+              <div class="principle-why">Testing only one traffic level either triggers false alarms on idle staging or hides the archive-upload saturation cliff that erupts during bulk loads and migrations.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Testbed: primary + 1 read replica on ClickHouse Managed Postgres, PG 18.6, i8g.large (16 GB RAM, 2 vCPU, 468 GB local NVMe SSD); pgbench load + heartbeat writing every 200 ms and polling replica continuously.</li><li>Adding 2 quorum synchronous commit HA standbys midway cut throughput ~10% (max WAL rate dropped from ~120 MB/s [chart footnote: ~123 MB/s] to ~105 MB/s) with no measurable effect on replica lag.</li><li>Chart 1 stock config (<code>archive_timeout=60s</code>, <code>retry=5s</code>) p50 lag by WAL write rate (within ~20% of target): idle 31 s (p99 62 s), 0.5 MB/s 19 s, 2 MB/s 6.7 s, 5 MB/s 3.8 s, 12 MB/s 2.7 s (~3 s in prose), 25 MB/s 940 ms, 50 MB/s 730 ms (p99 1.9 s), 100 MB/s 12 s, max 31 s.</li><li>Sweet spot is 25–50 MB/s where segments ship immediately without overwhelming archive upload; right side of U-curve is caused by archive upload falling behind.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Using a dedicated heartbeat table polled continuously measures true end-to-end data visibility lag (including segment closure, object-storage upload, replica poll wait, download, decompression, and replay), whereas Postgres's built-in <code>pg_last_xact_replay_timestamp()</code> can silently under-report or report stale values when no transactions are arriving.</li><li>Because the right side of the U-curve is bottlenecked by WAL archive upload bandwidth/concurrency, bulk backfills or index builds generating &gt;50–100 MB/s of WAL need parallel archive upload concurrency (e.g., <code>WALG_UPLOAD_CONCURRENCY</code>, hinted in Chart 6) rather than shorter <code>archive_timeout</code>.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The heartbeat lag probe script below is an original recreation of the article's 200 ms heartbeat-writer + continuous-poller methodology for sweeping write rates.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>200 ms Heartbeat Probe for Measuring End-to-End U-Curve Replica Lag</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>You need to map your PostgreSQL read replica's true p50 and p99 visibility lag across idle, 2 MB/s, 12 MB/s, 50 MB/s, and peak <code>pgbench</code> write rates before altering production parameters.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Create a tiny heartbeat table with monotonic sequence + UTC timestamp; run a writer loop inserting every 200 ms on the primary while a tight reader loop polls the replica and logs <code>now() - written_at</code> for every newly observed sequence ID.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-baseline-u-shaped-lag-curve">Copy</button>
+                </div>
+                <pre id="ex-baseline-u-shaped-lag-curve"><code>-- Schema (run once on primary)
+CREATE TABLE IF NOT EXISTS replica_heartbeat (
+  seq bigserial PRIMARY KEY,
+  written_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+# Writer loop (every 200 ms on primary)
+while true; do
+  psql "$PRIMARY_DSN" -qc "INSERT INTO replica_heartbeat DEFAULT VALUES;"
+  sleep 0.2
+done &amp;
+
+# Poller loop (continuous on replica, records p50/p99 visibility lag)
+LAST_SEQ=0
+while true; do
+  ROW=$(psql "$REPLICA_DSN" -Atc "
+    SELECT seq, EXTRACT(EPOCH FROM (clock_timestamp() - written_at)) * 1000
+    FROM replica_heartbeat ORDER BY seq DESC LIMIT 1;")
+  SEQ=${ROW%%|*}; LAG_MS=${ROW##*|}
+  if [[ "$SEQ" != "$LAST_SEQ" ]]; then
+    echo "$(date -u +%FT%TZ),$SEQ,$LAG_MS" &gt;&gt; lag_samples.csv
+    LAST_SEQ="$SEQ"
+  fi
+  sleep 0.02
+done</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Produces exact p50/p99 lag curves across every write-rate tier, revealing both your idle timer ceiling and the exact MB/s threshold where archive uploads begin to saturate.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Deploy a 200 ms heartbeat writer + continuous replica poller to measure end-to-end data visibility rather than relying on WAL-LSN estimates alone.</li><li>Run <code>pgbench</code> across stepped WAL write rates (e.g., idle, 0.5, 2, 5, 12, 25, 50, 100 MB/s, max) and plot both p50 and p99 on a log scale.</li><li>Identify the left-leg timer slope, the middle sweet spot, and the right-leg archive-upload saturation threshold on your actual storage and instance hardware.</li><li>Include realistic synchronous HA standbys in your testbed so throughput ceilings reflect production (~10% lower peak WAL rate in ClickHouse's test).</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Capacity planning, database platform benchmarking, staging-to-production readiness reviews, and root-causing sporadic replica lag spikes during migrations or off-peak hours.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Running unthrottled <code>pgbench</code> saturation sweeps directly on live production primaries without isolated test clusters.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Verify you have recorded both p50 and p99 lag across at least 5 throughput points (including idle and upload-saturation load) and confirmed clock synchronization between primary and replica hosts.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Benchmark on small hardware (2 vCPU) vs. full production-sized instances (8+ vCPU)?</div>
+                <p class="tradeoff-a">Small 2 vCPU instances make it easy and cheap to saturate WAL pipelines (reaching 105–123 MB/s) and expose relative CPU regressions early, but exaggerate fixed-overhead CPU percentages compared to 8+ core production nodes.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Add quorum synchronous HA standbys to lag benchmarks vs. test primary + replica only?</div>
+                <p class="tradeoff-a">Including 2 quorum sync HA standbys costs ~10% peak throughput (123 → 105 MB/s) and reveals the massive cross-AZ network amplification of aggressive <code>archive_timeout</code> tuning, even though it leaves archive read-replica lag unchanged.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Assuming replica lag increases linearly with write load—missing that low load can produce identical 31-second median lag to extreme 123 MB/s saturation for completely opposite reasons.</li><li>Lowering <code>archive_timeout</code> to fix right-side U-curve lag during bulk loads (when the real bottleneck is archive upload concurrency/bandwidth, not segment switch waiting).</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/fundamentos-arq#measuring-and-governing-architecture-characteristics">FSA2 · Fundamentals of Software Architecture</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms FSA2's principle that operational characteristics like data freshness must be measured empirically across workload regimes with percentile distributions, not guessed from defaults.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="sensible-archive-and-poll-tuning" data-search="3 Sensible Tuning: archive_timeout, Poll Floors, Re-Fetch Costs, and HA Network Bills Tuning Sensato: archive_timeout, Piso de Polling, Custo de Re-Fetch e Contas de Rede HA Lowering `archive_timeout` and `wal_retrieve_retry_interval` together cuts idle lag from 31 s to ~1–3 s, but hits a hard ~0.8 s floor because Postgres doesn't cache archive-restored WAL files locally and re-fetches segment N on every missed poll—while short timeouts silently rack up &gt;1 TB/day in cross-AZ synchronous HA traffic and spike idle replica CPU. Reduzir `archive_timeout` e `wal_retrieve_retry_interval` juntos derruba o lag ocioso de 31 s para ~1–3 s, mas bate em um piso rígido de ~0,8 s porque o Postgres não persiste localmente arquivos WAL restaurados do arquivo e baixa de novo o segmento N a cada polling sem novidade — enquanto timeouts curtos acumulam &gt;1 TB/dia de tráfego cross-AZ em HA síncrono e elevam a CPU ociosa da réplica. archive_timeout wal_retrieve_retry_interval 5s 500ms 2s 200ms 1s 10ms 0.8s WAL-G re-fetch recovery_target_timeline latest 00000002.history 17 MB/s 1 TB/day cross-AZ HA replica CPU failed lookups">
+        <div class="marker">
+          <span class="marker-num">[SEC 03 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>Sensible tuning (L84-L106)</span>
+        </div>
+        <h2>Sensible Tuning: archive_timeout, Poll Floors, Re-Fetch Costs, and HA Network Bills</h2>
+        <div class="chapter-core">Lowering <code>archive_timeout</code> and <code>wal_retrieve_retry_interval</code> together cuts idle lag from 31 s to ~1–3 s, but hits a hard ~0.8 s floor because Postgres doesn't cache archive-restored WAL files locally and re-fetches segment N on every missed poll—while short timeouts silently rack up &gt;1 TB/day in cross-AZ synchronous HA traffic and spike idle replica CPU.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Changing the 16 MB WAL segment size itself is rarely practical for live clusters: it can only be set at cluster initialization via <code>initdb --wal-segsize</code> or offline during a maintenance window with <code>pg_resetwal --wal-segsize</code>. Consequently, the two practical levers for archive-backed read replicas are <code>archive_timeout</code> (maximum wait before forcing a WAL segment switch and archive) and <code>wal_retrieve_retry_interval</code> (sleep duration after failing to find the next WAL segment—effectively the replica's archive poll interval).</p><p>Testing four paired presets (<code>archive_timeout / wal_retrieve_retry_interval</code>) from idle to 12 MB/s produced sharp initial gains followed by diminishing returns (Chart 2): <strong>Stock (<code>60s / 5s</code>)</strong> = <code>31 s</code> p50 / <code>62 s</code> p99 at idle; <strong>Moderate (<code>5s / 500ms</code>)</strong> = <code>3.1 s</code> p50 / <code>5.7 s</code> p99 at idle (<code>2.1 s</code> p99 at 12 MB/s); <strong>Aggressive (<code>2s / 200ms</code>)</strong> = <code>1.5 s</code> p50 / <code>2.6 s</code> p99 at idle; and <strong>Extreme (<code>1s / 10ms</code>)</strong> = <code>1 s</code> (<code>1.03 s</code>) p50 / <code>1.6 s</code> (<code>1.63 s</code>) p99 at idle. Below roughly one second, shrinking the retry interval stops paying off because each failed poll cycle consumes ~0.8 s of sequential WAL-G invocations.</p><p>Shepard's constructed timing breakdown explains exactly where those ~0.8 seconds go: <code>t+0.00</code> fetch segment <code>N</code> -&gt; <code>t+0.20</code> <code>wal-g</code> checks <code>N+1</code> (does not exist yet) -&gt; <code>t+0.45</code> Postgres <strong>re-fetches segment <code>N</code> again</strong> from archive -&gt; <code>t+0.70</code> <code>wal-g</code> checks <code>N+1</code> again (still missing) -&gt; <code>t+0.80</code> timeline history check (<code>00000002.history</code> because <code>recovery_target_timeline=latest</code>) -&gt; sleep <code>wal_retrieve_retry_interval</code> and repeat. Why the redundant re-fetch? PostgreSQL intentionally does not persist a local copy of archive-restored segments; whenever the next segment is unavailable or fails to fetch, Postgres re-fetches and re-reads segment <code>N</code> (holding the last valid WAL record) before attempting <code>N+1</code> again. While pinning <code>recovery_target_timeline</code> instead of <code>latest</code> could skip the <code>.history</code> check, doing so would prevent the replica from surviving an HA failover—a bad trade.</p><p>The hidden operational costs are substantial on both sides of the cluster. On the primary with synchronous HA, every <code>archive_timeout</code> switch forces shipping a full 16 MB segment to every HA standby—a <code>2 s</code> <code>archive_timeout</code> burns <code>17 MB/s</code> and exceeds <code>1 TB/day</code> with 2 standbys, becoming very expensive across cloud availability zones. On the read replica, every missed poll re-downloads and decompresses segment <code>N</code> from object storage, driving idle CPU directly in proportion to actual failed lookups/second (Chart 3, 2 vCPU user+system): Stock <code>~6%</code> (<code>0.5 failed lookups/s</code>), Moderate <code>~20%</code> (<code>4.1/s</code>), Aggressive <code>~31%</code> (<code>7.0/s</code>), and Extreme <code>22–30%</code> (<code>5.9/s</code>—slightly fewer failed lookups than Aggressive because a new segment arrives every 1 s). Because poll re-fetch decompression is essentially a fixed CPU cost independent of instance size or data volume, Shepard expects it to fade into the background on 8+ core production nodes, though he explicitly notes he ran out of time to test larger hardware.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Stop Tuning at the Protocol's Sequential Poll Floor</div>
+              <div class="principle-rule">Before lowering <code>archive_timeout</code> below 5 s or <code>wal_retrieve_retry_interval</code> below 500 ms, calculate both synchronous HA cross-AZ transfer (<code>16 MB × standbys / archive_timeout</code>) and fixed per-poll re-fetch CPU on the replica.</div>
+              <div class="principle-why">PostgreSQL's stateless archive restore loop imposes an ~0.8 s sequential fetch/re-fetch/history floor, so pushing timers much lower yields shrinking latency gains while linearly inflating network egress and decompression CPU.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>16 MB WAL segment size can only be changed at init (<code>initdb --wal-segsize</code>) or maintenance (<code>pg_resetwal --wal-segsize</code>), impractical for existing systems.</li><li>Chart 2 idle lag presets (<code>archive_timeout / wal_retrieve_retry_interval</code>): Stock 60s/5s = 31s p50 / 62s p99; Moderate 5s/500ms = 3.1s p50 / 5.7s p99; Aggressive 2s/200ms = 1.5s p50 / 2.6s p99; Extreme 1s/10ms = 1s p50 / 1.6s p99.</li><li>Each poll cycle takes ~0.8 s of sequential WAL-G calls (constructed trace: t+0.00 fetch N, t+0.20 N+1 missing, t+0.45 re-fetch N, t+0.70 N+1 missing, t+0.80 00000002.history check under <code>recovery_target_timeline=latest</code>, then sleep); Postgres does not persist a local copy of archive-restored segments.</li><li>Pinning <code>recovery_target_timeline</code> could skip the history check but would break HA failover survival.</li><li>Sync HA cost: shipping 16 MB per <code>archive_timeout</code> to each standby hits 17 MB/s and &gt;1 TB/day at 2 s with 2 standbys (costly cross-AZ).</li><li>Chart 3 idle replica CPU (% of 2 vCPU) vs failed lookups/s: Stock ~6% (0.5/s), Moderate ~20% (4.1/s), Aggressive ~31% (7.0/s), Extreme 22–30% (5.9/s); fixed cost regardless of instance size or data volume, expected to fade on 8+ cores (explicitly untested).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Notice why a 2 s <code>archive_timeout</code> with 2 standbys reaches ~17 MB/s (&gt;1.4 TB/day): 16 MB / 2 s × 2 standbys = 16 MB/s baseline plus protocol/WAL framing overhead (~17 MB/s), meaning on AWS cross-AZ pricing ($0.02/GB round-trip) a single overly aggressive timeout on an idle database can add hundreds of dollars per month per cluster in pure empty-WAL transfer.</li><li>Monitoring object-storage <code>GET</code> request counts alongside replica CPU is essential: 7.0 failed lookups/s equates to ~18 million S3/GCS <code>GET</code> calls per month per replica before even counting re-downloads of segment N.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The capacity-cost calculator below is an original creation encoding the article's exact 16 MB HA amplification formula and recommended <code>5s / 500ms</code> baseline.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Pre-Flight Cost &amp; Parameter Budget for Archive-Replica Tuning</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Your production PostgreSQL cluster runs 2 cross-AZ synchronous HA standbys and 2 archive-backed read replicas (4 vCPU each). Product asks to drop idle read-replica lag from ~30 s to under 5 s.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Evaluate Moderate (<code>5s / 500ms</code>) against Aggressive (<code>2s / 200ms</code>) using exact HA cross-AZ transfer math and object-storage GET budgets before applying <code>ALTER SYSTEM</code>.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-sensible-archive-and-poll-tuning">Copy</button>
+                </div>
+                <pre id="ex-sensible-archive-and-poll-tuning"><code># Sync HA worst-case idle network formula:
+#   MB_per_sec = (16 MB / archive_timeout_s) * sync_ha_standbys
+#   TB_per_day = MB_per_sec * 86400 / 1_000_000
+#
+# Preset: Moderate (5s / 500ms), 2 sync HA standbys
+#   -&gt; 6.4 MB/s (~0.55 TB/day worst-case idle), ~3.1s p50 / 5.7s p99
+#   -&gt; ~4.1 failed lookups/s/replica (~10% of 4 vCPU, ~20% of 2 vCPU)
+#
+# Preset: Aggressive (2s / 200ms), 2 sync HA standbys
+#   -&gt; ~16–17 MB/s (&gt;1.38 TB/day worst-case idle), ~1.5s p50 / 2.6s p99
+#   -&gt; ~7.0 failed lookups/s/replica (~31% of 2 vCPU)
+
+-- Safe production starting point (keep recovery_target_timeline = 'latest'!)
+-- On PRIMARY:
+ALTER SYSTEM SET archive_timeout = '5s';
+SELECT pg_reload_conf();
+
+-- On READ REPLICA:
+ALTER SYSTEM SET wal_retrieve_retry_interval = '500ms';
+SELECT pg_reload_conf();</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Achieves ~3.1 s median lag (~5.7 s p99 idle, ~2.1 s p99 under moderate load) while avoiding &gt;1 TB/day cross-AZ HA transfer bills and keeping failover timeline tracking intact.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Start with the Moderate preset: <code>archive_timeout = '5s'</code> on the primary and <code>wal_retrieve_retry_interval = '500ms'</code> on read replicas.</li><li>Compute worst-case idle synchronous HA bandwidth (<code>16 MB / archive_timeout × num_standbys</code>) and price it against your cloud's cross-AZ transfer rates before going below 5 s.</li><li>Keep <code>recovery_target_timeline = 'latest'</code> on replicas so HA failovers do not silently orphan read replicas.</li><li>Monitor replica CPU utilization, failed archive lookups/sec, and object-storage <code>GET</code> request volume—especially on smaller (2–4 vCPU) replicas.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Production and staging WAL-archive PostgreSQL clusters that need single-digit-second read-replica freshness even during quiet write periods.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Cost-sensitive cross-AZ HA clusters with tight egress budgets where 30–60 s idle lag is acceptable, or workloads requiring guaranteed sub-second (&lt;1 s) lag (where streaming replication is the right mechanism).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Confirm <code>pg_reload_conf()</code> applied both parameters without restart, idle p99 lag stays near ~5–6 s, replica CPU remains within budget, and daily cross-AZ HA bytes match projections.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Moderate (<code>5s / 500ms</code>) vs. Aggressive (<code>2s / 200ms</code>) vs. Extreme (<code>1s / 10ms</code>)?</div>
+                <p class="tradeoff-a">Moderate captures ~90% of the latency reduction (31 s -&gt; 3.1 s p50; 62 s -&gt; 5.7 s p99) at 2.5× lower HA network volume than Aggressive and ~35% less idle CPU on 2 vCPU; pushing to 2 s or 1 s yields diminishing latency returns while crossing &gt;1 TB/day cross-AZ HA traffic.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Keep <code>recovery_target_timeline = 'latest'</code> vs. pin a static timeline ID to shave ~100 ms per poll?</div>
+                <p class="tradeoff-a">Saving ~0.1 s on the <code>.history</code> check is negligible compared to the ~0.7 s segment fetch/re-fetch cost, whereas pinning timeline breaks automatic replica continuity across HA failovers.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Setting <code>wal_retrieve_retry_interval</code> to 10 ms expecting 10 ms lag while ignoring the ~0.8 s sequential WAL-G fetch + re-fetch floor.</li><li>Lowering <code>archive_timeout</code> to 1–2 s in a multi-AZ synchronous HA cluster without calculating the <code>16 MB / timeout × standbys</code> egress multiplier.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Directly illustrates Ousterhout's rule to measure and dissect the critical path before optimizing: tracing the 0.8 s poll sequence immediately exposed Postgres's non-persisted segment re-fetch as the true floor.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/arch-hard-parts#build-your-own-trade-off-analysis">SAHP · Software Architecture: The Hard Parts</a>
+                  </div>
+                  <p class="tradeoff-a">Exemplifies quantitative trade-off analysis across latency (p50/p99), cloud egress (&gt;1 TB/day), and replica CPU (~6% to ~31%).</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="forced-wal-switching-and-walg-daemon" data-search="4 Less Sensible Tuning: pg_switch_wal() Loops, p99 Cascades, and the WAL-G Daemon Hack Tuning Menos Sensato: Loops de pg_switch_wal(), Cascatas no p99 e o Hack do Daemon WAL-G Because `archive_timeout` cannot go below 1 second, forcing sub-second WAL switches via `pg_switch_wal()` loops cuts median lag briefly (630 ms at 250 ms) but makes p99 tail lag worse (1.9 s → 2.6 s) due to segment backlogs while costing ~15% primary TPS. Routing `restore_command` through an existing WAL-G daemon shaves 55–85 ms per fetch and halves p99 under a 250 ms loop (1.91 s → 0.88 s), but adds a risky external dependency to WAL replay. Como `archive_timeout` não aceita menos de 1 segundo, forçar trocas sub-segundo em loop com `pg_switch_wal()` reduz brevemente a mediana (630 ms no loop de 250 ms), mas piora o p99 (1,9 s → 2,6 s) por acúmulo em cascata de segmentos e custa ~15% do TPS do primário. Rotear `restore_command` por um daemon WAL-G já ativo economiza 55–85 ms por busca e corta o p99 pela metade no loop de 250 ms (1,91 s → 0,88 s), mas adiciona uma dependência externa arriscada no caminho de replay. pg_switch_wal loop 250ms 100ms p99 tail latency cascade 15% primary throughput walg-daemon-client restore_command 55ms hit 85ms miss 121ms 65ms 166ms 81ms diminishing returns">
+        <div class="marker">
+          <span class="marker-num">[SEC 04 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>Less sensible tuning (L108-L124)</span>
+        </div>
+        <h2>Less Sensible Tuning: pg_switch_wal() Loops, p99 Cascades, and the WAL-G Daemon Hack</h2>
+        <div class="chapter-core">Because <code>archive_timeout</code> cannot go below 1 second, forcing sub-second WAL switches via <code>pg_switch_wal()</code> loops cuts median lag briefly (630 ms at 250 ms) but makes p99 tail lag worse (1.9 s → 2.6 s) due to segment backlogs while costing ~15% primary TPS. Routing <code>restore_command</code> through an existing WAL-G daemon shaves 55–85 ms per fetch and halves p99 under a 250 ms loop (1.91 s → 0.88 s), but adds a risky external dependency to WAL replay.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>PostgreSQL's <code>archive_timeout</code> accepts only integer seconds, capping built-in timer tuning at <code>1 s</code>. To test how far archive shipping could be pushed below 1 second, Shepard scripted a tight loop calling PostgreSQL's <code>pg_switch_wal()</code> function at <code>250 ms</code> and <code>100 ms</code> intervals (running on top of <code>archive_timeout=1s</code> and <code>wal_retrieve_retry_interval=10ms</code>).</p><p>The results (Chart 4) reveal a classic queuing-theory trap: diminishing returns turn into <strong>tail-latency inversion</strong>. Compared to Extreme <code>1 s</code> (<code>1 s</code> p50, <code>1.6 s</code> p99), the <code>250 ms</code> switch loop improved idle median lag to <code>630 ms</code> while <strong>worsening</strong> p99 to <code>1.9 s</code>. Pushing further to a <code>100 ms</code> switch loop degraded <strong>both</strong> percentiles (<code>760 ms</code> p50 and <code>2.6 s</code> p99—annotated on the chart as 'median keeps improving, but the tail gets worse'). Because every forced segment incurs its own WAL-G fetch latency, shrinking the switch interval below per-segment processing time means any brief hiccup or failure triggers a cascade of backed-up segments. Worse, every forced switch ships a 16 MB segment to each HA standby (severe cross-AZ/cross-cloud traffic) and cuts primary throughput by roughly <code>15%</code> (Chart 6 footnote specifies <code>12–17% primary TPS</code>).</p><p>To attack the per-fetch WAL-G bottleneck directly, Shepard noticed that a fresh <code>wal-g</code> OS process was spawning on every single <code>restore_command</code> invocation even though a WAL-G daemon was already running on the machine. Swapping <code>restore_command</code> to <code>'/usr/bin/walg-daemon-client /tmp/wal-g wal-fetch %f %p'</code> eliminated process startup overhead, cutting per-fetch latency by <code>~55 ms</code> on a hit (<code>121 -&gt; 65 ms</code> per Chart 5 footnote) and <code>~85 ms</code> on a miss (<code>166 -&gt; 81 ms</code>).</p><p>Chart 5 shows cleanly where daemonization actually matters—and where it is completely wasted effort. Under <strong>Moderate (<code>5s / 500ms</code>)</strong>, the daemon made zero meaningful difference (<code>3.13 s -&gt; 3.23 s</code> p50; <code>5.69 s -&gt; 5.68 s</code> p99) because waiting on the 5 s timer dominates everything. Under the <strong>1 s timer (<code>10 ms</code> retry)</strong>, gains were modest (<code>1.03 s -&gt; 0.86 s</code> p50; <code>1.63 s -&gt; 1.41 s</code> p99). Only under the <strong>250 ms switch loop</strong> did removing 55–85 ms per call dramatically clear the backlog cascade, dropping p50 from <code>0.63 s</code> to <code>0.48 s</code> and slashing p99 by more than half from <code>1.91 s</code> to <code>0.88 s</code>. Even so, Shepard cautions against using this in production: putting an external daemon dependency directly in the WAL replay path increases operational fragility.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Never Drive Forced Batch Flushes Faster Than Downstream Service Time</div>
+              <div class="principle-rule">Do not schedule artificial <code>pg_switch_wal()</code> loops faster than the replica's per-segment restore time, and only optimize per-call client overhead (like daemonizing WAL-G) when per-call latency—not timer wait—dominates the critical path.</div>
+              <div class="principle-why">Exceeding downstream service rate causes segment queue cascades that wreck p99 tail latency and burn ~15% primary TPS, while optimizing sub-100 ms startup overhead under a 5 s timer adds failure modes for zero user-visible gain.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li><code>archive_timeout</code> only accepts integer parameters (minimum 1 s), motivating tests of <code>pg_switch_wal()</code> loops at 250 ms and 100 ms on top of <code>archive_timeout=1s</code> and <code>10 ms</code> retry.</li><li>Chart 4 idle results: 250 ms loop = 630 ms p50 / 1.9 s p99; 100 ms loop = 760 ms p50 / 2.6 s p99 (worse tail than 1 s Extreme's 1.6 s p99 because slowdowns/failures cascade into backed-up segments).</li><li>Forced switch loops ship 16 MB to each HA standby per switch and cut primary throughput by ~15% (Chart 6 footnote: 12–17% primary TPS).</li><li>Daemon config: <code>restore_command = '/usr/bin/walg-daemon-client /tmp/wal-g wal-fetch %f %p'</code>; shaved ~55 ms on hit (121 -&gt; 65 ms) and ~85 ms on miss (166 -&gt; 81 ms).</li><li>Chart 5 idle comparison (new process vs daemon): Moderate 5s/500ms = 3.13s-&gt;3.23s p50, 5.69s-&gt;5.68s p99; 1s/10ms = 1.03s-&gt;0.86s p50, 1.63s-&gt;1.41s p99; 250ms loop = 0.63s-&gt;0.48s p50, 1.91s-&gt;0.88s p99.</li><li>Explicitly warns that increasing external dependencies in the replay path is not a good idea in production.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>A 250 ms <code>pg_switch_wal()</code> loop forces 4 × 16 MB = 64 MB/s of WAL segments even on a completely idle database—meaning 128 MB/s (&gt;11 TB/day!) of synchronous replication traffic across 2 HA standbys, explaining both the ~15% primary TPS hit and why the experiment is strictly 'unreasonable' for production.</li><li>Amdahl's Law explains Chart 5 cleanly: shaving 55–85 ms off a 121–166 ms fetch (~48–51% speedup per call) is invisible inside a 5,000 ms timer wait, but halves queuing instability once segments arrive every 250 ms.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The decision guardrail below is an original creation showing how to evaluate sub-second archive-tuning requests and why p99 + primary TPS gates immediately disqualify <code>pg_switch_wal()</code> loops.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Amdahl &amp; Queuing Gate: Rejecting Sub-Second pg_switch_wal() Loops in Production</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>An engineer proposes adding a cron/background worker running <code>SELECT pg_switch_wal()</code> every 250 ms plus a custom <code>walg-daemon-client</code> <code>restore_command</code> to get sub-second lag on an archive read replica.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Run a 4-check engineering gate comparing the proposed hack against (a) Moderate <code>5s / 500ms</code> archive tuning and (b) dedicated streaming replication.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-forced-wal-switching-and-walg-daemon">Copy</button>
+                </div>
+                <pre id="ex-forced-wal-switching-and-walg-daemon"><code>SUB-SECOND ARCHIVE TUNING GATE (4 HARD CHECKS):
+[1] Arrival vs Service Rate : Switch interval (250 ms) &lt; single-process poll cycle (~800 ms)
+                              -&gt; RISK: Segment backlog cascade (p99 jumps 1.6s -&gt; 1.9s; @100ms -&gt; 2.6s)
+[2] Primary TPS Tax         : Forced switching costs 12-17% (~15%) primary TPS
+                              -&gt; VIOLATES read-replica goal of offloading the primary
+[3] Sync HA Bandwidth       : 64 MB/s * 2 HA standbys = 128 MB/s (~11 TB/day idle!)
+                              -&gt; UNACCEPTABLE cross-AZ cloud bill
+[4] Replay Path Reliability : External WAL-G daemon socket (/tmp/wal-g) in restore_command
+                              -&gt; Adds single-point daemon failure to crash/replica recovery
+
+DECISION: REJECT pg_switch_wal() loop &amp; daemon hack.
+  - If &lt;=3-6 s lag is acceptable -&gt; use Moderate archive (5s / 500ms)
+  - If &lt;1 s lag is mandatory     -&gt; evaluate streaming replication with max_slot_wal_keep_size</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Prevents a fragile, high-cost production hack and steers the team toward either safe 5 s / 500 ms archive tuning or properly guarded streaming replication.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Treat <code>archive_timeout = '1s'</code> as the hard practical floor for archive-backed read replicas; do not schedule periodic <code>pg_switch_wal()</code> loops in production.</li><li>Always inspect p99 alongside p50 when testing aggressive tuning—improving median lag while inflating p99 is a queuing-cascade warning sign.</li><li>Keep <code>restore_command</code> stateless and self-contained rather than adding long-lived local daemon sockets into the critical WAL recovery path.</li><li>If an application truly requires guaranteed sub-second freshness (&lt;1 s p99), switch mechanisms to streaming replication instead of fighting archive-shipping physics.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Performance reviews, database architecture RFCs, and incident prevention when teams try to squeeze sub-second SLA out of object-storage WAL shipping.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Controlled lab experiments explicitly designed to map software limits (as Shepard did here to understand the exact ceiling of archive shipping).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Confirm no background cron or app loop invokes <code>pg_switch_wal()</code> in production, <code>restore_command</code> has zero unnecessary local daemon dependencies, and p99 lag does not diverge upward under load tests.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Spawn fresh <code>wal-g</code> process per fetch vs. talk to a persistent WAL-G daemon socket?</div>
+                <p class="tradeoff-a">The daemon saves 55 ms/hit and 85 ms/miss (halving p99 at 250 ms switch loops), but yields zero benefit at sensible 5 s / 500 ms settings while introducing a stateful external dependency into WAL recovery.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Push archive shipping to sub-second via <code>pg_switch_wal()</code> vs. switch to streaming replication?</div>
+                <p class="tradeoff-a">Even the most extreme archive-only stack (1 s timeout + 250 ms loop + daemon + upload concurrency 8) still costs 12–17% primary TPS and only reaches ~890–960 ms p99—45× slower than streaming's 20 ms p99.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Celebrating a lower median (p50) replica lag after shrinking switch intervals while failing to notice p99 tail latency spiked from 1.6 s to 2.6 s.</li><li>Optimizing <code>restore_command</code> process startup (55–85 ms) when <code>archive_timeout</code> (5,000 ms) accounts for &gt;95% of replication delay.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Demonstrates why micro-optimizing a non-bottleneck (daemonizing WAL-G under 5 s <code>archive_timeout</code>) adds system complexity for zero measurable end-to-end speedup.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#pragmatic-paranoia">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Reinforces keeping crash-recovery and WAL-replay paths minimal and dependency-free rather than coupling recovery to auxiliary local daemons.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="archive-shipping-vs-streaming-replication" data-search="5 Archive Shipping vs. Streaming Replication: Splitting Read Replicas from HA Standbys Envio por Arquivo vs. Replicação por Streaming: Separando Réplicas de Leitura de Standbys HA No amount of archive tuning beats streaming replication's flat 20 ms p99 lag—the best unreasonable archive stack hits ~890–960 ms p99 at a 12–17% primary TPS penalty. Yet ClickHouse still defaults read replicas to archive shipping to shield primaries from VACUUM bloat, stuck slots, extra load, and fragile failovers, while reserving streaming for read-free, matched-hardware HA standbys. Nenhum tuning de arquivamento bate os 20 ms p99 constantes da replicação por streaming — a pilha mais extrema só de arquivo atinge ~890–960 ms p99 pagando 12–17% do TPS do primário. Ainda assim, a ClickHouse mantém o arquivamento como padrão para réplicas de leitura para blindar o primário contra bloat de VACUUM, slots travados, carga extra e failovers frágeis, reservando o streaming para standbys de HA sem leituras e com hardware idêntico. streaming replication vs archive shipping 20ms p99 890ms 960ms WAL-G upload concurrency 8 12-17% TPS hot_standby_feedback VACUUM bloat max_slot_wal_keep_size HA standbys failover">
+        <div class="marker">
+          <span class="marker-num">[SEC 05 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>Archive shipping vs. streaming replication (L125-L134)</span>
+        </div>
+        <h2>Archive Shipping vs. Streaming Replication: Splitting Read Replicas from HA Standbys</h2>
+        <div class="chapter-core">No amount of archive tuning beats streaming replication's flat 20 ms p99 lag—the best unreasonable archive stack hits ~890–960 ms p99 at a 12–17% primary TPS penalty. Yet ClickHouse still defaults read replicas to archive shipping to shield primaries from VACUUM bloat, stuck slots, extra load, and fragile failovers, while reserving streaming for read-free, matched-hardware HA standbys.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Chart 6 settles the raw latency race across <code>idle</code>, <code>2</code>, <code>12</code>, and <code>50 MB/s</code> using worst-1% (p99) replica lag. <strong>Stock archive</strong> starts at <code>62 s</code> idle and improves to <code>1.9 s</code> at <code>50 MB/s</code>; <strong>Moderate archive (<code>5s / 500ms</code>)</strong> drops idle p99 to <code>5.7 s</code> and reaches <code>2.1 s</code> at <code>12 MB/s</code>; and ClickHouse's <strong>Best archive-only</strong> configuration—combining <code>1 s</code> <code>archive_timeout</code>, a <code>250 ms</code> <code>pg_switch_wal()</code> loop, WAL-G daemon fetching, and <code>WAL-G upload concurrency 8</code> (at a cost of <code>12–17%</code> primary TPS)—achieves sub-second p99 across the board: <code>960 ms</code> at idle and <code>890 ms</code> at <code>50 MB/s</code>. Even so, <strong>Streaming replication</strong> wins latency effortlessly, holding a flat <code>20 ms</code> p99 across idle, <code>2 MB/s</code>, and <code>12 MB/s</code>.</p><p>Crucially, losing the latency benchmark does <strong>not</strong> make streaming the right default for read replicas. For most read-scaling and analytics offload use cases, 1–3 seconds of replication lag is more than sufficient, and streaming read replicas expose the primary database to four well-known production hazards:</p><p>(1) <strong>Primary bloat via <code>hot_standby_feedback</code></strong>: keeping dead tuples alive on the primary so long-running replica queries don't get canceled can prevent <code>VACUUM</code> from reclaiming recently dead rows, degrading primary performance and storage. (2) <strong>Primary disk exhaustion via stuck replication slots</strong>: if a streaming replica stalls or falls behind, its replication slot retains unshipped WAL on the primary until the primary disk fills and causes an outage—unless <code>max_slot_wal_keep_size</code> is explicitly enforced. (3) <strong>Extra load on the primary</strong>: serving WAL senders adds CPU, I/O, and network load onto the primary, punishing the exact resource-constrained primaries that needed read replicas most. (4) <strong>HA failover fragility</strong>: streaming read-replica topologies are notoriously easy to misconfigure such that an HA failover breaks the read replica.</p><p>This leads to ClickHouse Managed Postgres's clean <strong>role-based replication split</strong>: read replicas default to WAL archive shipping (insulating the primary from unpredictable read queries, heterogeneous replica hardware, and failover complexity), while <strong>HA standbys</strong> use streaming replication. On HA standbys, the absence of user read queries removes <code>hot_standby_feedback</code>/VACUUM conflicts, guaranteed hardware parity with the primary prevents slow-consumer slot backlogs, and sub-second (<code>~20 ms</code>) lag is directly critical for minimizing failover downtime and data loss.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Choose Replication Topology by Blast Radius, Not Just Latency</div>
+              <div class="principle-rule">Default read replicas to decoupled WAL archive shipping to protect primary stability, and deploy streaming replication selectively for read-free, hardware-matched HA standbys—or for read replicas only when sub-second lag is strictly required and guarded by <code>max_slot_wal_keep_size</code>.</div>
+              <div class="principle-why">Decoupling read replicas through object storage eliminates primary-side VACUUM bloat, slot-induced disk outages, replication CPU tax, and failover breakage while still delivering ~2–6 s p99 lag.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Chart 6 p99 comparison: Stock archive (62s idle -&gt; 1.9s @ 50 MB/s); Moderate archive 5s/500ms (5.7s idle -&gt; 2.1s @ 12 MB/s); Best archive-only = 1s archive_timeout + 250ms pg_switch_wal() loop + daemon fetch + WAL-G upload concurrency 8 costing 12–17% primary TPS (960ms idle -&gt; 890ms @ 50 MB/s); Streaming = flat 20ms across idle, 2, and 12 MB/s.</li><li>Archive shipping didn't beat streaming, and doesn't need to: 1–3 s of lag is enough for most use cases.</li><li>Four downsides of streaming replication for read replicas: (1) <code>hot_standby_feedback</code> can block VACUUM from removing recently dead rows on the primary; (2) stuck/backed-up replication slot can fill primary disk and cause outage unless <code>max_slot_wal_keep_size</code> is set; (3) replication overhead adds primary load, hurting resource-constrained primaries most; (4) HA failovers are tricky and easily break streaming read replicas.</li><li>ClickHouse uses streaming replicas for HA standbys where lack of read activity and guaranteed hardware match mitigate downsides and sub-second lag minimizes downtime.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Notice the hidden detail in Chart 6's footnote: achieving 890 ms p99 at 50 MB/s also required raising <code>WAL-G upload concurrency</code> to <code>8</code>, highlighting that upload parallelism is the key lever on the right side of the U-curve (high throughput), whereas <code>archive_timeout</code> governs the left side (low throughput).</li><li>For applications that genuinely need read-your-own-writes immediately after a mutation, routing only that user's short post-write window to the primary (session stickiness) is usually far safer and cheaper than converting every read replica to streaming or running <code>pg_switch_wal()</code> loops.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The two-tier PostgreSQL replication architecture blueprint below is an original synthesis modeling ClickHouse's split between streaming HA standbys and WAL-archive read replicas.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Two-Tier Replication Topology: Streaming HA Standbys + Archive Read Replicas</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>You are designing a production PostgreSQL topology that requires near-zero-downtime failover AND isolated BI/read-scaling replicas running long analytical queries without ever risking a primary outage.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Configure 2 hardware-matched, read-free quorum synchronous streaming standbys for HA (20 ms lag) with <code>max_slot_wal_keep_size</code> guardrails, and feed all read replicas asynchronously from the WAL-G object-storage archive with <code>archive_timeout=5s</code>, <code>wal_retrieve_retry_interval=500ms</code>, and <code>recovery_target_timeline='latest'</code>.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-archive-shipping-vs-streaming-replication">Copy</button>
+                </div>
+                <pre id="ex-archive-shipping-vs-streaming-replication"><code># PRIMARY (postgresql.conf)
+archive_mode = on
+archive_timeout = '5s'                    # Safe low-load freshness (~3.1s p50 / 5.7s p99)
+synchronous_commit = on
+synchronous_standby_names = 'ANY 1 (ha_standby_1, ha_standby_2)'
+max_slot_wal_keep_size = '50GB'           # Hard cap preventing primary disk fill
+# WAL-G env: WALG_UPLOAD_CONCURRENCY=4..8 # Prevents right-side U-curve saturation
+
+# HA STANDBYS (ha_standby_1, ha_standby_2 — identical hardware, NO user reads)
+# -&gt; Streaming replication (~20 ms p99), zero hot_standby_feedback risk
+
+# READ REPLICAS (read_replica_1..N — flexible sizing, heavy/long queries allowed)
+restore_command = 'wal-g wal-fetch %f %p'
+wal_retrieve_retry_interval = '500ms'
+recovery_target_timeline = 'latest'       # Survives HA failover automatically
+# No primary_conninfo -&gt; zero primary replication load, zero VACUUM bloat impact</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Delivers 20 ms HA failover readiness alongside decoupled read replicas achieving ~2–6 s p99 lag with zero primary VACUUM bloat, zero slot disk-fill outages from slow analytics nodes, and automatic survival across HA failovers.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Audit every replica's actual role: separate HA failover standbys (zero user queries, matched hardware, sub-second lag required) from read-scaling/reporting replicas.</li><li>Default read replicas to WAL archive shipping (<code>archive_timeout=5s</code>, <code>wal_retrieve_retry_interval=500ms</code>, <code>recovery_target_timeline='latest'</code>) so primary stability is decoupled from read-query behavior.</li><li>Use streaming replication for HA standbys to achieve ~20 ms p99 lag and minimize failover downtime.</li><li>For any workload that truly requires streaming read replicas, enforce <code>max_slot_wal_keep_size</code>, monitor primary dead-tuple bloat (<code>pg_stat_user_tables.n_dead_tup</code>) if <code>hot_standby_feedback</code> is enabled, and test HA failover replica re-following explicitly.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Any production PostgreSQL fleet balancing high availability, read scaling, BI/reporting isolation, and operational simplicity.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Workloads where strict &lt;100 ms read-after-write consistency across all read replicas is a hard product requirement and cannot be solved by brief primary-sticky routing.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Run a controlled HA failover drill and verify that HA promotes with sub-second data continuity while archive-backed read replicas automatically follow the new timeline (<code>recovery_target_timeline='latest'</code>) without breaking.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Archive-shipped read replicas vs. streaming read replicas?</div>
+                <p class="tradeoff-a">Streaming delivers 20 ms p99 lag vs. ~2.1–5.7 s p99 for Moderate archive shipping, but couples replica health and long queries directly to the primary via VACUUM blocking, slot WAL retention, primary CPU/IO overhead, and fragile failover paths.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Tune WAL-G upload concurrency vs. lower <code>archive_timeout</code> under heavy write load?</div>
+                <p class="tradeoff-a">Under heavy writes (&gt;50 MB/s), <code>archive_timeout</code> never even fires because 16 MB segments fill in &lt;0.3 s; raising <code>WAL-G upload concurrency</code> (e.g., to 8) directly prevents the right-side U-curve saturation cliff without inflating idle cross-AZ HA traffic.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Deploying streaming replication slots for read replicas without setting <code>max_slot_wal_keep_size</code>, turning a stalled analytics replica into a primary disk-full outage.</li><li>Enabling <code>hot_standby_feedback</code> for long-running BI queries on a streaming read replica without monitoring primary table bloat and <code>VACUUM</code> freeze age.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Updates (2026)</span>
+                    <a href="/books/arch-hard-parts#distributed-data-access">SAHP · Software Architecture: The Hard Parts</a>
+                  </div>
+                  <p class="tradeoff-a">Provides concrete 2026 PG 18.6 p99 evidence (20 ms streaming vs. 890 ms–5.7 s archive) clarifying why decoupling read replicas via object-storage WAL beats streaming for primary fault isolation.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/arch-hard-parts#discerning-coupling">SAHP · Software Architecture: The Hard Parts</a>
+                  </div>
+                  <p class="tradeoff-a">Illustrates hidden operational coupling: streaming read replicas couple primary VACUUM progress, disk capacity, and failover correctness to read-replica behavior.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+
+        
+          <section class="chapter" id="diagrams">
+            <div class="marker"><span class="marker-num">[VISUALS]</span><span class="marker-sep">·</span><span>INSPECTED FIGURES & ORIGINAL REDRAWS</span></div>
+            <h2>Diagrams & Architectural Schematics</h2>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 1 (Chart 1: Baseline U-Curve) — Stock WAL-Archive Replica Lag vs. Write Rate (U-Shaped Curve)</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-0">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-0"><code>Replica Lag (log scale) — Stock Config (archive_timeout=60s, retry=5s)
+  60s | *p99(62s)                                                  *p99(~55s)
+  30s | o 31s                                                  *   o 31s
+  10s |      o 19s                                        o 12s
+   5s |           *    *    *p99(~5.2s) *                  /
+   2s |           o6.7s o3.8s o2.7s      \    *p99(1.9s)  /
+   1s |                                   o940ms         /
+ 500ms|                                       \__o730ms_/
+      +----+----+----+----+----+--------+--------+-------+---------+
+          idle  0.5   2    5   12   |   25       50  |  100   max(~123)
+                 WAL Write Rate (MB/s)
+      |&lt;-- waiting on archive_timeout -&gt;| SWEET SPOT |&lt;- upload can't keep up -&gt;|</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>Log-scale plot of median (p50) and worst-1% (p99) replica lag across WAL write rates from idle (200 ms heartbeat only) through 0.5, 2, 5, 12, 25, 50, 100 MB/s, up to unthrottled max (~123 MB/s; ~105 MB/s with sync HA) under stock 60 s / 5 s defaults.</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Read left-to-right across three regimes: on the left (idle to 12 MB/s), lag drops steeply as writes fill 16 MB segments faster than the 60 s <code>archive_timeout</code>; in the shaded center (25–50 MB/s), lag hits the 730–940 ms p50 sweet spot; on the right (100 MB/s to max), lag shoots back up to 12–31 s p50 as archive uploads fall behind. — <strong>Low-load staging (31 s p50) and saturated peak load (31 s p50) produce identical median replica lag for opposite reasons—timer waiting vs. archive upload saturation.</strong></dd></div>
+                </dl>
+              </div>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 2 (Chart 6 + 0.8s Poll Trace Synthesis) — The 0.8 s WAL-G Re-Fetch Floor &amp; p99 Comparison: Archive Tuning vs. Streaming</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-1">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-1"><code>1) WHY ARCHIVE POLLING FLOORS AT ~0.8s (Constructed WAL-G Sequence):
+   t+0.00s  fetch WAL N             [121ms proc / 65ms daemon]
+   t+0.20s  fetch WAL N+1 -&gt; MISS   [166ms proc / 81ms daemon]
+   t+0.45s  RE-FETCH WAL N (again!) [Postgres does not persist restored archive files]
+   t+0.70s  fetch WAL N+1 -&gt; MISS
+   t+0.80s  check 00000002.history  [recovery_target_timeline=latest -&gt; survives HA]
+   sleep    wal_retrieve_retry_interval (e.g., 500ms or 5s) -&gt; repeat
+
+2) WORST 1% (p99) LAG COMPARISON ACROSS WRITE RATES:
+   Mode                                 |  idle   | 12 MB/s | 50 MB/s | Primary TPS Tax
+   -------------------------------------+---------+---------+---------+-----------------
+   Stock archive (60s / 5s)             |   62 s  |  ~5.2 s |   1.9 s | 0%
+   Moderate archive (5s / 500ms) [SAFE] |  5.7 s  |   2.1 s |    —    | minimal
+   Best archive-only* (250ms+daemon+c8) |  960 ms |  ~900ms |  890 ms | -12% to -17% TPS
+   Streaming replication (HA standbys)  |   20 ms |   20 ms |    —    | primary load/slot</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>Top panel traces why each missed archive poll cycle takes ~0.8 s (fetching N, missing N+1, re-fetching N because Postgres does not persist archive segments, missing N+1 again, checking <code>.history</code> for <code>latest</code>). Bottom panel compares p99 lag across Stock archive, Moderate archive, Best archive-only, and Streaming replication.</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Follow the timeline downward to see why sub-second retry intervals hit a ~0.8 s ceiling and burn CPU on misses; then compare the four p99 bands horizontally to see that Moderate (5 s / 500 ms) gets ~2–6 s cleanly while Streaming stays flat at 20 ms without the 12–17% TPS tax of Best archive-only. — <strong>Even extreme archive tuning (1 s timeout + 250 ms switch loop + daemon + upload concurrency 8) hits ~890–960 ms p99 at a 12–17% TPS cost—45× slower than streaming's 20 ms—so use archive for read-replica isolation and streaming for HA standbys.</strong></dd></div>
+                </dl>
+              </div>
+            
+          </section>
+        
+
+        
+          <section class="chapter">
+            <div class="chapter-sub">PostgreSQL Read Replica Tuning Matrix: Lag, CPU, Network Cost, and Production Fit</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Configuration</th><th>Idle Lag (p50 / p99)</th><th>Idle Replica CPU (2 vCPU)</th><th>Primary &amp; HA Cost</th><th>Production Recommendation</th></tr></thead>
+                <tbody>
+                  <tr><td>Stock Archive (<code>60s / 5s</code>)</td><td>31 s / 62 s (730 ms p50 @ 50 MB/s)</td><td>~6% (0.5 failed lookups/s)</td><td>Minimal idle HA traffic; 0% TPS tax</td><td>Good default when baseline write load is moderate (&gt;=12 MB/s)</td></tr><tr><td>Moderate Archive (<code>5s / 500ms</code>)</td><td>3.1 s / 5.7 s (2.1 s p99 @ 12 MB/s)</td><td>~20% (4.1 failed lookups/s)</td><td>Modest HA traffic (~6.4 MB/s @ 2 standbys)</td><td>Recommended safe starting point when low-load freshness matters</td></tr><tr><td>Aggressive (<code>2s / 200ms</code>) &amp; Extreme (<code>1s / 10ms</code>)</td><td>1.5 s / 2.6 s (2s); 1.0 s / 1.6 s (1s)</td><td>~31% (7.0/s) to 22–30% (5.9/s)</td><td>High cross-AZ HA bill: 17 MB/s (&gt;1 TB/day) @ 2s</td><td>Use only after budgeting cross-AZ HA egress &amp; larger replica CPUs</td></tr><tr><td>Forced <code>pg_switch_wal()</code> Loop (<code>250ms</code> / <code>100ms</code> ± WAL-G daemon)</td><td>630 ms / 1.9 s (250ms proc); 480 ms / 880 ms (daemon); 760 ms / 2.6 s (100ms)</td><td>High poll &amp; replay pressure; fragile daemon dep</td><td>-12% to -17% (~15%) primary TPS; massive 16 MB HA bursts</td><td>Avoid in production: p99 cascades, high TPS/network tax, fragile replay path</td></tr><tr><td>Streaming Replication</td><td>Flat 20 ms p99 (idle to 12 MB/s)</td><td>Low poll overhead; direct WAL stream</td><td>Primary load, VACUUM bloat risk, slot disk-fill risk, fragile failover</td><td>Default for HA standbys (no reads, matched HW); opt-in for read replicas</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="book-bridges">
+            <div class="marker"><span class="marker-num">[2026 EVIDENCE]</span><span class="marker-sep">·</span><span>IMPACT ON FOUNDATIONAL BOOKS</span></div>
+            <h2>Where This 2026 Evidence Confirms or Updates the Books</h2>
+            <div class="tradeoff-list">
+              
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Updates (2026)</span>
+                      <a href="/books/arch-hard-parts#distributed-data-access">SAHP · Software Architecture: The Hard Parts</a>
+                      <span class="tag">2026-11-17</span>
+                    </div>
+                    <p class="tradeoff-a">Adds Nov 2026 PostgreSQL 18.6 empirical evidence showing WAL-archive read replicas follow a U-shaped lag curve (31 s idle -&gt; 730 ms at 50 MB/s -&gt; 31 s saturated) and proving why splitting streaming replication (HA standbys, 20 ms p99) from archive shipping (read replicas, 2.1–5.7 s p99 at 5 s / 500 ms) best protects primary stability.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/arch-hard-parts#build-your-own-trade-off-analysis">SAHP · Software Architecture: The Hard Parts</a>
+                      <span class="tag">2026-11-17</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms that optimizing a single metric (read-replica lag) without a multi-dimensional trade-off matrix hides severe secondary costs: &gt;1 TB/day cross-AZ HA bandwidth at <code>archive_timeout=2s</code>, 31% idle 2-vCPU replica load, 12–17% primary TPS loss, and p99 tail-latency inversion under sub-second <code>pg_switch_wal()</code> loops.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                      <span class="tag">2026-11-17</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms Ousterhout's measure-before-optimizing principle: tracing the exact 0.8 s WAL-G poll sequence exposed Postgres's non-persisted segment re-fetch floor and proved that daemonizing WAL-G (-55 ms/hit, -85 ms/miss) yields zero gain under sensible 5 s / 500 ms tuning while halving p99 only inside an aggressive 250 ms loop.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/fundamentos-arq#measuring-and-governing-architecture-characteristics">FSA2 · Fundamentals of Software Architecture</a>
+                      <span class="tag">2026-11-17</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms that replication freshness must be governed with end-to-end heartbeat probes across full throughput sweeps and both p50/p99 percentiles—because idle staging tests falsely signal 60 s delays while overly aggressive switch loops mask worsening p99 tails behind improving medians.</p>
+                  </div>
+                
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="verification">
+            <div class="marker"><span class="marker-num">[STEP 4 PROOF]</span><span class="marker-sep">·</span><span>INDEPENDENT VERIFICATION AUDIT</span></div>
+            <h2>Nothing-Lost Proof Report</h2>
+            <div class="apply-grid">
+              <div class="apply-box">
+                <strong>Source Inventory Ledger</strong>
+                17 items mapped: 14 extracted, 1 merged, 2 skipped with explicit reasons.
+              </div>
+              <div class="apply-box">
+                <strong>Independent 10-Question Test</strong>
+                Final score: 10/10 (verified 2026-12-31, pass 1: 10/10 -> remediated).
+              </div>
+            </div>
+            
+          </section>
+        
+      </div>
+
+      <aside class="reader-right" aria-label="Article metadata and skills">
+        
+          <div class="rail-box">
+            <div class="rail-title">Verification Proof</div>
+            <div class="rail-link">
+              <strong>10/10 Q&A Test Passed</strong>
+              <small>14/17 ledger items extracted</small>
+            </div>
+          </div>
+        
+        
+          <div class="rail-box">
+            <div class="rail-title">Agent Skills (1)</div>
+            
+              <a class="rail-link" href="/skills/postgres-archive-replica-tuning">
+                <strong>PostgreSQL WAL-Archive Read Replica Tuning &amp; Topology Selection</strong>
+                <small>postgres-archive-replica-tuning</small>
+              </a>
+            
+          </div>
+        
+        <div class="rail-box">
+          <div class="rail-title">LLM & Raw Exports</div>
+          <a class="rail-link" href="/articles/clickhouse-tuning-postgres-read-replicas.md"><strong>clickhouse-tuning-postgres-read-replicas.md</strong><small>Clean Markdown twin</small></a>
+          <a class="rail-link" href="https://clickhouse.com/blog/tuning-postgres-read-replicas" target="_blank" rel="noopener"><strong>Original Source ↗</strong><small>ClickHouse · 2026-11-17</small></a>
+          <a class="rail-link" href="/articles"><strong>All 50 Articles (2026)</strong><small>Back to field reports hub</small></a>
+        </div>
+      </aside>
+    </div>
+  
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h4>SE·BRAIN</h4>
+        <p>Bilingual software engineering knowledge brain built for both humans and LLMs — distilled from 6 foundational books with inspected diagrams, worked examples, HyperFrames explainers, and agentskills.io skills.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Books</h4>
+        <ul>
+          <li><a href="/books/fundamentos-arq">FSA2 · Fundamentals of Software Architecture 2e</a></li>
+          <li><a href="/books/arch-hard-parts">SAHP · Software Architecture: The Hard Parts</a></li>
+          <li><a href="/books/ai-engineering">AIE · AI Engineering</a></li>
+          <li><a href="/books/philosophy-design">APOSD · A Philosophy of Software Design 2e</a></li>
+          <li><a href="/books/pragmatic-programmer">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
+          <li><a href="/books/legacy-code">WELC · Working Effectively with Legacy Code</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Workbench</h4>
+        <ul>
+          <li><a href="/articles">2026 Engineering Articles (Top 50)</a></li>
+          <li><a href="/concepts">Principles & Concept Graph</a></li>
+          <li><a href="/skills">Installable Agent Skills</a></li>
+          <li><a href="/workbench">Interactive Decision Workbench</a></li>
+          <li><a href="/pt/articles/clickhouse-tuning-postgres-read-replicas" data-lang-switch="pt">Ler em Português (PT-BR)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>For LLMs & Agents</h4>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a></li>
+          <li><a href="/skills/manifest.json">/skills/manifest.json</a></li>
+          <li><a href="/search-index.json">/search-index.json</a></li>
+          <li><a href="/knowledge/brain.json">/knowledge/brain.json</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>Synthesized original notes, diagrams & skills with exact book/page citations. MIT License.</span>
+      <span><kbd>⌘K</kbd> Search anywhere</span>
+    </div>
+  </footer>
+
+  <script src="/client.js"></script>
+  <script src="/palette.js"></script>
+  
+</body>
+</html>
