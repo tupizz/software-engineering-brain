@@ -1,0 +1,1295 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "anthropic-claude-code-quality-postmortem",
+    "num": 10,
+    "code": "ART-10",
+    "track": "ai-native-se",
+    "title": {
+      "en": "An update on recent Claude Code quality reports",
+      "pt": "Uma atualização sobre os relatos recentes de qualidade no Claude Code"
+    },
+    "subtitle": {
+      "en": "How three separate harness changes—default reasoning effort, a sticky idle-session thinking-cache bug, and a 25/100-word verbosity prompt—masqueraded as model degradation while the API remained untouched.",
+      "pt": "Como três mudanças separadas no harness — esforço padrão de raciocínio, um bug persistente no cache de thinking após ociosidade e um prompt de concisão de 25/100 palavras — pareceram degradação do modelo com a API intacta."
+    },
+    "author": "Anthropic Engineering",
+    "org": "Anthropic",
+    "publishedDate": "2026-04-23",
+    "sourceUrl": "https://www.anthropic.com/research/april-23-postmortem",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#c2410c",
+    "understanding": {
+      "problemSolved": {
+        "en": "Diagnoses why Claude Code, Claude Agent SDK, and Claude Cowork users experienced widespread, inconsistent quality drops and faster quota drain across March–April 2026 even though the underlying Anthropic API and inference layer were completely unaffected—and establishes release-engineering controls to prevent harness regressions.",
+        "pt": "Diagnostica por que usuários do Claude Code, Claude Agent SDK e Claude Cowork enfrentaram quedas amplas e inconsistentes de qualidade e consumo acelerado de limites entre março e abril de 2026 mesmo com a API e a camada de inferência da Anthropic totalmente intactas — e estabelece controles de release para evitar regressões no harness."
+      },
+      "targetAudience": {
+        "en": "AI product engineers, coding-agent harness developers, LLM evaluation leads, platform reliability engineers, and technical leads shipping prompt-caching or reasoning-budget controls in production.",
+        "pt": "Engenheiros de produto de IA, desenvolvedores de harnesses para agentes de código, líderes de avaliação de LLMs, engenheiros de confiabilidade de plataforma e líderes técnicos que operam cache de prompt ou controle de orçamento de raciocínio em produção."
+      },
+      "centralArgument": {
+        "en": "In agentic AI products, perceived 'model degradation' frequently originates in the product harness—default reasoning budgets, stateful context/cache management, and un-ablated system prompt instructions—not in model weights. Because staggered harness rollouts, divergent internal dogfooding builds, narrow eval suites, and cross-repository seams mask these bugs from standard testing, harnesses require the same release rigor as distributed infrastructure: public-build dogfooding, model-gated changes, per-model prompt ablations, multi-repo code review, soak periods, and gradual rollouts.",
+        "pt": "Em produtos agênticos de IA, a percepção de 'degradação do modelo' frequentemente nasce no harness do produto — orçamento padrão de raciocínio, gestão com estado de contexto/cache e instruções de system prompt sem ablação — e não nos pesos do modelo. Como rollouts escalonados, builds internos divergentes no dogfooding, suítes estreitas de evals e costuras entre repositórios escondem esses bugs dos testes padrão, harnesses exigem o mesmo rigor de infraestrutura distribuída: dogfooding do build público, gating por modelo, ablações de prompt por modelo, revisão de código multi-repositório, períodos de soak e rollouts graduais."
+      },
+      "progression": {
+        "en": "The postmortem moves from high-level scope and timeline (confirming the API/inference layer was untouched across all three March–April incidents), through deep root-cause analyses of each regression (effort default stickiness, sticky idle-session thinking deletion causing amnesia + cache misses, and an un-gated verbosity prompt causing a 3% drop), to seven concrete organizational and tooling safeguards for future releases.",
+        "pt": "O postmortem parte do escopo geral e da linha do tempo (confirmando que a API e a camada de inferência permaneceram intactas nos três incidentes de março–abril), avança pelas análises detalhadas de causa raiz de cada regressão (inércia do esforço padrão, bug persistente de limpeza de thinking gerando amnésia + cache misses e prompt de concisão não isolado causando queda de 3%) e encerra com sete salvaguardas concretas de processo e ferramental para futuros releases."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of LLM extended thinking / test-time compute effort parameters and agentic multi-turn tool-use loops.",
+          "Understanding of LLM prompt caching mechanics (exact prefix matching and cache eviction after inactivity).",
+          "Familiarity with offline LLM evaluation suites, ablation testing, and staged production rollouts."
+        ],
+        "pt": [
+          "Conhecimento prático de extended thinking / parâmetros de esforço de computação em tempo de teste e loops agênticos multi-turno com ferramentas.",
+          "Entendimento de prompt caching em LLMs (correspondência exata de prefixo e despejo de cache após inatividade).",
+          "Familiaridade com suítes offline de avaliação de LLMs, testes de ablação e rollouts graduais em produção."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Imagine drivers complaining their car engine got weaker over a month, while the engine itself never changed. Instead, three different workshop tweaks overlapped: one lowered the default gear for fuel economy and almost nobody switched it back; a second tried to clear old GPS routes after a 1-hour stop but accidentally wiped the driver's memory at every traffic light and ruined mileage; and a third told the co-pilot to speak in 25-word bursts, making navigation 3% worse across every model.",
+        "pt": "Imagine motoristas reclamando durante um mês que o motor do carro perdeu potência, quando o motor em si nunca mudou. Na prática, três ajustes separados na oficina se sobrepuseram: um baixou a marcha padrão para economizar tempo e quase ninguém trocou de volta; o segundo tentou limpar rotas antigas após 1 hora parado, mas acabou apagando a memória do trajeto a cada semáforo e piorando o consumo; e o terceiro mandou o copiloto falar em frases de no máximo 25 palavras, reduzindo a qualidade em 3% em todos os modelos."
+      },
+      "forLLMs": {
+        "en": "Apply this postmortem as an operational defense checklist whenever modifying an agent harness: (1) distinguish model-layer vs. harness-layer regressions first; (2) treat intelligence defaults as sticky—default to high/xhigh intelligence rather than expecting users to opt up; (3) enforce prefix-immutability invariants on prompt-caching and context-pruning logic, explicitly testing stale >1h resumes and mid-tool-use interruptions; (4) gate model-specific prompt rules strictly to their target model and run line-by-line prompt ablations across broad per-model evals; (5) dogfood the exact public build and supply multi-repo context to automated code review.",
+        "pt": "Aplique este postmortem como checklist operacional de defesa sempre que alterar um harness de agente: (1) separe imediatamente regressões de modelo vs. harness; (2) trate padrões de inteligência como altamente pegajosos — adote inteligência alta/xhigh por padrão em vez de esperar que usuários subam manualmente; (3) imponha invariantes de imutabilidade de prefixo em otimizações de prompt caching e poda de contexto, testando retomadas após >1h ocioso e interrupções no meio de tool calls; (4) restrinja regras de prompt específicas de modelo exatamente ao modelo-alvo e rode ablações linha a linha em evals amplas por modelo; (5) faça dogfooding no build público exato e forneça contexto multi-repositório ao code review automatizado."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Incident Window & Full Resolution", "pt": "Janela dos Incidentes e Resolução Total" },
+        "value": { "en": "Mar 4 – Apr 20, 2026 (v2.1.116)", "pt": "4 mar – 20 abr 2026 (v2.1.116)" },
+        "context": {
+          "en": "Three staggered harness regressions across Claude Code, Claude Agent SDK, and Claude Cowork; API & inference layer confirmed unaffected.",
+          "pt": "Três regressões escalonadas no harness afetando Claude Code, Claude Agent SDK e Claude Cowork; API e camada de inferência confirmadas intactas."
+        }
+      },
+      {
+        "label": { "en": "Idle Cache Bug Isolation & Fix", "pt": "Isolamento e Correção do Bug de Cache" },
+        "value": { "en": ">1 week to isolate · Fixed Apr 10 (v2.1.101)", "pt": ">1 semana para isolar · Corrigido 10 abr (v2.1.101)" },
+        "context": {
+          "en": "Shipped Mar 26 with `clear_thinking_20251015` + `keep:1` for >1h idle sessions; escaped reviews, unit/E2E tests, and internal dogfooding.",
+          "pt": "Lançado em 26 mar com `clear_thinking_20251015` + `keep:1` para sessões ociosas >1h; passou por revisões, testes unitários/E2E e dogfooding interno."
+        }
+      },
+      {
+        "label": { "en": "Verbosity Prompt Regression", "pt": "Regressão do Prompt de Concisão" },
+        "value": { "en": "-3% eval drop (Opus 4.6 & 4.7)", "pt": "-3% em eval (Opus 4.6 e 4.7)" },
+        "context": {
+          "en": "Rule `≤25 words` between tool calls and `≤100 words` final response shipped Apr 16, uncovered by broader prompt ablations, reverted Apr 20.",
+          "pt": "Regra `≤25 palavras` entre tool calls e `≤100 palavras` na resposta final lançada em 16 abr, descoberta via ablações amplas e revertida em 20 abr."
+        }
+      },
+      {
+        "label": { "en": "Restored Defaults & Make-Good", "pt": "Padrões Restaurados e Compensação" },
+        "value": { "en": "xhigh (Opus 4.7) · high (others) · Apr 23 limit reset", "pt": "xhigh (Opus 4.7) · high (demais) · reset em 23 abr" },
+        "context": {
+          "en": "Effort default reversed Apr 7 after users stayed stuck on `medium`; all subscriber usage limits reset on Apr 23.",
+          "pt": "Padrão de esforço revertido em 7 abr após maioria permanecer em `medium`; limites de uso de todos os assinantes resetados em 23 abr."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "harness-bugs-masquerade-as-model-rot",
+        "name": { "en": "Staggered Harness Regressions Masquerade as Model Degradation", "pt": "Regressões Escalonadas no Harness Simulam Degradação do Modelo" },
+        "statement": {
+          "en": "When independent product-layer changes affect overlapping traffic slices on different schedules, users experience seemingly random, model-wide intelligence loss even when weights and API inference are untouched.",
+          "pt": "Quando mudanças independentes na camada de produto atingem fatias sobrepostas de tráfego em datas diferentes, usuários percebem queda difusa e inconsistente de inteligência mesmo com pesos e API intactos."
+        }
+      },
+      {
+        "id": "default-to-high-intelligence",
+        "name": { "en": "Defaults Dominate UX: Default to Higher Intelligence", "pt": "Padrões Dominam a UX: Adote Inteligência Alta por Padrão" },
+        "statement": {
+          "en": "Even prominent startup notices, inline selectors, and power-user keywords fail to move most users off a lowered default; in high-stakes coding agents, default to high reasoning effort and let users opt down for trivial tasks.",
+          "pt": "Mesmo avisos na inicialização, seletores inline e palavras-chave avançadas não tiram a maioria dos usuários de um padrão reduzido; em agentes de código críticos, adote esforço alto por padrão e deixe o usuário reduzir em tarefas simples."
+        }
+      },
+      {
+        "id": "prefix-immutability-for-prompt-caching",
+        "name": { "en": "Preserve Historical Prefix Immutability Under Prompt Caching", "pt": "Preserve a Imutabilidade do Prefixo Histórico no Prompt Caching" },
+        "statement": {
+          "en": "Any context-pruning optimization that accidentally fires on every turn instead of once retroactively mutates the prompt prefix—simultaneously causing agent amnesia and continuous prompt-cache misses that accelerate quota burn.",
+          "pt": "Qualquer otimização de poda de contexto que dispare por engano a cada turno em vez de uma única vez muta retroativamente o prefixo do prompt — causando simultaneamente amnésia no agente e cache misses contínuos que aceleram o gasto de cota."
+        }
+      },
+      {
+        "id": "ablate-and-model-gate-every-prompt-line",
+        "name": { "en": "Model-Gate and Line-Ablate Every System Prompt Edit", "pt": "Isole por Modelo e Faça Ablação Linha a Linha em Todo System Prompt" },
+        "statement": {
+          "en": "Short, seemingly harmless prompt instructions (like word-count caps) can interact with other instructions to measurably degrade coding intelligence across multiple models unless gated to the target model and tested via broad per-model ablations.",
+          "pt": "Instruções curtas e aparentemente inofensivas no prompt (como limites de palavras) podem interagir com outras regras e derrubar de forma mensurável a inteligência de código em vários modelos se não forem restritas ao modelo-alvo e validadas com ablações amplas por modelo."
+        }
+      },
+      {
+        "id": "dogfood-exact-public-builds",
+        "name": { "en": "Dogfood Exact Public Builds and Review Across Repo Seams", "pt": "Faça Dogfooding do Build Público Exato e Revise Entre Repositórios" },
+        "statement": {
+          "en": "Internal feature flags and experimental UI branches silently mask production-only bugs, while bugs spanning client harness, API headers, and extended thinking escape single-repo reviews unless reviewers receive full cross-repo context.",
+          "pt": "Feature flags internas e branches experimentais de UI mascaram silenciosamente bugs exclusivos da versão pública, enquanto falhas na costura entre harness cliente, headers de API e extended thinking escapam de revisões em repositório único sem contexto multi-repositório."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "overlapping-harness-degradation",
+      "num": "1",
+      "sourceHeading": "An update on recent Claude Code quality reports (Overview)",
+      "title": {
+        "en": "How Three Staggered Harness Regressions Looked Like Model Degradation",
+        "pt": "Como Três Regressões Escalonadas no Harness Pareceram Degradação do Modelo"
+      },
+      "plainIdea": {
+        "en": "Across March and April 2026, users reported that Claude felt noticeably worse—yet the API and model inference layer never changed. Three unrelated product-layer regressions hit overlapping slices of Claude Code, Claude Agent SDK, and Claude Cowork traffic on staggered dates, creating the illusion of broad, erratic model decay.",
+        "pt": "Entre março e abril de 2026, usuários relataram piora sensível no Claude — mas a API e a camada de inferência nunca mudaram. Três regressões independentes na camada de produto atingiram fatias sobrepostas de tráfego no Claude Code, Claude Agent SDK e Claude Cowork em datas escalonadas, criando a ilusão de queda ampla e errática do modelo."
+      },
+      "fullTheory": {
+        "en": [
+          "On April 23, 2026, Anthropic Engineering published a candid postmortem addressing a month of user reports that Claude's responses had worsened. The first diagnostic boundary was architectural: Anthropic immediately confirmed that neither the Messages API nor the underlying inference layer had been affected, and reiterated that it never intentionally degrades models. Instead, every confirmed regression lived exclusively inside the agentic product layer—specifically **Claude Code**, the **Claude Agent SDK**, and **Claude Cowork**.",
+          "The investigation isolated three completely separate changes shipped across six weeks, all resolved by **April 20 (v2.1.116)**: (1) on **March 4**, changing Claude Code's default reasoning effort from `high` to `medium` (reverted **April 7**; impacted **Sonnet 4.6** and **Opus 4.6**); (2) on **March 26**, shipping a buggy idle-session optimization that repeatedly cleared prior thinking blocks on every turn (fixed **April 10**, **v2.1.101**; impacted **Sonnet 4.6** and **Opus 4.6**); and (3) on **April 16**, adding a system prompt verbosity cap that interacted with other prompt edits to reduce coding quality (reverted **April 20**; impacted **Sonnet 4.6**, **Opus 4.6**, and **Opus 4.7**).",
+          "Crucially, the timeline explains why diagnosis was so hard. Because each change affected a different slice of traffic (default-effort users, sessions resumed after >1h idle, and post-April 16 multi-model traffic) on a different schedule, the aggregate failure signature looked like broad, inconsistent degradation rather than a single crisp regression. Although Anthropic began investigating in **early March**, early reports were difficult to separate from normal background variance in user feedback, and neither internal dogfooding nor existing evaluation suites initially reproduced the bugs. To acknowledge the degraded experience, Anthropic reset usage limits for all subscribers on **April 23**."
+        ],
+        "pt": [
+          "Em 23 de abril de 2026, a engenharia da Anthropic publicou um postmortem direto respondendo a um mês de relatos de queda na qualidade das respostas do Claude. A primeira fronteira diagnóstica foi arquitetural: a empresa confirmou de imediato que nem a API nem a camada de inferência foram afetadas e reforçou que nunca degrada modelos intencionalmente. Todas as regressões confirmadas ocorreram exclusivamente na camada de produto agêntico — especificamente no **Claude Code**, no **Claude Agent SDK** e no **Claude Cowork**.",
+          "A investigação isolou três mudanças totalmente distintas lançadas ao longo de seis semanas, todas resolvidas até **20 de abril (v2.1.116)**: (1) em **4 de março**, a troca do esforço padrão de raciocínio do Claude Code de `high` para `medium` (revertida em **7 de abril**; afetou **Sonnet 4.6** e **Opus 4.6**); (2) em **26 de março**, um bug numa otimização de sessões ociosas que passou a apagar blocos anteriores de thinking a cada turno (corrigido em **10 de abril**, **v2.1.101**; afetou **Sonnet 4.6** e **Opus 4.6**); e (3) em **16 de abril**, uma instrução de concisão no system prompt que, combinada a outras edições de prompt, prejudicou a qualidade de código (revertida em **20 de abril**; afetou **Sonnet 4.6**, **Opus 4.6** e **Opus 4.7**).",
+          "A cronologia explica por que o diagnóstico demorou tanto. Como cada alteração atingiu uma fatia diferente do tráfego (usuários no padrão de esforço, sessões retomadas após >1h de ociosidade e tráfego multi-modelo após 16 de abril) em datas diferentes, o efeito agregado pareceu uma degradação difusa e inconsistente em vez de uma regressão única. Embora a investigação tenha começado no **início de março**, os primeiros relatos eram difíceis de separar da variação normal de feedback, e nem o uso interno nem as evals existentes reproduziram os problemas inicialmente. Como compensação pela experiência abaixo do esperado, a Anthropic resetou os limites de uso de todos os assinantes em **23 de abril**."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Triangulate Model Layer vs. Harness Layer First", "pt": "Separe Primeiro Camada de Modelo vs. Camada de Harness" },
+        "rule": {
+          "en": "When users report fuzzy, inconsistent AI quality drops, audit every product-harness change (defaults, context pruning, system prompts, SDK flags) on a unified change-timeline before assuming model or inference drift.",
+          "pt": "Quando usuários relatarem quedas difusas e inconsistentes de qualidade em IA, audite toda mudança do harness de produto (padrões, poda de contexto, system prompts, flags do SDK) em uma linha do tempo unificada antes de assumir deriva do modelo ou da inferência."
+        },
+        "rationale": {
+          "en": "An AI coding product is a stack (model + inference + API + context manager + prompt + UI defaults); overlapping harness edits create noisy symptoms that look identical to stochastic model degradation from the user's seat.",
+          "pt": "Um produto de código com IA é uma pilha completa (modelo + inferência + API + gerenciador de contexto + prompt + padrões de UI); edições sobrepostas no harness produzem sintomas ruidosos indistinguíveis de degradação estocástica do modelo sob a ótica do usuário."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Affected products: Claude Code, Claude Agent SDK, and Claude Cowork; the API and inference layer were immediately confirmed unaffected, and Anthropic never intentionally degrades models.",
+            "All three issues resolved as of April 20 (v2.1.116): (1) Mar 4 default effort `high` -> `medium` (reverted Apr 7; Sonnet 4.6 & Opus 4.6); (2) Mar 26 idle >1h thinking-clear bug firing every turn (fixed Apr 10, v2.1.101; Sonnet 4.6 & Opus 4.6); (3) Apr 16 verbosity system prompt hurting coding quality in combination with other prompt changes (reverted Apr 20; Sonnet 4.6, Opus 4.6 & Opus 4.7).",
+            "Staggered traffic slices and schedules made aggregate impact look like broad, inconsistent degradation; early March investigation struggled to distinguish from normal feedback variation, and neither internal usage nor evals initially reproduced the issues.",
+            "As of April 23, Anthropic reset usage limits for all subscribers."
+          ],
+          "pt": [
+            "Produtos afetados: Claude Code, Claude Agent SDK e Claude Cowork; API e camada de inferência confirmadas imediatamente como intactas, e a Anthropic afirma nunca degradar modelos intencionalmente.",
+            "Todos os três problemas resolvidos em 20 de abril (v2.1.116): (1) 4 mar esforço padrão `high` -> `medium` (revertido 7 abr; Sonnet 4.6 e Opus 4.6); (2) 26 mar bug de limpeza de thinking após >1h ocioso disparando a cada turno (corrigido 10 abr, v2.1.101; Sonnet 4.6 e Opus 4.6); (3) 16 abr system prompt de concisão prejudicando qualidade de código combinado a outras mudanças de prompt (revertido 20 abr; Sonnet 4.6, Opus 4.6 e Opus 4.7).",
+            "Fatias de tráfego e cronogramas escalonados fizeram o impacto agregado parecer degradação ampla e inconsistente; a investigação iniciada no começo de março teve dificuldade para separar o sinal do ruído normal de feedback, e nem uso interno nem evals reproduziram inicialmente.",
+            "Em 23 de abril, a Anthropic resetou os limites de uso para todos os assinantes."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Quality incident triage for agent products needs a single 'harness change log' correlating client versions, default parameters, server-side flags, and prompt SHA hashes against user feedback cohorts (idle resume vs. fresh session, default vs. overridden effort, model ID).",
+            "Because user feedback naturally fluctuates with task difficulty, unsegmented sentiment averages hide severe cohort-specific regressions (such as stale >1h sessions) until segmented telemetry or reproducible `/feedback` traces surface them."
+          ],
+          "pt": [
+            "A triagem de incidentes de qualidade em produtos agênticos precisa de um 'log unificado de mudanças do harness' correlacionando versões de cliente, parâmetros padrão, flags server-side e hashes de prompt com coortes de feedback (retomada após ociosidade vs. sessão nova, esforço padrão vs. customizado, ID do modelo).",
+            "Como o feedback varia naturalmente com a dificuldade das tarefas, médias globais de satisfação escondem regressões severas em coortes específicas (como sessões ociosas >1h) até que telemetria segmentada ou traces reprodutíveis via `/feedback` tragam o padrão à tona."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The cohort-segmented harness triage runbook below is an original creation operationalizing Anthropic's three-incident timeline and diagnostic boundary.",
+          "pt": "O runbook de triagem segmentada por coorte abaixo é uma criação original operacionalizando a linha do tempo dos três incidentes e a fronteira diagnóstica da Anthropic."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Agent Quality Incident Triage Matrix (API vs. Harness Cohorts)",
+          "pt": "Matriz de Triagem de Incidentes de Qualidade Agêntica (API vs. Coortes do Harness)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Support and social channels report erratic 'the model got dumber and forgets what it was doing' complaints over two weeks, while raw API benchmarks look flat.",
+          "pt": "Canais de suporte e redes sociais relatam reclamações erráticas de que 'o modelo ficou mais burro e esquece o que estava fazendo' ao longo de duas semanas, enquanto benchmarks diretos da API seguem estáveis."
+        },
+        "implementation": {
+          "en": "Split incident triage into two parallel checks: first verify raw API determinism/evals, then slice agent-harness telemetry by client version, effective effort parameter, session idle-gap bucket, and exact system prompt hash.",
+          "pt": "Divida a triagem em duas frentes paralelas: primeiro verifique determinismo/evals diretos da API, depois fatie a telemetria do harness por versão do cliente, parâmetro efetivo de esforço, faixa de ociosidade da sessão e hash exato do system prompt."
+        },
+        "codeOrBlueprint": "QUALITY DEGRADATION TRIAGE (RUN IN ORDER):\n1. Layer Isolation : Replay 50 failing user traces directly against raw Messages API\n   -> Raw API passes, Harness fails => Confirmed Harness/SDK Regression\n2. Change Timeline : Diff last 30 days of {default_params, context_pruning_flags, prompt_sha}\n3. Cohort Slicing  : Group /feedback reports + cache-hit rate + token burn by:\n   - effective_effort (default vs user-overridden)\n   - session_idle_age (<15m vs >60m resumed sessions)\n   - model_id x system_prompt_sha (catch un-gated prompt leakage)\n4. Containment     : Revert suspect harness change immediately; issue user make-good if quota burned.",
+        "outcome": {
+          "en": "Isolates overlapping cohort-specific harness regressions in hours instead of chasing phantom inference drift for weeks.",
+          "pt": "Isola regressões sobrepostas e específicas por coorte no harness em horas em vez de perseguir deriva fantasma de inferência por semanas."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Maintain an immutable release ledger tagging every agent session with `{client_version, model_id, effective_effort, prompt_sha, active_experiments}`.",
+            "On quality complaints, immediately run a raw-API vs. full-harness differential replay to isolate inference vs. product-layer regressions.",
+            "Segment user feedback and token/cache metrics by session lifecycle state (fresh vs. resumed after >1h idle) and configuration cohort (default vs. custom).",
+            "Correlate complaints against overlapping harness rollouts within a rolling 30-day window so two staggered regressions are not mistaken for one noisy model issue."
+          ],
+          "pt": [
+            "Mantenha um registro imutável marcando cada sessão do agente com `{client_version, model_id, effective_effort, prompt_sha, active_experiments}`.",
+            "Diante de relatos de piora, execute imediatamente um replay diferencial API pura vs. harness completo para isolar camada de inferência vs. produto.",
+            "Segmente feedback de usuários e métricas de tokens/cache por estado do ciclo de vida da sessão (nova vs. retomada após >1h ociosa) e coorte de configuração (padrão vs. customizada).",
+            "Correlacione reclamações com rollouts sobrepostos do harness em uma janela móvel de 30 dias para que duas regressões escalonadas não pareçam um problema único e ruidoso de modelo."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any production AI product combining a foundation-model API with client/SDK orchestration, prompt templates, caching headers, and configurable reasoning budgets.",
+          "pt": "Qualquer produto de IA em produção que combine API de modelo de fundação com orquestração cliente/SDK, templates de prompt, headers de cache e orçamentos configuráveis de raciocínio."
+        },
+        "whenToAvoid": {
+          "en": "Stateless single-turn API wrappers with no system prompt management, no effort defaults, and no client-side history/cache manipulation.",
+          "pt": "Wrappers stateless de turno único sobre API sem gestão de system prompt, sem padrões de esforço e sem manipulação de histórico ou cache no cliente."
+        },
+        "verificationCheck": {
+          "en": "Confirm that given any single user `/feedback` session ID, an engineer can reconstruct the exact effective prompt SHA, effort parameter, active experiment flags, and API headers sent on every turn.",
+          "pt": "Confirme que, a partir de qualquer ID de sessão enviado via `/feedback`, um engenheiro consegue reconstruir o hash exato do prompt efetivo, o parâmetro de esforço, as flags de experimento ativas e os headers de API enviados em cada turno."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Ship multiple harness optimizations in overlapping weeks vs. serialize risky changes with soak windows?", "pt": "Lançar várias otimizações no harness em semanas sobrepostas vs. serializar mudanças arriscadas com janelas de soak?" },
+          "analysis": {
+            "en": "Overlapping rollouts maximize short-term feature velocity, but destroy causal attribution when quality dips—turning three isolated bugs into a month-long 'model degradation' perception crisis.",
+            "pt": "Rollouts sobrepostos maximizam velocidade no curto prazo, mas destroem a atribuição causal quando a qualidade cai — transformando três bugs isolados em uma crise de percepção de 'degradação do modelo' que dura um mês."
+          }
+        },
+        {
+          "decision": { "en": "Wait for internal eval reproduction vs. escalate on clustered reproducible user reports?", "pt": "Esperar reprodução em evals internas vs. escalar diante de relatos reprodutíveis agrupados de usuários?" },
+          "analysis": {
+            "en": "Waiting for internal evals prevents false alarms from subjective complaints, but fails completely when the bug lives outside the eval surface (such as stale >1h CLI sessions or default-UX choices).",
+            "pt": "Esperar evals internas evita falsos alarmes vindos de queixas subjetivas, mas falha por completo quando o bug mora fora da superfície avaliada (como sessões CLI ociosas >1h ou padrões de UX)."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Dismissing user quality reports because raw API benchmarks and inference telemetry are green—ignoring the thick agent harness sitting between model and user.",
+          "Treating SDK/CLI prompt edits, caching flags, and default parameters as low-risk product tweaks exempt from unified release timelines and incident correlation."
+        ],
+        "pt": [
+          "Descartar relatos de queda de qualidade só porque benchmarks da API pura e telemetria de inferência estão verdes — ignorando a camada espessa do harness entre o modelo e o usuário.",
+          "Tratar edições de prompt no SDK/CLI, flags de cache e parâmetros padrão como ajustes triviais de produto isentos de linha do tempo unificada de releases e correlação de incidentes."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "ai-architecture-user-feedback",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 10: user feedback loops and full-stack observability across the application harness—not just model-endpoint health—are indispensable for detecting real-world degradation.",
+            "pt": "Confirma o Cap. 10 de AIE: loops de feedback de usuários e observabilidade ponta a ponta no harness da aplicação — e não apenas a saúde do endpoint do modelo — são indispensáveis para detectar degradação real."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "the-basic-tools",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Echoes PRAG's 'don't assume, prove it' debugging discipline: isolating the untouched API from the mutated harness stack is classic binary search across system layers.",
+            "pt": "Ecoa a disciplina de depuração 'não assuma, prove' de PRAG: isolar a API intacta da pilha mutada do harness é uma busca binária clássica entre camadas do sistema."
+          }
+        }
+      ],
+      "searchTerms": "Claude Code quality reports postmortem April 23 2026 v2.1.116 Claude Agent SDK Claude Cowork API unaffected staggered rollouts model degradation perception usage limits reset degradação de modelo harness"
+    },
+    {
+      "id": "effort-default-stickiness",
+      "num": "2",
+      "sourceHeading": "A change to Claude Code's default reasoning effort",
+      "title": {
+        "en": "Test-Time-Compute Tradeoffs and the Iron Law of Default Stickiness",
+        "pt": "Tradeoffs de Computação em Tempo de Teste e a Lei de Ferro da Inércia dos Padrões"
+      },
+      "plainIdea": {
+        "en": "Lowering Claude Code's default reasoning effort from `high` to `medium` cured occasional UI-freezing thinking pauses in internal tests, but backfired in production: most users never changed the default even after prominent UI prompts, leaving them with visibly less intelligent coding output until Anthropic reverted to `xhigh`/`high` defaults.",
+        "pt": "Reduzir o esforço padrão de raciocínio do Claude Code de `high` para `medium` eliminou pausas ocasionais que faziam a interface parecer travada em testes internos, mas saiu pela culatra em produção: a maioria dos usuários nunca mudou o padrão mesmo após avisos visíveis na UI, ficando com respostas visivelmente menos inteligentes até a Anthropic reverter para `xhigh`/`high`."
+      },
+      "fullTheory": {
+        "en": [
+          "When Anthropic released **Opus 4.6** in Claude Code in **February**, the product defaulted reasoning effort to `high`. Early feedback surfaced an unpleasant tail-latency failure mode: Opus 4.6 in `high` mode would occasionally think for so long that the UI appeared frozen, consuming disproportionate latency and tokens for affected users. Underlying this is the test-time-compute scaling curve: in general, longer thinking produces higher-quality output, while effort levels let users trade intelligence against latency and usage-limit consumption. Anthropic calibrates discrete points along that curve (`low`, `medium`, `high`, `max` for Opus 4.6; adding `xhigh` for Opus 4.7), sets a product-layer default sent to the **Messages API** via the `effort` parameter, and exposes overrides via `/effort`.",
+          "Inspecting Anthropic's internal autonomous agentic coding evaluation chart (`Agentic coding performance by effort level`) makes the tradeoff concrete: **Opus 4.7** strictly outperforms **Opus 4.6** at every token budget, and both curves rise monotonically with concave diminishing returns—on Opus 4.7, moving from `low` (~33k tokens, ~51%) through `medium` (~44k, ~57%) and `high` (~73k, ~65%) to `xhigh` (~106k, ~71%) delivers steady gains, whereas jumping from `xhigh` to `max` (~210k tokens, ~75%) roughly doubles token spend for a small incremental lift. For Opus 4.6, internal evals suggested `medium` (~52k tokens, ~48–49%) achieved only slightly lower intelligence than `high` (~82k tokens, ~54–55%) with significantly lower latency, no extreme tail pauses, and stretched usage limits. On **March 4**, Anthropic switched Claude Code's default from `high` to `medium` (affecting **Sonnet 4.6** and **Opus 4.6**) and explained the rationale via an in-product dialog.",
+          "The product lesson was stark: **defaults overpower discoverability UI**. Almost immediately after March 4, users reported that Claude Code felt less intelligent. Anthropic iterated aggressively on visibility—shipping startup notices, an inline effort selector, and bringing back `ultrathink`—yet **most users stayed on the `medium` default**. Real-world developers overwhelmingly told Anthropic they preferred defaulting to higher intelligence and explicitly opting down into lower effort for simple tasks, rather than silently losing capability on hard coding work. On **April 7**, Anthropic reversed the change: all users now default to **`xhigh`** effort for **Opus 4.7** and **`high`** effort for all other models."
+        ],
+        "pt": [
+          "Quando a Anthropic lançou o **Opus 4.6** no Claude Code em **fevereiro**, o produto adotava esforço de raciocínio padrão `high`. O feedback inicial expôs um modo de falha incômodo de latência de cauda: no modo `high`, o Opus 4.6 às vezes pensava por tanto tempo que a UI parecia congelada, gerando latência e consumo de tokens desproporcionais. Por trás disso está a curva de computação em tempo de teste: em geral, quanto mais tempo o modelo pensa, melhor a saída, e os níveis de esforço expõem esse tradeoff entre inteligência, latência e limites de uso. A Anthropic calibra pontos discretos nessa curva (`low`, `medium`, `high`, `max` no Opus 4.6; acrescentando `xhigh` no Opus 4.7), define um padrão na camada de produto enviado à **Messages API** pelo parâmetro `effort` e expõe os demais níveis via `/effort`.",
+          "A inspeção do gráfico interno de avaliação autônoma de código da Anthropic (`Agentic coding performance by effort level`) torna o tradeoff concreto: o **Opus 4.7** domina o **Opus 4.6** em qualquer orçamento de tokens, e ambas as curvas sobem de forma monotônica com retornos decrescentes — no Opus 4.7, avançar de `low` (~33k tokens, ~51%) passando por `medium` (~44k, ~57%) e `high` (~73k, ~65%) até `xhigh` (~106k, ~71%) traz ganhos consistentes, enquanto saltar de `xhigh` para `max` (~210k tokens, ~75%) praticamente dobra o gasto de tokens por um ganho marginal bem menor. No Opus 4.6, as evals internas indicaram que `medium` (~52k tokens, ~48–49%) entregava inteligência apenas um pouco menor que `high` (~82k tokens, ~54–55%) com latência bem menor, sem caudas longas e esticando os limites de uso. Em **4 de março**, a Anthropic mudou o padrão do Claude Code de `high` para `medium` (afetando **Sonnet 4.6** e **Opus 4.6**) e explicou o motivo em um diálogo no produto.",
+          "A lição de produto foi categórica: **padrões vencem interfaces de descoberta**. Logo após 4 de março, usuários começaram a relatar que o Claude Code parecia menos inteligente. A Anthropic iterou bastante na visibilidade — lançou avisos na inicialização, um seletor inline de esforço e trouxe de volta o `ultrathink` —, mas **a maioria dos usuários continuou no padrão `medium`**. Desenvolvedores deixaram claro que preferem começar por padrão com inteligência mais alta e optar manualmente por esforço menor em tarefas simples, em vez de perder capacidade silenciosamente em problemas difíceis. Em **7 de abril**, a Anthropic reverteu a decisão: todos os usuários passaram a usar por padrão **`xhigh`** no **Opus 4.7** e **`high`** em todos os demais modelos."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Fix Tail Latency Without Downgrading Baseline Intelligence", "pt": "Corrija Latência de Cauda Sem Rebaixar a Inteligência Base" },
+        "rule": {
+          "en": "Set default reasoning effort at the high-capability knee of the test-time-compute curve (e.g., `xhigh`/`high`) and solve perceived UI freezes with streaming progress UX and opt-down controls, not silent default downgrades.",
+          "pt": "Defina o esforço padrão de raciocínio no joelho de alta capacidade da curva de computação em tempo de teste (ex.: `xhigh`/`high`) e resolva travamentos percebidos na UI com feedback visual em streaming e controles de redução opcional, nunca rebaixando o padrão global."
+        },
+        "rationale": {
+          "en": "Users rarely reconfigure defaults even when prompted repeatedly, and they attribute reduced capability to model decline rather than checking a hidden or unadjusted effort knob.",
+          "pt": "Usuários raramente alteram configurações padrão mesmo após vários avisos, e atribuem a queda de capacidade à piora do modelo em vez de conferir um controle de esforço não ajustado."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Opus 4.6 launched in Claude Code in February with default reasoning effort `high`, causing occasional long thinking times where the UI appeared frozen with disproportionate latency and token usage.",
+            "Effort levels pick points along the test-time-compute curve sent to the Messages API as the `effort` parameter, with other options available via `/effort`.",
+            "Internal autonomous agentic coding evaluation chart plots Score (%) vs Total tokens (0–200k+) for Opus 4.6 (`low`, `medium`, `high`, `max`) and Opus 4.7 (`low`, `medium`, `high`, `xhigh`, `max`).",
+            "On March 4, default changed from `high` to `medium` (impacting Sonnet 4.6 and Opus 4.6) with an in-product rationale dialog; despite shipping startup notices, an inline effort selector, and bringing back `ultrathink`, most users retained the `medium` default.",
+            "Reversed on April 7: all users now default to `xhigh` effort for Opus 4.7 and `high` effort for all other models."
+          ],
+          "pt": [
+            "O Opus 4.6 foi lançado no Claude Code em fevereiro com esforço padrão `high`, causando ocasionalmente tempos longos de pensamento em que a UI parecia congelada com latência e consumo de tokens desproporcionais.",
+            "Os níveis de esforço escolhem pontos na curva de computação em tempo de teste enviados à Messages API como o parâmetro `effort`, com demais opções via `/effort`.",
+            "O gráfico interno de avaliação autônoma de código plota Score (%) vs Total tokens (0–200k+) para Opus 4.6 (`low`, `medium`, `high`, `max`) e Opus 4.7 (`low`, `medium`, `high`, `xhigh`, `max`).",
+            "Em 4 de março, o padrão mudou de `high` para `medium` (afetando Sonnet 4.6 e Opus 4.6) com diálogo explicativo no produto; apesar de avisos na inicialização, seletor inline de esforço e retorno do `ultrathink`, a maioria manteve o padrão `medium`.",
+            "Revertido em 7 de abril: todos os usuários agora usam por padrão `xhigh` no Opus 4.7 e `high` em todos os outros modelos."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because average eval deltas ('slightly lower intelligence on the majority of tasks') smooth over hard-task cliffs, lowering default effort disproportionately hurts the hardest 10–20% of engineering problems—exactly the sessions users remember and complain about.",
+            "Separating the 'knee of the curve' (`xhigh` on Opus 4.7) from the extreme tail (`max`, ~2x tokens for small marginal score gain) gives a principled heuristic for choosing model-specific effort defaults."
+          ],
+          "pt": [
+            "Como médias de eval ('inteligência levemente menor na maioria das tarefas') suavizam quedas abruptas em problemas difíceis, reduzir o esforço padrão penaliza desproporcionalmente os 10–20% de tarefas mais complexas — exatamente as sessões que usuários lembram e criticam.",
+            "Separar o 'joelho da curva' (`xhigh` no Opus 4.7) da cauda extrema (`max`, ~2× tokens para pequeno ganho marginal) oferece uma heurística sólida para escolher padrões específicos por modelo."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The model-calibrated default-effort policy below is an original creation codifying Anthropic's April 7 decision rule and tail-latency mitigation.",
+          "pt": "A política de esforço padrão calibrada por modelo abaixo é uma criação original codificando a regra de decisão de 7 de abril da Anthropic e a mitigação de latência de cauda."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Model-Calibrated Effort Policy with Non-Degrading Tail-Latency UX",
+          "pt": "Política de Esforço Calibrada por Modelo com UX Sem Degradação na Cauda"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your coding-agent CLI ships two frontier models with different test-time-compute curves and receives occasional reports of 90-second 'frozen' thinking pauses.",
+          "pt": "Sua CLI de agente de código oferece dois modelos de fronteira com curvas distintas de computação em tempo de teste e recebe relatos ocasionais de pausas de 90 segundos que parecem travamento."
+        },
+        "implementation": {
+          "en": "Pin each model's default effort to the high-intelligence knee of its curve (`xhigh` for Opus 4.7, `high` for Opus 4.6/Sonnet 4.6), stream live thinking-activity heartbeats + elapsed timer to eliminate perceived freezes, and offer explicit one-command opt-down (`/effort medium`) for trivial edits.",
+          "pt": "Fixe o esforço padrão de cada modelo no joelho de alta inteligência da sua curva (`xhigh` para Opus 4.7, `high` para Opus 4.6/Sonnet 4.6), transmita heartbeats de atividade de pensamento + cronômetro em tempo real para eliminar a sensação de congelamento e ofereça redução explícita em um comando (`/effort medium`) para edições triviais."
+        },
+        "codeOrBlueprint": "const EFFORT_DEFAULTS = {\n  'claude-opus-4-7': 'xhigh',   // Knee of curve (~106k tok vs ~210k at max)\n  'claude-opus-4-6': 'high',    // Avoids medium intelligence drop\n  'claude-sonnet-4-6': 'high',\n};\n// Never lower default effort globally to hide UI freezes.\n// Instead: render live thinking status + elapsed seconds + easy cancel/opt-down:\n//   \"Thinking (xhigh, 18s)... press Ctrl+C or run `/effort medium` for quick edits\"",
+        "outcome": {
+          "en": "Preserves peak coding intelligence for default-sticky users while eliminating 'frozen UI' confusion and keeping `max` opt-in for extreme token budgets.",
+          "pt": "Preserva inteligência de ponta para usuários que não mudam o padrão, elimina a confusão de 'UI congelada' e mantém `max` como escolha explícita para orçamentos extremos de tokens."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Plot Score (%) vs. Total Tokens across all effort levels separately for each model family before selecting a product default.",
+            "Choose the default at the high-intelligence knee (where marginal score gain per token is still strong), never below it for primary coding workflows.",
+            "Solve tail-latency UX directly (live thinking indicator, elapsed timer, interruptibility) instead of downgrading reasoning effort for all users.",
+            "Track what percentage of active users ever override defaults—assume >80% stickiness when projecting the blast radius of any default change."
+          ],
+          "pt": [
+            "Plote Score (%) vs. Total de Tokens em todos os níveis de esforço separadamente para cada família de modelo antes de escolher o padrão do produto.",
+            "Escolha o padrão no joelho de alta inteligência (onde o ganho marginal por token ainda é forte), nunca abaixo dele em fluxos principais de engenharia.",
+            "Resolva a UX de latência de cauda diretamente (indicador vivo de raciocínio, cronômetro, cancelamento rápido) em vez de rebaixar o esforço para todos.",
+            "Meça qual percentual dos usuários ativos realmente altera os padrões — assuma inércia >80% ao estimar o raio de impacto de qualquer mudança de default."
+          ]
+        },
+        "whereToUse": {
+          "en": "Coding agents, deep-research assistants, and complex reasoning products exposing test-time-compute effort or thinking-budget sliders.",
+          "pt": "Agentes de código, assistentes de pesquisa profunda e produtos de raciocínio complexo que expõem controles de esforço em tempo de teste ou orçamento de thinking."
+        },
+        "whenToAvoid": {
+          "en": "Ultra-low-latency autocomplete (sub-200ms tab completion) or cheap classification/routing endpoints where speed strictly dominates deep reasoning.",
+          "pt": "Autocomplete de latência ultrabaixa (tab-complete abaixo de 200ms) ou endpoints baratos de classificação/roteamento onde velocidade domina estritamente o raciocínio profundo."
+        },
+        "verificationCheck": {
+          "en": "Verify that hard-task eval cohorts (top-quartile difficulty) show zero regression under the chosen default effort and that long thinking turns emit visible UI progress within 2 seconds.",
+          "pt": "Verifique se as coortes de tarefas difíceis (quartil superior de complexidade) têm zero regressão sob o esforço padrão escolhido e se turnos longos de raciocínio exibem progresso visível na UI em até 2 segundos."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Default to `high`/`xhigh` (opt-down for simple tasks) vs. default to `medium` (opt-up for hard tasks)?", "pt": "Padrão em `high`/`xhigh` (reduzir em tarefas simples) vs. padrão em `medium` (subir em tarefas difíceis)?" },
+          "analysis": {
+            "en": "Defaulting high uses more tokens and adds latency on trivial prompts, but protects trust on complex coding tasks where users cannot easily tell whether a mediocre answer came from a weaker model or a lowered effort setting.",
+            "pt": "Adotar padrão alto consome mais tokens e adiciona latência em prompts triviais, mas protege a confiança em tarefas complexas de código onde o usuário não consegue saber se uma resposta fraca veio de modelo pior ou de esforço reduzido."
+          }
+        },
+        {
+          "decision": { "en": "Set Opus 4.7 default to `xhigh` vs. `max`?", "pt": "Definir o padrão do Opus 4.7 em `xhigh` vs. `max`?" },
+          "analysis": {
+            "en": "Anthropic's curve shows `xhigh` captures nearly all of Opus 4.7's coding performance at roughly half the token consumption of `max`, avoiding severe latency and quota burn while preserving high intelligence.",
+            "pt": "A curva da Anthropic mostra que `xhigh` captura quase toda a performance de código do Opus 4.7 com cerca de metade dos tokens de `max`, evitando latência extrema e consumo excessivo de cota sem abrir mão de alta inteligência."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming a startup banner, in-product dialog, or inline toggle will cause most users to undo an undesirable default downgrade.",
+          "Using average benchmark scores across mostly easy tasks to justify lowering reasoning effort without checking hard-task failure rates."
+        ],
+        "pt": [
+          "Assumir que um aviso na inicialização, diálogo no produto ou botão inline fará a maioria dos usuários desfazer um rebaixamento indesejado do padrão.",
+          "Usar notas médias de benchmark em tarefas majoritariamente fáceis para justificar redução de esforço sem checar a queda nas tarefas difíceis."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 9 with 2026 empirical test-time-compute curves showing that latency optimizations via lowered reasoning defaults fail UX expectations due to default stickiness.",
+            "pt": "Atualiza o Cap. 9 de AIE com curvas empíricas de 2026 de computação em tempo de teste mostrando que otimizar latência via rebaixamento do esforço padrão falha na UX por causa da inércia dos padrões."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "pull-complexity-downwards",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's principle: forcing users to constantly micromanage `/effort` or `ultrathink` pushes product calibration complexity onto users instead of choosing the right default.",
+            "pt": "Confirma o princípio de Ousterhout: obrigar usuários a microgerenciar `/effort` ou `ultrathink` empurra a complexidade de calibração do produto para o usuário em vez de escolher o padrão correto."
+          }
+        }
+      ],
+      "searchTerms": "default reasoning effort high medium xhigh max ultrathink /effort Messages API test-time compute curve Opus 4.7 Opus 4.6 Sonnet 4.6 UI frozen tail latency default stickiness esforço de raciocínio"
+    },
+    {
+      "id": "sticky-idle-thinking-cache-bug",
+      "num": "3",
+      "sourceHeading": "A caching optimization that dropped prior reasoning",
+      "title": {
+        "en": "The Sticky Idle-Session Thinking Bug: Reasoning Amnesia, Cache-Miss Drain, and Cross-Repo Blind Spots",
+        "pt": "O Bug Persistente de Thinking Após Ociosidade: Amnésia de Raciocínio, Dreno por Cache Miss e Pontos Cegos Multi-Repositório"
+      },
+      "plainIdea": {
+        "en": "An optimization meant to prune old thinking blocks once when resuming a session idle for over an hour accidentally kept firing on every subsequent turn—simultaneously giving Claude turn-by-turn amnesia and breaking prompt caching on every request, draining user usage limits faster while evading tests and internal dogfooding for over a week.",
+        "pt": "Uma otimização pensada para limpar blocos antigos de thinking uma única vez ao retomar uma sessão ociosa há mais de uma hora acabou disparando em todos os turnos seguintes — causando ao mesmo tempo amnésia turno a turno no Claude e quebra do prompt caching a cada requisição, drenando limites de uso mais rápido enquanto escapou de testes e dogfooding interno por mais de uma semana."
+      },
+      "fullTheory": {
+        "en": [
+          "In normal Claude Code sessions, prior extended-thinking blocks remain in conversation history so that on every subsequent turn Claude sees *why* it made earlier edits and tool calls. Meanwhile, prompt caching stores input-token prefixes across back-to-back API requests, then evicts them after a period of inactivity. On **March 26**, Anthropic shipped an efficiency optimization targeting **Sonnet 4.6** and **Opus 4.6**: if a session had been idle for **more than an hour**, resuming would already suffer a cache miss anyway, so Claude Code could clear old thinking sections *once* to prune unnecessary messages, reduce uncached input tokens, and lower both **resume latency** and **users' resumption cost**—using the **`clear_thinking_20251015` API header** with **`keep:1`**—and then resume sending full reasoning history on every turn thereafter.",
+          "A state-management bug turned that one-shot prune into a sticky per-turn flag. Once a session crossed the >1h idle threshold, every subsequent request for the remainder of that process kept instructing the API to retain only the single most recent thinking block and drop everything before it. As shown in Anthropic's `Resume after idle: intended vs actual` diagram, Turn 4 (resume) behaved identically in both paths, but on **Turn 5** the bug retroactively dropped Turn 4's thinking block, and on **Turn 6** it dropped both Turn 4's and Turn 5's thinking blocks. Worse, this compounded interactively: if a user sent a follow-up message while Claude was in the middle of a tool use, that started a new turn under the broken flag—dropping **even the reasoning from the current turn**. Claude kept executing without knowing why it had taken prior steps, manifesting as forgetfulness, repetition, and bizarre tool choices. Simultaneously, retroactively deleting prior thinking blocks mutated the historical prompt prefix on *every* turn, guaranteeing continuous **prompt cache misses** and driving separate user reports of **usage limits draining faster than expected**.",
+          "Equally revealing is *why* the bug survived so long before being fixed on **April 10 in v2.1.101**. It lived at a three-way architectural seam—the intersection of **Claude Code's context management**, the **Anthropic API**, and **extended thinking**—and only triggered in a stale-session corner case (>1h idle). It slipped past multiple human and automated code reviews, unit tests, end-to-end tests, automated verification, and dogfooding. Reproduction was doubly masked by two unrelated experiments: (1) an **internal-only server-side experiment related to message queuing**, and (2) an **orthogonal change in how thinking is displayed** that suppressed the bug in most CLI sessions, hiding it even when staff tested external builds. Consequently, isolating and confirming root cause took **over a week**. When Anthropic later back-tested its **Code Review** tool against the offending PRs, **Opus 4.7 found the bug when given the additional repositories needed for full cross-repo context**, whereas **Opus 4.6 did not**—prompting Anthropic to land multi-repository context support in Code Review."
+        ],
+        "pt": [
+          "Em sessões normais do Claude Code, os blocos anteriores de extended thinking permanecem no histórico da conversa para que, a cada novo turno, o Claude veja *por que* fez edições e chamadas de ferramenta anteriores. Em paralelo, o prompt caching guarda prefixos de tokens de entrada entre requisições seguidas à API e os despeja após um período de inatividade. Em **26 de março**, a Anthropic lançou uma otimização de eficiência afetando **Sonnet 4.6** e **Opus 4.6**: se uma sessão ficasse ociosa por **mais de uma hora**, a retomada já daria cache miss de qualquer forma, então o Claude Code podia limpar blocos antigos de thinking *uma única vez* para podar mensagens desnecessárias, reduzir tokens de entrada não cacheados e diminuir tanto a **latência na retomada** quanto o **custo do usuário ao retomar a sessão** — usando o **header de API `clear_thinking_20251015`** com **`keep:1`** — e voltar a enviar o histórico completo de raciocínio nos turnos seguintes.",
+          "Um bug de gestão de estado transformou essa poda única em uma flag persistente por turno. Depois que a sessão cruzava o limiar de >1h ociosa, todas as requisições seguintes daquele processo continuavam instruindo a API a manter apenas o bloco de raciocínio mais recente e descartar tudo antes dele. Como ilustra o diagrama `Resume after idle: intended vs actual` da Anthropic, o Turno 4 (retomada) era idêntico nos dois caminhos, mas no **Turno 5** o bug descartou retroativamente o thinking do Turno 4, e no **Turno 6** descartou tanto o do Turno 4 quanto o do Turno 5. Pior ainda, o defeito se agravava na interação: se o usuário enviasse uma mensagem de acompanhamento enquanto o Claude estava no meio de uma tool call, isso iniciava um novo turno sob a flag quebrada — descartando **até o raciocínio do turno atual**. O Claude continuava executando sem lembrar por que havia tomado as decisões anteriores, gerando esquecimento, repetição e escolhas estranhas de ferramentas. Ao mesmo tempo, apagar blocos anteriores mutava o prefixo histórico do prompt a *cada* turno, provocando **cache misses contínuos** e explicando os relatos paralelos de **limites de uso drenando mais rápido que o esperado**.",
+          "Igualmente revelador é *por que* o bug sobreviveu tanto tempo até ser corrigido em **10 de abril na v2.1.101**. Ele morava em uma costura tripla — a interseção entre **gestão de contexto do Claude Code**, **API da Anthropic** e **extended thinking** — e só disparava em um caso de borda (sessões ociosas >1h). Ele passou por múltiplas revisões humanas e automatizadas, testes unitários, testes E2E, verificação automatizada e dogfooding. A reprodução foi duplamente mascarada por dois experimentos não relacionados: (1) um **experimento server-side exclusivo interno de enfileiramento de mensagens**, e (2) uma **mudança ortogonal na forma de exibir thinking** que suprimiu o bug na maioria das sessões de CLI, escondendo-o mesmo quando o time testava builds externos. Por isso, levou **mais de uma semana** para descobrir e confirmar a causa raiz. Quando a Anthropic testou retroativamente sua ferramenta de **Code Review** nos PRs culpados, o **Opus 4.7 encontrou o bug ao receber os repositórios adicionais necessários para contexto completo**, enquanto o **Opus 4.6 não encontrou** — levando a empresa a adicionar suporte a múltiplos repositórios no Code Review."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat Prompt-Cache Prefix Stability as a Stateful Invariant", "pt": "Trate a Estabilidade do Prefixo de Cache como Invariante de Estado" },
+        "rule": {
+          "en": "Any one-shot context-pruning header or flag (such as idle-resume `keep:1`) must be explicitly cleared after a single transition and verified across multi-turn post-idle sequences, mid-tool-use interruptions, and prompt-cache-hit assertions.",
+          "pt": "Qualquer header ou flag de poda única de contexto (como `keep:1` ao retomar após ociosidade) precisa ser limpo explicitamente após uma única transição e verificado em sequências multi-turno pós-ociosidade, interrupções no meio de tool calls e asserções de cache hit."
+        },
+        "rationale": {
+          "en": "Prompt caching relies on append-only prefix immutability; a sticky pruning flag silently breaks both model continuity (amnesia) and cost/quota economics (every turn becomes a full cache miss).",
+          "pt": "O prompt caching depende de imutabilidade append-only do prefixo; uma flag de poda que gruda ligada quebra silenciosamente tanto a continuidade do modelo (amnésia) quanto a economia de cota/custo (cada turno vira um cache miss completo)."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "March 26 optimization aimed to clear old thinking sections once when resuming sessions idle >1 hour (already evicted from prompt cache) to prune unnecessary messages, reduce uncached input tokens, and lower resume latency and resumption cost via API header `clear_thinking_20251015` with `keep:1`, then resume full reasoning history; affected Sonnet 4.6 and Opus 4.6.",
+            "Bug kept clearing thinking on every turn after crossing the idle threshold once; sending a follow-up message mid-tool-use started a new turn under the broken flag and dropped even current-turn reasoning, causing forgetfulness, repetition, and odd tool choices.",
+            "Continuously dropping thinking blocks caused cache misses on subsequent requests, believed to drive separate reports of usage limits draining faster than expected.",
+            "Diagram (`Resume after idle: intended vs actual`) compares Turn 2–6 across `idle > 1h`: Turn 4 resume matches in both, while Actual wrongly drops Turn 4 thinking on Turn 5 and Turn 4+5 thinking on Turn 6.",
+            "Passed multiple human/automated code reviews, unit tests, E2E tests, automated verification, and dogfooding; masked by two unrelated experiments (internal-only server-side message queuing + orthogonal thinking-display change suppressing bug in most CLI sessions even on external builds); sat at intersection of context management, API, and extended thinking; took >1 week to isolate; fixed April 10 in v2.1.101.",
+            "Back-testing Code Review against offending PRs: with additional repositories provided for complete context, Opus 4.7 found the bug while Opus 4.6 did not; Anthropic is landing multi-repo context support for Code Review."
+          ],
+          "pt": [
+            "A otimização de 26 de março buscava limpar blocos antigos de thinking uma única vez ao retomar sessões ociosas >1 hora (já despejadas do cache de prompt) para podar mensagens desnecessárias, reduzir tokens de entrada não cacheados e diminuir latência e custo de retomada via header `clear_thinking_20251015` com `keep:1`, voltando ao histórico completo depois; afetou Sonnet 4.6 e Opus 4.6.",
+            "O bug manteve a limpeza em todos os turnos após cruzar o limiar de ociosidade uma vez; enviar mensagem de acompanhamento no meio de uma tool call iniciava novo turno sob a flag quebrada e descartava até o raciocínio do turno atual, causando esquecimento, repetição e escolhas estranhas de ferramentas.",
+            "Descartar blocos de thinking continuamente causava cache misses nas requisições seguintes, o que se acredita ter gerado os relatos separados de limites de uso drenando mais rápido que o esperado.",
+            "O diagrama (`Resume after idle: intended vs actual`) compara Turnos 2–6 atravessando `idle > 1h`: o Turno 4 (retomada) é igual nos dois, mas o Atual descarta erroneamente o thinking do Turno 4 no Turno 5 e dos Turnos 4+5 no Turno 6.",
+            "Passou por múltiplas revisões humanas e automatizadas, testes unitários, E2E, verificação automatizada e dogfooding; mascarado por dois experimentos não relacionados (enfileiramento de mensagens server-side exclusivo interno + mudança ortogonal de exibição de thinking que suprimiu o bug na maioria das sessões CLI mesmo em builds externos); morava na interseção entre gestão de contexto, API e extended thinking; levou >1 semana para isolar; corrigido em 10 abr na v2.1.101.",
+            "Teste retroativo do Code Review nos PRs culpados: ao fornecer repositórios adicionais para contexto completo, Opus 4.7 achou o bug e Opus 4.6 não; a Anthropic está lançando suporte a contexto multi-repositório no Code Review."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Multi-turn LLM integration tests rarely simulate wall-clock idle gaps (`t + 65m` followed by 3 active turns and a mid-tool-use user interrupt), leaving stateful cache-transition bugs completely invisible to standard happy-path E2E suites.",
+            "Monitoring prompt-cache hit-rate distribution specifically on *resumed sessions* (`turn_after_resume >= 2`) would have raised an immediate quantitative anomaly on March 26—long before subjective amnesia complaints accumulated."
+          ],
+          "pt": [
+            "Testes de integração multi-turno raramente simulam saltos de relógio de ociosidade (`t + 65m` seguidos de 3 turnos ativos e uma interrupção do usuário no meio de tool use), deixando bugs de transição com estado invisíveis para suítes E2E de caminho feliz.",
+            "Monitorar a taxa de cache hit especificamente em *sessões retomadas* (`turn_after_resume >= 2`) teria disparado uma anomalia quantitativa imediata em 26 de março — muito antes de se acumularem relatos subjetivos de amnésia."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The state-transition test harness below is an original creation showing how to catch sticky idle-prune bugs and mid-tool-use prefix mutations before shipping.",
+          "pt": "O teste de transição de estado abaixo é uma criação original mostrando como capturar bugs persistentes de poda após ociosidade e mutações de prefixo no meio de tool use antes do deploy."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Multi-Turn Post-Idle Prefix-Immutability & Cache-Hit Regression Test",
+          "pt": "Teste de Regressão de Imutabilidade de Prefixo Pós-Ociosidade e Cache Hit"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You are shipping an idle-session pruning header (`clear_thinking_20251015`, `keep:1`) intended to fire once after >60 minutes of inactivity.",
+          "pt": "Você vai lançar um header de poda em sessão ociosa (`clear_thinking_20251015`, `keep:1`) que deve disparar apenas uma vez após >60 minutos de inatividade."
+        },
+        "implementation": {
+          "en": "Drive a fake-clock 6-turn harness (Turns 1–3 active → advance clock +65m → Turn 4 resume → Turn 5 mid-tool-use follow-up → Turn 6 active) asserting exact header emission on Turn 4 ONLY, zero header emission on Turns 5–6, preserved thinking blocks on Turns 4–6, and strictly growing cached prefixes.",
+          "pt": "Execute um harness de 6 turnos com relógio simulado (Turnos 1–3 ativos → avançar relógio +65m → Turno 4 retomada → Turno 5 interrupção no meio de tool use → Turno 6 ativo) validando emissão do header APENAS no Turno 4, ausência nos Turnos 5–6, preservação dos blocos de thinking nos Turnos 4–6 e prefixo estritamente crescente para o cache."
+        },
+        "codeOrBlueprint": "// Fake-clock multi-turn invariant test (catches sticky idle-prune bug)\ntest('idle >1h prune fires ONCE and never mutates post-resume prefix', async () => {\n  const clock = new FakeClock(0);\n  const session = createAgentSession({ clock, idleThresholdMs: 3600_000 });\n  await session.send('turn 2'); await session.send('turn 3');\n\n  clock.advance(65 * 60_000); // Cross >1h idle threshold\n  const req4 = await session.send('turn 4 resume');\n  expect(req4.headers['clear_thinking_20251015']).toEqual({ keep: 1 }); // One-shot OK\n\n  // Edge case: user follow-up while tool call is in flight\n  const req5 = await session.sendMidToolFollowUp('turn 5 interrupt');\n  const req6 = await session.send('turn 6');\n  expect(req5.headers['clear_thinking_20251015']).toBeUndefined();     // Must reset!\n  expect(req6.headers['clear_thinking_20251015']).toBeUndefined();\n  expect(req6.thinkingBlocksSent).toEqual(['t4', 't5', 't6']);         // No amnesia\n  expect(isExactPrefix(req5.serializedPrompt, req6.serializedPrompt)).toBe(true); // Cache hit!\n});",
+        "outcome": {
+          "en": "Deterministically fails on any sticky-flag implementation, preventing both reasoning amnesia and cache-miss quota burn before merge.",
+          "pt": "Falha deterministicamente em qualquer implementação com flag grudada, barrando antes do merge tanto a amnésia de raciocínio quanto o dreno de cota por cache misses."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Model idle-resume pruning as a one-shot edge-triggered state transition (consumed immediately upon request dispatch), never a level-triggered boolean that stays true for the process lifetime.",
+            "Write fake-clock multi-turn E2E tests spanning at least 3 turns *after* an idle gap (>60m), explicitly including mid-tool-use user interruptions.",
+            "Assert byte-identical prompt-prefix continuity (`isExactPrefix(turnN, turnN+1)`) in CI for every turn that is supposed to hit the prompt cache.",
+            "Alert on post-resume cache-hit rate drops (`turn >= 2` after idle) and supply cross-repository context (client harness + API spec/server) to automated code review."
+          ],
+          "pt": [
+            "Modele a poda de retomada após ociosidade como transição disparada por borda (consumida imediatamente no envio da requisição), nunca como booleano persistente durante a vida do processo.",
+            "Escreva testes E2E multi-turno com relógio simulado cobrindo ao menos 3 turnos *após* o intervalo ocioso (>60m), incluindo explicitamente interrupções do usuário no meio de tool calls.",
+            "Valide no CI a continuidade exata do prefixo de prompt (`isExactPrefix(turnN, turnN+1)`) em todo turno que deveria acertar o cache.",
+            "Crie alertas para queda na taxa de cache hit pós-retomada (`turn >= 2` após ociosidade) e forneça contexto multi-repositório (harness cliente + spec/servidor da API) ao code review automatizado."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any stateful LLM agent harness combining prompt caching with extended thinking, history compaction, or idle-session context pruning.",
+          "pt": "Qualquer harness de agente LLM com estado que combine prompt caching com extended thinking, compactação de histórico ou poda de contexto em sessões ociosas."
+        },
+        "whenToAvoid": {
+          "en": "Stateless single-turn API calls or non-cached prompts where prefix stability across turns has no cost or reasoning effect.",
+          "pt": "Chamadas stateless de turno único à API ou prompts sem cache onde a estabilidade de prefixo entre turnos não impacta custo nem continuidade de raciocínio."
+        },
+        "verificationCheck": {
+          "en": "Inspect captured API requests on Turn 4 (resume), Turn 5 (mid-tool interrupt), and Turn 6: confirm `keep:1` appears strictly on Turn 4 and prompt-cache read tokens jump cleanly on Turns 5 and 6.",
+          "pt": "Inspecione as requisições de API capturadas nos Turnos 4 (retomada), 5 (interrupção em tool call) e 6: confirme que `keep:1` aparece estritamente no Turno 4 e os tokens lidos do cache sobem normalmente nos Turnos 5 e 6."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Prune old thinking on >1h idle resume vs. preserve full reasoning history always?", "pt": "Podar thinking antigo ao retomar após >1h ocioso vs. preservar sempre todo o histórico de raciocínio?" },
+          "analysis": {
+            "en": "One-shot pruning after cache eviction saves uncached input tokens and resume latency, but introduces stateful cross-seam complexity where a single flag-reset bug destroys both cache hits and reasoning continuity.",
+            "pt": "Poda única após despejo de cache economiza tokens não cacheados e latência na retomada, mas introduz complexidade de estado entre camadas onde um único bug de reset destrói tanto os cache hits quanto a continuidade do raciocínio."
+          }
+        },
+        {
+          "decision": { "en": "Single-repo PR review vs. multi-repository context in AI Code Review?", "pt": "Revisão de PR em repositório único vs. contexto multi-repositório no Code Review com IA?" },
+          "analysis": {
+            "en": "Multi-repo review adds indexing and context cost, yet Anthropic's own back-test proved it was the decisive difference allowing Opus 4.7 to catch a cross-seam client/API bug that slipped past human and single-repo reviews.",
+            "pt": "Revisão multi-repositório adiciona custo de indexação e contexto, mas o próprio teste retroativo da Anthropic provou que ela foi o fator decisivo para o Opus 4.7 detectar um bug na costura cliente/API que escapou de revisores humanos e de repositório único."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Testing context-pruning logic only on Turn 1 of resume without verifying Turns N+1 and N+2 (the exact turns where sticky flags mutate prefixes and break caching).",
+          "Validating external builds only inside internal environments running divergent server-side experiments (such as internal message-queuing or UI display flags) that silently mask production bugs."
+        ],
+        "pt": [
+          "Testar lógica de poda de contexto apenas no primeiro turno da retomada sem verificar os turnos N+1 e N+2 (exatamente os turnos em que flags persistentes mutam prefixos e quebram o cache).",
+          "Validar builds externos apenas em ambientes internos rodando experimentos server-side divergentes (como filas internas de mensagens ou flags de exibição na UI) que mascaram silenciosamente bugs de produção."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends AIE Ch. 9 prompt-caching guidance with a concrete production failure mode: a sticky thinking-prune header invalidated prefixes every turn, turning an optimization into continuous cache misses and quota drain.",
+            "pt": "Estende a orientação de prompt caching do Cap. 9 de AIE com um modo real de falha em produção: um header persistente de poda de thinking invalidou prefixos a cada turno, transformando uma otimização em cache misses contínuos e dreno de cota."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "information-hiding-and-leakage",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's warning on cross-module leakage: implicit coupling across client context state, API headers, and extended thinking defeated local reviews until multi-repo context exposed the full contract.",
+            "pt": "Confirma o alerta de Ousterhout sobre vazamento entre módulos: acoplamento implícito entre estado de contexto no cliente, headers de API e extended thinking venceu revisões locais até o contexto multi-repositório expor o contrato inteiro."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "characterization-tests",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces Feathers' focus on behavioral characterization across seams: unit tests passed while the end-to-end stateful interaction across idle gaps broke.",
+            "pt": "Reforça o foco de Feathers em testes de caracterização comportamental entre costuras: testes unitários passaram enquanto a interação com estado após intervalos ociosos quebrava."
+          }
+        }
+      ],
+      "searchTerms": "clear_thinking_20251015 keep:1 prompt caching idle 1 hour cache miss usage limits draining faster forgetful repetitive mid-tool-use v2.1.101 Opus 4.7 multi-repo Code Review bug de cache amnésia"
+    },
+    {
+      "id": "verbosity-prompt-ablation-regression",
+      "num": "4",
+      "sourceHeading": "A system prompt change to reduce verbosity",
+      "title": {
+        "en": "How a 25/100-Word Verbosity Cap Cost 3% Coding Quality Across Models",
+        "pt": "Como um Limite de Concisão de 25/100 Palavras Custou 3% de Qualidade de Código Entre Modelos"
+      },
+      "plainIdea": {
+        "en": "While tuning Claude Code to tame Opus 4.7's natural verbosity, Anthropic added a tight word-count limit to the system prompt (`≤25 words` between tool calls, `≤100 words` for final answers). Narrow pre-launch evals missed the damage, but line-by-line ablations on a broader suite exposed a 3% quality drop on both Opus 4.6 and Opus 4.7—plus accidental leakage onto Sonnet 4.6.",
+        "pt": "Ao ajustar o Claude Code para conter a verbosidade natural do Opus 4.7, a Anthropic adicionou um limite rígido de palavras ao system prompt (`≤25 palavras` entre chamadas de ferramenta, `≤100 palavras` na resposta final). Evals estreitas pré-lançamento não detectaram o dano, mas ablações linha a linha em uma suíte mais ampla expuseram uma queda de 3% tanto no Opus 4.6 quanto no Opus 4.7 — além de vazamento acidental para o Sonnet 4.6."
+      },
+      "fullTheory": {
+        "en": [
+          "Every frontier model ships with distinct behavioral quirks that require pre-release harness calibration. For **Claude Opus 4.7**, Anthropic noted at launch that it tends to be noticeably more verbose than its predecessor: that extra elaboration helps it solve harder problems, but increases output-token volume. Starting several weeks before launch, Anthropic tuned Claude Code using three distinct levers: **model training**, **prompting**, and **improving thinking UX in the product**.",
+          "One specific system-prompt addition shipped alongside **Opus 4.7 on April 16**—interacting with other concurrent prompt changes—had an outsized negative effect on coding intelligence: `“Length limits: keep text between tool calls to ≤25 words. Keep final responses to ≤100 words unless the task requires more detail.”` Even though the team ran multiple weeks of internal testing and saw zero regressions in its initial evaluation set, the instruction was neither sufficiently ablated against a broader benchmark suite nor gated exclusively to Opus 4.7—so it impacted **Sonnet 4.6**, **Opus 4.6**, and **Opus 4.7** simultaneously.",
+          "During the postmortem investigation, Anthropic performed systematic **prompt ablations**—removing individual lines from the system prompt to measure each line's isolated contribution—across a **broader set of evaluations**. One evaluation revealed a concrete **3% drop for both Opus 4.6 and Opus 4.7**. Anthropic immediately reverted the prompt in the **April 20 release (v2.1.116)**. The failure illustrates a non-obvious property of agentic coding models: aggressively constraining inter-tool-call prose and final explanation length does not merely trim cosmetic chatter—it interacts with other prompt constraints and impairs task reasoning and coding execution."
+        ],
+        "pt": [
+          "Todo modelo de fronteira chega com idiossincrasias comportamentais próprias que exigem calibração prévia do harness. No **Claude Opus 4.7**, a Anthropic já havia observado no lançamento que ele tende a ser bem mais verboso que o antecessor: essa elaboração extra ajuda em problemas difíceis, mas gera mais tokens de saída. Semanas antes do lançamento, a equipe ajustou o Claude Code usando três alavancas distintas: **treinamento do modelo**, **prompting** e **melhoria da UX de thinking no produto**.",
+          "Uma adição específica ao system prompt lançada junto com o **Opus 4.7 em 16 de abril** — em combinação com outras alterações simultâneas de prompt — causou impacto negativo desproporcional na inteligência de código: `“Length limits: keep text between tool calls to ≤25 words. Keep final responses to ≤100 words unless the task requires more detail.”` Embora o time tenha feito várias semanas de testes internos sem regressões no conjunto inicial de avaliações, a instrução não havia sido submetida a ablação contra uma suíte mais ampla nem isolada apenas para o Opus 4.7 — afetando simultaneamente **Sonnet 4.6**, **Opus 4.6** e **Opus 4.7**.",
+          "Durante a investigação do postmortem, a Anthropic rodou **ablações sistemáticas de prompt** — removendo linhas individuais do system prompt para medir o efeito isolado de cada uma — em um **conjunto mais amplo de avaliações**. Uma dessas avaliações revelou uma **queda concreta de 3% tanto para o Opus 4.6 quanto para o Opus 4.7**. A Anthropic reverteu o prompt imediatamente no **release de 20 de abril (v2.1.116)**. O episódio ilustra uma propriedade não óbvia de modelos agênticos de código: comprimir agressivamente o texto entre chamadas de ferramenta e a resposta final não corta apenas conversa supérflua — interage com outras restrições do prompt e degrada o desempenho de engenharia."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat System Prompt Lines as Model-Gated Code Under Ablation", "pt": "Trate Linhas de System Prompt Como Código Isolado por Modelo e Sob Ablação" },
+        "rule": {
+          "en": "Never ship global style or length constraints across all models without gating model-specific workarounds to their target model ID and running line-by-line ablation evals across a broad benchmark suite.",
+          "pt": "Nunca lance restrições globais de estilo ou tamanho para todos os modelos sem isolar ajustes específicos ao ID do modelo-alvo e rodar evals de ablação linha a linha em uma suíte ampla de benchmarks."
+        },
+        "rationale": {
+          "en": "Prompt instructions interact non-linearly with reasoning style and other prompt rules; a rule meant to curb one model's verbosity can silently tax coding accuracy by several percentage points across the entire model fleet.",
+          "pt": "Instruções de prompt interagem de forma não linear com o estilo de raciocínio e outras regras; uma instrução pensada para frear a verbosidade de um modelo pode reduzir silenciosamente a acurácia de código em vários pontos percentuais em toda a frota."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Opus 4.7 tends to be quite verbose relative to its predecessor—making it smarter on hard problems while producing more output tokens.",
+            "Three verbosity levers used before launch: model training, prompting, and improving thinking UX in the product.",
+            "Exact offending system prompt instruction shipped April 16: 'Length limits: keep text between tool calls to ≤25 words. Keep final responses to ≤100 words unless the task requires more detail.'",
+            "In combination with other prompt changes, it hurt coding quality across Sonnet 4.6, Opus 4.6, and Opus 4.7 despite multiple weeks of internal testing with no regressions in the initial eval set.",
+            "Line-by-line prompt ablations on a broader eval suite uncovered a 3% drop for both Opus 4.6 and Opus 4.7; immediately reverted in the April 20 release."
+          ],
+          "pt": [
+            "O Opus 4.7 tende a ser bem verboso em relação ao antecessor — o que o torna mais inteligente em problemas difíceis, mas produz mais tokens de saída.",
+            "Três alavancas de redução de verbosidade usadas antes do lançamento: treinamento do modelo, prompting e melhoria da UX de thinking no produto.",
+            "Instrução exata do system prompt lançada em 16 de abril: 'Length limits: keep text between tool calls to ≤25 words. Keep final responses to ≤100 words unless the task requires more detail.'",
+            "Em combinação com outras mudanças de prompt, prejudicou a qualidade de código em Sonnet 4.6, Opus 4.6 e Opus 4.7 apesar de semanas de testes internos sem regressões no conjunto inicial de evals.",
+            "Ablações linha a linha do prompt em uma suíte mais ampla revelaram uma queda de 3% tanto no Opus 4.6 quanto no Opus 4.7; revertido imediatamente no release de 20 de abril."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Solving verbosity at the UX layer (collapsible/streaming summaries or compact diff rendering) is structurally safer than hard word-count caps in the system prompt because UI presentation cannot interfere with the model's token-generation trajectory.",
+            "Bundling multiple system prompt edits into one launch PR obscures which individual sentence caused a regression; atomic per-rule prompt diffs with automated leave-one-out ablation are essential once a harness prompt grows complex."
+          ],
+          "pt": [
+            "Resolver verbosidade na camada de UX (resumos recolhíveis ou renderização compacta de diffs) é estruturalmente mais seguro do que limites rígidos de palavras no system prompt, pois a apresentação na UI não interfere na trajetória de geração de tokens do modelo.",
+            "Agrupar várias edições de system prompt em um único PR de lançamento obscurece qual frase causou regressão; diffs atômicos por regra com ablação automatizada leave-one-out são essenciais conforme o prompt do harness cresce."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The model-gated prompt registry and leave-one-out ablation matrix below are original creations operationalizing Anthropic's April 20 findings and CLAUDE.md model-gating rule.",
+          "pt": "O registro de prompts com gating por modelo e a matriz de ablação leave-one-out abaixo são criações originais operacionalizando os achados de 20 de abril da Anthropic e a regra de model-gating no CLAUDE.md."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Model-Gated System Prompt Registry with Automated Line-Ablation CI",
+          "pt": "Registro de System Prompt com Gating por Modelo e CI de Ablação Linha a Linha"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You want to trim output verbosity for a newly launched model (`opus-4.7`) without silently degrading older models (`opus-4.6`, `sonnet-4.6`) or shipping unmeasured prompt interactions.",
+          "pt": "Você quer reduzir a verbosidade de saída de um modelo recém-lançado (`opus-4.7`) sem degradar silenciosamente modelos anteriores (`opus-4.6`, `sonnet-4.6`) nem lançar interações de prompt não medidas."
+        },
+        "implementation": {
+          "en": "Store prompt directives as versioned structured rules with explicit `targetModels` allowlists (forbidding un-gated model workarounds), and run a CI ablation job that evaluates `baseline`, `candidate`, and `candidate - rule_i` across the broad per-model coding suite.",
+          "pt": "Armazene diretivas de prompt como regras estruturadas e versionadas com allowlists explícitas de `targetModels` (proibindo ajustes específicos sem gating), e rode um job de ablação no CI avaliando `baseline`, `candidate` e `candidate - rule_i` na suíte ampla de código por modelo."
+        },
+        "codeOrBlueprint": "PROMPT_RULES:\n  - id: opus47_concise_formatting\n    targetModels: [\"claude-opus-4-7\"]   # Enforced by CLAUDE.md & linter: NEVER wildcard!\n    preferredLever: \"ui_collapse\"       # Prefer UX over hard word-count caps\n    text: \"...\"\n\nCI ABLATION MATRIX (FAIL PR IF ANY MODEL DROPS > 0.5%):\n  Variant                       | Sonnet 4.6 | Opus 4.6 | Opus 4.7\n  ------------------------------+------------+----------+---------\n  baseline                      |   68.4%    |  61.8%   |  71.2%\n  + length_limit_25_100 (bug)   |   66.9%    |  58.8%   |  68.2%  <-- -3.0% FAIL!\n  - length_limit_25_100 (ablat) |   68.4%    |  61.8%   |  71.2%  <-- Culprit isolated",
+        "outcome": {
+          "en": "Blocks un-gated cross-model leakage at lint time and isolates the exact offending prompt sentence via per-model ablation before shipping.",
+          "pt": "Bloqueia vazamento entre modelos no momento do lint e isola a frase exata causadora da regressão via ablação por modelo antes do lançamento."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Prefer UX-layer presentation controls (collapsible tool narration, structured diff folding) over hard word-count limits inside the system prompt when managing model verbosity.",
+            "Require every model-specific prompt rule to carry an explicit `targetModels` gate (codified in `CLAUDE.md` and enforced by automated review).",
+            "Run a broad per-model evaluation suite on every system prompt diff—never rely solely on a narrow smoke suite or single-model spot check.",
+            "When shipping multi-line prompt updates or diagnosing a dip, run leave-one-out line ablations to isolate interaction effects."
+          ],
+          "pt": [
+            "Prefira controles de apresentação na camada de UX (narração recolhível entre ferramentas, dobra estruturada de diffs) em vez de limites rígidos de palavras no system prompt ao controlar verbosidade.",
+            "Exija que toda regra de prompt específica de modelo tenha gate explícito de `targetModels` (codificado no `CLAUDE.md` e validado em revisão automatizada).",
+            "Rode uma suíte ampla de avaliações por modelo a cada diff de system prompt — nunca confie apenas em testes curtos ou verificação em um único modelo.",
+            "Ao lançar atualizações com várias linhas ou investigar quedas, execute ablações leave-one-out linha a linha para isolar efeitos de interação."
+          ]
+        },
+        "whereToUse": {
+          "en": "Multi-model agent harnesses, IDE assistants, and production LLM applications where shared system prompts evolve alongside new model releases.",
+          "pt": "Harnesses multi-modelo de agentes, assistentes de IDE e aplicações LLM em produção onde system prompts compartilhados evoluem junto com novos lançamentos de modelos."
+        },
+        "whenToAvoid": {
+          "en": "Strict structured-output extraction tasks (JSON schema compliance) where concise output format is an objective schema constraint rather than an open-ended reasoning budget.",
+          "pt": "Tarefas estritas de extração estruturada (conformidade com JSON schema) em que concisão faz parte do contrato objetivo do schema, e não de um corte arbitrário na explicação ou raciocínio."
+        },
+        "verificationCheck": {
+          "en": "Confirm that every PR touching the system prompt attaches per-model broad-eval deltas and verifies zero un-gated directives targeting a single model's quirk.",
+          "pt": "Confirme que todo PR que altera o system prompt anexa deltas das evals amplas por modelo e comprova ausência de diretivas sem gating direcionadas à peculiaridade de um único modelo."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Control verbosity via system prompt word limits vs. product UX / model training?", "pt": "Controlar verbosidade via limites de palavras no system prompt vs. UX do produto / treinamento?" },
+          "analysis": {
+            "en": "Prompt word caps are instant to ship and cut output tokens immediately, but carry hidden intelligence-regression risk (-3% here); UI folding preserves model reasoning untouched while model training aligns conciseness cleanly at higher engineering cost.",
+            "pt": "Limites de palavras no prompt são imediatos e cortam tokens de saída na hora, mas carregam risco oculto de regressão de inteligência (-3% aqui); dobrar texto na UI preserva o raciocínio intacto, enquanto treinamento alinha concisão de forma limpa com maior custo de engenharia."
+          }
+        },
+        {
+          "decision": { "en": "Shared single system prompt across models vs. model-gated prompt modules?", "pt": "System prompt único compartilhado entre modelos vs. módulos de prompt isolados por modelo?" },
+          "analysis": {
+            "en": "A single shared prompt looks simpler to maintain, but silently leaks workarounds tailored to one model's quirks (like Opus 4.7 verbosity) onto every older model in production (Sonnet 4.6, Opus 4.6).",
+            "pt": "Um único prompt compartilhado parece mais simples de manter, mas vaza silenciosamente ajustes feitos para um modelo (como a verbosidade do Opus 4.7) para todos os modelos anteriores em produção (Sonnet 4.6, Opus 4.6)."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Adding hard word-count limits (`≤25 words`) between agent tool calls without broad-suite ablation testing across every served model.",
+          "Shipping a workaround for a new model's behavioral quirk globally in the shared system prompt without gating it to that model ID."
+        ],
+        "pt": [
+          "Adicionar limites rígidos de palavras (`≤25 palavras`) entre chamadas de ferramenta do agente sem testes de ablação em suíte ampla para cada modelo servido.",
+          "Lançar um contorno para a peculiaridade de um modelo novo globalmente no system prompt compartilhado sem isolá-lo pelo ID daquele modelo."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "prompt-engineering",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 5 with 2026 empirical evidence that concise-output prompt constraints can silently cause a 3% coding-eval drop through prompt interactions, demanding line-level ablation and model-gating.",
+            "pt": "Atualiza o Cap. 5 de AIE com evidência empírica de 2026 mostrando que restrições de concisão no prompt podem causar queda silenciosa de 3% em evals de código via interações, exigindo ablação por linha e gating por modelo."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 3: narrow eval sets miss subtle prompt-induced regressions; only broader multi-model evaluation suites combined with controlled ablations surface them reliably.",
+            "pt": "Confirma o Cap. 3 de AIE: suítes estreitas de avaliação deixam passar regressões sutis induzidas por prompt; apenas suítes amplas multi-modelo combinadas a ablações controladas as revelam com confiabilidade."
+          }
+        }
+      ],
+      "searchTerms": "verbosity system prompt 25 words 100 words Opus 4.7 Opus 4.6 Sonnet 4.6 3% drop ablation April 16 April 20 CLAUDE.md model-gated prompt verbosidade limite de palavras ablação"
+    },
+    {
+      "id": "harness-release-governance",
+      "num": "5",
+      "sourceHeading": "Going forward",
+      "title": {
+        "en": "Release Governance for AI Agent Harnesses: Public-Build Dogfooding, Soak Periods, and Transparent Feedback Loops",
+        "pt": "Governança de Release para Harnesses de Agentes de IA: Dogfooding Público, Períodos de Soak e Transparência"
+      },
+      "plainIdea": {
+        "en": "Preventing silent harness regressions requires changing how agent products are built, dogfooded, reviewed, and rolled out: staff must run the exact public build, every prompt edit needs broad per-model evals and model-gating, intelligence-tradeoff changes need soak periods and gradual rollouts, and external `/feedback` traces plus transparent engineering channels close the loop.",
+        "pt": "Prevenir regressões silenciosas no harness exige mudar como produtos agênticos são construídos, testados internamente, revisados e lançados: a equipe precisa rodar o build público exato, toda edição de prompt precisa de evals amplas por modelo e gating por modelo, mudanças com tradeoff de inteligência precisam de soak periods e rollouts graduais, e traces externos via `/feedback` mais canais transparentes fecham o ciclo."
+      },
+      "fullTheory": {
+        "en": [
+          "The final section of Anthropic's postmortem translates the three root causes into a seven-part operational blueprint for shipping AI coding harnesses reliably. First, **public-build dogfooding parity**: because internal-only server-side experiments (message queuing) and experimental UI builds masked the idle-thinking bug from Anthropic engineers, a **larger share of internal staff will use the exact public build of Claude Code** rather than bleeding-edge internal builds. Second, **multi-repository Code Review**: building on the back-test where Opus 4.7 caught the cross-seam bug once given complete cross-repo context, Anthropic is improving its internal Code Review tool with multi-repo context and shipping that improved version to customers.",
+          "Third, **prompt-change engineering controls**: Anthropic will run a **broad suite of per-model evals for every system prompt change** to Claude Code, continue running **line-by-line ablations** to quantify each sentence's effect, and deploy **new tooling to make prompt changes easier to review and audit**. Fourth, **explicit model-gating codified in `CLAUDE.md`**: Anthropic added guidance directly to its repository's `CLAUDE.md` so engineers (and coding agents working on Claude Code itself) gate model-specific adjustments strictly to the specific model they target. Fifth, **intelligence-tradeoff release discipline**: any change that could trade off against intelligence will now require **soak periods**, a **broader eval suite**, and **gradual rollouts** so regressions are caught on a small slice before hitting the entire fleet.",
+          "Sixth and seventh, Anthropic upgrades its external trust and diagnostic loop: it created **`@ClaudeDevs` on X** (mirrored in **centralized threads on GitHub**) to explain product decisions and underlying reasoning in depth rather than relying on brief dialogs, and explicitly credited users who submitted **`/feedback`** traces or posted concrete, reproducible examples online as the decisive catalyst that allowed the team to pinpoint and fix all three bugs—paired with resetting subscriber usage limits on April 23."
+        ],
+        "pt": [
+          "A seção final do postmortem da Anthropic traduz as três causas raiz em um plano operacional de sete pilares para entregar harnesses de código com confiabilidade. Primeiro, **paridade de dogfooding no build público**: como experimentos server-side exclusivos internos (enfileiramento de mensagens) e builds experimentais de UI mascararam o bug de thinking ocioso dos engenheiros da Anthropic, uma **parcela maior da equipe interna passará a usar o build público exato do Claude Code** em vez de versões internas de teste. Segundo, **Code Review multi-repositório**: apoiada no teste retroativo em que o Opus 4.7 achou o bug entre camadas ao receber contexto completo de múltiplos repositórios, a Anthropic está aprimorando sua ferramenta interna de Code Review com suporte multi-repositório e entregando essa melhoria aos clientes.",
+          "Terceiro, **controles de engenharia sobre mudanças de prompt**: a Anthropic passará a rodar uma **suíte ampla de evals por modelo para toda mudança de system prompt** no Claude Code, manterá **ablações linha a linha** para quantificar o efeito de cada frase e construiu **ferramental novo para facilitar revisão e auditoria de prompts**. Quarto, **gating explícito por modelo codificado no `CLAUDE.md`**: a equipe adicionou orientação direta no `CLAUDE.md` do repositório para garantir que mudanças específicas de modelo fiquem restritas apenas ao modelo-alvo. Quinto, **disciplina de release para tradeoffs de inteligência**: qualquer alteração que possa trocar inteligência por outra métrica passará a exigir **períodos de soak**, **suíte mais ampla de evals** e **rollouts graduais** para detectar problemas cedo.",
+          "No sexto e sétimo pilares, a Anthropic fortalece a confiança e o ciclo diagnóstico externo: criou o perfil **`@ClaudeDevs` no X** (espelhado em **threads centralizadas no GitHub**) para explicar decisões de produto e seu raciocínio em profundidade, e agradeceu explicitamente aos usuários que usaram o comando **`/feedback`** ou publicaram exemplos concretos e reprodutíveis online — reconhecendo que esses relatos foram o que permitiu identificar e corrigir os três problemas, acompanhado do reset de limites de uso dos assinantes em 23 de abril."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Apply Distributed-Systems Release Hygiene to AI Harnesses", "pt": "Aplique Higiene de Release de Sistemas Distribuídos a Harnesses de IA" },
+        "rule": {
+          "en": "Ship every agent-harness change through public-build dogfooding, model-gated config, per-model prompt ablations, multi-repo review, soak periods, gradual rollouts, and structured user-trace feedback.",
+          "pt": "Entregue toda mudança em harness de agente passando por dogfooding no build público, configuração isolada por modelo, ablações de prompt por modelo, revisão multi-repositório, períodos de soak, rollouts graduais e feedback estruturado com traces de usuários."
+        },
+        "rationale": {
+          "en": "Every single one of the three regressions bypassed traditional unit/E2E gates; only defense-in-depth across evals, dogfooding parity, staged rollouts, and reproducible external telemetry closes the gap.",
+          "pt": "Cada uma das três regressões atravessou barreiras tradicionais de testes unitários e E2E; apenas defesa em profundidade combinando evals, paridade de dogfooding, rollouts faseados e telemetria externa reprodutível fecha essa brecha."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Larger share of internal staff will use the exact public build of Claude Code (instead of internal feature-testing builds).",
+            "Improving internal Code Review tool (multi-repository context) and shipping this improved version to customers.",
+            "Tighter system prompt controls: broad suite of per-model evals for every system prompt change, continued line-by-line ablations, and new tooling making prompt changes easier to review and audit.",
+            "Added guidance to `CLAUDE.md` ensuring model-specific changes are gated to the specific model they target.",
+            "For any change that could trade off against intelligence: add soak periods, a broader eval suite, and gradual rollouts.",
+            "Created `@ClaudeDevs` on X to explain product decisions and reasoning in depth, mirrored in centralized GitHub threads.",
+            "Users who used `/feedback` or posted specific, reproducible examples online ultimately enabled identifying and fixing the issues; usage limits reset for all subscribers on April 23."
+          ],
+          "pt": [
+            "Parcela maior da equipe interna usará o build público exato do Claude Code (em vez da versão usada para testar recursos novos).",
+            "Aprimoramento da ferramenta interna de Code Review (contexto multi-repositório) e entrega da versão melhorada aos clientes.",
+            "Controles mais rígidos em system prompts: suíte ampla de evals por modelo para toda mudança de system prompt, continuidade das ablações linha a linha e novo ferramental para revisar e auditar prompts.",
+            "Orientação adicionada ao `CLAUDE.md` garantindo que mudanças específicas de modelo sejam restritas ao modelo-alvo.",
+            "Para qualquer mudança que possa envolver tradeoff contra inteligência: períodos de soak, suíte mais ampla de evals e rollouts graduais.",
+            "Criação do `@ClaudeDevs` no X para explicar decisões de produto e seu raciocínio em profundidade, compartilhando as mesmas atualizações em threads centralizadas no GitHub.",
+            "Usuários que usaram `/feedback` ou postaram exemplos específicos e reprodutíveis online permitiram identificar e corrigir os problemas; reset dos limites de uso para todos os assinantes em 23 de abril."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Putting the model-gating rule directly into `CLAUDE.md` reflects an AI-native engineering reality: when AI coding agents themselves author PRs inside the harness repo, architectural guardrails must live in agent-readable repo instructions as well as CI linters.",
+            "A structured in-product `/feedback` command that attaches sanitized session state (turn timeline, cache-hit stats, active flags, effective prompt hash) turns vague social-media complaints into reproducible bug reports."
+          ],
+          "pt": [
+            "Colocar a regra de gating por modelo diretamente no `CLAUDE.md` reflete uma realidade da engenharia nativa de IA: quando os próprios agentes de código abrem PRs no repositório do harness, guardrails arquiteturais precisam morar em instruções legíveis por agentes além de linters no CI.",
+            "Um comando estruturado `/feedback` no produto que anexa estado sanitizado da sessão (linha do tempo de turnos, estatísticas de cache hit, flags ativas, hash do prompt efetivo) transforma reclamações vagas em redes sociais em relatórios de bug reprodutíveis."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The 7-gate harness release pipeline below is an original creation synthesizing all seven commitments from Anthropic's 'Going forward' section.",
+          "pt": "O pipeline de release em 7 barreiras abaixo é uma criação original sintetizando todos os sete compromissos da seção 'Going forward' da Anthropic."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "7-Gate Agent Harness Release Pipeline",
+          "pt": "Pipeline de Release em 7 Barreiras para Harness de Agentes"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your team ships weekly updates to an AI coding CLI covering prompts, caching headers, and default parameters across three model families.",
+          "pt": "Seu time lança atualizações semanais em uma CLI de agente de código cobrindo prompts, headers de cache e parâmetros padrão em três famílias de modelos."
+        },
+        "implementation": {
+          "en": "Wire seven automated and organizational gates into every harness release so no intelligence-affecting change reaches 100% of users without model-gating, ablation proof, multi-repo review, public-build dogfooding, and staged soak.",
+          "pt": "Conecte sete barreiras automatizadas e organizacionais em todo release do harness para que nenhuma mudança que afete inteligência chegue a 100% dos usuários sem gating por modelo, prova de ablação, revisão multi-repositório, dogfooding no build público e soak gradual."
+        },
+        "codeOrBlueprint": "HARNESS RELEASE PIPELINE (ALL 7 GATES REQUIRED):\n[1] CLAUDE.md + Lint  : Model-specific prompt/config edits MUST carry explicit model_id gate\n[2] Prompt Audit Diff : Human-readable prompt diff tool + line-by-line ablation report\n[3] Broad Per-Model   : Run full eval suite across EVERY served model (not target model only)\n[4] Multi-Repo Review : Run AI Code Review with client + API + backend repos attached\n[5] Public Dogfooding : >=40% of internal staff run exact public build (zero hidden flags)\n[6] Staged Soak       : 5% -> 25% -> 100% rollout with 48-72h soak on intelligence tradeoffs\n[7] Open Feedback Loop: In-product `/feedback` trace capture + public decision changelog",
+        "outcome": {
+          "en": "Catches cross-model prompt drops, sticky state bugs, and unpopular default shifts while blast radius is tiny—and gives users clear engineering context when tradeoffs change.",
+          "pt": "Captura quedas de prompt entre modelos, bugs de estado persistente e trocas impopulares de padrão enquanto o raio de impacto é mínimo — e dá aos usuários contexto técnico claro quando tradeoffs mudam."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Split internal dogfooding into two explicit rings: an experimental ring for early features and a mandatory public-build ring (identical flags and binaries to external customers).",
+            "Encode model-gating rules in `CLAUDE.md` (and CI lint checks) so neither humans nor coding agents accidentally apply single-model workarounds globally.",
+            "Gate every system prompt diff behind broad per-model evals, line-by-line ablations, and dedicated prompt-audit review tooling.",
+            "Require soak periods and gradual rollouts (canary -> partial -> GA) for any change touching reasoning effort, caching headers, context pruning, or system prompts, and publish decision rationales in a dedicated developer channel."
+          ],
+          "pt": [
+            "Divida o dogfooding interno em dois anéis explícitos: um anel experimental para recursos novos e um anel obrigatório no build público exato (flags e binários idênticos aos clientes externos).",
+            "Codifique regras de gating por modelo no `CLAUDE.md` (e em checagens de lint no CI) para que nem humanos nem agentes de código apliquem contornos de um modelo globalmente.",
+            "Proteja todo diff de system prompt com evals amplas por modelo, ablações linha a linha e ferramental dedicado de revisão e auditoria de prompts.",
+            "Exija períodos de soak e rollouts graduais (canário -> parcial -> GA) para qualquer mudança em esforço de raciocínio, headers de cache, poda de contexto ou system prompts, publicando o raciocínio das decisões em canal técnico dedicado."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any engineering team operating a production AI coding agent, SDK, or multi-model assistant with frequent prompt and orchestration releases.",
+          "pt": "Qualquer time de engenharia operando um agente de código, SDK ou assistente multi-modelo em produção com releases frequentes de prompts e orquestração."
+        },
+        "whenToAvoid": {
+          "en": "Early internal prototypes with a handful of test users where multi-day soak periods and multi-ring dogfooding add bureaucracy without production blast radius.",
+          "pt": "Protótipos internos iniciais com poucos usuários de teste onde períodos de soak de vários dias e dogfooding em múltiplos anéis geram burocracia sem risco real em produção."
+        },
+        "verificationCheck": {
+          "en": "Audit the last 5 harness PRs and confirm: (a) >=1 ring of internal users ran the exact public build, (b) prompt diffs included per-model broad-eval scores, and (c) model-specific tweaks were gated by model ID.",
+          "pt": "Audite os últimos 5 PRs do harness e confirme: (a) ao menos um anel interno rodou o build público exato, (b) diffs de prompt trouxeram notas de evals amplas por modelo e (c) ajustes específicos de modelo estavam isolados por ID do modelo."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Fast weekly harness shipping vs. mandatory soak periods + broad per-model ablations?", "pt": "Entregas semanais rápidas no harness vs. períodos obrigatórios de soak + ablações amplas por modelo?" },
+          "analysis": {
+            "en": "Soak periods and full-fleet ablations slow down prompt and default tweaks by days and raise CI eval compute cost, but prevent month-long trust erosion and costly subscriber quota resets.",
+            "pt": "Períodos de soak e ablações em toda a frota desaceleram ajustes de prompt e padrões em alguns dias e elevam o custo de computação de evals no CI, mas evitam semanas de erosão de confiança e resets caros de cota para assinantes."
+          }
+        },
+        {
+          "decision": { "en": "Internal dogfooding on bleeding-edge builds vs. enforcing a large public-build dogfooding cohort?", "pt": "Dogfooding interno em builds de ponta vs. exigir uma coorte grande no build público?" },
+          "analysis": {
+            "en": "Bleeding-edge dogfooding accelerates feedback on unreleased features, but silently blinds the team to production-only bugs whenever internal server/UI experiments alter execution paths.",
+            "pt": "Dogfooding de ponta acelera feedback sobre recursos inéditos, mas cega silenciosamente o time para bugs exclusivos de produção sempre que experimentos internos de servidor ou UI alteram os caminhos de execução."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Letting 100% of internal staff run experimental flag-heavy builds so nobody inside the company experiences the actual customer binary.",
+          "Treating negative social-media or `/feedback` quality reports as 'vibes' when evals are green, instead of capturing reproducible session traces."
+        ],
+        "pt": [
+          "Deixar 100% da equipe interna rodando builds experimentais cheios de flags para que ninguém dentro da empresa vivencie o binário real do cliente.",
+          "Tratar relatos negativos em redes sociais ou no `/feedback` como 'percepção subjetiva' só porque as evals estão verdes, em vez de capturar traces reprodutíveis de sessão."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluate-ai-systems",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 4: production AI quality cannot rely on offline evals alone—it requires combining broad offline suites, canary rollouts, shadow/soak phases, and real user feedback.",
+            "pt": "Confirma o Cap. 4 de AIE: qualidade de IA em produção não pode depender apenas de evals offline — exige combinar suítes amplas offline, rollouts canário, fases de soak e feedback real de usuários."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Maps directly to FSA2 Ch. 6 continuous fitness functions: per-model prompt ablations, model-gating linters, and post-idle cache-hit checks automate governance of AI product quality.",
+            "pt": "Conecta-se diretamente às fitness functions contínuas do Cap. 6 de FSA2: ablações de prompt por modelo, linters de gating por modelo e checagens de cache hit pós-ociosidade automatizam a governança da qualidade de produtos de IA."
+          }
+        }
+      ],
+      "searchTerms": "public build dogfooding multi-repo Code Review per-model evals prompt ablation CLAUDE.md model-gating soak periods gradual rollouts @ClaudeDevs GitHub threads /feedback governança de release harness"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-effort-curve",
+      "figRef": "Figure 1 (Inspected Official Chart)",
+      "sourceContext": "Anthropic internal autonomous agentic coding evaluation chart in 'A change to Claude Code's default reasoning effort' (L48)",
+      "title": {
+        "en": "Agentic Coding Performance by Effort Level (Opus 4.7 vs. Opus 4.6)",
+        "pt": "Performance em Código Agêntico por Nível de Esforço (Opus 4.7 vs. Opus 4.6)"
+      },
+      "whatItShows": {
+        "en": "A two-curve scatter/line chart plotting autonomous agentic coding Score (%) on the Y-axis (0–80%) against Total tokens on the X-axis (0–200k+) for Opus 4.7 (`low`, `medium`, `high`, `xhigh`, `max`) and Opus 4.6 (`low`, `medium`, `high`, `max`).",
+        "pt": "Um gráfico de linhas/pontos plotando Score (%) de código agêntico autônomo no eixo Y (0–80%) contra Total de tokens no eixo X (0–200k+) para Opus 4.7 (`low`, `medium`, `high`, `xhigh`, `max`) e Opus 4.6 (`low`, `medium`, `high`, `max`)."
+      },
+      "howToRead": {
+        "en": "Compare vertically at the same token budget to see generational gains (Opus 4.7 sits ~10+ points above Opus 4.6 everywhere), and trace each curve left-to-right to locate the 'knee' where score rises steeply vs. the flat tail (`xhigh` → `max` on Opus 4.7 roughly doubles tokens for a modest score lift).",
+        "pt": "Compare verticalmente no mesmo orçamento de tokens para ver o ganho geracional (Opus 4.7 fica ~10+ pontos acima do Opus 4.6 em toda a faixa) e acompanhe cada curva da esquerda para a direita para achar o 'joelho' de ganho forte vs. a cauda achatada (`xhigh` → `max` no Opus 4.7 quase dobra os tokens por ganho modesto)."
+      },
+      "keyInsight": {
+        "en": "Visualizes why `xhigh` (Opus 4.7) and `high` (other models) sit at the right default knee: dropping Opus 4.6 to `medium` trades away substantial coding score, whereas pushing Opus 4.7 from `xhigh` to `max` doubles token spend for diminishing returns.",
+        "pt": "Visualiza por que `xhigh` (Opus 4.7) e `high` (demais modelos) ficam no joelho ideal de padrão: derrubar o Opus 4.6 para `medium` sacrifica nota relevante de código, enquanto empurrar o Opus 4.7 de `xhigh` para `max` dobra o consumo de tokens com retornos decrescentes."
+      },
+      "asciiDiagram": "Score (%)  [Anthropic internal autonomous agentic coding evaluation]\n 80 |\n    |                                         xhigh (~71%)                     max (~75%)\n 70 |                              high (~65%)   O-----------------------------------O  Opus 4.7\n    |                   med (~57%)   O----------'\n 60 |          low (~51%) O---------'                 max (~62%)\n    |               O----'                 high (~55%)  *  Opus 4.6\n 50 |                    med (~49%)         *----------'\n    |                       *--------------'\n 40 |               *------'\n    |          low (~40%)\n 20 |\n  0 +---------------+---------------+---------------+---------------+------------------>\n    0              50k            100k            150k            200k     Total tokens\n  (Coordinates approx. read from official chart; Opus 4.7 defaults to xhigh, others to high)"
+    },
+    {
+      "id": "fig-idle-thinking-cache-bug",
+      "figRef": "Figure 2 (Inspected Official Sequence Diagram)",
+      "sourceContext": "'Resume after idle: intended vs actual' diagram in 'A caching optimization that dropped prior reasoning' (L66)",
+      "title": {
+        "en": "Resume After Idle (>1h): Intended One-Shot Prune vs. Actual Sticky-Flag Cache Bug",
+        "pt": "Retomada Após Ociosidade (>1h): Poda Única Pretendida vs. Bug Persistente de Cache"
+      },
+      "whatItShows": {
+        "en": "Side-by-side turn-by-turn token-block timelines (Turn 2, Turn 3, `idle > 1h`, Turn 4 resume, Turn 5, Turn 6) comparing Intended behavior (left) against the Actual bug (right) across `system`, `user/tool`, `thinking (sent)`, `thinking (dropped by keep:1)`, `thinking (wrongly dropped)`, and `new this turn` blocks.",
+        "pt": "Linhas do tempo turno a turno lado a lado (Turno 2, Turno 3, `idle > 1h`, Turno 4 retomada, Turno 5, Turno 6) comparando o comportamento Pretendido (esquerda) contra o Bug Real (direita) entre blocos `system`, `user/tool`, `thinking (sent)`, `thinking (dropped by keep:1)`, `thinking (wrongly dropped)` e `new this turn`."
+      },
+      "howToRead": {
+        "en": "Follow top to bottom across the `idle > 1h` gap. Turn 4 (resume) is identical on both sides: old pre-idle thinking is dropped once via `keep:1`. Look closely at Turns 5 and 6: on the left (Intended), Turn 4 and Turn 5 thinking stay `[THK]` so the prefix stays immutable and hits cache; on the right (Actual), previous post-resume thinking flips to `[!!]` (wrongly dropped), mutating the prefix on every turn.",
+        "pt": "Acompanhe de cima para baixo atravessando a faixa `idle > 1h`. O Turno 4 (retomada) é idêntico nos dois lados: o thinking pré-ociosidade é descartado uma vez via `keep:1`. Observe os Turnos 5 e 6: à esquerda (Pretendido), o thinking dos Turnos 4 e 5 permanece `[THK]`, mantendo o prefixo imutável com cache hit; à direita (Real), o thinking pós-retomada vira `[!!]` (descartado erroneamente), mutando o prefixo a cada turno."
+      },
+      "keyInsight": {
+        "en": "One diagram explains both reported symptoms simultaneously: retroactively erasing prior thinking blocks on Turns 5 and 6 causes turn-by-turn amnesia AND invalidates the prompt-cache prefix every turn, draining usage limits faster.",
+        "pt": "Um único diagrama explica os dois sintomas relatados ao mesmo tempo: apagar retroativamente blocos de thinking nos Turnos 5 e 6 causa amnésia turno a turno E invalida o prefixo do prompt cache a cada turno, drenando limites de uso mais rápido."
+      },
+      "asciiDiagram": "Legend: [SYS]=system  [U/T]=user/tool  [THK]=thinking(sent)  [---]=dropped(keep:1)\n        [!!]=thinking(WRONGLY dropped -> cache miss!)        [NEW]=new this turn\n\n                  INTENDED (one-shot prune)             ACTUAL BUG (sticky keep:1)\nTurn 2     : [SYS][U/T][THK][U/T][NEW]             | [SYS][U/T][THK][U/T][NEW]\nTurn 3     : [SYS][U/T][THK][U/T][THK][U/T][NEW]   | [SYS][U/T][THK][U/T][THK][U/T][NEW]\n--------------------------- idle > 1h (prompt cache evicted) ---------------------------\nTurn 4 res : [SYS][U/T][---][U/T][---][U/T][THK][U/T][NEW]\n             (identical on both sides: old pre-idle thinking pruned once via keep:1)\n\nTurn 5     : [SYS][U/T][---][U/T][---][U/T][THK][U/T][THK][U/T][NEW]   <- CACHE HIT!\n   Actual  : [SYS][U/T][---][U/T][---][U/T][ !!][U/T][THK][U/T][NEW]   <- CACHE MISS!\n\nTurn 6     : [SYS][U/T][---][U/T][---][U/T][THK][U/T][THK][U/T][THK][U/T][NEW] <- HIT\n   Actual  : [SYS][U/T][---][U/T][---][U/T][ !!][U/T][ !!][U/T][THK][U/T][NEW] <- MISS!"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Comparison of the Three March–April 2026 Claude Code Harness Regressions",
+      "pt": "Comparativo das Três Regressões no Harness do Claude Code (Março–Abril de 2026)"
+    },
+    "columns": {
+      "en": ["Dimension", "1. Effort Default (`high` -> `medium`)", "2. Idle Thinking Cache Bug (`keep:1`)", "3. Verbosity System Prompt (`≤25/≤100w`)"],
+      "pt": ["Dimensão", "1. Esforço Padrão (`high` -> `medium`)", "2. Bug de Cache Pós-Ociosidade (`keep:1`)", "3. Prompt de Concisão (`≤25/≤100 palavras`)"]
+    },
+    "rows": [
+      {
+        "en": ["Active window & fix version", "Mar 4 – Apr 7 (reverted to `xhigh`/`high`)", "Mar 26 – Apr 10 (fixed in `v2.1.101`)", "Apr 16 – Apr 20 (reverted in `v2.1.116`)"],
+        "pt": ["Janela ativa e versão da correção", "4 mar – 7 abr (revertido para `xhigh`/`high`)", "26 mar – 10 abr (corrigido em `v2.1.101`)", "16 abr – 20 abr (revertido em `v2.1.116`)"]
+      },
+      {
+        "en": ["Impacted models", "Sonnet 4.6, Opus 4.6", "Sonnet 4.6, Opus 4.6", "Sonnet 4.6, Opus 4.6, Opus 4.7"],
+        "pt": ["Modelos impactados", "Sonnet 4.6, Opus 4.6", "Sonnet 4.6, Opus 4.6", "Sonnet 4.6, Opus 4.6, Opus 4.7"]
+      },
+      {
+        "en": ["Root cause mechanism", "Lowered Messages API default `effort` to curb `high` tail latency; users stuck on default despite UI notices & `ultrathink`", "One-shot `clear_thinking_20251015` + `keep:1` after >1h idle stayed sticky every turn (and mid-tool-use follow-ups)", "Tight word-count cap in shared system prompt interacted with other prompt edits without model-gating"],
+        "pt": ["Mecanismo de causa raiz", "Redução do `effort` padrão na Messages API contra latência de cauda; usuários ficaram no padrão mesmo com avisos e `ultrathink`", "`clear_thinking_20251015` + `keep:1` após >1h ocioso ficou grudado em todo turno (e em mensagens no meio de tool use)", "Limite rígido de palavras no system prompt compartilhado interagiu com outras edições sem gating por modelo"]
+      },
+      {
+        "en": ["User-visible symptoms", "Claude Code felt less intelligent across hard tasks", "Forgetfulness, repetition, odd tool choices, and faster usage-limit drain (continuous cache misses)", "Degraded coding quality (-3% eval drop on Opus 4.6 and Opus 4.7)"],
+        "pt": ["Sintomas visíveis aos usuários", "Claude Code pareceu menos inteligente em tarefas difíceis", "Esquecimento, repetição, escolhas estranhas de ferramentas e limites drenando mais rápido (cache misses contínuos)", "Queda na qualidade de código (-3% em eval no Opus 4.6 e Opus 4.7)"]
+      },
+      {
+        "en": ["Why pre-release checks missed it", "Internal evals showed small average drop with big latency win; underestimated default stickiness", "Corner case (>1h idle), cross-repo seam, masked by internal message-queuing & thinking-display experiments", "Weeks of internal tests + initial narrow eval set showed no regression until broader ablations ran"],
+        "pt": ["Por que escapou antes do lançamento", "Evals internas mostraram pequena queda média com grande ganho de latência; subestimou-se a inércia do padrão", "Caso de borda (>1h ocioso), costura entre repositórios, mascarado por experimentos internos de fila e exibição de thinking", "Semanas de testes internos + suíte inicial estreita não acusaram regressão até ablações mais amplas"]
+      },
+      {
+        "en": ["Permanent safeguard", "Default to `xhigh` (Opus 4.7) / `high` (others); soak periods, broader evals, gradual rollouts, `@ClaudeDevs`", "Public-build dogfooding for more staff + multi-repo context in Code Review (caught by Opus 4.7)", "Broad per-model evals + line-by-line prompt ablations + prompt audit tooling + `CLAUDE.md` model-gating"],
+        "pt": ["Salvaguarda permanente", "Padrão em `xhigh` (Opus 4.7) / `high` (demais); soak periods, evals mais amplas, rollouts graduais, `@ClaudeDevs`", "Dogfooding do build público por mais da equipe + contexto multi-repositório no Code Review (detectado pelo Opus 4.7)", "Evals amplas por modelo + ablações linha a linha + ferramental de auditoria + gating por modelo no `CLAUDE.md`"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "prompt-engineering",
+      "stance": "updates",
+      "summary": {
+        "en": "Provides hard April 2026 production proof that a short verbosity instruction (`≤25 words` between tool calls, `≤100 words` final response) interacted with other prompt edits to cause a 3% coding-quality drop across Opus 4.6 and 4.7—establishing per-model gating and line-by-line prompt ablations as mandatory prompt-engineering hygiene.",
+        "pt": "Traz prova concreta de produção em abril de 2026 de que uma instrução curta de concisão (`≤25 palavras` entre tool calls, `≤100 palavras` na resposta final) interagiu com outras edições de prompt causando queda de 3% em qualidade de código no Opus 4.6 e 4.7 — estabelecendo gating por modelo e ablações linha a linha como higiene obrigatória de prompt engineering."
+      },
+      "evidenceDate": "2026-04-23"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "inference-optimization",
+      "stance": "updates",
+      "summary": {
+        "en": "Documents two production failure modes when optimizing agentic inference cost and latency: lowering default test-time compute (`high` → `medium`) suffers from overwhelming default stickiness, while a stateful prompt-caching optimization (`clear_thinking_20251015` + `keep:1`) that accidentally mutates prefixes every turn backfires into continuous cache misses and faster quota drain.",
+        "pt": "Documenta dois modos reais de falha ao otimizar custo e latência de inferência agêntica: reduzir o esforço padrão em tempo de teste (`high` → `medium`) esbarra em forte inércia dos padrões, enquanto uma otimização com estado de prompt caching (`clear_thinking_20251015` + `keep:1`) que muta prefixos a cada turno sai pela culatra gerando cache misses contínuos e dreno acelerado de cota."
+      },
+      "evidenceDate": "2026-04-23"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "evaluate-ai-systems",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms that narrow offline eval suites and divergent internal dogfooding builds miss real-world multi-turn regressions (stale >1h sessions, overlapping rollouts, prompt interactions), validating the need for broad per-model evals, public-build dogfooding, soak periods, gradual rollouts, and structured `/feedback` user traces.",
+        "pt": "Confirma que suítes offline estreitas e builds internos divergentes no dogfooding deixam passar regressões reais multi-turno (sessões ociosas >1h, rollouts sobrepostos, interações de prompt), validando a necessidade de evals amplas por modelo, dogfooding do build público, períodos de soak, rollouts graduais e traces estruturados via `/feedback`."
+      },
+      "evidenceDate": "2026-04-23"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "information-hiding-and-leakage",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's cross-boundary complexity warning in AI systems: the `clear_thinking_20251015` bug sat at the three-way seam of client context management, API caching, and extended thinking, escaping single-repo human and automated reviews until Opus 4.7 was given multi-repository context.",
+        "pt": "Confirma o alerta de Ousterhout sobre complexidade entre fronteiras em sistemas de IA: o bug do `clear_thinking_20251015` morava na costura tripla entre gestão de contexto do cliente, cache da API e extended thinking, escapando de revisões humanas e automatizadas em repositório único até o Opus 4.7 receber contexto multi-repositório."
+      },
+      "evidenceDate": "2026-04-23"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/10-anthropic-claude-code-quality-postmortem.ledger.json",
+    "ledgerStats": { "total": 16, "extracted": 13, "merged": 1, "skipped": 2 },
+    "initialScore": 9.5,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [
+      "Q4: Added explicit source details in sections[2] (en & pt) that the March 26 >1h idle thinking-clearing optimization pruned unnecessary messages to lower both resume latency and users' resumption cost (in addition to reducing uncached input tokens)."
+    ],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Affected vs unaffected products/layers, impacted models, and exact dates/versions for all three incidents",
+        "passed": true,
+        "note": "Pass 1 (1/1): Accurately captured Claude Code, Claude Agent SDK, and Claude Cowork vs unaffected API/inference layer, all impacted models, and exact rollout/fix dates and versions (v2.1.101, v2.1.116)."
+      },
+      {
+        "num": 2,
+        "question": "Effort parameter API wiring, why default moved from high to medium after Feb Opus 4.6 launch, and post-April 7 defaults",
+        "passed": true,
+        "note": "Pass 1 (1/1): Captured test-time-compute curve, Messages API `effort` parameter, `/effort`, UI-freezing tail latency rationale, and post-April 7 defaults (`xhigh` for Opus 4.7, `high` for all other models)."
+      },
+      {
+        "num": 3,
+        "question": "Pre-April 7 UI explanations/iterations for medium effort default and observed user adoption",
+        "passed": true,
+        "note": "Pass 1 (1/1): Captured in-product rationale dialog, startup notices, inline effort selector, return of `ultrathink`, and that most users retained the `medium` default."
+      },
+      {
+        "num": 4,
+        "question": "Intended March 26 idle-session prompt-caching optimization, >1h threshold, rationale, and API header/parameter",
+        "passed": true,
+        "note": "Pass 1 (0.5/1 -> remediated to 1/1): Captured >1h idle threshold, cache eviction, one-shot prune shrinking uncached input tokens, full history resumption, and `clear_thinking_20251015` + `keep:1`; patched sections[2] (en & pt) to explicitly include pruning unnecessary messages to reduce both resume latency and users' resumption cost."
+      },
+      {
+        "num": 5,
+        "question": "How the March 26 bug failed, mid-tool-use edge case dropping current-turn reasoning, and quota-drain link",
+        "passed": true,
+        "note": "Pass 1 (1/1): Captured sticky per-turn `keep:1` behavior, mid-tool-use follow-up dropping current-turn reasoning (forgetfulness, repetition, odd tool choices), and continuous prompt cache misses driving faster usage-limit drain."
+      },
+      {
+        "num": 6,
+        "question": "Verification layers the March 26 bug passed plus structural seam and two unrelated experiments masking reproduction",
+        "passed": true,
+        "note": "Pass 1 (1/1): Captured all verification layers, 3-way seam + stale-session corner case, internal server-side message-queuing experiment, orthogonal thinking-display change in CLI, and >1 week diagnosis."
+      },
+      {
+        "num": 7,
+        "question": "Code Review back-testing experiment on offending PRs, multi-repo prerequisite, Opus 4.7 vs 4.6, and resulting product change",
+        "passed": true,
+        "note": "Pass 1 (1/1): Captured back-test against offending PRs, multi-repo context prerequisite, Opus 4.7 finding the bug where Opus 4.6 did not, and landing/shipping multi-repo Code Review support."
+      },
+      {
+        "num": 8,
+        "question": "Why verbosity was targeted for Opus 4.7, three verbosity-reduction levers, and exact offending system prompt wording/limits",
+        "passed": true,
+        "note": "Pass 1 (1/1): Captured Opus 4.7 verbosity tradeoff, model training / prompting / thinking UX levers, and exact `≤25 words` / `≤100 words` system prompt quote."
+      },
+      {
+        "num": 9,
+        "question": "Why the April 16 verbosity prompt passed pre-release validation, ablation diagnostic technique, and measured quantitative regression",
+        "passed": true,
+        "note": "Pass 1 (1/1): Captured weeks of internal testing with no regressions in initial evals, line-by-line prompt ablations across a broader eval suite, and the 3% drop on both Opus 4.6 and Opus 4.7."
+      },
+      {
+        "num": 10,
+        "question": "Why incidents looked like broad degradation, going-forward safeguards (including CLAUDE.md rule), and April 23 subscriber remediation",
+        "passed": true,
+        "note": "Pass 1 (1/1): Captured staggered traffic/schedules, public-build dogfooding, multi-repo Code Review, per-model evals/ablations/audit tooling, `CLAUDE.md` model-gating rule, soak/gradual rollouts, `@ClaudeDevs`/GitHub threads, and April 23 usage-limit reset."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "agent-harness-regression-governance",
+      "domain": "ai-native-engineering",
+      "sectionIds": [
+        "overlapping-harness-degradation",
+        "effort-default-stickiness",
+        "verbosity-prompt-ablation-regression",
+        "harness-release-governance"
+      ],
+      "title": {
+        "en": "Agent Harness Release & Prompt-Ablation Governance",
+        "pt": "Governança de Release e Ablação de Prompts para Harnesses de Agentes"
+      },
+      "description": "Use when changing an AI coding-agent harness—system prompts, default reasoning effort, model-specific tuning, or UX verbosity controls—or investigating fuzzy 'model degradation' reports. Enforces layer isolation (API vs. harness), model-gating rules in CLAUDE.md, broad per-model line-by-line prompt ablations, high-intelligence defaults, public-build dogfooding, soak periods, and gradual rollouts.",
+      "descriptionPt": "Use ao alterar um harness de agente de código — system prompts, esforço padrão de raciocínio, ajustes específicos de modelo ou controles de verbosidade — ou ao investigar relatos difusos de 'degradação do modelo'. Impõe isolamento de camadas (API vs. harness), gating por modelo no CLAUDE.md, ablações linha a linha em evals amplas por modelo, padrões de alta inteligência, dogfooding no build público, períodos de soak e rollouts graduais.",
+      "defaultRule": "Treat every system prompt edit, effort default, and harness flag as production-critical code: model-gate it, ablate it across every served model, dogfood the exact public build, and soak-rollout any intelligence tradeoff.",
+      "defaultRulePt": "Trate toda edição de system prompt, padrão de esforço e flag de harness como código crítico de produção: isole por modelo, faça ablação em todos os modelos servidos, faça dogfooding no build público exato e aplique soak com rollout gradual em qualquer tradeoff de inteligência.",
+      "checklist": {
+        "en": [
+          "Tag every agent session with `{client_version, model_id, effective_effort, prompt_sha, active_experiments}` so quality complaints can be sliced immediately against raw API baselines.",
+          "Calibrate default reasoning effort at the high-intelligence knee of each model's Score-vs-Tokens curve (e.g., `xhigh`/`high`) and fix tail-latency UX via live progress indicators instead of downgrading defaults.",
+          "Codify and lint a `CLAUDE.md` model-gating rule: any workaround for a specific model's quirk (such as verbosity) MUST be scoped to that exact `model_id` allowlist.",
+          "Run a broad per-model evaluation suite plus leave-one-out line ablations on every system prompt PR, preferring UI presentation controls over hard word-count caps between tool calls.",
+          "Require a substantial share of internal engineers to dogfood the exact public binary/flag set (zero hidden server-side or UI-masking experiments).",
+          "Gate any intelligence-tradeoff change behind a canary soak period, gradual rollout, structured `/feedback` trace capture, and a public engineering decision log."
+        ],
+        "pt": [
+          "Marque cada sessão do agente com `{client_version, model_id, effective_effort, prompt_sha, active_experiments}` para fatiar reclamações de qualidade imediatamente contra baselines diretos da API.",
+          "Calibre o esforço padrão de raciocínio no joelho de alta inteligência da curva Score vs. Tokens de cada modelo (ex.: `xhigh`/`high`) e resolva latência de cauda na UX com progresso em tempo real em vez de rebaixar o padrão.",
+          "Codifique e valide via lint uma regra de gating por modelo no `CLAUDE.md`: todo contorno para a peculiaridade de um modelo (como verbosidade) DEVE ficar restrito à allowlist exata daquele `model_id`.",
+          "Rode uma suíte ampla de evals por modelo mais ablações linha a linha (leave-one-out) em todo PR de system prompt, preferindo controles de apresentação na UI a limites rígidos de palavras entre tool calls.",
+          "Exija que uma parcela relevante da equipe interna faça dogfooding no binário e conjunto de flags públicos exatos (zero experimentos ocultos de servidor ou UI).",
+          "Proteja qualquer mudança com tradeoff de inteligência com período de soak canário, rollout gradual, captura estruturada de traces via `/feedback` e log público de decisões de engenharia."
+        ]
+      },
+      "blueprint": "Harness Change PR (Prompt / Default Effort / Model Tuning)\n  ├── [Gate 1] CLAUDE.md + Linter : model-specific rules scoped to explicit `targetModels`\n  ├── [Gate 2] Prompt Audit Tool  : atomic rule diff + leave-one-out line ablation\n  ├── [Gate 3] Broad Per-Model CI : evaluate ALL served models (fail on >0.5% drop)\n  ├── [Gate 4] Public Dogfooding  : internal ring runs exact public build & flags\n  └── [Gate 5] Staged Soak        : 5% -> 25% -> 100% + `/feedback` cohort telemetry + public changelog",
+      "gotchas": {
+        "en": [
+          "Assuming a startup banner or inline effort toggle offsets a lowered default—most users stay on the default and blame model quality.",
+          "Shipping a new model's verbosity workaround globally in the shared prompt without model-gating, silently regressing older models.",
+          "Trusting a narrow smoke eval or weeks of experimental-build internal dogfooding when prompt interactions or stale-session bugs live outside that slice.",
+          "Bundling multiple prompt edits and overlapping harness rollouts in the same week, destroying root-cause attribution when quality dips."
+        ],
+        "pt": [
+          "Assumir que um aviso na inicialização ou seletor inline compensa um padrão rebaixado — a maioria fica no padrão e culpa a qualidade do modelo.",
+          "Lançar um contorno de verbosidade de um modelo novo globalmente no prompt compartilhado sem gating por modelo, causando regressão silenciosa em modelos antigos.",
+          "Confiar em evals curtas ou semanas de dogfooding em builds experimentais quando interações de prompt ou bugs de sessão ociosa ficam fora dessa fatia.",
+          "Empacotar várias edições de prompt e rollouts sobrepostos de harness na mesma semana, destruindo a atribuição de causa raiz quando a qualidade cai."
+        ]
+      },
+      "validation": {
+        "en": "Verify that a synthetic cross-model prompt edit (like a `≤25 words` cap) is blocked automatically by both the model-gating linter and per-model ablation CI, and confirm public-ring dogfooders run identical flags to external users.",
+        "pt": "Verifique se uma edição sintética de prompt entre modelos (como limite de `≤25 palavras`) é bloqueada automaticamente tanto pelo linter de gating por modelo quanto pelo CI de ablação por modelo, e confirme que dogfooders do anel público rodam flags idênticas às dos usuários externos."
+      },
+      "aiEraTip": {
+        "en": "Put model-gating and prompt-ablation rules directly into `CLAUDE.md` (or `AGENTS.md`) as well as CI—when coding agents edit your own harness repo, repo-level rules stop them from leaking single-model tweaks globally.",
+        "pt": "Coloque as regras de gating por modelo e ablação de prompt diretamente no `CLAUDE.md` (ou `AGENTS.md`) além do CI — quando agentes de código editam o próprio repositório do harness, instruções no repo impedem que vazem ajustes de um modelo globalmente."
+      }
+    },
+    {
+      "name": "prompt-cache-prefix-invariants",
+      "domain": "ai-native-engineering",
+      "sectionIds": [
+        "sticky-idle-thinking-cache-bug",
+        "harness-release-governance"
+      ],
+      "title": {
+        "en": "Prompt-Cache Prefix Immutability & Stateful Context-Pruning Verification",
+        "pt": "Verificação de Imutabilidade de Prefixo no Prompt Cache e Poda com Estado"
+      },
+      "description": "Use when implementing or auditing LLM context pruning, extended-thinking retention, idle-session compaction, or prompt-caching headers across an agent client and API. Prevents sticky one-shot flags from mutating historical prefixes every turn—eliminating both multi-turn reasoning amnesia and continuous cache-miss quota drain—via fake-clock post-idle tests, mid-tool-use interrupt tests, and multi-repo code review.",
+      "descriptionPt": "Use ao implementar ou auditar poda de contexto em LLMs, retenção de extended thinking, compactação após ociosidade ou headers de prompt caching entre cliente do agente e API. Impede que flags de disparo único fiquem grudadas mutando prefixos históricos a cada turno — eliminando tanto amnésia de raciocínio quanto dreno de cota por cache misses contínuos — via testes pós-ociosidade com relógio simulado, interrupções no meio de tool use e code review multi-repositório.",
+      "defaultRule": "Enforce edge-triggered reset semantics and append-only prefix immutability for every context-pruning or caching optimization, verified across at least 3 post-idle turns and mid-tool-use interruptions.",
+      "defaultRulePt": "Exija semântica de reset disparada por borda e imutabilidade append-only de prefixo em toda otimização de poda ou cache de contexto, validada em pelo menos 3 turnos pós-ociosidade e interrupções no meio de tool use.",
+      "checklist": {
+        "en": [
+          "Implement idle-resume pruning flags (e.g., `clear_thinking` with `keep:1`) as atomic one-shot transitions cleared immediately upon dispatch, never persistent session booleans.",
+          "Write fake-clock multi-turn tests that cross the idle eviction threshold (>60m) and then assert behavior across Turn N (resume), Turn N+1, and Turn N+2.",
+          "Include an explicit mid-tool-use user follow-up test confirming that interrupting an active tool turn never drops the current turn's reasoning block.",
+          "Assert byte-identical prompt-prefix stability (`isExactPrefix(turnN, turnN+1)`) on every post-resume active turn so cache-hit economics cannot silently regress.",
+          "Monitor production prompt-cache hit rate segmented by `turn_index_after_idle_resume >= 2` to alert immediately on sticky-prune quota drain.",
+          "Attach all interacting repositories (client harness, SDK, and API contract/server) to automated AI Code Review whenever a PR touches context headers or thinking retention."
+        ],
+        "pt": [
+          "Implemente flags de poda na retomada após ociosidade (ex.: `clear_thinking` com `keep:1`) como transições atômicas de disparo único limpas imediatamente no envio, nunca como booleanos persistentes da sessão.",
+          "Escreva testes multi-turno com relógio simulado que cruzem o limiar de despejo por ociosidade (>60m) e validem o comportamento nos Turnos N (retomada), N+1 e N+2.",
+          "Inclua um teste explícito de mensagem do usuário no meio de uma tool call confirmando que interromper um turno ativo nunca descarta o bloco de raciocínio do turno atual.",
+          "Valide estabilidade byte a byte do prefixo de prompt (`isExactPrefix(turnN, turnN+1)`) em todo turno ativo pós-retomada para que a economia de cache hit não regrida silenciosamente.",
+          "Monitore em produção a taxa de prompt-cache hit segmentada por `turn_index_after_idle_resume >= 2` para alertar imediatamente sobre dreno de cota por poda persistente.",
+          "Anexe todos os repositórios envolvidos (harness cliente, SDK e contrato/servidor de API) ao Code Review automatizado com IA sempre que um PR mexer em headers de contexto ou retenção de thinking."
+        ]
+      },
+      "blueprint": "Turn 2..3 (active) -> [idle > 1h: cache evicted]\n  -> Turn 4 (resume): emit prune header ONCE (`keep:1`), atomically clear pending flag\n  -> Turn 5 (incl. mid-tool-use follow-up): NO prune header; keep Turn 4+5 thinking -> CACHE HIT\n  -> Turn 6 (active): NO prune header; prompt(T5) is strict prefix of prompt(T6) -> CACHE HIT\nTelemetry Alert: alert if cache_read_ratio(resumed_turn >= 2) drops below baseline.",
+      "gotchas": {
+        "en": [
+          "Checking only Turn 4 (the resume turn itself) in tests—Turn 4 looks identical in both intended and buggy flows; the sticky bug only appears on Turn 5+.",
+          "Forgetting mid-tool-use follow-up messages, which spawn a fresh turn under a broken flag and erase even the in-progress turn's reasoning.",
+          "Treating 'faster usage-limit drain' as a separate billing complaint instead of correlating it with prefix-mutating prompt-cache misses.",
+          "Running AI or human code review on only the client repository when the bug emerges from the interaction between client state, API headers, and extended thinking."
+        ],
+        "pt": [
+          "Validar apenas o Turno 4 (o turno da retomada) nos testes — o Turno 4 é idêntico nos fluxos correto e bugado; o bug persistente só aparece a partir do Turno 5.",
+          "Esquecer mensagens enviadas no meio de tool use, que abrem um novo turno sob a flag quebrada e apagam até o raciocínio do turno em andamento.",
+          "Tratar 'limites de uso drenando mais rápido' como reclamação separada de cobrança em vez de correlacionar com cache misses gerados por mutação de prefixo.",
+          "Rodar revisão de código humana ou por IA apenas no repositório cliente quando o bug nasce na interação entre estado do cliente, headers de API e extended thinking."
+        ]
+      },
+      "validation": {
+        "en": "Run the 6-turn fake-clock test (with >60m idle jump and mid-tool-use follow-up) and confirm Turn 4 emits the prune header once, Turns 5–6 emit zero prune headers, all post-resume thinking blocks survive, and prefix-match assertions pass 100%.",
+        "pt": "Execute o teste de 6 turnos com relógio simulado (com salto >60m ocioso e interrupção no meio de tool use) e confirme que o Turno 4 emite o header de poda uma vez, os Turnos 5–6 não o emitem, todos os blocos de thinking pós-retomada sobrevivem e as asserções de prefixo passam 100%."
+      },
+      "aiEraTip": {
+        "en": "When reviewing cross-seam agent PRs with frontier models (like Opus 4.7), explicitly mount both the harness repo and the API/protocol repo in the review workspace—Anthropic's own postmortem proved full multi-repo context was what enabled automated detection.",
+        "pt": "Ao revisar PRs de agentes que cruzam fronteiras com modelos de fronteira (como o Opus 4.7), monte explicitamente tanto o repositório do harness quanto o da API/protocolo no workspace de revisão — o próprio postmortem da Anthropic provou que contexto multi-repositório completo foi o que destravou a detecção automatizada."
+      }
+    }
+  ]
+}

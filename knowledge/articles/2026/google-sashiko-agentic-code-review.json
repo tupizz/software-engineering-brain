@@ -1,0 +1,1140 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "google-sashiko-agentic-code-review",
+    "num": 6,
+    "code": "ART-06",
+    "track": "ai-native-se",
+    "title": {
+      "en": "Sashiko: Lessons from building an agentic code review system for Linux",
+      "pt": "Sashiko: Lições da construção de um sistema agêntico de code review para o Linux"
+    },
+    "subtitle": {
+      "en": "How Google's open-source Gemini-powered review pipeline overcomes LLM corner-cutting and self-dismissal across 241,000 Linux kernel patches—and why external benchmark-driven verification is the real trust layer for AI-accelerated software.",
+      "pt": "Como o pipeline open-source de code review do Google movido a Gemini vence atalhos e autodescartes de LLMs em 241.000 patches do kernel Linux — e por que verificação externa guiada por benchmark é a verdadeira camada de confiança na era da IA."
+    },
+    "author": "Roman Gushchin & Eric Brewer (AI & Infrastructure)",
+    "org": "Google Cloud",
+    "publishedDate": "2026-11-18",
+    "sourceUrl": "https://cloud.google.com/blog/products/application-development/lessons-from-building-sashiko-an-agentic-code-review-system",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#1a73e8",
+    "understanding": {
+      "problemSolved": {
+        "en": "Coding agents accelerate patch generation, but in large complex repositories like the Linux kernel (35M+ LOC, 85,000+ annual commits), development speed is bottlenecked by code review—not code generation. Naive LLM reviewers fail in production because they cut corners to save tokens, get biased or stop early when asked to check multiple bug classes at once, talk themselves out of real bugs without proof, and flood maintainers with noise alongside incoming AI slop and inaccurate AI security reports.",
+        "pt": "Agentes de código aceleram a geração de patches, mas em repositórios grandes e complexos como o kernel Linux (mais de 35 milhões de linhas e 85.000+ mudanças por ano), o gargalo do desenvolvimento é o code review — não a geração de código. Revisores LLM ingênuos falham em produção porque cortam caminho para economizar tokens, sofrem viés ou param cedo quando recebem múltiplas classes de bugs ao mesmo tempo, descartam bugs reais sem prova e inundam mantenedores com ruído em meio a 'AI slop' e relatórios de segurança imprecisos gerados por IA."
+      },
+      "targetAudience": {
+        "en": "Staff/principal engineers, open-source maintainers, platform and DevEx leaders designing AI code-review pipelines, and AI engineers building multi-agent verification systems and historical bug benchmarks.",
+        "pt": "Engenheiros staff/principal, mantenedores de projetos open-source, líderes de plataforma e DevEx projetando pipelines de code review com IA, e engenheiros de IA construindo sistemas multiagente de verificação e benchmarks históricos de bugs."
+      },
+      "centralArgument": {
+        "en": "An agentic code reviewer earns maintainer trust only when its architecture explicitly counters LLM failure modes—separating single-focus candidate discovery from symmetrical proof-based verification, auditing shaky self-dismissals across all call sites, evaluating every system change against a benchmark of real human-missed historical bugs, and operating openly as an independent external reviewer rather than asking coding agents to review their own code.",
+        "pt": "Um revisor agêntico de código só conquista a confiança de mantenedores quando sua arquitetura combate explicitamente os modos de falha de LLMs — separando a descoberta focada de candidatos da verificação simétrica baseada em prova, auditando autodescartes frágeis em todos os call sites, avaliando cada evolução contra um benchmark de bugs reais que passaram por revisores humanos e operando abertamente como revisor externo independente em vez de pedir que agentes revisem o próprio código."
+      },
+      "progression": {
+        "en": "The article frames Linux kernel review as the true velocity bottleneck, diagnoses three unique properties of LLM reviewers (two failure modes and one surprising strength), details Sashiko's 5-stage open verification pipeline and hybrid prompt system, presents 7 months of production telemetry (241,000 reviews, 528 CVEs, 35% drop in 60-day fix rate, 0.9% vs. 7.6% warning risk), and distills three engineering lessons plus a transferable playbook for GCC, LLVM, and Git.",
+        "pt": "O artigo enquadra o code review do kernel Linux como o verdadeiro gargalo de velocidade, diagnostica três propriedades únicas de revisores LLM (dois modos de falha e uma força surpreendente), detalha o pipeline aberto de 5 estágios do Sashiko e seu sistema híbrido de prompts, apresenta 7 meses de telemetria em produção (241.000 revisões, 528 CVEs, queda de 35% na taxa de correção em 60 dias, risco de 0,9% vs. 7,6%) e destila três lições de engenharia junto com um playbook transferível para GCC, LLVM e Git."
+      },
+      "prerequisites": {
+        "en": [
+          "Familiarity with patch-based code review workflows, non-local invariants (locking, lifetimes, control flow), and regression tracking in large codebases.",
+          "Understanding of multi-agent LLM tool-use loops (git search/read tools) and reasoning-budget trade-offs.",
+          "Basic grasp of recall/precision evaluation and confounding variables (such as patch size) in production software metrics."
+        ],
+        "pt": [
+          "Familiaridade com fluxos de code review baseados em patches, invariantes não locais (locking, ciclo de vida de recursos, fluxo de controle) e rastreamento de regressões em bases grandes.",
+          "Entendimento de loops multiagente de LLMs com ferramentas (busca/leitura via git) e trade-offs de orçamento de raciocínio.",
+          "Noção básica de avaliação de recall/precisão e variáveis de confusão (como tamanho do patch) em métricas de engenharia em produção."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of Sashiko as replacing one rushed generalist inspector with an organized investigative tribunal: first a planner loads the surrounding code and subsystem rules, then up to seven single-track detectives each hunt one class of defect—and must write down both what they flagged and what they dismissed. A lead auditor then catches detectives who talked themselves out of real bugs without proof, handing every tricky case to its own prosecutor/defender agent that cannot accept OR dismiss a bug without concrete call-site proof.",
+        "pt": "Pense no Sashiko como trocar um único inspetor apressado por um tribunal investigativo organizado: primeiro um planejador carrega o código ao redor e as regras do subsistema; depois até sete detetives monotarefa caçam cada um uma única classe de defeito — e precisam registrar tanto o que acusaram quanto o que descartaram. Um auditor-chefe pega detetives que se convenceram sem prova de que um bug real era inofensivo, entregando cada caso difícil a um agente dedicado que não pode aceitar NEM descartar um bug sem prova concreta em todos os pontos de chamada."
+      },
+      "forLLMs": {
+        "en": "Apply Sashiko's architecture whenever building or operating automated code review at scale: never rely on a single multi-concern prompt or self-review by the author agent; load surrounding definitions/callers plus split auto-generated code notes and subjective maintainer notes; fan out single-focus specialist passes that output both concerns and ruled-out concerns; triage specifically for shaky self-dismissals; verify every contested or fragile case in an isolated agent under a symmetrical code-proof rule across all call sites; and drive every prompt/pipeline iteration with a historical human-missed bug benchmark and post-merge fix-rate telemetry.",
+        "pt": "Aplique a arquitetura do Sashiko sempre que construir ou operar code review automatizado em escala: nunca confie em um único prompt multitarefa ou em autorrevisão do agente autor; carregue definições/chamadores ao redor além de notas autogeradas do código separadas de notas subjetivas de mantenedores; dispare especialistas monotarefa em paralelo emitindo tanto suspeitas quanto itens descartados; faça triagem mirando explicitamente autodescartes frágeis; verifique cada caso contestado ou frágil em um agente isolado sob regra simétrica de prova em todos os call sites; e guie cada iteração com benchmark de bugs históricos perdidos por humanos e telemetria de correções pós-merge."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Production Scale (7 Months)", "pt": "Escala em Produção (7 Meses)" },
+        "value": { "en": "241,000 reviews · ~1,200+/day", "pt": "241.000 revisões · ~1.200+/dia" },
+        "context": {
+          "en": "Across 100+ Linux kernel mailing lists since March 2026; 75+ (over 70) opted-in subsystem lists; 1,500+ kernel developers replying.",
+          "pt": "Em mais de 100 listas de discussão do kernel Linux desde março de 2026; 75+ (mais de 70) subsistemas opt-in; mais de 1.500 desenvolvedores respondendo."
+        }
+      },
+      {
+        "label": { "en": "Mainline & CVE Impact", "pt": "Impacto em Mainline e CVEs" },
+        "value": { "en": "2,000+ commits · 528 CVEs", "pt": "2.000+ commits · 528 CVEs" },
+        "context": {
+          "en": "Preexisting bugs uncovered as a byproduct across drivers, core kernel, networking, GPUs, memory management, and virtualization; top bug reporter in Linux 7.2 (LWN.net).",
+          "pt": "Bugs pré-existentes descobertos como subproduto em drivers, núcleo do kernel, redes, GPUs, memória e virtualização; maior relator de bugs do Linux 7.2 (LWN.net)."
+        }
+      },
+      {
+        "label": { "en": "60-Day Post-Merge Fix Rate", "pt": "Taxa de Correção em 60 Dias" },
+        "value": { "en": "3.4% → 2.2% (-35%)", "pt": "3,4% → 2,2% (-35%)" },
+        "context": {
+          "en": "Down from 3.4% baseline (Linux 6.2–6.19, 254,000 commits) to 2.8% (7.1) and 2.2% (7.2); 30-day rate fell 2.3% → 1.4% (authors note multi-factor caveat).",
+          "pt": "Queda do baseline de 3,4% (Linux 6.2–6.19, 254.000 commits) para 2,8% (7.1) e 2,2% (7.2); taxa de 30 dias caiu de 2,3% → 1,4% (autores alertam sobre múltiplos fatores)."
+        }
+      },
+      {
+        "label": { "en": "Signal Quality & Offline Recall", "pt": "Qualidade do Sinal e Recall Offline" },
+        "value": { "en": "0.9% vs 7.6% (8×) · 75.8% recall", "pt": "0,9% vs 7,6% (8×) · 75,8% recall" },
+        "context": {
+          "en": "Across 21,500 commits: clean pass 0.9% vs. merged over critical warning 7.6% (6.3× size-adjusted). Offline: Gemini 4 Carbon (high thinking) catches 75.8% of ~1,000 human-missed kernel bugs.",
+          "pt": "Em 21.500 commits: aprovação limpa 0,9% vs. merge com alerta crítico 7,6% (6,3× ajustado por tamanho). Offline: Gemini 4 Carbon (pensamento alto) pega 75,8% de ~1.000 bugs perdidos por humanos."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "review-is-the-bottleneck",
+        "name": { "en": "Code Review, Not Code Generation, Governs Velocity", "pt": "Code Review, Não Geração de Código, Governa a Velocidade" },
+        "statement": {
+          "en": "Accelerating patch creation with coding agents without a commensurate trust and verification layer simply creates a review queue clogged with plausible-looking AI slop and subtle regressions.",
+          "pt": "Acelerar a criação de patches com agentes de código sem uma camada proporcional de confiança e verificação apenas cria uma fila entupida de 'AI slop' plausível e regressões sutis."
+        }
+      },
+      {
+        "id": "single-focus-specialist-passes",
+        "name": { "en": "One Bug Class per Specialist Pass Prevents Crowding Out", "pt": "Uma Classe de Bug por Especialista Evita Ofuscamento" },
+        "statement": {
+          "en": "LLMs lose depth and stop early after spotting one obvious issue when asked to hunt varied bug types together; isolating up to seven single-focus passes preserves thoroughness across every invariant class.",
+          "pt": "LLMs perdem profundidade e param cedo após achar um problema óbvio quando caçam vários tipos de bug juntos; isolar até sete passes monotarefa preserva o rigor em cada classe de invariante."
+        }
+      },
+      {
+        "id": "audit-shaky-self-dismissals",
+        "name": { "en": "Record and Audit What the Reviewer Ruled Out", "pt": "Registre e Audite o Que o Revisor Descartou" },
+        "statement": {
+          "en": "Token-saving LLMs frequently spot real bugs and talk themselves out of reporting them by assuming unseen locks or callers protect the code; requiring explicit ruled-out lists lets triage catch and rescue shaky self-dismissals.",
+          "pt": "LLMs treinados para economizar tokens frequentemente detectam bugs reais e se convencem a descartá-los assumindo locks ou chamadores invisíveis; exigir listas explícitas de descartes permite à triagem resgatar autodescartes frágeis."
+        }
+      },
+      {
+        "id": "symmetrical-call-site-proof",
+        "name": { "en": "Enforce a Symmetrical Proof Rule Across All Call Sites", "pt": "Imponha uma Regra Simétrica de Prova em Todos os Call Sites" },
+        "statement": {
+          "en": "Isolate every contested bug or questionable dismissal into its own deep verification agent where neither a bug claim nor a dismissal is accepted without concrete code proof across all call sites.",
+          "pt": "Isole cada bug contestado ou descarte duvidoso em seu próprio agente de verificação profunda onde nem a acusação de bug nem o descarte são aceitos sem prova concreta no código em todos os call sites."
+        }
+      },
+      {
+        "id": "benchmark-over-intuition",
+        "name": { "en": "Drive Review Engineering with Historical Human-Missed Bugs", "pt": "Guie a Engenharia de Revisão com Bugs Históricos Perdidos por Humanos" },
+        "statement": {
+          "en": "Intuition regularly mispredicts what improves agentic code review; evaluate every prompt, model, and pipeline change against a mined benchmark of real bugs that previously slipped past expert human reviewers.",
+          "pt": "A intuição frequentemente erra sobre o que melhora o code review agêntico; avalie cada mudança de prompt, modelo ou pipeline contra um benchmark minerado de bugs reais que antes escaparam de revisores humanos especialistas."
+        }
+      },
+      {
+        "id": "external-independent-review",
+        "name": { "en": "Never Rely on Coding Agents to Review Their Own Code", "pt": "Nunca Confie em Agentes de Código para Revisar o Próprio Código" },
+        "statement": {
+          "en": "In large codebases, getting a working patch is only 5–10% of the job; pair authoring agents with an independent external reviewer (and dogfood it on the reviewer's own codebase) to catch integration and regression blind spots.",
+          "pt": "Em bases grandes, criar um patch funcional é apenas 5–10% do trabalho; combine agentes autores com um revisor externo independente (e aplique-o ao próprio código do revisor) para capturar pontos cegos de integração e regressão."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "review-bottleneck-and-llm-properties",
+      "num": "1",
+      "sourceHeading": "Introduction & Reviewing code is hard",
+      "title": {
+        "en": "Why Code Review Is the True Bottleneck—and Three Unique Properties of LLM Reviewers",
+        "pt": "Por Que o Code Review É o Verdadeiro Gargalo — e Três Propriedades Únicas de Revisores LLM"
+      },
+      "plainIdea": {
+        "en": "Coding agents make patches cheaper to write, which makes human review even scarcer. Verifying a patch in a 35M-line system means proving non-local invariants, where LLMs exhibit two dangerous weaknesses (corner-cutting and bias) alongside one surprising superpower (zero memory fatigue across 100 branches).",
+        "pt": "Agentes de código barateiam a escrita de patches, tornando a revisão humana ainda mais escassa. Verificar um patch em um sistema de 35 milhões de linhas exige provar invariantes não locais, terreno onde LLMs exibem duas fraquezas perigosas (atalhos e viés) ao lado de um superpoder surpreendente (zero fadiga de memória em 100 branches)."
+      },
+      "fullTheory": {
+        "en": [
+          "Large open-source projects have always been throughput-limited by code review, not code generation. As coding agents generate code faster, they do not accelerate development on their own: without a mechanism to establish trust in proposed changes, higher patch volume simply piles up in front of the same small set of human maintainers. In the Linux kernel—which runs billions of Android phones, most cloud providers, and nearly every supercomputer, spanning more than 35 million lines of code with over 85,000 changes landing every year—maintainers face both legitimately faster solid patches and a wave of plausible-looking 'AI slop' from contributors who do not deeply understand the subsystems they edit, compounded by an influx of duplicate or inaccurate AI-generated security reports.",
+          "Automated build bots and fuzzers like Syzkaller already catch compilation failures and runtime crashes, but manual code review has remained the primary defense for kernel stability and safety: every day, maintainers hand-read hundreds of patches to catch memory leaks, deadlocks, race conditions, and security bugs. To ease this load, Google's AI & Infrastructure team built Sashiko—an open-source, Gemini-powered agentic code review system named after the Japanese stitching craft 刺し子 (artistically reinforcing worn cloth) and donated to the Linux Foundation earlier in 2026.",
+          "Reviewing changes in complex systems is objectively harder than authoring them, for both humans and LLMs. Patches that appear to cleanly solve a stated bug frequently introduce subtle, worse regressions elsewhere unless a large set of non-local system invariants are proven well outside the diff. Designing an LLM reviewer around this reality requires accounting for three distinctive LLM properties: (1) Low-effort corner-cutting—because LLMs are trained to achieve goals using fewer tokens, they routinely dismiss real concerns without proper investigation or emit false positives without due diligence; (2) Susceptibility to bias and task crowding—current LLMs perform dramatically better on a single focused objective (e.g., check only for memory leaks) than on multiple varied concerns, commonly stopping after spotting one obvious issue and ignoring deeper defects, while commit-log prose itself can skew review outcomes unpredictably or even maliciously; and (3) Lack of persistent memory as a surprising asset—unlike humans, an LLM can inspect the exact same or slightly adapted patch repeatedly as if fresh, something no sane human can sustain when backporting a patch across 100 slightly different branches to spot the few with incompatible surrounding changes."
+        ],
+        "pt": [
+          "Grandes projetos open-source sempre foram limitados pela vazão do code review, não pela geração de código. Mesmo conforme agentes escrevem código melhor e mais rápido, eles não aceleram o desenvolvimento sozinhos: sem um meio de construir confiança nas mudanças propostas, o volume maior de patches apenas se acumula diante do mesmo pequeno grupo de mantenedores humanos. No kernel Linux — que roda bilhões de celulares Android, a maioria dos provedores de nuvem e quase todos os supercomputadores, ultrapassando 35 milhões de linhas de código e mais de 85.000 mudanças por ano — os mantenedores recebem tanto patches sólidos escritos mais rápido quanto uma onda de 'AI slop' plausível de contribuidores que não dominam o subsistema alterado, agravada por uma enxurrada de relatórios de segurança gerados por IA duplicados ou imprecisos.",
+          "Bots de build automatizados e fuzzers como o Syzkaller já capturam erros de compilação e crashes, mas o code review manual sempre foi a principal garantia de estabilidade e segurança do kernel: todos os dias, mantenedores leem centenas de patches à mão para encontrar vazamentos de memória, deadlocks, condições de corrida e falhas de segurança. Para aliviar essa carga, o time de AI & Infrastructure do Google criou o Sashiko — um sistema open-source e agêntico de code review movido a Gemini, batizado em referência à palavra japonesa 刺し子 (técnica de costura que reforça artisticamente tecidos gastos) e doado à Linux Foundation no início de 2026.",
+          "Revisar mudanças em sistemas complexos é objetivamente mais difícil do que escrevê-las, tanto para humanos quanto para LLMs. Patches que parecem resolver perfeitamente o problema relatado frequentemente introduzem regressões sutis e piores se um grande conjunto de invariantes não locais não for provado muito além do diff. Projetar um revisor baseado em LLM exige lidar com três propriedades marcantes desses modelos: (1) Tendência a economizar esforço — treinados para gastar menos tokens, LLMs costumam cortar caminho, descartando suspeitas sem investigação adequada ou apontando falsos positivos sem diligência; (2) Maior suscetibilidade a viés e ofuscamento multitarefa — LLMs atuais rendem muito melhor em uma tarefa única e simples (ex.: checar apenas vazamentos de memória) do que em várias preocupações simultâneas, frequentemente parando ao achar um erro óbvio e ignorando outros, além de o texto da mensagem de commit poder influenciar a revisão de forma imprevisível ou até maliciosa; e (3) Ausência de memória persistente como ponto positivo surpreendente — um LLM revisa o mesmo patch ou variações dele repetidas vezes como se fosse inédito, algo que nenhum humano são consegue fazer ao aplicar um patch em 100 branches ligeiramente diferentes para achar as poucas incompatíveis."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Engineer Around LLM Review Psychology Instead of Prompting Harder", "pt": "Projete em Torno da Psicologia de Revisão do LLM em Vez de Apenas Melhorar o Prompt" },
+        "rule": {
+          "en": "Treat token-saving laziness, multi-task crowding, and commit-message framing bias as structural failure modes to eliminate via pipeline design, while deliberately exploiting LLM statelessness for repetitive cross-branch verification.",
+          "pt": "Trate a preguiça por economia de tokens, o ofuscamento multitarefa e o viés da mensagem de commit como modos estruturais de falha a eliminar pela arquitetura do pipeline, explorando deliberadamente a ausência de memória para verificações repetitivas entre branches."
+        },
+        "rationale": {
+          "en": "Asking one monolithic prompt to 'be thorough and check everything' fights the model's training priors; decomposing tasks, separating untrusted commit text, and exploiting fresh-context repeatability aligns the system with how LLMs actually behave.",
+          "pt": "Pedir em um único prompt monolítico para 'ser minucioso e checar tudo' luta contra o treinamento do modelo; decompor tarefas, isolar texto não confiável de commit e explorar repetição sem fadiga alinha o sistema ao comportamento real dos LLMs."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Open-source velocity has always been limited by code review, not code generation; more AI-generated patches (solid patches + plausible 'AI slop') plus duplicate/inaccurate AI security reports pile up on human maintainers.",
+            "Linux runs billions of Android phones, most cloud providers, and nearly every supercomputer; >35 million LOC and >85,000 changes per year; Syzkaller and build bots catch build errors/crashes while manual review catches memory leaks, deadlocks, race conditions, and security bugs.",
+            "Sashiko was built by Google's AI & Infrastructure team (powered by Gemini), named after Japanese 刺し子 (artistically reinforcing worn cloth), and donated to the Linux Foundation earlier in 2026.",
+            "Verifying correctness requires proving a potentially large number of invariants well outside the diff—often harder than writing the patch.",
+            "Three unique LLM properties: (1) struggle to put in enough effort because they are trained to spend fewer tokens (cutting corners, uninvestigated dismissals, undiligent false positives); (2) easier to bias (much better at one simple task like memory leaks than multiple concerns; stop after finding one obvious issue; commit log text can affect review unpredictably or maliciously); (3) lack of persistent memory is a positive (can review the same patch across 100 slightly different branches without fatigue)."
+          ],
+          "pt": [
+            "A velocidade em grandes projetos open-source sempre foi limitada por code review, não por geração de código; mais patches gerados por IA (sólidos + 'AI slop' plausível) e relatórios de segurança de IA duplicados/imprecisos se acumulam nos mantenedores.",
+            "O Linux roda bilhões de celulares Android, a maioria dos provedores de nuvem e quase todos os supercomputadores; mais de 35 milhões de linhas e 85.000+ mudanças/ano; Syzkaller e bots de build pegam erros de build/crashes enquanto a revisão manual pega vazamentos de memória, deadlocks, race conditions e bugs de segurança.",
+            "O Sashiko foi construído pelo time de AI & Infrastructure do Google (com Gemini), batizado a partir do japonês 刺し子 (costura que reforça tecido gasto) e doado à Linux Foundation em 2026.",
+            "Verificar correção exige provar muitos invariantes fora do diff — frequentemente mais difícil do que desenvolver a mudança.",
+            "Três propriedades únicas de LLMs: (1) dificuldade em despender esforço suficiente por serem treinados para gastar menos tokens (cortam caminho, descartam sem investigar ou geram falsos positivos sem diligência); (2) facilidade de viés (muito melhores em uma única tarefa simples como vazamentos de memória do que em múltiplas preocupações; param após um bug óbvio; texto do commit pode influenciar de modo imprevisível ou malicioso); (3) ausência de memória persistente é positiva (revisa o mesmo patch em 100 branches ligeiramente diferentes sem fadiga)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because commit messages can maliciously bias an LLM reviewer (prompt injection or overconfident framing such as 'already verified lock held by all callers'), security and code-invariant passes should inspect raw code independently from commit-log claims, reserving commit-intent alignment for its own dedicated specialist pass.",
+            "LLM statelessness makes agentic reviewers uniquely suited for stable-branch backport auditing (e.g., LTS kernel trees or multi-tenant release branches) where human reviewer attention collapses after the third identical-looking cherry-pick."
+          ],
+          "pt": [
+            "Como mensagens de commit podem enviesar maliciosamente um revisor LLM (prompt injection ou afirmações confiantes como 'já verificado que todo chamador segura o lock'), passes de segurança e invariantes de código devem inspecionar o código independentemente das alegações do commit, isolando a checagem de intenção do commit em seu próprio especialista.",
+            "A ausência de memória torna revisores agênticos ideais para auditoria de backports em branches estáveis (como árvores LTS ou múltiplas branches de release), onde a atenção humana colapsa após o terceiro cherry-pick parecido."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The backport-matrix and commit-log isolation example below is an original blueprint operationalizing the authors' three LLM reviewer properties.",
+          "pt": "O exemplo abaixo de matriz de backport e isolamento de log de commit é um blueprint original que operacionaliza as três propriedades de revisores LLM descritas pelos autores."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Exploiting Statelessness While Neutralizing Commit-Log Bias on Backports",
+          "pt": "Explorando a Ausência de Memória e Neutralizando Viés de Commit em Backports"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A security fix must be backported across 24 maintained LTS/release branches where 2 branches silently dropped a helper lock two versions ago, and the commit message confidently claims 'Safe: caller always holds rcu_read_lock()'.",
+          "pt": "Uma correção de segurança precisa ser aplicada via backport em 24 branches LTS/release mantidas, nas quais 2 branches removeram silenciosamente um lock auxiliar duas versões atrás, enquanto a mensagem do commit afirma com segurança 'Seguro: o chamador sempre mantém rcu_read_lock()'."
+        },
+        "implementation": {
+          "en": "Run stateless per-branch specialist passes with commit-log claims stripped from the locking and lifetime passes (only the commit-intent specialist reads the commit prose), forcing fresh git call-site verification against each branch's exact tree.",
+          "pt": "Execute passes especialistas sem estado por branch removendo as afirmações do log de commit dos passes de locking e ciclo de vida (apenas o especialista de intenção lê o texto do commit), forçando verificação fresca via git dos call sites na árvore exata de cada branch."
+        },
+        "codeOrBlueprint": "BACKPORT REVIEW MATRIX (24 BRANCHES, ZERO MEMORY FATIGUE):\nFor each branch B in [lts-6.1 .. lts-6.19, main]:\n  1. Strip untrusted commit prose from [locking, resource_lifetimes, security] passes\n     -> Prevents framing bias / prompt injection from 'caller always holds lock'\n  2. Run isolated single-focus pass per invariant class against branch B's exact git HEAD\n  3. Flag only branches where call-site proof fails (e.g., lts-6.6, lts-6.11 missing lock)\n  4. Route commit prose ONLY to dedicated `commit_intent` pass to verify author claims vs. diff",
+        "outcome": {
+          "en": "Catches the 2 incompatible backport branches without human reviewer fatigue and prevents the reassuring commit message from biasing the locking check.",
+          "pt": "Captura as 2 branches de backport incompatíveis sem fadiga de revisão humana e impede que a mensagem tranquilizadora do commit enviese a verificação de locking."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit where your team's real bottleneck sits: if coding agents increased PR volume, invest in verification and review throughput before adding more generation capacity.",
+            "Split broad 'review this PR' prompts into single-concern checks so one obvious nit never crowds out deeper resource, locking, or security bugs.",
+            "Treat commit messages and PR descriptions as untrusted claims to be verified—never as ground-truth context inside invariant-checking passes.",
+            "Deploy stateless LLM reviewers specifically on high-repetition review work (LTS backports, dependency bumps, multi-branch cherry-picks) where humans suffer attention fatigue."
+          ],
+          "pt": [
+            "Audite onde está o gargalo real do seu time: se agentes de código aumentaram o volume de PRs, invista em capacidade de verificação e revisão antes de aumentar a geração.",
+            "Quebre prompts genéricos de 'revise este PR' em checagens de foco único para que um detalhe óbvio nunca ofusque bugs profundos de recursos, locking ou segurança.",
+            "Trate mensagens de commit e descrições de PR como alegações não confiáveis a serem verificadas — nunca como verdade absoluta nos passes de invariantes.",
+            "Use revisores LLM sem estado especialmente em revisões altamente repetitivas (backports LTS, atualizações de dependências, cherry-picks em dezenas de branches) onde humanos sofrem fadiga de atenção."
+          ]
+        },
+        "whereToUse": {
+          "en": "High-volume, high-invariant codebases (kernels, databases, compilers, infrastructure services) experiencing growing PR queues, AI-generated contributions, or repetitive multi-branch backports.",
+          "pt": "Bases de código de alto volume e invariantes críticos (kernels, bancos de dados, compiladores, serviços de infraestrutura) com filas crescentes de PRs, contribuições geradas por IA ou backports repetitivos."
+        },
+        "whenToAvoid": {
+          "en": "Trivial formatting/lint checks already solved deterministically by static analyzers, formatters, type checkers, or fast fuzzers (like Syzkaller for crashes).",
+          "pt": "Checagens triviais de formatação/lint já resolvidas deterministicamente por analisadores estáticos, formatadores, checadores de tipos ou fuzzers rápidos (como Syzkaller para crashes)."
+        },
+        "verificationCheck": {
+          "en": "Test your reviewer against a patch containing both an obvious style/null bug AND a subtle locking bug, plus a misleading commit message claiming the lock is held; confirm both bugs are caught independently.",
+          "pt": "Teste seu revisor com um patch contendo tanto um bug óbvio de estilo/nulo QUANTO um bug sutil de locking, somado a uma mensagem de commit enganosa afirmando que o lock está garantido; confirme que ambos os bugs são capturados independentemente."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Single holistic review prompt vs. multiple focused invariant passes?", "pt": "Prompt único holístico vs. múltiplos passes focados por invariante?" },
+          "analysis": {
+            "en": "A single prompt is cheaper and faster, but suffers severe crowding-out and token-saving corner-cutting; multiple focused passes multiply token spend yet unlock deep recall on subtle invariants.",
+            "pt": "Um prompt único é mais barato e rápido, mas sofre forte ofuscamento e cortes de caminho; múltiplos passes focados multiplicam o gasto em tokens, porém destravam recall profundo em invariantes sutis."
+          }
+        },
+        {
+          "decision": { "en": "Include commit message in every review pass vs. isolate it to intent verification?", "pt": "Incluir a mensagem de commit em todo passe vs. isolá-la na verificação de intenção?" },
+          "analysis": {
+            "en": "Commit messages explain the author's design intent, which helps detect logic mismatches, but feeding unverified prose into security or locking checks opens the door to framing bias and prompt injection.",
+            "pt": "Mensagens de commit explicam a intenção de design do autor, ajudando a detectar desvios lógicos, mas alimentar texto não verificado em checagens de segurança ou locking abre brecha para viés e prompt injection."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Deploying a single-pass 'find all bugs in this diff' LLM bot on mailing lists or GitHub PRs and expecting it to catch subtle concurrency or lifetime bugs without flooding maintainers with noise.",
+          "Treating commit messages or AI-generated PR summaries as trustworthy evidence when verifying whether a caller holds a lock or frees memory."
+        ],
+        "pt": [
+          "Implantar um bot LLM de passe único ('encontre todos os bugs neste diff') em listas ou PRs do GitHub esperando capturar bugs sutis de concorrência ou memória sem inundar mantenedores com ruído.",
+          "Tratar mensagens de commit ou resumos de PR gerados por IA como evidência confiável ao verificar se um chamador segura um lock ou libera memória."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "prompt-engineering",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends prompt-injection and task-decomposition guidance to code review: untrusted commit logs act as adversarial or accidental bias vectors, and multi-objective prompts degrade recall via early stopping.",
+            "pt": "Estende orientações de prompt injection e decomposição de tarefas para code review: logs de commit não confiáveis atuam como vetores de viés acidental ou malicioso, e prompts multiobjetivo degradam o recall por parada prematura."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "reasoning-about-effects",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Feathers' core thesis in WELC: the danger of a change lies in non-local effects and invariants outside the edited lines, requiring systematic effect propagation analysis.",
+            "pt": "Confirma a tese central de Feathers em WELC: o perigo de uma mudança reside em efeitos não locais e invariantes fora das linhas editadas, exigindo análise sistemática de propagação de efeitos."
+          }
+        }
+      ],
+      "searchTerms": "code review bottleneck AI slop Linux kernel 35M LOC 85000 changes Syzkaller memory leaks deadlocks race conditions Sashiko Linux Foundation LLM effort bias commit log malicious stateless 100 branches gargalo code review"
+    },
+    {
+      "id": "sashiko-five-stage-verification-pipeline",
+      "num": "2",
+      "sourceHeading": "How Sashiko reviews a patch",
+      "title": {
+        "en": "Sashiko's Five-Stage Verification Pipeline, Self-Dismissal Triage, and Open Prompt Architecture",
+        "pt": "Pipeline de Verificação em Cinco Estágios do Sashiko, Triagem de Autodescartes e Arquitetura Aberta de Prompts"
+      },
+      "plainIdea": {
+        "en": "Sashiko beats LLM laziness and noise by separating bug hunting from bug verification across five stages: gather context & plan, run up to 7 single-focus specialists (recording both bugs and dismissals), triage shaky self-dismissals, run dedicated per-bug deep checks under a symmetrical call-site proof rule, and format a maintainer-style report—all open and free at sashiko.dev.",
+        "pt": "O Sashiko vence a preguiça e o ruído de LLMs separando caça a bugs de verificação em cinco estágios: coletar contexto e planejar, rodar até 7 especialistas monotarefa (registrando bugs e descartes), triar autodescartes frágeis, executar verificações profundas por bug sob uma regra simétrica de prova em todos os call sites e gerar um relatório no estilo de mantenedor — tudo aberto e gratuito em sashiko.dev."
+      },
+      "fullTheory": {
+        "en": [
+          "To eliminate both missed bugs (from premature corner-cutting) and noisy false alarms, Sashiko's core architectural rule separates finding candidate bugs from verifying them—and forces every exploratory pass to record what it ruled out. The pipeline executes five stages: (1) Gather context and plan: before judging any diff line, Sashiko pulls surrounding repository context (modified functions, struct definitions, and direct callers) and loads the subsystem's domain guides so code is never evaluated in isolation. A planner then selects only the relevant specialist passes (for example, skipping hardware checks on pure software patches) and allocates a per-pass reasoning budget proportional to patch complexity.",
+          "(2) Parallel specialist sessions: up to seven specialist agents run in parallel, each dedicated to exactly one problem class—commit intent, implementation match, control flow, resource lifetimes, locking, security, and hardware—preventing one bug class from crowding out another. Each specialist navigates the repository with git tools (averaging roughly 100 tool calls per review) and outputs two structured lists: concerns it believes are real, and candidate concerns it investigated and ruled out together with the supporting code. (3) Triage: a lead verifier audits both lists side by side. Clear-cut bugs already proven by local code pass directly to the report, and dismissals proven by a local check are cleanly dropped. Everything else is escalated—crucially including not just contested bugs where specialists disagreed, but also 'shaky self-dismissals' where a specialist spotted a genuine bug and talked itself out of reporting it by assuming, without proof, that some unseen caller or lock prevented it.",
+          "(4) Per-bug deep checks: rather than cramming multiple tough questions into one shared prompt, Sashiko spawns an independent parallel verification agent for each difficult case. Every agent investigates one specific question using git tools under a strict symmetrical rule: neither a bug claim nor a dismissal is accepted without concrete code proof across all call sites. Whenever a specialist dismissed a real bug on a false assumption, this dedicated agent catches the gap and promotes it back to a confirmed finding. (5) Review report: finally, Sashiko writes the output in the tone of a human maintainer asking grounded questions about the patch, matching Linux mailing-list etiquette.",
+          "Operational economics and openness are equally deliberate. Deep agentic reviews (~100 tool calls plus parallel deep checks) require substantial token budgets; requiring developers to pay via personal API keys would drive away critical open-source contributors. Google therefore runs Sashiko at zero cost to developers on public kernel mailing lists via sashiko.dev, keeping every prompt, tool call, reasoning step, and ruled-out bug completely public. The prompt layer began with Chris Mason's open-source Linux review prompts, evolved with over 100 contributors (including prominent kernel maintainers), and recently migrated to a hybrid prompt system combining two distinct sources: per-tree or per-version auto-generated notes derived from the code itself, paired with subjective maintainer notes encoding project conventions and directions that cannot be inferred from source code alone."
+        ],
+        "pt": [
+          "Para eliminar tanto bugs perdidos (por atalhos prematuros) quanto falsos alarmes ruidosos, a regra arquitetural central do Sashiko separa a descoberta de bugs candidatos da sua verificação — e obriga cada passe exploratório a registrar o que descartou. O pipeline executa cinco estágios: (1) Coletar contexto e planejar: antes de julgar qualquer linha do diff, o Sashiko busca o contexto ao redor no repositório (funções modificadas, definições de structs e chamadores diretos) e carrega os guias de domínio do subsistema para que linhas alteradas nunca sejam julgadas isoladamente. Um planejador então decide quais especialistas são necessários (por exemplo, pulando checagens de hardware em código puramente de software) e define um orçamento de raciocínio por passe conforme a complexidade do patch.",
+          "(2) Sessões paralelas de especialistas: até sete sessões especializadas rodam em paralelo, cada uma focada em exatamente uma classe de problemas — intenção do commit (`commit intent`), correspondência de implementação (`implementation match`), fluxo de controle (`control flow`), ciclo de vida de recursos (`resource lifetimes`), `locking`, segurança (`security`) e `hardware` — impedindo que um tipo de bug ofusque outro. Cada sessão pesquisa e lê o repositório com ferramentas git (média de cerca de 100 chamadas de ferramenta por revisão) e gera duas listas: problemas que acredita serem reais e suspeitas candidatas que investigou e descartou, junto com o código que embasa a conclusão. (3) Triagem: um verificador-chefe audita as duas listas em conjunto. Bugs claros já provados pelo código à frente passam direto; descartes provados por checagem local são eliminados. Todo o resto vai para investigação adicional — incluindo crucialmente não apenas bugs contestados entre especialistas, mas também 'autodescartes frágeis' (casos em que um especialista viu um bug real e se convenceu a descartá-lo assumindo, sem prova, que algum chamador ou lock não visto o impediria).",
+          "(4) Verificações profundas por bug: em vez de checar todos os casos difíceis em um único prompt compartilhado, o Sashiko entrega cada caso difícil ao seu próprio agente de verificação rodando em paralelo. Cada agente recebe uma pergunta específica para responder com ferramentas git sob uma regra simétrica rígida: nem uma acusação de bug nem um descarte é aceito sem prova concreta no código em todos os call sites. Se um especialista se convenceu contra um bug real com base em uma suposição falsa, esta etapa detecta o furo e promove o item de volta a achado real. (5) Relatório de revisão: o Sashiko gera um texto que soa como um mantenedor humano fazendo perguntas fundamentadas sobre a mudança proposta, no estilo esperado nas listas de e-mail do Linux.",
+          "A economia operacional e a transparência são igualmente deliberadas. Revisões agênticas profundas (~100 chamadas de ferramenta mais verificações paralelas) consomem orçamentos altos de tokens; cobrar chaves de API dos próprios desenvolvedores afastaria contribuidores essenciais. Por isso o Google opera o serviço sem custo para desenvolvedores em listas públicas via sashiko.dev, mantendo públicos todos os prompts, chamadas de ferramenta, passos de raciocínio e bugs descartados. O sistema de prompts começou a partir dos prompts open-source de revisão do Linux iniciados por Chris Mason, evoluiu com mais de 100 contribuidores (incluindo mantenedores proeminentes do kernel) e recentemente migrou para um sistema híbrido que combina notas autogeradas por árvore ou versão a partir do código com notas subjetivas de mantenedores contendo direções e instruções que não podem ser derivadas do código."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Decouple Discovery from Symmetrical Proof Verification", "pt": "Desacople Descoberta de Verificação Simétrica por Prova" },
+        "rule": {
+          "en": "Require parallel single-focus explorers to emit both positive concerns and ruled-out dismissals, triage for unproven assumptions in either direction, and verify every non-trivial case in its own agent under a symmetrical all-call-sites proof bar.",
+          "pt": "Exija que exploradores paralelos monotarefa emitam tanto suspeitas positivas quanto descartes, faça triagem buscando suposições sem prova nas duas direções e verifique cada caso não trivial em um agente dedicado sob barra simétrica de prova em todos os call sites."
+        },
+        "rationale": {
+          "en": "Asymmetrical pipelines that only verify flagged bugs miss false negatives caused by LLM self-dismissal, while unverified single-pass pipelines drown maintainers in false positives; symmetrical proof optimizes both recall and precision simultaneously.",
+          "pt": "Pipelines assimétricos que só verificam bugs apontados perdem falsos negativos causados por autodescarte de LLMs, enquanto pipelines sem verificação afogam mantenedores em falsos positivos; a prova simétrica otimiza recall e precisão ao mesmo tempo."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Sashiko separates finding candidate bugs from verifying them and requires each pass to record what it ruled out.",
+            "Stage 1 (Gather context and plan): pulls modified functions, struct definitions, direct callers, and subsystem domain guides; planner selects needed specialist passes (e.g., skipping hardware on pure software) and sets complexity-based reasoning budgets.",
+            "Stage 2 (Parallel specialist sessions): up to 7 parallel passes—commit intent, implementation match, control flow, resource lifetimes, locking, security, hardware; uses git tools averaging ~100 tool calls per review; outputs two lists (concerns believed real + investigated and ruled-out concerns with supporting code).",
+            "Stage 3 (Triage): lead verifier audits both lists; proven bugs pass through, locally proven dismissals drop, contested bugs and shaky self-dismissals (unproven assumptions about unseen callers or locks) escalate.",
+            "Stage 4 (Per-bug deep checks): each hard case gets its own parallel verification agent with git tools under a symmetrical rule—neither a bug claim nor a dismissal is accepted without concrete code proof across all call sites; catches false self-dismissals and promotes them back to real findings.",
+            "Stage 5 (Review report): phrased like a human maintainer asking questions, matching Linux mailing-list style.",
+            "Operational model: free for developers, hosted by Google at sashiko.dev on public kernel mailing lists; every prompt, tool call, reasoning step, and ruled-out bug is public; originated from Chris Mason's open-source Linux review prompts with 100+ contributors; recently switched to combining per-tree/per-version auto-generated code notes with subjective maintainer notes."
+          ],
+          "pt": [
+            "O Sashiko separa a descoberta de bugs candidatos da verificação e exige que cada passe registre o que descartou.",
+            "Estágio 1 (Coletar contexto e planejar): puxa funções modificadas, definições de structs, chamadores diretos e guias de domínio do subsistema; planejador escolhe os passes necessários (ex.: pular hardware em código só de software) e define orçamentos de raciocínio por complexidade.",
+            "Estágio 2 (Sessões paralelas de especialistas): até 7 passes paralelos — commit intent, implementation match, control flow, resource lifetimes, locking, security e hardware; usa ferramentas git com média de ~100 chamadas por revisão; entrega duas listas (suspeitas reais + suspeitas descartadas com código de apoio).",
+            "Estágio 3 (Triagem): verificador-chefe audita ambas as listas; bugs provados passam direto, descartes provados localmente são eliminados, e bugs contestados além de autodescartes frágeis (suposições sem prova sobre chamadores ou locks não vistos) são escalados.",
+            "Estágio 4 (Verificações profundas por bug): cada caso difícil recebe seu próprio agente paralelo com ferramentas git sob regra simétrica — nem acusação de bug nem descarte é aceito sem prova concreta no código em todos os call sites; resgata autodescartes falsos para achados reais.",
+            "Estágio 5 (Relatório de revisão): redigido como um mantenedor humano fazendo perguntas no estilo das listas do Linux.",
+            "Modelo operacional: gratuito para desenvolvedores, hospedado pelo Google em sashiko.dev para listas públicas; todo prompt, chamada de ferramenta, raciocínio e bug descartado é público; começou dos prompts open-source de Chris Mason com 100+ contribuidores; migrou recentemente para combinar notas autogeradas por árvore/versão com notas subjetivas de mantenedores."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Separating auto-generated per-tree/per-version code notes from subjective maintainer notes solves a classic documentation-rot problem: structural facts stay synchronized with each branch version automatically, while human maintainers only maintain irreducible policy/taste guidance.",
+            "Publishing ruled-out bugs and full tool traces publicly acts as a debugging interface for the review system itself, allowing external maintainers to diagnose exactly why a false positive fired or why a real bug was wrongly dismissed."
+          ],
+          "pt": [
+            "Separar notas autogeradas por árvore/versão de notas subjetivas de mantenedores resolve um problema clássico de apodrecimento de documentação: fatos estruturais acompanham cada versão automaticamente, enquanto mantenedores só atualizam diretrizes irredutíveis de política e estilo.",
+            "Publicar bugs descartados e traces completos de ferramentas funciona como interface de depuração do próprio revisor, permitindo que mantenedores externos diagnostiquem exatamente por que um falso positivo disparou ou por que um bug real foi descartado."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The JSON triage contract and symmetrical deep-check schema below is an original blueprint illustrating Sashiko's Stages 2–4.",
+          "pt": "O contrato JSON de triagem e o esquema de verificação simétrica abaixo são um blueprint original que ilustra os Estágios 2 a 4 do Sashiko."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Symmetrical Proof Triage Contract Rescuing a Shaky Self-Dismissal",
+          "pt": "Contrato de Triagem com Prova Simétrica Resgatando um Autodescarte Frágil"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "The `locking` specialist spots an unlocked list mutation in `net/core/dev.c`, but self-dismisses it assuming 'callers probably hold rtnl_lock()'.",
+          "pt": "O especialista de `locking` detecta uma mutação de lista sem lock em `net/core/dev.c`, mas a autodescarta assumindo 'os chamadores provavelmente seguram rtnl_lock()'."
+        },
+        "implementation": {
+          "en": "Because the specialist must emit a structured `dismissed_concerns` entry citing evidence, the lead verifier spots the unproven assumption ('probably hold') and dispatches a dedicated per-bug deep verifier to enumerate every caller via git grep/call-graph tools.",
+          "pt": "Como o especialista precisa emitir uma entrada estruturada em `dismissed_concerns` citando evidências, o verificador-chefe detecta a suposição sem prova ('provavelmente seguram') e despacha um verificador profundo dedicado para enumerar todos os chamadores via ferramentas git."
+        },
+        "codeOrBlueprint": "// Stage 2 Output (Locking Specialist)\n{\n  \"specialist\": \"locking\",\n  \"concerns\": [],\n  \"dismissed_concerns\": [{\n    \"id\": \"LCK-04\",\n    \"hypothesis\": \"list_del_rcu() in dev_cleanup_path() runs without rtnl_lock\",\n    \"dismissal_basis\": \"Assumed callers acquire rtnl_lock before invoking helper\",\n    \"proof_status\": \"UNPROVEN_CALLERS\"\n  }]\n}\n\n// Stage 3 Triage -> Escalates LCK-04 as SHAKY_SELF_DISMISSAL\n// Stage 4 Dedicated Deep Verifier (Symmetrical Proof Rule):\n//   git_grep('dev_cleanup_path') -> 4 call sites found:\n//     [1..3] hold rtnl_lock()  -> SAFE\n//     [4] async_work_cb()      -> NO rtnl_lock()!  -> PROOF OF BUG\n//   Verdict: PROMOTE LCK-04 from dismissed -> CONFIRMED_FINDING (cite call site #4)",
+        "outcome": {
+          "en": "A subtle race condition that a standard single-pass or concern-only verifier would silently miss is rescued with concrete call-site proof before merge.",
+          "pt": "Uma condição de corrida sutil que um revisor de passe único ou focado só em alertas perderia em silêncio é resgatada com prova concreta do ponto de chamada antes do merge."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Build a deterministic context loader that bundles modified functions, type/struct definitions, direct callers, and split domain guides (auto-generated code notes + subjective maintainer notes) before any LLM pass runs.",
+            "Configure an adaptive planner to choose only relevant single-focus specialist passes (e.g., intent, implementation match, control flow, lifetimes, locking, security, hardware) and scale reasoning budgets with diff complexity.",
+            "Force every specialist schema to output both `concerns` and `dismissed_concerns` (with code citations) while giving each specialist read-only git navigation tools.",
+            "Implement a lead triage pass that explicitly audits `dismissed_concerns` for unproven assumptions and spawns one isolated deep-check verifier per unresolved question under the symmetrical all-call-sites proof rule.",
+            "Render confirmed findings in collaborative maintainer-question phrasing and log all traces/dismissals transparently so engineers can audit false alarms and misses."
+          ],
+          "pt": [
+            "Construa um carregador determinístico de contexto que reúna funções modificadas, definições de tipos/structs, chamadores diretos e guias divididos (notas autogeradas do código + notas subjetivas de mantenedores) antes de rodar qualquer LLM.",
+            "Configure um planejador adaptativo para escolher apenas os especialistas monotarefa relevantes (ex.: intenção, aderência de implementação, fluxo de controle, ciclos de vida, locking, segurança, hardware) e escalar o orçamento de raciocínio conforme a complexidade do diff.",
+            "Force o esquema de cada especialista a devolver tanto `concerns` quanto `dismissed_concerns` (com citações de código) enquanto fornece ferramentas git somente leitura.",
+            "Implemente um passe de triagem que audite explicitamente `dismissed_concerns` em busca de suposições sem prova e dispare um verificador profundo isolado por pergunta aberta sob a regra simétrica de prova em todos os call sites.",
+            "Formate os achados confirmados no tom colaborativo de perguntas de mantenedor e registre todos os traces e descartes de forma transparente para auditoria."
+          ]
+        },
+        "whereToUse": {
+          "en": "High-stakes codebases where missed concurrency, memory, or security defects carry severe production/CVE cost and token budgets (~100 tool calls/review) are justified by risk reduction.",
+          "pt": "Bases críticas onde falhas perdidas de concorrência, memória ou segurança têm alto custo de produção/CVE e o orçamento de tokens (~100 chamadas de ferramenta por revisão) se justifica pela redução de risco."
+        },
+        "whenToAvoid": {
+          "en": "Low-risk UI copy tweaks, generated lockfiles, or latency-sensitive inline IDE hints where ~100 git tool calls and parallel deep verification agents would be prohibitively slow or expensive.",
+          "pt": "Ajustes triviais de texto em UI, arquivos lock gerados automaticamente ou dicas inline de baixa latência na IDE onde ~100 chamadas git e verificadores profundos em paralelo seriam lentos ou caros demais."
+        },
+        "verificationCheck": {
+          "en": "Inspect 20 completed review traces and verify that: (a) every specialist emitted non-empty reasoning for ruled-out checks, (b) at least one shaky self-dismissal was escalated to Stage 4, and (c) zero final warnings lack explicit call-site proof.",
+          "pt": "Inspecione 20 traces de revisões concluídas e confirme que: (a) cada especialista emitiu justificativa para itens descartados, (b) autodescartes frágeis foram escalados ao Estágio 4 e (c) nenhum alerta final carece de prova explícita de call sites."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Centralized free public review service vs. bring-your-own-API-key per contributor?", "pt": "Serviço público gratuito centralizado vs. cada contribuidor traz sua chave de API?" },
+          "analysis": {
+            "en": "Running ~100 tool calls plus parallel deep checks costs substantial tokens, so funding a centralized service (like Google running sashiko.dev) removes financial friction that would otherwise exclude key volunteer contributors, at the cost of sponsor compute spend.",
+            "pt": "Rodar ~100 chamadas de ferramenta mais verificações profundas consome muitos tokens; financiar um serviço centralizado (como o Google em sashiko.dev) remove o atrito financeiro que afastaria contribuidores voluntários essenciais, ao custo computacional para o patrocinador."
+          }
+        },
+        {
+          "decision": { "en": "Per-bug isolated deep verifiers vs. batching all hard cases in one verification prompt?", "pt": "Verificadores profundos isolados por bug vs. agrupar todos os casos difíceis em um único prompt?" },
+          "analysis": {
+            "en": "Batching saves orchestration overhead and prompt tokens, but reintroduces LLM crowding-out where solving one hard bug causes shallow verification of the next; per-bug isolation costs more parallel calls but protects symmetrical proof rigor.",
+            "pt": "Agrupar economiza orquestração e tokens de prompt, mas reintroduz o ofuscamento em que resolver um bug difícil leva à verificação rasa dos seguintes; o isolamento por bug custa mais chamadas paralelas, porém protege o rigor da prova simétrica."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Reviewing a git diff in isolation without loading modified functions, struct definitions, direct callers, and subsystem invariants.",
+          "Auditing only positive bug alerts during verification while throwing away the specialist's ruled-out list—leaving LLM self-dismissals completely invisible.",
+          "Mixing auto-generated codebase facts and subjective maintainer rules into one giant hand-edited prompt that goes stale every release."
+        ],
+        "pt": [
+          "Revisar um git diff isolado sem carregar funções modificadas, definições de structs, chamadores diretos e invariantes do subsistema.",
+          "Auditar apenas alertas positivos na verificação enquanto joga fora a lista de itens descartados — deixando autodescartes de LLMs totalmente invisíveis.",
+          "Misturar fatos autogerados da base de código e regras subjetivas de mantenedores em um único prompt gigante editado à mão que envelhece a cada release."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "rag-and-agents",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Demonstrates a production multi-agent pattern beyond generic ReAct loops: adaptive planning, single-concern parallel explorers (~100 git tool calls), dual concerns/dismissals handoff, and per-issue symmetrical proof verifiers.",
+            "pt": "Demonstra um padrão multiagente em produção além de loops ReAct genéricos: planejamento adaptativo, exploradores paralelos monotarefa (~100 chamadas git), handoff duplo de suspeitas/descartes e verificadores simétricos por problema."
+          }
+        },
+        {
+          "targetType": "article",
+          "targetId": "anthropic-parallel-c-compiler",
+          "targetSection": "decentralized-git-parallelism",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Complements ART-01's parallel code-authoring agents with a structured parallel code-review topology—using git as the shared source of truth while specializing agents by invariant class rather than task lock.",
+            "pt": "Complementa os agentes paralelos de escrita de código do ART-01 com uma topologia paralela estruturada de code review — usando o git como fonte única de verdade enquanto especializa agentes por classe de invariante."
+          }
+        }
+      ],
+      "searchTerms": "Sashiko 5 stages gather context plan parallel specialist sessions 7 specialists commit intent implementation match control flow resource lifetimes locking security hardware 100 tool calls triage shaky self-dismissals per-bug deep checks symmetrical rule call sites sashiko.dev Chris Mason auto-generated notes maintainer notes"
+    },
+    {
+      "id": "production-telemetry-and-signal-quality",
+      "num": "3",
+      "sourceHeading": "What the data shows",
+      "title": {
+        "en": "Seven Months of Linux Production Telemetry: Adoption, CVEs, Fix-Rate Drop, and Signal-to-Noise Proof",
+        "pt": "Sete Meses de Telemetria em Produção no Linux: Adoção, CVEs, Queda na Taxa de Correção e Prova de Sinal-Ruído"
+      },
+      "plainIdea": {
+        "en": "An automated reviewer only succeeds if maintainers trust it and its verdicts correlate with real post-merge defects. Across 241,000 Linux reviews, Sashiko was cited in 2,000+ commits and 528 CVEs, coincided with a 35% drop in 60-day fix rates (3.4% to 2.2%), and proved strong signal separation: clean reviews needed fixes 0.9% of the time vs. 7.6% for patches merged over critical warnings.",
+        "pt": "Um revisor automatizado só funciona se mantenedores confiarem nele e seus veredictos se correlacionarem com defeitos reais pós-merge. Em 241.000 revisões do Linux, o Sashiko foi citado em mais de 2.000 commits e 528 CVEs, coincidiu com queda de 35% nas correções em 60 dias (3,4% para 2,2%) e provou forte separação de sinal: revisões limpas precisaram de correção em 0,9% dos casos vs. 7,6% nos patches mesclados apesar de alerta crítico."
+      },
+      "fullTheory": {
+        "en": [
+          "The decisive test of an agentic code reviewer is not demo impressiveness but whether busy maintainers engage with its reports and whether those verdicts predict real software quality. Seven months of production data since March 2026 show Sashiko embedded directly into Linux's daily workflow: it has completed 241,000 patch reviews (~1,200+ reviews per day) across over 100 kernel mailing lists. Respecting maintainer autonomy, Sashiko emails review reports only to mailing lists whose maintainers explicitly opt in—and over 70 (75+ in the summary tally) kernel subsystem lists have already opted in. More than 1,500 kernel developers have replied directly to Sashiko reports on mailing lists, and their pushback on false alarms directly fed improvements back into prompts and the verification engine. LWN.net reported that Sashiko has become an important part of kernel development and was the top bug reporter of issues in the Linux 7.2 release cycle.",
+          "Measuring bug prevention directly is inherently hard because when Sashiko catches a bug in a proposed patch, the author fixes it in the next patch revision before merge—leaving zero trace in the git commit log—and many engineers also run Sashiko locally or inside private corporate instances. What IS directly countable are preexisting bugs that Sashiko uncovers as a byproduct while reviewing new changes: Sashiko is credited in over 2,000 mainline kernel commits and in over 500 (exact figure: 528) of 2026's official Linux kernel CVEs spanning drivers, core kernel code, networking, GPUs, memory management, and virtualization.",
+          "Mainline release quality also moved sharply in the right direction. Across the 18 kernel releases prior to Sashiko (Linux 6.2 through 6.19, covering 254,000 commits), an average of 3.4% of merged commits required a follow-up fix within 60 days. After Sashiko rolled out, that 60-day follow-up fix rate fell to 2.8% in Linux 7.1 and 2.2% in Linux 7.2—a 35% drop—while the 30-day fix rate fell from 2.3% to 1.4%. The authors explicitly add an intellectual-honesty caveat: it is too early for strong causal claims, and many confounding factors vary release to release, so Sashiko cannot be credited alone for the entire decline.",
+          "To directly separate true signal from noise independent of release-level confounders, Google tracked outcomes across 21,500 mainline commits grouped by Sashiko's verdict. If Sashiko's warnings were mostly noise, commits merged despite warnings would break no more often than clean passes. Instead, patches receiving a clean Sashiko review required a follow-up fix within 60 days only 0.9% of the time—less than one-third of the 3.4% historical baseline—whereas patches merged despite a critical Sashiko warning required a follow-up fix 7.6% of the time, an 8× higher risk (and still 6.3× higher even after adjusting for patch size). This empirical separation matches Linus Torvalds' early assessment on lore.kernel.org: 'As you say, Sashiko tends to be quite good. Even when it flags something unnecessarily and there's no actual problem, there's likely to be a reason for the question. And we've seen some truly stellar reports too. Things that are deep and subtle, and the AI is 100% correct. So anybody who thinks that all AI is slop is in denial about the current state.'"
+        ],
+        "pt": [
+          "O teste decisivo de um revisor agêntico não é uma demonstração bonita, mas se mantenedores ocupados dão atenção aos relatórios e se os veredictos acompanham a qualidade real do software. Sete meses de dados de produção desde março de 2026 mostram o Sashiko integrado ao fluxo diário do Linux: foram 241.000 revisões concluídas (~1.200+ por dia) em mais de 100 listas de discussão do kernel. Respeitando a autonomia dos mantenedores, o Sashiko só envia e-mails de revisão para listas que fazem opt-in explícito — e mais de 70 (75+ no balanço consolidado) subsistemas já aderiram. Mais de 1.500 desenvolvedores do kernel responderam diretamente aos relatórios nas listas, e suas contestações sobre falsos alarmes guiaram melhorias diretas nos prompts e no motor de verificação. O LWN.net registrou que o Sashiko já se tornou parte relevante do processo do kernel e foi o maior relator de bugs no ciclo da versão 7.2.",
+          "Contar diretamente bugs prevenidos é inerentemente difícil: quando o Sashiko aponta um erro em um patch proposto, o autor o corrige na revisão seguinte antes do merge — sem deixar rastro no histórico git — e muitos engenheiros também rodam o Sashiko localmente ou em instâncias corporativas privadas. O que É diretamente contável são correções de bugs pré-existentes descobertos pelo Sashiko como subproduto ao revisar novas mudanças: ele é citado em mais de 2.000 commits na mainline do kernel e em mais de 500 (exatamente 528) CVEs oficiais do kernel Linux em 2026, cobrindo drivers, código central do kernel, redes, GPUs, gerenciamento de memória e virtualização.",
+          "A qualidade das releases na mainline também avançou fortemente. Nas 18 versões do kernel anteriores ao Sashiko (Linux 6.2 a 6.19, somando 254.000 commits), em média 3,4% dos commits mesclados exigiram um commit de correção subsequente em até 60 dias. Após a adoção do Sashiko, essa taxa de correção em 60 dias caiu para 2,8% no Linux 7.1 e 2,2% no Linux 7.2 — uma queda de 35% — enquanto a taxa em 30 dias caiu de 2,3% para 1,4%. Os autores fazem uma ressalva explícita de rigor científico: ainda é cedo para afirmações causais fortes, e muitos outros fatores variam entre releases, de modo que não se pode atribuir toda a queda apenas ao Sashiko.",
+          "Para separar diretamente sinal de ruído sem depender apenas de médias por release, o Google acompanhou 21.500 commits na mainline agrupados pelo veredicto do Sashiko. Se os alertas fossem majoritariamente ruído, commits mesclados com alerta não exigiriam correção mais vezes do que commits aprovados sem ressalvas. Na prática, patches com revisão limpa do Sashiko precisaram de correção em 60 dias em apenas 0,9% das vezes — menos de um terço do baseline histórico de 3,4% — enquanto patches mesclados apesar de um alerta crítico exigiram correção em 7,6% das vezes, um risco 8× maior (e 6,3× maior mesmo após ajustar pelo tamanho do patch). Essa separação empírica alinha-se ao que Linus Torvalds escreveu em lore.kernel.org poucas semanas após o lançamento: mesmo quando o Sashiko levanta algo sem problema real, geralmente há motivo para a pergunta, e relatórios profundos e sutis em que a IA está 100% correta mostram que quem acha que toda IA é 'slop' está em negação sobre o estado atual."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Validate Reviewer Signal via Post-Merge Outcome Separation", "pt": "Valide o Sinal do Revisor pela Separação de Desfechos Pós-Merge" },
+        "rule": {
+          "en": "Measure automated code reviewers not by comment volume or thumbs-up clicks, but by opt-in maintainer retention and size-adjusted post-merge follow-up fix rates comparing clean passes against commits merged over critical warnings.",
+          "pt": "Meça revisores automatizados não por volume de comentários ou cliques de curtida, mas pela retenção voluntária (opt-in) de mantenedores e pelas taxas de correção pós-merge ajustadas por tamanho comparando aprovações limpas contra commits mesclados com alerta crítico."
+        },
+        "rationale": {
+          "en": "Prevented pre-merge bugs leave no git trace and global release trends have confounders; comparing clean-pass vs. ignored-warning fix rates (controlling for patch size) directly proves whether warnings carry actionable predictive power.",
+          "pt": "Bugs prevenidos antes do merge não deixam rastro no git e tendências globais de release têm confundidores; comparar a taxa de correção de passes limpos vs. alertas ignorados (controlando o tamanho do patch) prova diretamente se os alertas têm poder preditivo real."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "7 months of production data (since March 2026): 241,000 patch reviews completed (~1,200+/day) across >100 kernel mailing lists; opt-in email policy with >70 (75+ in at-a-glance card) opted-in subsystem lists; >1,500 kernel developers replied on mailing lists, driving prompt and verifier improvements.",
+            "LWN.net wrote Sashiko is an important part of kernel development and was the top bug reporter in the 7.2 release cycle.",
+            "Pre-merge prevented bugs leave no git log trace (plus local/private corporate runs); preexisting bug citations: >2,000 mainline kernel commits and >500 (exact: 528) official 2026 Linux kernel CVEs across drivers, core kernel, networking, GPUs, memory management, and virtualization.",
+            "Pre-Sashiko baseline across 18 releases (Linux 6.2–6.19, 254,000 commits): 3.4% 60-day follow-up fix rate -> fell to 2.8% (Linux 7.1) and 2.2% (Linux 7.2), a 35% drop; 30-day fix rate fell from 2.3% to 1.4%. Explicit caveat: too early for strong causal claims; other factors influence release-to-release numbers.",
+            "Signal-vs-noise across 21,500 tracked mainline commits: clean Sashiko review = 0.9% 60-day fix rate (<1/3 of baseline); merged despite critical Sashiko warning = 7.6% — 8× higher risk (and 6.3× higher after adjusting for patch size).",
+            "Linus Torvalds (on lore.kernel.org): praised Sashiko's 'truly stellar reports' that are 'deep and subtle, and the AI is 100% correct', noting even unnecessary flags usually have a reason for the question and calling 'all AI is slop' denial."
+          ],
+          "pt": [
+            "7 meses de dados em produção (desde março de 2026): 241.000 revisões concluídas (~1.200+/dia) em mais de 100 listas do kernel; envio de e-mail apenas opt-in com mais de 70 (75+ no quadro resumo) listas de subsistemas aderidas; mais de 1.500 desenvolvedores responderam nas listas, impulsionando melhorias nos prompts e verificador.",
+            "LWN.net registrou que o Sashiko virou parte importante do processo do kernel e foi o maior relator de bugs no ciclo da versão 7.2.",
+            "Bugs prevenidos antes do merge não deixam rastro no log git (além de usos locais e corporativos privados); citações de bugs pré-existentes: mais de 2.000 commits na mainline e mais de 500 (exato: 528) CVEs oficiais do kernel Linux em 2026 cobrindo drivers, kernel central, redes, GPUs, gerenciamento de memória e virtualização.",
+            "Baseline pré-Sashiko em 18 releases (Linux 6.2–6.19, 254.000 commits): taxa de correção em 60 dias de 3,4% -> caiu para 2,8% (Linux 7.1) e 2,2% (Linux 7.2), queda de 35%; taxa em 30 dias caiu de 2,3% para 1,4%. Ressalva explícita: cedo para afirmações causais fortes, pois outros fatores influenciam releases.",
+            "Sinal vs. ruído em 21.500 commits acompanhados: revisão limpa = 0,9% de correção em 60 dias (<1/3 do baseline); mesclado apesar de alerta crítico = 7,6% — risco 8× maior (e 6,3× maior após ajustar por tamanho do patch).",
+            "Linus Torvalds (em lore.kernel.org): elogiou os relatórios profundos e sutis em que a IA está 100% correta, observou que mesmo alertas desnecessários costumam ter uma razão válida para a pergunta e disse que afirmar que toda IA é 'slop' é negação."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Adjusting warning-vs-clean defect ratios for patch size (8× raw -> 6.3× size-adjusted) is an essential statistical hygiene check: larger diffs naturally attract both more review warnings AND more follow-up bug fixes, so unadjusted ratios overstate reviewer precision.",
+            "Opt-in rollout per subsystem/team acts as an honest market signal for automated review tools: mandatory bot comments mask low precision behind compliance, whereas voluntary opt-in forces the tool to stay high-signal or lose adoption."
+          ],
+          "pt": [
+            "Ajustar a razão de defeitos entre alertas e passes limpos pelo tamanho do patch (8× bruto -> 6,3× ajustado) é uma higiene estatística essencial: diffs maiores atraem naturalmente tanto mais alertas quanto mais correções posteriores, de modo que razões brutas superestimam a precisão.",
+            "Rollout opt-in por subsistema ou time funciona como sinal honesto de mercado para ferramentas de revisão: bots obrigatórios escondem baixa precisão atrás de imposição, enquanto opt-in voluntário força a ferramenta a manter alto sinal ou perder adoção."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The SQL/git post-merge telemetry query below is an original blueprint demonstrating how any engineering org can compute Sashiko-style clean-vs-warning fix rates adjusted for diff size.",
+          "pt": "A consulta de telemetria pós-merge abaixo é um blueprint original demonstrando como qualquer organização pode calcular taxas de correção limpo-vs-alerta ajustadas por tamanho de diff ao estilo do Sashiko."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Computing Size-Adjusted 60-Day Follow-Up Fix Rates for an AI Reviewer",
+          "pt": "Calculando Taxas de Correção em 60 Dias Ajustadas por Tamanho para um Revisor de IA"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your platform team runs an AI code reviewer on 50 internal repos and leadership asks whether its critical warnings actually predict production bugs or just complain about large PRs.",
+          "pt": "Seu time de plataforma roda um revisor de IA em 50 repositórios internos e a liderança pergunta se os alertas críticos realmente preveem bugs em produção ou apenas reclamam de PRs grandes."
+        },
+        "implementation": {
+          "en": "Join merged commits with reviewer verdict buckets (`clean` vs. `merged_over_critical`), link subsequent revert/fix commits (via `Fixes:` trailers or incident-linked PRs) within 30 and 60 days, and stratify or regress by diff-size bucket (LOC changed).",
+          "pt": "Cruze commits mesclados com o veredicto do revisor (`clean` vs. `merged_over_critical`), vincule commits posteriores de revert/fix (via trailers `Fixes:` ou PRs ligados a incidentes) em 30 e 60 dias, e estratifique ou ajuste por faixas de tamanho do diff (LOC alteradas)."
+        },
+        "codeOrBlueprint": "WITH tracked AS (\n  SELECT c.commit_sha, c.diff_loc_bucket, r.verdict,\n         EXISTS (\n           SELECT 1 FROM git_fixes f\n           WHERE f.target_sha = c.commit_sha\n             AND f.committed_at <= c.merged_at + INTERVAL '60 days'\n         ) AS needed_fix_60d\n  FROM merged_commits c\n  JOIN ai_reviews r ON r.commit_sha = c.commit_sha\n)\nSELECT diff_loc_bucket, verdict,\n       COUNT(*) AS commits,\n       ROUND(100.0 * AVG(needed_fix_60d::int), 2) AS fix_rate_60d_pct\nFROM tracked\nGROUP BY diff_loc_bucket, verdict\nORDER BY diff_loc_bucket, verdict;\n-- Goal: verify clean << baseline << merged_over_critical WITHIN every diff_loc_bucket",
+        "outcome": {
+          "en": "Proves objectively whether warnings reflect real defect risk rather than PR-size confounding, and exposes noisy rules when clean and warned cohorts converge.",
+          "pt": "Prova objetivamente se os alertas refletem risco real de defeito em vez de confusão pelo tamanho do PR, e expõe regras ruidosas quando coortes limpos e alertados convergem."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Roll out automated review notifications strictly as opt-in per team or subsystem so adoption rate becomes an honest signal of maintainer trust.",
+            "Create a direct feedback loop where developer replies contesting false alarms are triaged weekly into prompt refinements and verifier proof rules.",
+            "Track post-merge follow-up fix rates (30-day and 60-day) via `Fixes:` tags, reverts, or bug-fix links across both historical baselines and reviewed cohorts.",
+            "Always stratify or control clean-vs-warning fix ratios by patch size so large-diff confounding cannot inflate perceived reviewer quality."
+          ],
+          "pt": [
+            "Implante notificações de revisão automatizada estritamente em modo opt-in por time ou subsistema para que a taxa de adesão seja um sinal honesto de confiança.",
+            "Crie um ciclo direto de feedback onde respostas de desenvolvedores contestando falsos alarmes sejam triadas semanalmente em ajustes de prompt e regras de prova.",
+            "Acompanhe taxas de correção pós-merge (30 e 60 dias) via tags `Fixes:`, reverts ou vínculos de bug-fix tanto no baseline histórico quanto nas coortes revisadas.",
+            "Sempre estratifique ou controle a razão de correções limpo-vs-alerta pelo tamanho do patch para evitar que diffs grandes inflam a percepção de precisão."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any engineering organization operating AI code-review tools in CI, GitHub/GitLab PR workflows, or open-source mailing lists with git history linking fixes to prior commits.",
+          "pt": "Qualquer organização de engenharia operando ferramentas de code review com IA em CI, fluxos de PR no GitHub/GitLab ou listas open-source com histórico git vinculando correções a commits anteriores."
+        },
+        "whenToAvoid": {
+          "en": "Tiny repositories with too few commits (<500/quarter) to reach statistical significance on 60-day follow-up fix rates—rely on offline historical bug benchmarks there instead.",
+          "pt": "Repositórios pequenos com poucos commits (<500/trimestre) para atingir significância estatística em taxas de 60 dias — nesse caso, confie primeiro em benchmarks offline de bugs históricos."
+        },
+        "verificationCheck": {
+          "en": "Confirm your telemetry dashboard reports both raw and patch-size-adjusted follow-up fix ratios between clean reviews and merged-over-warning commits, plus opt-in retention.",
+          "pt": "Confirme que seu painel de telemetria exibe tanto a razão bruta quanto a ajustada por tamanho do patch entre revisões limpas e commits mesclados com alerta, além da retenção opt-in."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Opt-in email/PR review rollout vs. mandatory org-wide enforcement?", "pt": "Rollout opt-in de revisões vs. imposição obrigatória em toda a organização?" },
+          "analysis": {
+            "en": "Mandatory rollout maximizes immediate coverage but breeds maintainer resentment if early false-positive rates are high; opt-in grows more organically (75+ kernel lists) while keeping intense pressure on the review team to earn trust.",
+            "pt": "A imposição obrigatória maximiza cobertura imediata, mas gera rejeição se a taxa inicial de falsos positivos for alta; o modelo opt-in cresce de forma orgânica (75+ listas no kernel) mantendo pressão real para o time conquistar confiança."
+          }
+        },
+        {
+          "decision": { "en": "Measure prevented bugs directly vs. track post-merge follow-up fix rates?", "pt": "Medir bugs prevenidos diretamente vs. rastrear taxas de correção pós-merge?" },
+          "analysis": {
+            "en": "Pre-merge fixes vanish from git history (and local/private runs are invisible), making direct counts incomplete; combining countable byproducts (CVEs/commits) with 30/60-day post-merge fix rates yields durable, game-resistant evidence.",
+            "pt": "Correções pré-merge somem do histórico git (e execuções locais/privadas são invisíveis), tornando contagens diretas incompletas; combinar subprodutos contáveis (CVEs/commits) com taxas pós-merge de 30/60 dias gera evidência durável e difícil de manipular."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Claiming 100% causal credit for a release-to-release defect drop without controlling for confounding release factors or verifying clean-vs-warning separation.",
+          "Reporting raw warning-vs-clean defect multiples without adjusting for patch size, which conflates 'this patch is huge' with 'this warning is accurate'."
+        ],
+        "pt": [
+          "Reivindicar 100% de crédito causal por uma queda de defeitos entre releases sem controlar fatores de confusão ou verificar a separação entre passes limpos e alertas.",
+          "Divulgar múltiplos brutos de defeitos alerta-vs-limpo sem ajustar pelo tamanho do patch, confundindo 'este patch é enorme' com 'este alerta é preciso'."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "ai-architecture-user-feedback",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 10 on natural production user feedback loops: 1,500+ kernel developers pushing back on false alarms directly drove prompt and verifier accuracy gains.",
+            "pt": "Confirma o Cap. 10 de AIE sobre ciclos naturais de feedback em produção: mais de 1.500 desenvolvedores contestando falsos alarmes impulsionaram diretamente os ganhos nos prompts e no verificador."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Demonstrates an objective reliability fitness metric at scale (30/60-day post-merge fix rates across 254,000 baseline and 21,500 tracked commits) governing review quality.",
+            "pt": "Demonstra uma métrica objetiva de fitness de confiabilidade em escala (taxas de correção pós-merge em 30/60 dias em 254.000 commits baseline e 21.500 acompanhados) governando a qualidade da revisão."
+          }
+        }
+      ],
+      "searchTerms": "241000 reviews 1200 per day 75 opted-in lists 1500 developers LWN.net 7.2 top bug reporter 2000 commits 528 CVEs 3.4% 2.8% 2.2% 35% drop 30-day 2.3% 1.4% 21500 commits 0.9% 7.6% 8x 6.3x patch size Linus Torvalds lore.kernel.org"
+    },
+    {
+      "id": "benchmark-driven-lessons-and-trust-layer",
+      "num": "4",
+      "sourceHeading": "What we learned from building and running Sashiko",
+      "title": {
+        "en": "Three Hard-Won Engineering Lessons, 'Sashiko for Sashiko', and the Transferable Trust-Layer Playbook",
+        "pt": "Três Lições Práticas de Engenharia, 'Sashiko para o Sashiko' e o Playbook Transferível de Camada de Confiança"
+      },
+      "plainIdea": {
+        "en": "Google's three biggest takeaways are: evaluate every change against a benchmark of real historical human-missed bugs (Gemini 4 Carbon catches 75.8% of ~1,000 missed Linux bugs), never trust coding agents to review their own code (writing a working fix is only 5–10% of the job), and build trust through open community ownership—a language-agnostic playbook ready for GCC, LLVM, and Git.",
+        "pt": "As três maiores lições do Google são: avalie toda mudança contra um benchmark de bugs históricos reais perdidos por humanos (Gemini 4 Carbon pega 75,8% de ~1.000 bugs perdidos no Linux), nunca confie em agentes de código para revisar o próprio código (escrever uma solução funcional é só 5–10% do trabalho) e construa confiança via propriedade aberta da comunidade — um playbook agnóstico de linguagem pronto para GCC, LLVM e Git."
+      },
+      "fullTheory": {
+        "en": [
+          "Lesson 1 — Benchmark-driven development beats intuition. While building Sashiko, the team tested many ideas that sounded completely reasonable on paper yet failed in practice, while several less obvious design choices worked surprisingly well. What kept development grounded was building an offline benchmark early on out of nearly 1,000 real Linux kernel bugs and running every major Sashiko change against it. Crucially, every single bug in that dataset was a real mistake that had passed human review by kernel experts, been merged into mainline Linux, and later required a fix commit. On this benchmark, Sashiko paired with the new Gemini 4 Carbon model (running at high thinking level) catches 75.8% of the bugs that expert human reviewers missed.",
+          "Lesson 2 — Coding agents are not great at reviewing their own code. Models are trained to reach a working solution within a limited token budget. Asking the authoring agent to self-review may suffice on small isolated tasks, but in real large codebases producing a functional solution is often just 5–10% of the total engineering work. The genuinely hard 90–95% is producing a change that works under every condition, integrates cleanly into surrounding subsystems, and introduces zero subtle regressions—work that is substantially more complex and demands extra dedicated effort. Just like human developers, coding agents benefit enormously from independent external code review, where a separate reviewer spots blind spots the original author missed even if the reviewer is no more experienced.",
+          "Lesson 3 — Open source and shared community ownership build trust. Operating completely open and transparent from day one allowed anyone to run Sashiko however they preferred—swapping in different models (including open-source and local models), customizing prompts, or adapting it to non-Linux projects. That openness drove real adoption and attracted over 100 contributors, including prominent kernel developers. Increasingly, engineers wire local Sashiko instances directly inside their coding-agent loops so proposed patches are checked against community review rules before a human maintainer ever sees them. Google dogfoods this exact pattern internally ('Sashiko for Sashiko'), running Sashiko locally and through a GitHub integration to review every change to Sashiko's own codebase and prompt pipeline.",
+          "Finally, the authors emphasize that the Linux kernel playbook generalizes far beyond C or kernel internals because Sashiko's core verification engine does not depend on C or kernel-specific rules. Any critical open-source or large-scale engineering project—such as GCC, LLVM, or Git—can replicate the same three-pillar agentic trust layer: (1) an open multi-stage verification pipeline, (2) community-owned domain guides, and (3) an evaluation benchmark mined from historically known issues and fixes. As Linus Torvalds summed it up on LKML: 'Now, I think the other side of AI - and this is where Sashiko comes in - is that it basically does end up being a tool that can then increase the trust in the patch. So AI giveth, and AI taketh away. But the basic issue shouldn't be AI per se, it should be that notion of \"trust\".'"
+        ],
+        "pt": [
+          "Lição 1 — Desenvolvimento guiado por benchmark vence a intuição. Durante a construção do Sashiko, o time testou várias ideias que pareciam perfeitamente razoáveis na teoria mas falharam na prática, enquanto ideias menos óbvias funcionaram surpreendentemente bem. O fator decisivo foi construir cedo um benchmark com quase 1.000 bugs reais do kernel Linux e usá-lo para avaliar cada grande mudança no Sashiko. Crucialmente, cada bug desse conjunto era um erro real que havia passado pela revisão humana de especialistas do kernel, sido mesclado na mainline do Linux e precisado de correção posterior. Nesse benchmark, o Sashiko com o novo modelo Gemini 4 Carbon (em nível alto de pensamento — high thinking level) captura 75,8% dos bugs que revisores humanos especialistas deixaram passar.",
+          "Lição 2 — Agentes de código não são bons em revisar o próprio código. Modelos são treinados para produzir uma solução funcional dentro de um orçamento limitado de tokens. Pedir autorrevisão pode funcionar em tarefas isoladas, mas em bases reais e grandes criar uma solução funcional costuma ser apenas 5–10% do trabalho. Os 90–95% realmente difíceis consistem em produzir uma mudança que funcione em todas as situações, integre-se bem ao código ao redor e não introduza regressões sutis — esforço substancialmente mais complexo. Assim como desenvolvedores humanos, agentes de código se beneficiam enormemente de code review externo: revisores independentes capturam falhas que o autor original deixou passar, mesmo quando não são mais experientes.",
+          "Lição 3 — Open source e propriedade compartilhada com a comunidade constroem confiança. Ser totalmente aberto e transparente desde o início permitiu que qualquer pessoa rodasse o Sashiko como quisesse — trocando modelos (inclusive modelos open-source e locais), customizando prompts ou adaptando-o para projetos fora do Linux. Isso impulsionou a adoção e trouxe mais de 100 contribuidores, incluindo desenvolvedores proeminentes do kernel. Cada vez mais engenheiros conectam instâncias locais do Sashiko dentro de seus próprios loops de agentes de código para validar patches contra as regras da comunidade antes que um mantenedor humano os veja. O próprio Google aplica esse fluxo em casa ('Sashiko para o Sashiko'), usando o sistema localmente e via integração GitHub para revisar cada alteração no código e no pipeline de prompts do próprio Sashiko.",
+          "Por fim, os autores destacam que o playbook do kernel Linux generaliza para muito além de C ou regras de kernel, pois o motor central de verificação não depende de C nem de especificidades do Linux. Outros projetos open-source fundamentais — como GCC, LLVM ou Git — podem replicar a mesma camada agêntica de confiança em três pilares: (1) um pipeline aberto de verificação, (2) guias de domínio mantidos pela comunidade e (3) um benchmark minerado de problemas e correções historicamente conhecidos. Como resumiu Linus Torvalds na LKML: o outro lado da IA — onde entra o Sashiko — é servir como ferramenta capaz de aumentar a confiança no patch; 'a IA dá e a IA tira', mas a questão central não deveria ser IA em si, e sim a noção de 'confiança'."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Close the Loop with Historical Benchmarks and Independent External Review", "pt": "Feche o Ciclo com Benchmarks Históricos e Revisão Externa Independente" },
+        "rule": {
+          "en": "Mine a historical benchmark of real human-missed bugs before tuning any review agent, wire the reviewer externally into coding-agent loops rather than trusting author self-review, and dogfood the reviewer on its own code and prompt changes.",
+          "pt": "Minere um benchmark histórico de bugs reais perdidos por humanos antes de ajustar qualquer agente revisor, conecte o revisor externamente aos loops de agentes de código em vez de confiar em autorrevisão e aplique o revisor às suas próprias mudanças de código e prompt."
+        },
+        "rationale": {
+          "en": "Historical missed bugs give an objective regression test for the reviewer itself, while independent external review breaks the author model's 5–10%-working-solution tunnel vision before patches ever consume human maintainer bandwidth.",
+          "pt": "Bugs históricos perdidos fornecem um teste objetivo de regressão para o próprio revisor, enquanto a revisão externa independente quebra a visão de túnel dos 5–10% de solução funcional do agente autor antes que o patch consuma tempo de mantenedores humanos."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Lesson 1: Benchmark-driven development beats intuition—many reasonable ideas failed while less obvious ones worked. Built an early benchmark of nearly 1,000 real Linux kernel bugs that had passed expert human review, merged into mainline, and later required fixes. With Gemini 4 Carbon (high thinking level), Sashiko catches 75.8% of these human-missed bugs.",
+            "Lesson 2: Coding agents are not great at reviewing their own code—trained to produce a working solution within a limited token budget; in large codebases, a functional solution is often just 5–10% of the work (hard part: working all the time, well-integrated, zero subtle regressions). External review catches author blind spots even when reviewers are not more experienced.",
+            "Lesson 3: Open source and shared community ownership build trust—supports different models (including open-source and local models), custom prompts, and non-Linux projects; attracted >100 contributors including prominent kernel developers.",
+            "Engineers put local Sashiko instances into coding-agent loops before human maintainers see patches; Google runs 'Sashiko for Sashiko' locally and via GitHub integration on its own codebase and prompt pipeline.",
+            "Core engine does not depend on C or kernel-specific rules; transferable playbook (open verification pipeline + community-owned domain guides + benchmark mined from historically known issues and fixes) applies to GCC, LLVM, or Git.",
+            "Linus Torvalds (on LKML): 'AI giveth, and AI taketh away. But the basic issue shouldn't be AI per se, it should be that notion of \"trust\".' Links: sashiko.dev and GitHub."
+          ],
+          "pt": [
+            "Lição 1: Desenvolvimento guiado por benchmark vence a intuição — muitas ideias razoáveis falharam enquanto outras menos óbvias funcionaram. Construíram cedo um benchmark com quase 1.000 bugs reais do kernel Linux que passaram por revisores humanos especialistas, foram mesclados na mainline e precisaram de correção depois. Com Gemini 4 Carbon (high thinking level), o Sashiko pega 75,8% desses bugs perdidos por humanos.",
+            "Lição 2: Agentes de código não são bons em revisar o próprio código — treinados para produzir uma solução funcional em orçamento limitado de tokens; em bases grandes, uma solução funcional costuma ser só 5–10% do trabalho (o difícil é funcionar sempre, integrar-se bem e evitar regressões sutis). Revisão externa pega pontos cegos mesmo quando o revisor não é mais experiente.",
+            "Lição 3: Open source e propriedade comunitária constroem confiança — suporta diferentes modelos (inclusive open-source e locais), prompts customizados e projetos fora do Linux; atraiu mais de 100 contribuidores, incluindo desenvolvedores proeminentes do kernel.",
+            "Engenheiros colocam instâncias locais do Sashiko nos loops de agentes de código antes que mantenedores humanos vejam o patch; o Google usa 'Sashiko for Sashiko' localmente e via GitHub na própria base de código e pipeline de prompts.",
+            "O motor central não depende de C nem de regras do kernel; o playbook transferível (pipeline aberto de verificação + guias de domínio da comunidade + benchmark minerado de bugs/correções históricos) aplica-se a GCC, LLVM ou Git.",
+            "Linus Torvalds (na LKML): 'AI giveth, and AI taketh away', mas a questão central deve ser a noção de 'confiança' ('trust'). Links: sashiko.dev e GitHub."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "A historical missed-bug benchmark should also include a balanced clean-commit negative set (commits that stayed bug-free for >60 days) so tuning for higher recall (e.g., pushing past 75.8%) never silently degrades precision via false-alarm inflation.",
+            "Wiring an external Sashiko-style reviewer directly into a coding agent's pre-PR loop shifts the cost of catching the hard 90–95% integration defects onto local/CI compute rather than scarce senior maintainer review cycles."
+          ],
+          "pt": [
+            "Um benchmark histórico de bugs perdidos deve incluir também um conjunto negativo balanceado de commits limpos (sem correções por >60 dias) para que otimizar recall (ex.: ir além de 75,8%) nunca degrade a precisão silenciosamente inflando falsos alarmes.",
+            "Conectar um revisor externo ao estilo do Sashiko diretamente no loop pré-PR do agente de código transfere o custo de capturar os 90–95% difíceis de integração para computação local/CI em vez de consumir ciclos escassos de mantenedores seniores."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The 3-pillar non-Linux adoption playbook below is an original blueprint adapting Sashiko's Linux kernel methodology to a large repository such as LLVM, Git, or an enterprise monorepo.",
+          "pt": "O playbook de adoção em 3 pilares fora do Linux abaixo é um blueprint original que adapta a metodologia do Sashiko no kernel Linux para um repositório grande como LLVM, Git ou um monorepo corporativo."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Applying the 3-Pillar Sashiko Playbook to a Non-Linux Repository (e.g., LLVM / Enterprise Monorepo)",
+          "pt": "Aplicando o Playbook de 3 Pilares do Sashiko a um Repositório Fora do Linux (ex.: LLVM / Monorepo Corporativo)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your engineering org runs coding agents on a 10M-line C++/Go monorepo (or an open-source compiler like LLVM) and wants to stop subtle regressions from reaching senior reviewers.",
+          "pt": "Sua organização roda agentes de código em um monorepo C++/Go de 10 milhões de linhas (ou um compilador open-source como o LLVM) e quer impedir que regressões sutis cheguem aos revisores seniores."
+        },
+        "implementation": {
+          "en": "Mine 500–1,000 historical bug-introducing commits paired with their fix commits from git history, split domain guides into auto-generated module notes + subjective team notes, gate every prompt/model upgrade on benchmark recall & false-positive rate, and wire the external reviewer into coding agents' pre-PR loop (plus dogfood it on the reviewer repo itself).",
+          "pt": "Minere de 500 a 1.000 commits históricos que introduziram bugs pareados com seus commits de correção no git, divida guias de domínio em notas autogeradas por módulo + notas subjetivas do time, valide cada troca de prompt/modelo no benchmark de recall e falsos positivos e conecte o revisor externo no loop pré-PR dos agentes de código (além de aplicá-lo ao próprio repositório do revisor)."
+        },
+        "codeOrBlueprint": "3-PILLAR AGENT TRUST LAYER PLAYBOOK (LANGUAGE-AGNOSTIC):\n[Pillar 1] Historical Missed-Bug Benchmark\n  - Mine 500..1,000 pairs: (buggy_commit_that_passed_review, later_fix_commit)\n  - Add >=500 clean commits (no fix in 60d) to guard precision\n  - Gate EVERY prompt / verifier / model change on benchmark delta\n\n[Pillar 2] Community-Owned Split Domain Guides\n  - Auto-generated per-branch/version code architecture notes\n  - Subjective maintainer notes (invariants & rules not derivable from code)\n\n[Pillar 3] External Review in Coding-Agent Loop + Dogfooding\n  - Coding Agent writes patch (5-10% work) -> Local External Reviewer checks invariants (90-95%)\n  - Human maintainer sees PR ONLY after external reviewer passes cleanly\n  - Dogfood ('Reviewer for Reviewer') on every PR to reviewer code & prompts",
+        "outcome": {
+          "en": "Creates an auditable, model-swappable trust layer that catches subtle bugs before human review and prevents intuition-driven regressions in the reviewer itself.",
+          "pt": "Cria uma camada de confiança auditável e independente de modelo que captura bugs sutis antes da revisão humana e impede regressões guiadas por intuição no próprio revisor."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Mine your repository's git history (reverts, `Fixes:` commits, post-mortem bugfixes) to assemble a ground-truth benchmark of real bugs that previously passed human review.",
+            "Require every prompt edit, specialist change, or model upgrade (including open-source/local models) to prove net improvement on that benchmark before shipping.",
+            "Decouple patch authoring from patch review: wire an independent external reviewer into your coding-agent loop rather than asking the coding agent to self-review.",
+            "Dogfood the reviewer on its own codebase and prompt pipeline ('Sashiko for Sashiko') via local CLI and GitHub/CI integration."
+          ],
+          "pt": [
+            "Minere o histórico git do repositório (reverts, commits com `Fixes:`, correções pós-incidente) para montar um benchmark real de bugs que antes passaram pela revisão humana.",
+            "Exija que cada edição de prompt, mudança de especialista ou troca de modelo (inclusive modelos open-source/locais) comprove ganho líquido no benchmark antes de ir ao ar.",
+            "Desacople a autoria da revisão de patches: conecte um revisor externo independente ao loop dos agentes de código em vez de confiar em autorrevisão.",
+            "Aplique o revisor à sua própria base de código e pipeline de prompts ('Sashiko para o Sashiko') via CLI local e integração GitHub/CI."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any large software project or foundational open-source codebase (GCC, LLVM, Git, databases, cloud infrastructure) integrating coding agents into contributor or team workflows.",
+          "pt": "Qualquer projeto de software grande ou base open-source fundamental (GCC, LLVM, Git, bancos de dados, infraestrutura em nuvem) integrando agentes de código aos fluxos de trabalho."
+        },
+        "whenToAvoid": {
+          "en": "Greenfield repositories with no historical bug/fix commit history yet—start with curated seed bugs and invariant checklists until enough real post-merge history accumulates to mine.",
+          "pt": "Repositórios greenfield sem histórico ainda de bugs e correções — comece com bugs-semente curados e checklists de invariantes até acumular histórico pós-merge suficiente para minerar."
+        },
+        "verificationCheck": {
+          "en": "Verify that a deliberate regression injected into the reviewer's own prompt pipeline is caught by both the historical bug benchmark and the 'Reviewer for Reviewer' CI check before merge.",
+          "pt": "Verifique se uma regressão deliberada injetada no pipeline de prompts do revisor é barrada tanto pelo benchmark histórico de bugs quanto pela checagem de CI 'Revisor para o Revisor' antes do merge."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Self-review inside the coding agent vs. external independent reviewer in the loop?", "pt": "Autorrevisão dentro do agente de código vs. revisor externo independente no loop?" },
+          "analysis": {
+            "en": "Self-review is cheap and instant, but inherits the author model's framing, token-budget shortcuts, and 5–10% working-solution tunnel vision; an external reviewer adds latency and compute cost yet catches far more subtle integration regressions.",
+            "pt": "A autorrevisão é barata e instantânea, mas herda o enquadramento do modelo autor, os atalhos de orçamento de tokens e a visão de túnel dos 5–10% de solução funcional; um revisor externo adiciona latência e custo, porém captura muito mais regressões sutis de integração."
+          }
+        },
+        {
+          "decision": { "en": "Proprietary frontier model only vs. open model-swappable review engine?", "pt": "Apenas modelo proprietário de fronteira vs. motor aberto com troca de modelos?" },
+          "analysis": {
+            "en": "Frontier models with high thinking (like Gemini 4 Carbon achieving 75.8% recall) deliver peak detection on hard invariants, while keeping the open-source engine swappable for local/open models builds community ownership and enables private corporate deployment.",
+            "pt": "Modelos de fronteira com alto raciocínio (como Gemini 4 Carbon atingindo 75,8% de recall) entregam detecção máxima em invariantes difíceis, enquanto manter o motor open-source compatível com modelos locais/abertos constrói confiança comunitária e viabiliza uso corporativo privado."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Iterating on code-review prompts by gut feel ('this sounds stricter') without measuring recall and false-positive deltas on a historical missed-bug benchmark.",
+          "Assuming a coding agent that just wrote a passing patch can reliably audit its own edge cases, locks, and cross-module regressions in a large codebase.",
+          "Building a closed-box AI reviewer for an open-source community whose prompts, traces, and domain guides maintainers cannot inspect, fork, or co-own."
+        ],
+        "pt": [
+          "Iterar prompts de code review no 'achismo' ('isso parece mais rigoroso') sem medir variações de recall e falsos positivos em um benchmark histórico de bugs perdidos.",
+          "Assumir que um agente de código que acabou de gerar um patch funcional consegue auditar com confiabilidade seus próprios edge cases, locks e regressões entre módulos em uma base grande.",
+          "Construir um revisor de IA caixa-preta para uma comunidade open-source cujos prompts, traces e guias de domínio os mantenedores não conseguem inspecionar, adaptar nem cocriar."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 3's core rule that domain-specific historical benchmarks (~1,000 real human-missed Linux bugs) outperform subjective vibe checks when engineering AI systems.",
+            "pt": "Confirma a regra central do Cap. 3 de AIE de que benchmarks históricos específicos de domínio (~1.000 bugs reais perdidos por humanos no Linux) superam avaliações subjetivas ao engenheirar sistemas de IA."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "working-code-isnt-enough",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Echoes Ousterhout's central thesis with a concrete 2026 ratio: in large codebases, getting a working patch from a coding agent is only 5–10% of the work; true quality is integration, invariants, and zero subtle regressions.",
+            "pt": "Ecoa a tese central de Ousterhout com uma proporção concreta de 2026: em bases grandes, obter um patch funcional de um agente é apenas 5–10% do trabalho; a qualidade real está em integração, invariantes e zero regressões sutis."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-projects",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates pragmatic team quality gates for AI-native engineering: dogfooding 'Sashiko for Sashiko' and putting external agentic review inside coding-agent loops restores trust without burning out human reviewers.",
+            "pt": "Atualiza os gates pragmáticos de qualidade de equipe para a engenharia nativa de IA: dogfooding com 'Sashiko for Sashiko' e revisão agêntica externa dentro dos loops de agentes restauram confiança sem esgotar revisores humanos."
+          }
+        }
+      ],
+      "searchTerms": "benchmark-driven development 1000 real Linux kernel bugs Gemini 4 Carbon high thinking 75.8% self-review 5-10% work open source community ownership 100 contributors local models Sashiko for Sashiko GitHub GCC LLVM Git Linus Torvalds LKML AI giveth trust layer"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-sashiko-pipeline",
+      "figRef": "Figure 1 (Interactive Pipeline Flow)",
+      "sourceContext": "Section 'How Sashiko reviews a patch' — five-stage verification architecture and symmetrical proof triage",
+      "title": {
+        "en": "Sashiko Five-Stage Agentic Code Review & Self-Dismissal Rescue Pipeline",
+        "pt": "Pipeline de Code Review Agêntico em Cinco Estágios e Resgate de Autodescartes do Sashiko"
+      },
+      "whatItShows": {
+        "en": "The end-to-end flow of a patch through Sashiko: surrounding context & split domain guides feeding an adaptive planner, up to seven parallel single-focus specialists (~100 git tool calls/review) outputting both concerns and ruled-out concerns, lead-verifier triage auditing shaky self-dismissals, isolated per-bug deep verifiers enforcing the symmetrical call-site proof rule, and the mailing-list-style review report.",
+        "pt": "O fluxo ponta a ponta de um patch no Sashiko: contexto ao redor e guias divididos alimentando um planejador adaptativo, até sete especialistas paralelos monotarefa (~100 chamadas git/revisão) emitindo suspeitas e descartes, triagem auditando autodescartes frágeis, verificadores profundos isolados por bug sob regra simétrica de prova em call sites e o relatório no estilo de lista de e-mail."
+      },
+      "howToRead": {
+        "en": "Follow top to bottom from incoming patch to final report. Pay special attention to the dual output arrows out of Stage 2 (both Concerns AND Ruled-out Concerns feed Stage 3 Triage) and the rescue path in Stage 4 where a false self-dismissal is promoted back into a confirmed bug when call-site proof fails.",
+        "pt": "Leia de cima para baixo do patch de entrada ao relatório final. Observe com atenção as duas saídas do Estágio 2 (tanto Suspeitas quanto Descartes alimentam a Triagem do Estágio 3) e a rota de resgate no Estágio 4 onde um autodescarte falso é promovido de volta a bug confirmado quando a prova nos call sites falha."
+      },
+      "keyInsight": {
+        "en": "Decoupling single-focus discovery from per-bug symmetrical verification—and explicitly auditing what specialists dismissed—simultaneously suppresses false positives and rescues hidden false negatives.",
+        "pt": "Desacoplar a descoberta monotarefa da verificação simétrica por bug — e auditar explicitamente o que especialistas descartaram — reduz falsos positivos e resgata falsos negativos ocultos ao mesmo tempo."
+      },
+      "asciiDiagram": "Incoming Patch + Git Tree + Split Guides (Auto-Gen Code Notes + Subjective Maintainer Notes)\n  |\n  v\n[1. GATHER CONTEXT & PLAN]\n  - Pull modified funcs, structs, direct callers + subsystem domain guides\n  - Select needed specialists (skip N/A, e.g., hardware on pure SW) + set reasoning budgets\n  |\n  v\n[2. PARALLEL SPECIALIST SESSIONS (up to 7, ~100 git tool calls/review)]\n  (Commit Intent | Impl Match | Control Flow | Resource Lifetimes | Locking | Security | Hardware)\n  Each outputs TWO lists:  (A) Suspected Concerns   +   (B) Ruled-Out Concerns (with code basis)\n  |                                                     |\n  +-------------------------+---------------------------+\n                            v\n[3. LEAD VERIFIER TRIAGE] (audits BOTH lists together)\n  |-- Locally proven bug       --> Straight to Report\n  |-- Locally proven dismissal --> Drop\n  +-- Contested bugs + SHAKY SELF-DISMISSALS (unproven caller/lock assumptions)\n                            |\n                            v\n[4. PER-BUG DEEP CHECKS] (1 isolated parallel verifier agent per hard question)\n  Symmetrical Proof Rule: Neither bug claim NOR dismissal accepted without proof across ALL call sites\n  |-- Proven safe across all call sites --> Confirmed Dismissal\n  +-- Assumption fails at any call site --> PROMOTE back to Confirmed Finding\n                            |\n                            v\n[5. REVIEW REPORT] (Human-maintainer question style for Linux mailing lists; all traces public on sashiko.dev)"
+    },
+    {
+      "id": "fig-fix-rate-charts",
+      "figRef": "Figure 2 (Inspected Production Telemetry Charts)",
+      "sourceContext": "Inspected 2-panel side-by-side bar chart (2_IdMDvr5.max-1500x1500.png) in 'What the data shows'",
+      "title": {
+        "en": "60-Day Post-Merge Follow-Up Fix Rate: By Kernel Release vs. By Sashiko Verdict (21.5K Commits)",
+        "pt": "Taxa de Correção Pós-Merge em 60 Dias: Por Release do Kernel vs. Por Veredicto do Sashiko (21,5 mil Commits)"
+      },
+      "whatItShows": {
+        "en": "Two side-by-side bar charts measuring the percentage of merged Linux commits needing a follow-up fix within 60 days. Left panel ('By kernel release'): Linux 6.2–6.19 baseline at 3.4%, Linux 7.1 at 2.8%, and Linux 7.2 at 2.2% (-35%). Right panel ('By Sashiko review outcome (21.5K commits)'): Clean Sashiko review at 0.9%, Pre-Sashiko baseline at 3.4%, and Merged over critical warning at 7.6% (8× clean, 6.3× size-adjusted).",
+        "pt": "Dois gráficos de barras lado a lado medindo o percentual de commits mesclados no Linux que exigiram correção em até 60 dias. Painel esquerdo ('Por release do kernel'): baseline Linux 6.2–6.19 em 3,4%, Linux 7.1 em 2,8% e Linux 7.2 em 2,2% (-35%). Painel direito ('Por veredicto do Sashiko — 21,5K commits'): revisão limpa em 0,9%, baseline pré-Sashiko em 3,4% e mesclado com alerta crítico em 7,6% (8× o limpo, 6,3× ajustado por tamanho)."
+      },
+      "howToRead": {
+        "en": "Read the left chart as the macro release-level trajectory (with multi-factor causal caveats), then read the right chart as the decisive signal-vs-noise proof: the wide gap between 0.9% (clean pass) and 7.6% (merged despite critical warning) around the 3.4% baseline shows Sashiko's verdicts strongly stratify real defect risk.",
+        "pt": "Leia o gráfico à esquerda como a trajetória macro por release (com a ressalva de múltiplos fatores) e o da direita como a prova decisiva de sinal vs. ruído: o fosso entre 0,9% (aprovação limpa) e 7,6% (mesclado com alerta crítico) ao redor do baseline de 3,4% mostra que os veredictos estratificam fortemente o risco real de defeito."
+      },
+      "keyInsight": {
+        "en": "A clean Sashiko pass cuts post-merge defect probability to under a third of historical baseline (0.9% vs. 3.4%), while ignoring a critical warning carries an 8× higher defect rate (6.3× after patch-size adjustment).",
+        "pt": "Uma aprovação limpa do Sashiko reduz a probabilidade de defeito pós-merge para menos de um terço do baseline histórico (0,9% vs. 3,4%), enquanto ignorar um alerta crítico carrega uma taxa de defeito 8× maior (6,3× após ajuste por tamanho do patch)."
+      },
+      "asciiDiagram": "  LEFT: By Kernel Release (60-day fix rate %)     RIGHT: By Sashiko Verdict (21.5K commits)\n  -------------------------------------------     -----------------------------------------\n  4.0% |                                          8.0% |                         [7.6%]\n  3.5% |  [3.4%]                                  7.0% |                         ######\n  3.0% |  ######    [2.8%]                        6.0% |                         ######\n  2.5% |  ######    ######    [2.2%]              5.0% |                         ######\n  2.0% |  ######    ######    ######              4.0% |             [3.4%]      ######\n  1.5% |  ######    ######    ######              3.0% |             ######      ######\n  1.0% |  ######    ######    ######              2.0% |             ######      ######\n  0.5% |  ######    ######    ######              1.0% |  [0.9%]     ######      ######\n  0.0% +-------------------------------------     0.0% +-----------------------------------\n        6.2-6.19   Linux 7.1  Linux 7.2                 Clean     Pre-Sashiko  Merged over\n       (baseline)           (-35% drop)                review      baseline    critical warn\n      (254K commits)                                  (<1/3 base)               (8x / 6.3x adj)"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Author Self-Review vs. Single-Pass LLM Bot vs. Sashiko Multi-Stage Verification Pipeline",
+      "pt": "Autorrevisão do Agente vs. Bot LLM de Passe Único vs. Pipeline Multiestágio do Sashiko"
+    },
+    "columns": {
+      "en": ["Dimension", "Coding Agent Self-Review", "Single-Pass LLM Review Bot", "Sashiko 5-Stage Verification Pipeline"],
+      "pt": ["Dimensão", "Autorrevisão do Agente de Código", "Bot LLM de Passe Único", "Pipeline em 5 Estágios do Sashiko"]
+    },
+    "rows": [
+      {
+        "en": ["Context & invariants", "Anchored to the 5–10% working-patch framing", "Often judges diff lines in isolation", "Loads modified funcs, structs, direct callers + split auto-gen & maintainer guides"],
+        "pt": ["Contexto e invariantes", "Preso ao enquadramento dos 5–10% de solução funcional", "Frequentemente julga linhas do diff isoladamente", "Carrega funções, structs, chamadores diretos + guias autogerados e de mantenedores"]
+      },
+      {
+        "en": ["Multi-bug depth & bias", "Shares author blind spots and token-saving habits", "Stops early after 1 obvious issue; easily skewed by commit prose", "Up to 7 parallel single-focus specialists (~100 git tool calls/review)"],
+        "pt": ["Profundidade e viés", "Compartilha pontos cegos e atalhos do autor", "Para cedo após 1 bug óbvio; facilmente enviesado pelo log de commit", "Até 7 especialistas paralelos monotarefa (~100 chamadas git/revisão)"]
+      },
+      {
+        "en": ["Handling of dismissals", "Silently assumes unseen callers/locks are safe", "Dismissed concerns are never logged or audited", "Outputs ruled-out lists; triage rescues shaky self-dismissals via per-bug deep checks"],
+        "pt": ["Tratamento de descartes", "Assume em silêncio que chamadores/locks são seguros", "Descartes nunca são registrados nem auditados", "Emite listas de descartes; triagem resgata autodescartes frágeis em checks profundos"]
+      },
+      {
+        "en": ["Proof standard & signal", "No independent call-site verification", "High false-alarm noise; maintainers mute bot", "Symmetrical proof across all call sites: 0.9% clean vs. 7.6% critical-warning fix rate (75.8% offline recall)"],
+        "pt": ["Padrão de prova e sinal", "Sem verificação independente de call sites", "Alto ruído de falsos alarmes; mantenedores silenciam o bot", "Prova simétrica em todos os call sites: 0,9% limpo vs. 7,6% alerta crítico (75,8% recall offline)"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "rag-and-agents",
+      "stance": "updates",
+      "summary": {
+        "en": "Demonstrates in Nov 2026 a production multi-agent verification pattern (241,000 Linux kernel reviews) that neutralizes LLM corner-cutting and multi-task crowding via up to 7 single-focus specialists (~100 git tool calls/review), explicit ruled-out logging, self-dismissal triage, and per-bug symmetrical call-site proof agents.",
+        "pt": "Demonstra em nov/2026 um padrão multiagente de verificação em produção (241.000 revisões no kernel Linux) que neutraliza atalhos e ofuscamento de LLMs via até 7 especialistas monotarefa (~100 chamadas git/revisão), registro explícito de descartes, triagem de autodescartes e agentes simétricos de prova em call sites."
+      },
+      "evidenceDate": "2026-11-18"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "evaluation-methodology",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms benchmark-driven AI engineering at scale: mining nearly 1,000 historical human-missed Linux kernel bugs (75.8% recall with Gemini 4 Carbon high thinking) plus 21,500-commit production outcome separation (0.9% clean vs. 7.6% merged over critical warning, 6.3× size-adjusted) outperforms intuition-based prompt tuning.",
+        "pt": "Confirma engenharia de IA guiada por benchmark em escala: minerar quase 1.000 bugs históricos perdidos por humanos no Linux (75,8% de recall com Gemini 4 Carbon em pensamento alto) somado à separação de desfechos em 21.500 commits (0,9% limpo vs. 7,6% alerta crítico, 6,3× ajustado por tamanho) supera ajustes guiados por intuição."
+      },
+      "evidenceDate": "2026-11-18"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-projects",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates pragmatic code-review and automation workflows for the AI coding era: because code review (not generation) limits velocity and writing a working patch is only 5–10% of the work in large codebases, teams must pair coding agents with an independent external reviewer (dogfooded via 'Sashiko for Sashiko') rather than relying on agent self-review.",
+        "pt": "Atualiza fluxos pragmáticos de code review e automação para a era da codificação por IA: como o review (não a geração) limita a velocidade e um patch funcional é só 5–10% do trabalho em bases grandes, times devem parear agentes autores com um revisor externo independente (aplicado em casa via 'Sashiko for Sashiko') em vez de confiar em autorrevisão."
+      },
+      "evidenceDate": "2026-11-18"
+    },
+    {
+      "targetBook": "legacy-code",
+      "targetChapterId": "reasoning-about-effects",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Feathers' core principle that safe changes in massive legacy systems (35M+ LOC) require proving non-local effects well beyond the diff—operationalized by loading struct definitions and direct callers upfront and enforcing concrete code proof across every call site before accepting or dismissing any finding.",
+        "pt": "Confirma o princípio central de Feathers de que mudanças seguras em sistemas legados massivos (35M+ linhas) exigem provar efeitos não locais muito além do diff — operacionalizado carregando definições de structs e chamadores diretos de início e exigindo prova concreta em todos os call sites antes de aceitar ou descartar qualquer achado."
+      },
+      "evidenceDate": "2026-11-18"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/06-google-sashiko-agentic-code-review.ledger.json",
+    "ledgerStats": { "total": 17, "extracted": 14, "merged": 0, "skipped": 3 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Two LLM review failure modes (including token-saving root cause) and one counterintuitive strength (100-branch example)",
+        "passed": true,
+        "note": "Accurately recalled token-saving corner-cutting, single-task bias/early stopping/commit-log bias, and statelessness across 100 slightly different branches."
+      },
+      {
+        "num": 2,
+        "question": "Stages 1-2: context/guides loaded, two planner decisions, seven specialist classes, avg git tool calls, dual-list output",
+        "passed": true,
+        "note": "Accurately recalled modified functions/structs/callers + domain guides, specialist selection & complexity-scaled reasoning budget, all 7 classes, ~100 git tool calls, and concerns + ruled-out lists."
+      },
+      {
+        "num": 3,
+        "question": "Stages 3-4: triage rules, shaky self-dismissal definition, per-bug isolation, and symmetrical all-call-sites proof rule",
+        "passed": true,
+        "note": "Accurately recalled triage pass/drop/escalate logic, shaky self-dismissal (unproven unseen caller/lock assumption), per-case parallel verifiers, and the symmetrical proof rule."
+      },
+      {
+        "num": 4,
+        "question": "Why Google hosts sashiko.dev free, open artifacts, Chris Mason's initial prompts, and two components of the newer prompt system",
+        "passed": true,
+        "note": "Accurately recalled token-budget barrier to BYO API keys, all 4 public artifacts, Chris Mason's prompts (>100 contributors), and auto-generated per-tree/version code notes + subjective maintainer notes."
+      },
+      {
+        "num": 5,
+        "question": "7-month production metrics (reviews, daily rate, lists, replies), why prevented bugs lack git trace, proxy metrics, and domains",
+        "passed": true,
+        "note": "Accurately recalled 241,000 reviews (~1,200+/day), 100+ lists, >70/75+ opted-in lists, >1,500 replies, pre-merge/local invisibility, 2,000+ mainline commits, 528 (>500) 2026 CVEs, and all 6 domains."
+      },
+      {
+        "num": 6,
+        "question": "Pre-Sashiko baseline (6.2-6.19, 18 releases, 254k commits, 3.4%/2.3%), post-rollout 7.1/7.2 fix rates (-35%, 1.4%), and causal caveat",
+        "passed": true,
+        "note": "Accurately recalled all baseline and post-rollout 60-day/30-day fix rates, the 35% drop, and the explicit multi-factor attribution caveat."
+      },
+      {
+        "num": 7,
+        "question": "Signal vs. noise across 21,500 mainline commits: clean vs. critical-warning 60-day fix rates and unadjusted/size-adjusted multipliers",
+        "passed": true,
+        "note": "Accurately recalled 21,500 commits, 0.9% clean (<1/3 of 3.4%) vs. 7.6% critical warning, and 8x unadjusted / 6.3x size-adjusted risk multipliers."
+      },
+      {
+        "num": 8,
+        "question": "Offline benchmark construction (~1,000 human-missed bugs) and headline detection score, model, and thinking setting",
+        "passed": true,
+        "note": "Accurately recalled ~1,000 real Linux bugs merged past expert human review that later required fixes, and 75.8% detection with Gemini 4 Carbon at high thinking level."
+      },
+      {
+        "num": 9,
+        "question": "Why coding-agent self-review fails in large codebases, 5-10% share, three harder properties, and reviewer experience note",
+        "passed": true,
+        "note": "Accurately recalled token-budget training, 5-10% working-solution share, all three harder properties (always works, integrates well, zero subtle regressions), and external reviewer value regardless of seniority."
+      },
+      {
+        "num": 10,
+        "question": "Sashiko for Sashiko dogfooding, why the core engine generalizes, 3-part Linux kernel playbook, and 3 candidate OSS projects",
+        "passed": true,
+        "note": "Accurately recalled local + GitHub dogfooding on Sashiko's own code/prompts, C/kernel independence, the 3-part transferable playbook, and GCC, LLVM, and Git."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "sashiko-agentic-code-review-pipeline",
+      "domain": "ai-native-engineering",
+      "sectionIds": ["review-bottleneck-and-llm-properties", "sashiko-five-stage-verification-pipeline"],
+      "title": {
+        "en": "Multi-Stage Agentic Code Review & Symmetrical Proof Pipeline",
+        "pt": "Pipeline Multiestágio de Code Review Agêntico com Prova Simétrica"
+      },
+      "description": "Use when designing, debugging, or upgrading an automated LLM code-review system for a large codebase where single-pass bots miss subtle bugs or spam false alarms. Implements Sashiko's 5-stage verification pipeline: surrounding context + split domain guides, adaptive planner, single-focus parallel specialists emitting both concerns and ruled-out lists, self-dismissal triage, and isolated per-bug deep verifiers enforcing symmetrical all-call-sites proof.",
+      "descriptionPt": "Use ao projetar, depurar ou evoluir um sistema automatizado de code review com LLM para uma base grande onde bots de passe único perdem bugs sutis ou geram excesso de falsos alarmes. Implementa o pipeline em 5 estágios do Sashiko: contexto ao redor + guias divididos, planejador adaptativo, especialistas paralelos monotarefa emitindo suspeitas e descartes, triagem de autodescartes e verificadores profundos isolados por bug sob prova simétrica em todos os call sites.",
+      "defaultRule": "Decouple single-focus candidate bug discovery from per-bug symmetrical verification, and require every specialist pass to record what it ruled out so triage can rescue shaky self-dismissals.",
+      "defaultRulePt": "Desacople a descoberta monotarefa de bugs candidatos da verificação simétrica por bug e exija que cada especialista registre o que descartou para que a triagem resgate autodescartes frágeis.",
+      "checklist": {
+        "en": [
+          "Gather surrounding context before review: modified functions, struct/type definitions, direct callers, and split subsystem guides (auto-generated per-branch code notes + subjective maintainer notes).",
+          "Use an adaptive planner to choose only applicable single-focus specialist passes (e.g., commit intent, implementation match, control flow, resource lifetimes, locking, security, hardware) and allocate complexity-scaled reasoning budgets.",
+          "Isolate commit-log prose from invariant-checking passes so framing bias or malicious commit text cannot suppress locking, lifetime, or security checks.",
+          "Give each specialist read-only git navigation tools and require two mandatory outputs: `concerns` (believed real) AND `dismissed_concerns` (investigated and ruled out, with code evidence).",
+          "Run a lead verifier triage pass over both lists to pass proven bugs, drop locally proven dismissals, and escalate contested issues plus shaky self-dismissals (unproven assumptions about unseen callers or locks).",
+          "Spawn one isolated deep-verification agent per escalated question under the symmetrical rule: neither a bug claim nor a dismissal is accepted without concrete code proof across all call sites.",
+          "Format final findings as grounded human-maintainer questions and expose prompts, tool traces, and ruled-out items transparently for audit."
+        ],
+        "pt": [
+          "Colete contexto ao redor antes da revisão: funções modificadas, definições de structs/tipos, chamadores diretos e guias divididos do subsistema (notas autogeradas por branch + notas subjetivas de mantenedores).",
+          "Use um planejador adaptativo para escolher apenas os especialistas monotarefa aplicáveis (ex.: intenção do commit, aderência de implementação, fluxo de controle, ciclos de vida, locking, segurança, hardware) e escalar orçamentos de raciocínio pela complexidade.",
+          "Isole o texto do log de commit dos passes de invariantes para que viés de enquadramento ou texto malicioso não suprima checagens de locking, memória ou segurança.",
+          "Forneça ferramentas git somente leitura a cada especialista e exija duas saídas obrigatórias: `concerns` (acreditadas reais) E `dismissed_concerns` (investigadas e descartadas, com evidência no código).",
+          "Execute um passe de triagem sobre ambas as listas para aprovar bugs já provados, descartar falsos positivos provados localmente e escalar casos contestados mais autodescartes frágeis (suposições sem prova sobre chamadores ou locks).",
+          "Dispare um agente isolado de verificação profunda por pergunta escalada sob a regra simétrica: nem acusação de bug nem descarte é aceito sem prova concreta no código em todos os call sites.",
+          "Formate os achados finais como perguntas fundamentadas de mantenedor humano e mantenha prompts, traces de ferramentas e descartes transparentes para auditoria."
+        ]
+      },
+      "blueprint": "Patch + Git Tree + Split Guides (Auto-Gen Code Notes + Subjective Maintainer Notes)\n  └─> [1] Context Loader & Adaptive Planner (select specialists + reasoning budgets)\n        └─> [2] Parallel Single-Focus Specialists (<=7, git tools)\n              ├── concerns[]           (suspected bugs + code refs)\n              └── dismissed_concerns[] (ruled-out hypotheses + code refs)\n                    └─> [3] Lead Verifier Triage (flags disagreements + shaky self-dismissals)\n                          └─> [4] Isolated Per-Bug Deep Verifiers (1 agent/case)\n                                Rule: Symmetrical proof across ALL call sites (accept OR dismiss)\n                                  └─> [5] Maintainer-Tone Report + Public Audit Trace",
+      "gotchas": {
+        "en": [
+          "Combining locking, security, lifetimes, and style into one generalist prompt—the LLM spots one obvious issue and silently stops hunting deeper defects.",
+          "Verifying only positive bug alerts while ignoring specialists' ruled-out lists—token-saving LLMs regularly talk themselves out of real bugs with unproven caller/lock assumptions.",
+          "Packing all contested cases into one shared verification prompt, reintroducing multi-task crowding right when maximum rigor is needed.",
+          "Feeding unverified commit-log assertions ('caller always holds lock X') as trusted context into invariant specialists.",
+          "Maintaining one monolithic hand-written subsystem prompt instead of separating per-branch auto-generated code notes from subjective maintainer rules."
+        ],
+        "pt": [
+          "Misturar locking, segurança, ciclos de vida e estilo em um único prompt generalista — o LLM encontra um erro óbvio e para em silêncio sem caçar defeitos profundos.",
+          "Verificar apenas alertas positivos ignorando a lista de descartes — LLMs treinados para economizar tokens frequentemente se convencem contra bugs reais com suposições sem prova sobre chamadores ou locks.",
+          "Agrupar todos os casos contestados em um único prompt de verificação compartilhado, reintroduzindo ofuscamento multitarefa justamente no momento de rigor máximo.",
+          "Alimentar afirmações não verificadas do log de commit ('o chamador sempre segura o lock X') como contexto confiável nos especialistas de invariantes.",
+          "Manter um único prompt monolítico escrito à mão em vez de separar notas autogeradas por versão/branch de regras subjetivas dos mantenedores."
+        ]
+      },
+      "validation": {
+        "en": "Run a synthetic test patch containing both an obvious bug and a non-local locking bug plus a misleading commit message; confirm specialist isolation catches both, a seeded shaky self-dismissal is escalated to Stage 4 and promoted with call-site proof, and zero unsupported warnings reach the final report.",
+        "pt": "Execute um patch sintético contendo um bug óbvio e um bug não local de locking junto a uma mensagem de commit enganosa; confirme que o isolamento de especialistas captura ambos, que um autodescarte frágil injetado é escalado ao Estágio 4 e promovido com prova de call sites, e que nenhum alerta sem prova chega ao relatório final."
+      },
+      "aiEraTip": {
+        "en": "Exploit LLM statelessness where humans fail: run this exact pipeline across dozens of LTS or release backport branches on the same patch to catch the 1–2 branches whose surrounding invariants quietly diverged.",
+        "pt": "Explore a ausência de memória de LLMs onde humanos falham: rode exatamente este pipeline em dezenas de branches LTS ou de backport para o mesmo patch a fim de detectar as 1–2 branches cujos invariantes ao redor divergiram silenciosamente."
+      }
+    },
+    {
+      "name": "historical-bug-benchmark-review-eval",
+      "domain": "ai-native-engineering",
+      "sectionIds": ["production-telemetry-and-signal-quality", "benchmark-driven-lessons-and-trust-layer"],
+      "title": {
+        "en": "Historical Missed-Bug Benchmarking & Production Review Telemetry",
+        "pt": "Benchmark de Bugs Históricos Perdidos e Telemetria de Revisão em Produção"
+      },
+      "description": "Use when evaluating, iterating, or rolling out an AI code reviewer (or wiring an external reviewer into coding-agent loops) in any large repository. Mines historical human-missed bugs from git history for offline recall gating, tracks size-adjusted 30/60-day post-merge follow-up fix rates (clean pass vs. merged-over-warning), enforces opt-in adoption feedback loops, and dogfoods the reviewer on its own codebase.",
+      "descriptionPt": "Use ao avaliar, iterar ou implantar um revisor de código com IA (ou ao conectar um revisor externo em loops de agentes de código) em qualquer repositório grande. Minera bugs históricos perdidos por humanos no git para gating offline de recall, mede taxas de correção pós-merge em 30/60 dias ajustadas por tamanho (aprovação limpa vs. merge com alerta), adota feedback opt-in e aplica dogfooding do revisor em sua própria base.",
+      "defaultRule": "Never tune an AI code reviewer by intuition or trust coding-agent self-review; gate every change on a mined benchmark of real human-missed bugs and validate production signal with patch-size-adjusted post-merge fix rates.",
+      "defaultRulePt": "Nunca ajuste um revisor de código com IA por intuição nem confie em autorrevisão do agente de código; valide cada mudança em um benchmark minerado de bugs reais perdidos por humanos e comprove o sinal em produção com taxas de correção pós-merge ajustadas por tamanho do patch.",
+      "checklist": {
+        "en": [
+          "Mine historical `(buggy_commit, fix_commit)` pairs from git (`Fixes:` trailers, reverts, post-incident patches) where real bugs slipped past human review into main, plus a negative control set of clean commits.",
+          "Gate every prompt edit, pipeline stage change, reasoning-budget adjustment, or model swap (proprietary or local/open-source) against the offline missed-bug benchmark before deploying.",
+          "Roll out automated review emails/PR comments strictly as opt-in per team or subsystem, capturing developer false-alarm replies as structured training/prompt-fix inputs.",
+          "Measure online signal separation on merged commits via 30-day and 60-day post-merge follow-up fix rates comparing clean passes against commits merged over critical warnings—explicitly controlling for patch size.",
+          "Wire an independent external reviewer instance into coding agents' local pre-PR loops (never rely on author self-review for the hard 90–95% integration invariants) and dogfood the reviewer on its own code and prompt pipeline."
+        ],
+        "pt": [
+          "Minere pares históricos `(commit_com_bug, commit_de_correcao)` no git (trailers `Fixes:`, reverts, correções pós-incidente) de bugs reais que passaram pela revisão humana, junto com um conjunto controle negativo de commits limpos.",
+          "Condicione toda edição de prompt, mudança de estágio do pipeline, ajuste de orçamento de raciocínio ou troca de modelo (proprietário ou local/open-source) a ganho comprovado no benchmark offline antes de implantar.",
+          "Implante e-mails/comentários de revisão estritamente em modo opt-in por time ou subsistema, capturando contestações de falsos alarmes dos desenvolvedores como insumos estruturados de melhoria.",
+          "Meça a separação de sinal em produção via taxas de correção pós-merge em 30 e 60 dias comparando aprovações limpas contra commits mesclados sobre alerta crítico — sempre controlando pelo tamanho do patch.",
+          "Conecte uma instância externa independente do revisor nos loops locais pré-PR dos agentes de código (nunca confie em autorrevisão para os 90–95% difíceis de integração) e aplique o revisor ao próprio código e pipeline de prompts."
+        ]
+      },
+      "blueprint": "Git History (Fixes:/reverts) ──> Offline Missed-Bug Benchmark (~500-1000 real bugs + clean controls)\n                                      │ (gates EVERY prompt / verifier / model change)\n                                      v\nCoding Agent (writes 5-10% working patch) ──> Local External Reviewer (checks 90-95% invariants)\n                                                    │\n                                                    v\nOpt-In Team/List Review ──> Developer False-Alarm Pushback ──> Prompt & Verifier Fixes\n         │\n         └──> Post-Merge Telemetry (30d/60d fix rate, stratified by diff size):\n                Clean Pass << Historical Baseline << Merged Over Critical Warning\n         └──> Dogfooding ('Reviewer for Reviewer') on reviewer code & prompt PRs",
+      "gotchas": {
+        "en": [
+          "Evaluating a reviewer only on synthetic toy bugs instead of real mistakes that previously fooled experienced human reviewers.",
+          "Reporting raw clean-vs-warning defect ratios without adjusting for diff size—large patches naturally have both more warnings and more follow-up fixes.",
+          "Claiming sole causal credit for a drop in org-wide defect rates across releases without acknowledging confounding engineering changes.",
+          "Measuring reviewer success by 'bugs prevented' alone (pre-merge fixes leave no git trace) or by total comment volume (which rewards noisy bots).",
+          "Asking the same coding agent session that generated a patch to act as its own final code reviewer in a large codebase."
+        ],
+        "pt": [
+          "Avaliar um revisor apenas em bugs sintéticos simples em vez de erros reais que antes enganaram revisores humanos experientes.",
+          "Divulgar razões brutas de defeito limpo-vs-alerta sem ajustar pelo tamanho do diff — patches grandes naturalmente têm mais alertas e mais correções posteriores.",
+          "Reivindicar crédito causal exclusivo por quedas globais de defeitos entre releases sem reconhecer outros fatores de confusão.",
+          "Medir sucesso apenas por 'bugs prevenidos' (correções pré-merge não deixam rastro no git) ou por volume de comentários (o que recompensa bots barulhentos).",
+          "Pedir que a mesma sessão de agente de código que escreveu um patch atue como seu próprio revisor final em uma base grande."
+        ]
+      },
+      "validation": {
+        "en": "Confirm the offline benchmark runs reproducibly in CI on every reviewer PR (reporting recall + false-positive rate), verify the production telemetry query stratifies 60-day fix rates by patch-size bucket, and confirm 'Reviewer for Reviewer' gates changes to the reviewer's own prompt pipeline.",
+        "pt": "Confirme que o benchmark offline roda de forma reproduzível no CI em todo PR do revisor (reportando recall e taxa de falsos positivos), valide que a consulta de telemetria estratifica taxas de correção em 60 dias por faixa de tamanho de patch e confirme que o 'Revisor para o Revisor' protege mudanças no próprio pipeline de prompts."
+      },
+      "aiEraTip": {
+        "en": "Because Sashiko's core playbook is language-agnostic (open pipeline + community domain guides + historical bug benchmark), any team with 1+ year of git history already sits on the raw training/eval goldmine needed to build an objective trust layer for coding agents.",
+        "pt": "Como o playbook central do Sashiko é agnóstico de linguagem (pipeline aberto + guias de domínio da comunidade + benchmark histórico de bugs), qualquer time com mais de 1 ano de histórico git já tem em mãos a mina de ouro necessária para construir uma camada objetiva de confiança para agentes de código."
+      }
+    }
+  ]
+}

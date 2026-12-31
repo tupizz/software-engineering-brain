@@ -1,0 +1,1217 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "stripe-selective-test-execution",
+    "num": 8,
+    "code": "ART-08",
+    "track": "ai-native-se",
+    "title": {
+      "en": "Selective Test Execution at Stripe: Fast CI for a 50M-line Ruby monorepo",
+      "pt": "Execução Seletiva de Testes na Stripe: CI Rápido para um Monorepo Ruby de 50 Milhões de Linhas"
+    },
+    "subtitle": {
+      "en": "How Stripe cuts CI execution to ~5% of tests on average (0.5% median) and <10% compute spend across 50,000 weekly builds using LD_PRELOAD open-syscall interception, roaring bitmaps, hashdeep, and Monotonic Revision IDs.",
+      "pt": "Como a Stripe reduz a execução no CI para ~5% dos testes na média (0,5% na mediana) e <10% do custo computacional em 50.000 builds semanais usando interceptação de syscalls open via LD_PRELOAD, roaring bitmaps, hashdeep e Monotonic Revision IDs."
+    },
+    "author": "Aditya Anchuri (Tech Lead, Ruby Infra Platform)",
+    "org": "Stripe",
+    "publishedDate": "2026-04-09",
+    "sourceUrl": "https://stripe.dev/blog/selective-test-execution-at-stripe-fast-ci-for-a-50m-line-ruby-monorepo",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#635bff",
+    "understanding": {
+      "problemSolved": {
+        "en": "Running a 100,000-file, 1.2M-unit Ruby test suite across 50,000 weekly builds (a rate accelerating further with AI-assisted coding) is economically and operationally untenable—yet static dependency analysis fails in Ruby because metaprogramming, dynamic dispatch, environment-driven branches, and non-Ruby inputs (YAML, JSON, fixtures, templates, generated files) cause dangerous underselection or slow overselection.",
+        "pt": "Rodar uma suíte Ruby de 100.000 arquivos e 1,2 milhão de testes em 50.000 builds semanais (ritmo que cresce ainda mais com adoção de IA na engenharia) é inviável em custo e tempo — mas análise estática de dependências falha em Ruby porque metaprogramação, despacho dinâmico, ramificações por configuração/ambiente e entradas não-Ruby (YAML, JSON, fixtures, templates, arquivos gerados) levam a subseleção perigosa ou superseleção lenta."
+      },
+      "targetAudience": {
+        "en": "Developer productivity and CI/CD platform engineers, monorepo infrastructure architects, staff engineers operating large dynamic-language test suites (Ruby, Python, JS/TS), and engineering leaders scaling verification pipelines for AI-accelerated commit rates.",
+        "pt": "Engenheiros de produtividade de desenvolvimento e plataforma CI/CD, arquitetos de infraestrutura para monorepos, engenheiros staff operando grandes suítes em linguagens dinâmicas (Ruby, Python, JS/TS) e líderes de engenharia escalando verificação para taxas de commit aceleradas por IA."
+      },
+      "centralArgument": {
+        "en": "To make selective test execution both fast and safe in a massively dynamic monorepo, stop guessing dependencies statically and stop paying per-line execution tracing costs: instead, observe actual OS-level `open` syscalls via an `LD_PRELOAD` interceptor with hierarchical scopes, invert those logs into roaring bitmaps (3B data points), detect both tracked and generated file changes with `hashdeep`, layer pragmatic safety guardrails, and anchor every build deterministically with a single-query Monotonic Revision ID baseline.",
+        "pt": "Para tornar a execução seletiva de testes rápida e segura em um monorepo altamente dinâmico, pare de adivinhar dependências estaticamente e pare de pagar o custo de rastreamento linha a linha: observe chamadas reais de sistema `open` no nível do SO via interceptador `LD_PRELOAD` com escopos hierárquicos, inverta esses logs em roaring bitmaps (3 bilhões de pontos), detecte mudanças em arquivos versionados e gerados com `hashdeep`, adicione guardrails pragmáticos e ancore cada build deterministicamente com uma consulta única por Monotonic Revision ID."
+      },
+      "progression": {
+        "en": "The article establishes Stripe's 50M-line scale and AI-driven CI volume growth, explains why static analysis breaks on Ruby and introduces the `LD_PRELOAD` `file_access_interceptor`, details syscall edge cases, hot-path performance, and hierarchical scopes, walks through the distributed scheduler pipeline and 3B-entry roaring-bitmap index, explains `hashdeep` change detection and special-case guardrails, and finishes with MongoDB + Monotonic Revision IDs for reproducible baselines and four portable design rules.",
+        "pt": "O artigo apresenta a escala de 50 milhões de linhas e o crescimento do volume de CI impulsionado por IA, explica por que a análise estática quebra em Ruby e introduz o `file_access_interceptor` via `LD_PRELOAD`, detalha casos extremos de syscall, performance no caminho crítico e escopos hierárquicos, percorre o pipeline distribuído do agendador até o índice de 3 bilhões de pontos em roaring bitmaps, explica a detecção de mudanças com `hashdeep` e guardrails especiais, e conclui com MongoDB + Monotonic Revision IDs para baselines reprodutíveis e quatro regras portáveis."
+      },
+      "prerequisites": {
+        "en": [
+          "Basic understanding of POSIX syscalls (`open`), dynamic linking (`LD_PRELOAD`), and process forking.",
+          "Familiarity with CI/CD test runners, monorepo code generation, and inverted indexes or bitmaps.",
+          "Working knowledge of git commit ancestry and content hashing for change detection."
+        ],
+        "pt": [
+          "Noção básica de syscalls POSIX (`open`), carregamento dinâmico (`LD_PRELOAD`) e fork de processos.",
+          "Familiaridade com executores de teste em CI/CD, geração de código em monorepos e índices invertidos ou bitmaps.",
+          "Conhecimento prático de ancestralidade de commits git e hashing de conteúdo para detecção de alterações."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of a 100,000-room warehouse where reading blueprints (static analysis) misses hidden side doors and paper checklists (YAML, fixtures). Instead of installing slow motion-capture cameras on every step (code coverage), Stripe puts a featherweight door sensor (`LD_PRELOAD` on `open`) at every doorway, writes down which rooms each inspector actually entered, packs that map into a compact bitmap index, and when a room changes, only dispatches the inspectors who ever opened that door—plus a few mandatory patrols.",
+        "pt": "Imagine um galpão de 100.000 salas onde ler a planta (análise estática) deixa passar portas ocultas e planilhas de apoio (YAML, fixtures). Em vez de instalar câmeras pesadas gravando cada passo (cobertura linha a linha), a Stripe coloca um sensor ultraleve em cada porta (`LD_PRELOAD` na syscall `open`), anota quais salas cada inspetor abriu de fato, compacta esse mapa em um índice bitmap e, quando uma sala muda, aciona só os inspetores que abriram aquela porta — somados a algumas rondas obrigatórias."
+      },
+      "forLLMs": {
+        "en": "Apply this architecture whenever designing or troubleshooting selective test execution (test impact analysis) in dynamic-language or polyglot monorepos: observe file opens at the OS syscall boundary (`LD_PRELOAD` propagated to children) rather than parsing ASTs or tracing line execution; keep hot-path interception to append-only per-process temp logs; attribute accesses with a hierarchical scope stack (`r` root -> test file); invert logs into roaring bitmaps for fast multi-file unions; hash the full workspace (git + generated artifacts) via `hashdeep`; enforce explicit guardrails (previously failing tests, mandatory globbing tests, selective linters); and fetch reproducible baselines via a single DB query keyed by Monotonic Revision IDs.",
+        "pt": "Aplique esta arquitetura ao projetar ou depurar execução seletiva de testes (análise de impacto de testes) em monorepos de linguagens dinâmicas ou poliglotas: observe aberturas de arquivo na fronteira de syscall do SO (`LD_PRELOAD` propagado para filhos) em vez de analisar ASTs ou rastrear execução linha a linha; mantenha o caminho crítico da interceptação restrito a append em log temporário por processo; atribua acessos via pilha hierárquica de escopos (raiz `r` -> arquivo de teste); inverta logs em roaring bitmaps para uniões rápidas; faça hash de toda a árvore (git + artefatos gerados) com `hashdeep`; aplique guardrails explícitos (testes que falharam antes, testes obrigatórios de globbing, linters seletivos); e busque baselines reprodutíveis via consulta única no banco usando Monotonic Revision IDs."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Monorepo & Suite Scale", "pt": "Escala do Monorepo e Suíte" },
+        "value": { "en": "50M LOC · 100k files · 1.2M units", "pt": "50M LOC · 100k arquivos · 1,2M testes" },
+        "context": {
+          "en": "Running all Ruby tests sequentially would take 4 months; Stripe executes ~50,000 builds/week (rising with AI adoption) in minutes over massively parallel workers.",
+          "pt": "Rodar todos os testes Ruby sequencialmente levaria 4 meses; a Stripe executa ~50.000 builds/semana (em alta com adoção de IA) em poucos minutos sobre workers massivamente paralelos."
+        }
+      },
+      {
+        "label": { "en": "Test Selectivity (Mean / Median)", "pt": "Seletividade de Testes (Média / Mediana)" },
+        "value": { "en": "~5% avg · 0.5% median", "pt": "~5% média · 0,5% mediana" },
+        "context": {
+          "en": "At least half of Stripe's builds execute <0.5% of the test suite—typically a few hundred tests instead of 100,000—without sacrificing safety.",
+          "pt": "Pelo menos metade dos builds da Stripe executa <0,5% da suíte — tipicamente algumas centenas de testes em vez de 100.000 — sem abrir mão da segurança."
+        }
+      },
+      {
+        "label": { "en": "CI Compute Savings", "pt": "Economia Computacional no CI" },
+        "value": { "en": "<10% of full-suite compute", "pt": "<10% do custo de rodar tudo" },
+        "context": {
+          "en": "Selective Test Execution spends less than 10% of the compute required by an 'always run everything' strategy.",
+          "pt": "A Execução Seletiva de Testes consome menos de 10% da computação exigida por uma estratégia de rodar toda a suíte sempre."
+        }
+      },
+      {
+        "label": { "en": "Selection Index Scale", "pt": "Escala do Índice de Seleção" },
+        "value": { "en": "~3 billion bitmap data points", "pt": "~3 bilhões de pontos no bitmap" },
+        "context": {
+          "en": "Inverted file-to-test-scope mapping stored in roaring bitmaps for compact storage and fast multi-file union/intersection queries.",
+          "pt": "Mapeamento invertido de arquivo para escopos de teste armazenado em roaring bitmaps para compactação e uniões/interseções rápidas."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "dynamism-robust-file-signal",
+        "name": { "en": "Choose a Dependency Signal Robust to Language Dynamism", "pt": "Escolha um Sinal de Dependência Robusto ao Dinamismo da Linguagem" },
+        "statement": {
+          "en": "In dynamic languages with metaprogramming, config-driven branches, and non-code assets, observing actual runtime file accesses beats brittle static import graphs.",
+          "pt": "Em linguagens dinâmicas com metaprogramação, ramificações por configuração e ativos fora do código, observar acessos reais a arquivos em execução supera grafos estáticos frágeis."
+        }
+      },
+      {
+        "id": "efficient-syscall-boundary",
+        "name": { "en": "Instrument at the Syscall Boundary, Not Per-Line Execution", "pt": "Instrumente na Fronteira de Syscall, Não Linha a Linha" },
+        "statement": {
+          "en": "Intercepting OS-level `open` syscalls and appending raw records off the hot path captures code and non-code dependencies at a fraction of execution-tracing overhead.",
+          "pt": "Interceptar syscalls `open` no SO e apenas anexar registros fora do caminho crítico captura dependências de código e não-código com fração do custo do rastreamento linha a linha."
+        }
+      },
+      {
+        "id": "honest-hierarchical-scopes",
+        "name": { "en": "Model Global Dependencies Honestly via Scope Stacks", "pt": "Modele Dependências Globais com Honestidade via Pilhas de Escopo" },
+        "statement": {
+          "en": "Hierarchical scopes (`root -> test file`) ensure shared preloaded primitives automatically expand blast radius to all dependent tests rather than hiding global coupling.",
+          "pt": "Escopos hierárquicos (`raiz -> arquivo de teste`) garantem que primitivas pré-carregadas compartilhadas expandam automaticamente o impacto para todos os testes dependentes em vez de mascarar acoplamento global."
+        }
+      },
+      {
+        "id": "single-query-monotonic-baselines",
+        "name": { "en": "Serve Reproducible Baselines via Monotonic Single-Query Metadata", "pt": "Sirva Baselines Reprodutíveis com Metadados Monotônicos em Consulta Única" },
+        "statement": {
+          "en": "Ordering completed selection datasets by Monotonic Revision IDs in a database eliminates slow git-history walks at build start and makes every selection deterministically debuggable.",
+          "pt": "Ordenar datasets completos de seleção por Monotonic Revision IDs em banco de dados elimina buscas lentas no histórico git ao iniciar o build e torna toda seleção depurável e determinística."
+        }
+      },
+      {
+        "id": "pragmatic-safety-guardrails",
+        "name": { "en": "Layer Pragmatic Guardrails Over Algorithmic Selection", "pt": "Adicione Guardrails Pragmáticos Sobre a Seleção Algorítmica" },
+        "statement": {
+          "en": "Pure file-diff intersection misses directory globs, breaks developer expectations on prior failures, and over-triggers repo-wide linters; explicit overrides close all three gaps.",
+          "pt": "A interseção pura de arquivos alterados falha em globbing de diretórios, quebra expectativas sobre falhas anteriores e dispara linters no repo inteiro; regras explícitas fecham essas três brechas."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "ste-scale-and-dynamic-file-interception",
+      "num": "1",
+      "sourceHeading": "Introduction & Building a dependency graph by intercepting file opens",
+      "title": {
+        "en": "50M-Line CI Scale and Dynamic File-Access Interception via LD_PRELOAD",
+        "pt": "Escala de CI de 50M Linhas e Interceptação Dinâmica de Arquivos via LD_PRELOAD"
+      },
+      "plainIdea": {
+        "en": "When a monorepo hits 50 million lines of Ruby and 50,000 weekly builds (accelerated by AI adoption), static dependency graphs fail on metaprogramming and config files. Stripe solves this dynamically with a lightweight C++ `LD_PRELOAD` shared library (`file_access_interceptor`) that records every file a test actually opens—including across forked child processes.",
+        "pt": "Quando um monorepo atinge 50 milhões de linhas de Ruby e 50.000 builds semanais (acelerados pela adoção de IA), grafos estáticos falham em metaprogramação e arquivos de configuração. A Stripe resolve isso dinamicamente com uma biblioteca compartilhada leve em C++ via `LD_PRELOAD` (`file_access_interceptor`) que grava cada arquivo realmente aberto pelo teste — inclusive em processos filhos."
+      },
+      "fullTheory": {
+        "en": [
+          "Stripe's Ruby monorepo spans roughly 50 million lines of code backed by ~100,000 Ruby test files and ~1.2 million test units. Executing the entire suite sequentially end to end would take four months; even across massively parallel workers finishing in minutes, Stripe runs around 50,000 builds per week—a volume growing steadily as AI adoption accelerates commit rates and engineering throughput. Selective Test Execution (internally 'STE') keeps CI fast and economical by running roughly 5% of the full Ruby test suite on average, with a median of 0.5% (at least half of builds run under 0.5% of tests, often a few hundred tests for a typical change), spending under 10% of the compute of an 'always run everything' strategy without sacrificing safety.",
+          "While static dependency analysis—parsing source files and following explicit imports—works well in ecosystems with strict module boundaries (including other codebases inside Stripe), Ruby retains runtime escape hatches that defeat general static prediction even with strict internal conventions. Specifically, Aditya Anchuri highlights three blockers: (1) metaprogramming and dynamic dispatch alter runtime behavior dynamically; (2) configuration and environment variables decide which code branches execute; and (3) tests routinely depend on non-Ruby artifacts such as YAML/JSON configs, templates, fixtures, and generated artifacts. Any static approximation therefore fails in one of two directions: dangerous underselection (missing a real dependency and skipping a test that should fail) or slow overselection (conservatively collapsing toward 'run everything').",
+          "Instead of predicting what a test might touch, Stripe records what each test actually touched at runtime and reruns tests whose previously opened files intersect with changed files. A file-level dependency graph yields two critical advantages: it captures non-Ruby inputs automatically and operates at very low overhead compared to per-line code execution tracing. The core mechanism is `file_access_interceptor`, an in-house dynamically linked C++ shared library injected via `LD_PRELOAD` that performs exactly three jobs: (1) exposing an external API so the test runner sets the active execution 'scope' for the currently running test; (2) intercepting OS-level `open` syscalls (and variants) to map every opened path to the active scope; and (3) propagating `LD_PRELOAD` into forked or spawned subprocesses (which the author analogizes to a worm or virus) so child-process file reads are still attributed to the parent test's scope."
+        ],
+        "pt": [
+          "O monorepo Ruby da Stripe soma cerca de 50 milhões de linhas de código sustentadas por ~100.000 arquivos de teste Ruby e ~1,2 milhão de unidades de teste. Rodar toda a suíte sequencialmente de ponta a ponta levaria quatro meses; mesmo distribuída em workers massivamente paralelos para terminar em poucos minutos, a Stripe executa cerca de 50.000 builds por semana — um volume que continua crescendo à medida que a adoção de IA acelera a taxa de commits e a produtividade dos times. A Execução Seletiva de Testes (chamada internamente de 'STE') mantém o CI rápido e viável executando em média ~5% da suíte completa, com mediana de 0,5% (pelo menos metade dos builds roda menos de 0,5% dos testes, frequentemente algumas centenas de testes para uma mudança típica), gastando menos de 10% da computação de uma estratégia 'rodar tudo sempre' sem perder segurança.",
+          "Embora a análise estática de dependências — analisar código-fonte e seguir imports explícitos — funcione bem em ecossistemas com fronteiras modulares rígidas (inclusive em outras bases dentro da própria Stripe), o Ruby mantém válvulas de escape em tempo de execução que inviabilizam a predição estática perfeita mesmo sob convenções internas rigorosas. Aditya Anchuri destaca três bloqueios específicos: (1) metaprogramação e despacho dinâmico alteram o comportamento em runtime; (2) configuração e variáveis de ambiente decidem quais ramificações executam; e (3) testes dependem constantemente de entradas não-Ruby como configurações YAML/JSON, templates, fixtures e artefatos gerados. Assim, qualquer aproximação estática falha em uma de duas direções: subseleção perigosa (esquecer uma dependência real e pular um teste que deveria falhar) ou superseleção lenta (incluir coisas demais e degenerar para 'rodar tudo').",
+          "Em vez de adivinhar o que um teste poderia tocar, a Stripe registra o que ele de fato tocou em runtime e reexecuta testes cujos arquivos previamente abertos intersectam os arquivos alterados. Um grafo de dependências no nível de arquivo traz duas vantagens decisivas: captura entradas não-Ruby naturalmente e opera com baixíssimo overhead frente ao rastreamento linha a linha. A peça central é o `file_access_interceptor`, uma biblioteca compartilhada C++ construída internamente e carregada via `LD_PRELOAD`, que cumpre exatamente três funções: (1) expor uma API externa para o test runner informar o 'escopo' ativo do teste em execução; (2) interceptar syscalls `open` (e variantes) no sistema operacional para mapear cada arquivo aberto ao escopo vigente; e (3) propagar o `LD_PRELOAD` para processos filhos gerados por fork ou spawn (em analogia a um worm ou vírus), garantindo que leituras em subprocessos continuem atribuídas ao escopo correto do teste."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Observe Runtime File I/O Instead of Guessing Dynamic Imports", "pt": "Observe I/O Real de Arquivos em Runtime em Vez de Adivinhar Imports Dinâmicos" },
+        "rule": {
+          "en": "When a language permits metaprogramming, config-driven dispatch, or non-code test inputs, derive test dependencies by intercepting OS file opens across the entire process tree rather than relying solely on static AST analysis.",
+          "pt": "Quando uma linguagem permite metaprogramação, despacho orientado a configuração ou entradas fora do código, derive dependências de teste interceptando aberturas de arquivo no SO em toda a árvore de processos em vez de depender só de análise estática de AST."
+        },
+        "rationale": {
+          "en": "File-open observation automatically captures dynamic code loads, fixtures, YAML/JSON configs, and subprocess reads without risking silent underselection or prohibitive per-line tracing overhead.",
+          "pt": "Observar aberturas de arquivo captura automaticamente carregamentos dinâmicos, fixtures, configs YAML/JSON e leituras de subprocessos sem o risco de subseleção silenciosa nem o custo proibitivo de rastreamento linha a linha."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Author Aditya Anchuri is the tech lead of the Ruby Infra Platform team at Stripe (published 2026-04-09).",
+            "Stripe's Ruby monorepo is on the order of 50M lines of Ruby code, ~100,000 Ruby test files, ~1.2M test units; sequential end-to-end execution would take four months; Stripe runs ~50,000 builds/week, increasing with AI adoption accelerating commit rates.",
+            "STE runs ~5% of the full Ruby test suite on average (median 0.5%; Fig. 1 notes at least half of builds execute <0.5% of tests), spending <10% in compute compared to running everything; typical changes run a few hundred tests instead of 100,000.",
+            "Static analysis works for other Stripe codebases with explicit boundaries, but fails in Ruby due to metaprogramming/dynamic dispatch, config/environment-driven branching, and non-Ruby inputs (YAML, JSON, templates, fixtures, generated artifacts), failing via dangerous underselection or slow overselection.",
+            "`file_access_interceptor` is an in-house dynamically linked C++ shared library loaded via `LD_PRELOAD` that (1) provides an external API for the test runner to set scopes, (2) intercepts `open` syscalls and variants, and (3) propagates `LD_PRELOAD` into forked/spawned child processes (analogous to a worm or virus)."
+          ],
+          "pt": [
+            "O autor Aditya Anchuri é tech lead do time Ruby Infra Platform na Stripe (publicado em 2026-04-09).",
+            "O monorepo Ruby da Stripe tem na ordem de 50M de linhas de código Ruby, ~100.000 arquivos de teste e ~1,2M de unidades de teste; rodar sequencialmente levaria quatro meses; a Stripe roda ~50.000 builds/semana, número em crescimento com adoção de IA acelerando commits.",
+            "O STE roda ~5% da suíte completa na média (mediana de 0,5%; Fig. 1 indica que pelo menos metade dos builds executa <0,5% dos testes), gastando <10% em computação frente a rodar tudo; mudanças típicas rodam algumas centenas de testes em vez de 100.000.",
+            "Análise estática funciona em outras bases da Stripe com fronteiras explícitas, mas falha em Ruby por metaprogramação/despacho dinâmico, ramificação por config/ambiente e entradas não-Ruby (YAML, JSON, templates, fixtures, artefatos gerados), falhando por subseleção perigosa ou superseleção lenta.",
+            "`file_access_interceptor` é uma biblioteca compartilhada C++ construída internamente e carregada via `LD_PRELOAD` que (1) oferece API externa para o runner definir escopos, (2) intercepta syscalls `open` e variantes e (3) propaga `LD_PRELOAD` para processos filhos (analogia a worm/vírus)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "AI-assisted coding changes CI economics non-linearly: as agents and engineers push smaller, more frequent PRs, median test selectivity (<0.5%) matters far more than worst-case build time because build frequency multiplies every minute saved.",
+            "Propagating `LD_PRELOAD` across `execve` requires intercepting or preserving the environment array in `exec*` wrappers (or sanitizing against child scripts that clear `LD_PRELOAD`), otherwise helper CLIs spawned by tests become invisible blind spots."
+          ],
+          "pt": [
+            "Programação assistida por IA altera a economia de CI de forma não linear: conforme agentes e engenheiros enviam PRs menores e mais frequentes, a seletividade mediana (<0,5%) pesa muito mais que o pior caso porque a frequência de builds multiplica cada minuto economizado.",
+            "Propagar `LD_PRELOAD` através de `execve` exige preservar a variável de ambiente em wrappers de `exec*` (ou proteger contra scripts filhos que limpam `LD_PRELOAD`), caso contrário CLIs auxiliares disparadas por testes viram pontos cegos invisíveis."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The conceptual C++ `LD_PRELOAD` interceptor skeleton below is an original pedagogical illustration of Stripe's three-part `file_access_interceptor` design (`open`/`openat` hook, scope API, and `LD_PRELOAD` propagation).",
+          "pt": "O esqueleto conceitual em C++ de interceptador `LD_PRELOAD` abaixo é uma ilustração pedagógica original do design em três partes do `file_access_interceptor` da Stripe (hook de `open`/`openat`, API de escopo e propagação de `LD_PRELOAD`)."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Minimal LD_PRELOAD File-Access Interceptor with Child Propagation",
+          "pt": "Interceptador Mínimo de Acesso a Arquivos via LD_PRELOAD com Propagação para Filhos"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A Python or Ruby test suite reads YAML fixtures and shells out to a helper script; static import graphs miss both the YAML file and the helper script's template reads.",
+          "pt": "Uma suíte de testes Python ou Ruby lê fixtures YAML e chama um script auxiliar via shell; grafos estáticos de import perdem tanto o YAML quanto os templates lidos pelo script filho."
+        },
+        "implementation": {
+          "en": "Load a small C++ shared library with `LD_PRELOAD` that wraps `open`/`openat` via `dlsym(RTLD_NEXT, ...)`, reads the active scope exposed by the test runner API, appends `(scope, path)` to a per-PID log file, and ensures `LD_PRELOAD` stays present in `execve` environments.",
+          "pt": "Carregue uma pequena biblioteca C++ com `LD_PRELOAD` que envolve `open`/`openat` via `dlsym(RTLD_NEXT, ...)`, lê o escopo ativo exposto pela API do runner, grava `(escopo, caminho)` em um log por PID e garante a permanência de `LD_PRELOAD` no ambiente de `execve`."
+        },
+        "codeOrBlueprint": "// Conceptual C++ LD_PRELOAD interceptor (illustrative, non-Stripe code)\nextern \"C\" void ste_set_scope(const char* scope); // Called by test runner via FFI\n\nint openat(int dirfd, const char* pathname, int flags, ...) {\n  static auto real_openat = reinterpret_cast<decltype(&openat)>(dlsym(RTLD_NEXT, \"openat\"));\n  if (pathname && is_inside_repo(pathname)) {\n    append_pid_log(current_scope(), pathname); // Cheap buffered write only\n  }\n  mode_t mode = 0;\n  if (flags & O_CREAT) { va_list ap; va_start(ap, flags); mode = va_arg(ap, mode_t); va_end(ap); }\n  return real_openat(dirfd, pathname, flags, mode);\n}\n// In execve(...) wrapper: preserve LD_PRELOAD=libfile_access_interceptor.so\n// so forked/spawned child processes continue attributing opens to current_scope().",
+        "outcome": {
+          "en": "Every Ruby source file, YAML fixture, JSON schema, and subprocess-read template is recorded automatically under the executing test's scope with negligible CPU cost.",
+          "pt": "Todo arquivo Ruby, fixture YAML, schema JSON e template lido por subprocesso é registrado automaticamente sob o escopo do teste em execução com custo irrisório de CPU."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit whether static import analysis already covers your language cleanly (e.g., Go/Rust with strict module graphs); switch to dynamic file-open interception when metaprogramming, dynamic dispatch, or non-code assets dominate.",
+            "Implement a thin `LD_PRELOAD` (Linux) shared library wrapping `open`, `open64`, `openat`, and `fopen`/libc entry points relevant to your runtime.",
+            "Expose a tiny C/FFI API (or environment/shared-memory hook) so the test runner signals scope transitions before and after each test file.",
+            "Verify child-process propagation by writing an integration test that forks/execs a subprocess reading a fixture and confirming the fixture maps back to the parent test scope."
+          ],
+          "pt": [
+            "Avalie se análise estática já cobre bem sua linguagem (ex.: Go/Rust com grafos modulares estritos); migre para interceptação dinâmica de abertura de arquivos quando metaprogramação, despacho dinâmico ou ativos fora do código dominarem.",
+            "Implemente uma biblioteca compartilhada fina em `LD_PRELOAD` (Linux) envolvendo `open`, `open64`, `openat` e pontos de entrada relevantes da libc do seu runtime.",
+            "Exponha uma API C/FFI enxuta (ou hook em memória compartilhada/ambiente) para o test runner sinalizar transições de escopo antes e depois de cada arquivo de teste.",
+            "Valide a propagação para processos filhos com um teste de integração que faz fork/exec de um subprocesso lendo uma fixture e confirma o mapeamento de volta ao escopo do teste pai."
+          ]
+        },
+        "whereToUse": {
+          "en": "Large dynamic-language monorepos (Ruby, Python, Node/JS, PHP) running on Linux CI workers where test suites rely heavily on runtime loading, configs, fixtures, and helper subprocesses.",
+          "pt": "Grandes monorepos em linguagens dinâmicas (Ruby, Python, Node/JS, PHP) rodando em workers Linux de CI onde os testes dependem fortemente de carregamento dinâmico, configurações, fixtures e subprocessos auxiliares."
+        },
+        "whenToAvoid": {
+          "en": "Small repositories where the full test suite finishes in under 1–2 minutes, or strictly compiled single-binary projects (e.g., statically linked Go/Rust without runtime fixtures) where build-system dependency graphs like Bazel already provide exact static selectivity.",
+          "pt": "Repositórios pequenos onde a suíte inteira termina em menos de 1–2 minutos, ou projetos estritamente compilados em binário único (ex.: Go/Rust estático sem fixtures em runtime) onde grafos de build como Bazel já dão seletividade estática exata."
+        },
+        "verificationCheck": {
+          "en": "Run a shadow validation over 1 week of commits comparing STE-selected runs against full-suite runs and measure false-negative rate (escaped failures) alongside mean and median % of tests executed.",
+          "pt": "Execute uma validação em sombra durante 1 semana de commits comparando seleções do STE com execuções completas e meça a taxa de falsos negativos (falhas que escaparam) junto da média e mediana de % de testes executados."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Dynamic OS file-open interception vs. static AST/import dependency analysis?", "pt": "Interceptação dinâmica de `open` no SO vs. análise estática de AST/imports?" },
+          "analysis": {
+            "en": "Static analysis works before execution and needs no baseline runs, but underselects dynamic dispatch, config-driven branches, and YAML/fixture files in Ruby; dynamic `open` interception captures all runtime reads accurately at the cost of maintaining a fresh baseline index and handling non-`open` edge cases.",
+            "pt": "Análise estática funciona antes da execução e dispensa baseline prévia, mas subseleciona despacho dinâmico, branches por config e fixtures YAML em Ruby; interceptação dinâmica de `open` captura todas as leituras reais com precisão ao custo de manter um índice baseline atualizado e tratar casos sem `open`."
+          }
+        },
+        {
+          "decision": { "en": "File-level `LD_PRELOAD` interception vs. VM/interpreter per-line code coverage tracing?", "pt": "Interceptação de arquivo via `LD_PRELOAD` vs. rastreamento de cobertura linha a linha na VM?" },
+          "analysis": {
+            "en": "Per-line coverage gives finer granularity (method/line level) but imposes heavy CPU overhead on interpreted VMs and still misses non-Ruby assets like YAML and templates; file-level `open` interception is language-agnostic, ultra-cheap, and catches every file read by the process tree.",
+            "pt": "Cobertura linha a linha oferece granularidade mais fina (método/linha), mas impõe alto custo de CPU em VMs interpretadas e ainda perde ativos não-Ruby como YAML e templates; interceptação de `open` por arquivo é agnóstica à linguagem, ultrabarata e captura toda leitura da árvore de processos."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Trusting static import graphs alone in Ruby/Python monorepos, silently skipping tests broken by YAML configs, fixtures, or metaprogrammed hooks.",
+          "Intercepting `open` only in the parent test process without propagating `LD_PRELOAD` into forked/spawned subprocesses, creating invisible dependency gaps."
+        ],
+        "pt": [
+          "Confiar apenas em grafos estáticos de import em monorepos Ruby/Python, pulando silenciosamente testes quebrados por configs YAML, fixtures ou hooks metaprogramados.",
+          "Interceptar `open` apenas no processo pai do teste sem propagar `LD_PRELOAD` para subprocessos filhos, criando lacunas invisíveis de dependência."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "working-with-feedback",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Feathers' principle that fast, safe test feedback loops are essential for high-velocity change—showing how Stripe preserves minute-scale feedback even as AI adoption drives 50,000 builds/week.",
+            "pt": "Confirma o princípio de Feathers de que loops rápidos e seguros de feedback de testes são essenciais para mudanças em alta velocidade — mostrando como a Stripe preserva feedback em minutos mesmo com IA levando a 50.000 builds/semana."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "the-seam-model",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Uses POSIX dynamic linking (`LD_PRELOAD`) as a clean link-time Seam to observe every file dependency across a 50M-line Ruby codebase without modifying application code.",
+            "pt": "Usa ligação dinâmica POSIX (`LD_PRELOAD`) como um Seam limpo em tempo de link para observar toda dependência de arquivo em 50M de linhas Ruby sem modificar código de aplicação."
+          }
+        }
+      ],
+      "searchTerms": "Selective Test Execution STE Stripe 50M Ruby monorepo 100k test files 1.2M test units 50000 builds week LD_PRELOAD file_access_interceptor open syscall underselection overselection metaprogramming AI adoption"
+    },
+    {
+      "id": "syscall-hot-path-scopes-and-edge-cases",
+      "num": "2",
+      "sourceHeading": "Edge cases with instrumenting open syscalls, Making interception fast & Scopes",
+      "title": {
+        "en": "Hot-Path Syscall Performance, Hierarchical Scopes, and Non-Open Edge Cases",
+        "pt": "Performance no Caminho Crítico de Syscall, Escopos Hierárquicos e Casos Extremos sem Open"
+      },
+      "plainIdea": {
+        "en": "Intercepting every `open` syscall only stays fast if the hook does almost nothing—just appending a line to a per-process temp log. Dependencies are attributed using a hierarchical scope stack (`r` root -> test file) so shared preloaded files honestly trigger full runs, while directory-globbing tests that don't `open` new files are marked mandatory.",
+        "pt": "Interceptar toda syscall `open` só permanece rápido se o hook quase não fizer trabalho — apenas anexar uma linha em um log temporário por processo. Dependências são atribuídas via pilha hierárquica de escopos (raiz `r` -> arquivo de teste) para que arquivos pré-carregados disparem tudo com honestidade, enquanto testes com globbing de diretórios que não dão `open` em arquivos novos são marcados como obrigatórios."
+      },
+      "fullTheory": {
+        "en": [
+          "Intercepting `open` is uniquely powerful for dynamically interpreted languages like Ruby because every piece of code or configuration a process depends on must be accessed during its runtime lifecycle. Anchuri explicitly contrasts this with compiled languages (barring dynamic linking), where source file dependencies are statically baked into compiled binaries during compilation rather than opened at test runtime. Even in Ruby, however, `open` interception has a concrete blind spot: tests that rely on directory globbing or file discovery can change behavior when a brand-new file is added to a directory without ever having `open`-ed that file on a previous run. At Stripe, only a small, limited set of tests behave this way—typically codebase health tests performing linting rather than verifying production behavior—so STE classifies them as 'mandatory' and selects them unconditionally regardless of the selectivity algorithm.",
+          "Performance inside the `open` hook is make-or-break: Ruby tests at Stripe's scale already consume massive CPU, so heavyweight instrumentation would erase STE's compute savings. Stripe's core engineering rule is 'do almost nothing inside `open`.' On the hot syscall path, `file_access_interceptor` strictly appends a raw record to a per-process log file stored under a temp directory—avoiding locks, cross-process coordination, deduplication, or indexing during test execution. All expensive work (aggregation, indexing, inversion) happens asynchronously outside the hot syscall path.",
+          "Because STE selects tests at the **test file level**, attribution uses a clean hierarchical **scope stack**. Every process starts in the root scope, labeled simply `r`. When the test runner forks to execute tests for a specific test file, it pushes a child scope formatted with `//` delimiters—for example, `//r/file-/cibot/test/tasks/cancel_build_test.rb`. When deciding whether to select a test file, STE checks files opened in that test file's scope AND any parent scope(s). Consequently, any file opened in root scope `r` (such as `file1` and `file2` in Fig. 3, or core primitives preloaded by Stripe's CI runner before forking to speed up test execution) becomes a global dependency whose modification triggers many or all tests. Stripe treats this as a feature, not a bug: the system is being honest about shared global coupling."
+        ],
+        "pt": [
+          "Interceptar `open` é particularmente poderoso em linguagens interpretadas como Ruby porque todo pedaço de código ou configuração de que o processo depende precisa ser acessado durante seu ciclo de vida em execução. Anchuri contrasta isso explicitamente com linguagens compiladas (exceto ligação dinâmica), nas quais dependências de código-fonte são embutidas estaticamente nos artefatos compilados durante o build e não abertas na execução do teste. Mesmo em Ruby, contudo, a interceptação de `open` tem um ponto cego concreto: testes que usam globbing de diretórios ou descoberta de arquivos podem mudar de comportamento quando um arquivo novo é adicionado sem jamais terem feito `open` nesse arquivo em execuções anteriores. Na Stripe, apenas um conjunto pequeno e limitado de testes tem esse perfil — tipicamente testes de saúde da base de código que fazem linting em vez de verificar comportamento de produção —, então o STE os classifica como 'obrigatórios' (mandatory) e os executa sempre, independentemente do algoritmo de seletividade.",
+          "A performance dentro do hook de `open` decide a viabilidade do sistema: testes Ruby na escala da Stripe já consomem CPU massiva, e uma instrumentação pesada anularia os ganhos do STE. A regra de engenharia da Stripe é 'quase não fazer nada dentro de `open`'. No caminho crítico da syscall, o `file_access_interceptor` apenas anexa um registro bruto a um arquivo de log por processo em um diretório temporário — evitando locks, coordenação entre processos, deduplicação ou indexação durante o teste. Todo trabalho caro (agregação, indexação, inversão) ocorre fora do caminho crítico da syscall.",
+          "Como o STE seleciona no **nível de arquivo de teste**, a atribuição usa uma **pilha hierárquica de escopos**. Todo processo começa no escopo raiz, rotulado simplesmente como `r`. Quando o test runner faz fork para executar um arquivo de teste específico, ele empilha um novo escopo separado por `//` — por exemplo, `//r/file-/cibot/test/tasks/cancel_build_test.rb`. Ao decidir se um arquivo de teste deve rodar, o STE considera os arquivos abertos no escopo daquele teste E em qualquer escopo pai. Consequentemente, tudo que for aberto no escopo raiz `r` (como `file1` e `file2` na Fig. 3, ou primitivas centrais pré-carregadas pelo runner da Stripe antes do fork para acelerar os testes) torna-se dependência global cuja alteração dispara muitos ou todos os testes. A Stripe encara isso como uma virtude, não um bug: o sistema está sendo honesto sobre dependências globais compartilhadas."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Keep the Hot Syscall Path Append-Only and Honor Scope Inheritance", "pt": "Mantenha o Caminho Crítico Append-Only e Respeite a Herança de Escopos" },
+        "rule": {
+          "en": "Defer all deduplication and indexing out of intercepted syscalls into per-process temp logs, model shared preloaded dependencies explicitly via a root scope `r`, and mark directory-discovery tests as mandatory.",
+          "pt": "Adie toda deduplicação e indexação para fora das syscalls interceptadas usando logs temporários por processo, modele dependências pré-carregadas via escopo raiz `r` e marque testes de descoberta de diretórios como obrigatórios."
+        },
+        "rationale": {
+          "en": "Per-process append-only logging prevents lock contention and CPU blowups, hierarchical scopes guarantee zero silent misses on preloaded code, and mandatory tags close the directory-globbing gap cleanly.",
+          "pt": "Logs append-only por processo evitam contenção de locks e explosão de CPU, escopos hierárquicos garantem zero omissões em código pré-carregado e tags obrigatórias fecham com clareza a lacuna de globbing."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Observing `open` works in interpreted Ruby because every code/config dependency is accessed during process lifecycle, unlike compiled languages (barring dynamic linking) where source deps are baked into compiled artifacts during build.",
+            "Edge case: directory globbing / file discovery tests can change behavior when a new file is added without any previously `open`-ed file signal; at Stripe this is a small set of typically codebase-health/linting tests, marked `mandatory` so they always run.",
+            "Hot-path design: inside intercepted `open`, only append a record to a per-process file under a temp directory; all expensive work (aggregation, indexing, inversion) runs outside the hot path.",
+            "Selection granularity is the test file level using a scope stack: every process starts in root scope `r`; when the runner forks for a test file it pushes a `//`-separated scope (e.g., `//r/file-/cibot/test/tasks/cancel_build_test.rb`).",
+            "Scopes are hierarchical (test scope inherits parent scopes); files opened in root scope (like preloaded test-runner primitives, or `file1`/`file2` in Fig. 3 vs `file3`/`file4` in test scopes) become global dependencies triggering many/all tests—explicitly viewed as a feature, not a bug."
+          ],
+          "pt": [
+            "Observar `open` funciona em Ruby interpretado porque toda dependência de código/config é acessada no ciclo de vida do processo, diferente de linguagens compiladas (salvo link dinâmico) onde dependências são compiladas no artefato durante o build.",
+            "Caso extremo: testes de globbing de diretórios / descoberta de arquivos mudam de comportamento ao adicionar um arquivo novo sem sinal prévio de `open`; na Stripe são poucos testes (geralmente saúde de código/linting), marcados como obrigatórios (`mandatory`).",
+            "Design de caminho crítico: dentro do `open` interceptado, apenas anexar um registro em um arquivo por processo sob um diretório temporário; todo trabalho caro (agregação, indexação, inversão) fica fora do caminho crítico.",
+            "Granularidade de seleção no nível de arquivo de teste via pilha de escopos: todo processo inicia no escopo raiz `r`; ao fazer fork para um arquivo de teste, empilha escopo separado por `//` (ex.: `//r/file-/cibot/test/tasks/cancel_build_test.rb`).",
+            "Escopos são hierárquicos (escopo de teste herda escopos pais); arquivos abertos no escopo raiz (como primitivas pré-carregadas do runner, ou `file1`/`file2` na Fig. 3 vs `file3`/`file4` em escopos de teste) viram dependências globais disparando muitos/todos os testes — tratado explicitamente como virtude, não bug."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The gap between Stripe's 0.5% median and ~5% average test selection (Fig. 1) is directly explained by root-scope coupling: most commits touch leaf modules (<0.5% tests), while occasional edits to root-scope preloaded primitives fan out to ~100% of tests and lift the weekly mean to 4%–11%.",
+            "Tracking root-scope file bloat over time doubles as an architectural health metric: pruning unnecessary files out of test-runner preloading immediately shrinks average CI cost across all 50,000 weekly builds."
+          ],
+          "pt": [
+            "A distância entre a mediana de 0,5% e a média de ~5% de seleção na Stripe (Fig. 1) é explicada diretamente pelo acoplamento no escopo raiz: a maioria dos commits toca módulos folha (<0,5% dos testes), enquanto edições ocasionais em primitivas pré-carregadas do escopo raiz disparam ~100% dos testes e puxam a média semanal para 4%–11%.",
+            "Monitorar o crescimento de arquivos abertos no escopo raiz funciona também como métrica arquitetural: enxugar arquivos desnecessários do pré-carregamento do runner reduz imediatamente o custo médio de CI em todos os 50.000 builds semanais."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The scope-stack trace and root-scope audit blueprint below is an original worked example illustrating Stripe's `//r/file-...` hierarchy and mandatory-tag separation.",
+          "pt": "O rastro da pilha de escopos e o blueprint de auditoria de escopo raiz abaixo são um exemplo prático original ilustrando a hierarquia `//r/file-...` e a separação de testes obrigatórios da Stripe."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Hierarchical Scope Attribution & Root-Scope Blast Radius Audit",
+          "pt": "Atribuição Hierárquica de Escopos e Auditoria de Raio de Impacto do Escopo Raiz"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your weekly average test selection spikes from 5% to 12% even though median stays at 0.5%, and a new lint rule file added to `config/rules/` failed to trigger the repo-health spec.",
+          "pt": "Sua média semanal de testes selecionados sobe de 5% para 12% mesmo com a mediana em 0,5%, e um novo arquivo de regra em `config/rules/` não disparou o teste de saúde do repositório."
+        },
+        "implementation": {
+          "en": "Inspect the per-process raw logs to see which newly added `require` entered root scope `r` before fork, move non-universal helpers into lazy per-test requires, and tag the directory-globbing health spec as `mandatory: true`.",
+          "pt": "Inspecione os logs brutos por processo para ver qual novo `require` entrou no escopo raiz `r` antes do fork, mova helpers não universais para carregamentos sob demanda nos testes e marque o teste de globbing como `mandatory: true`."
+        },
+        "codeOrBlueprint": "# Raw per-process temp log (/tmp/ste/pid_48291.log)\n//r\tlib/core/boot_primitives.rb\n//r\tlib/core/test_harness.rb\n//r/file-/cibot/test/tasks/cancel_build_test.rb\tlib/cibot/tasks/cancel_build.rb\n//r/file-/cibot/test/tasks/cancel_build_test.rb\tfixtures/cibot/build_payload.json\n\n# Attribution resolution:\n# cancel_build_test.rb depends on:\n#   {boot_primitives.rb, test_harness.rb} (inherited from //r)\n#   U {cancel_build.rb, build_payload.json} (own scope)\n#\n# Guardrail manifest (mandatory_tests.yml):\n# - test/codebase_health/rules_glob_lint_test.rb  # uses Dir.glob('config/rules/*.yml')",
+        "outcome": {
+          "en": "Editing `cancel_build.rb` runs only its owning tests (<0.5%), editing `boot_primitives.rb` safely triggers the entire suite, and adding a file under `config/rules/` is always caught by the mandatory health test.",
+          "pt": "Editar `cancel_build.rb` roda só seus testes (<0,5%), editar `boot_primitives.rb` dispara com segurança a suíte inteira e adicionar um arquivo em `config/rules/` é sempre capturado pelo teste obrigatório."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Write intercepted `open` records strictly as append-only lines to per-PID files under local temp storage (e.g., `/tmp/ste/<pid>.log`) with zero mutex contention or regex parsing on the hot path.",
+            "Structure scopes hierarchically starting at root `r` and pushing `//r/file-<path>` upon runner fork so every preloaded dependency naturally inherits downward.",
+            "Audit the codebase for `Dir.glob`, `Find.find`, `readdir`, or dynamic directory scanning inside tests; register those tests in an explicit `mandatory` list.",
+            "Monitor the set of files recorded in root scope `r` every week to prevent accidental global preloading from inflating average build size."
+          ],
+          "pt": [
+            "Grave registros interceptados de `open` estritamente como linhas append-only em arquivos por PID no disco temporário local (ex.: `/tmp/ste/<pid>.log`), com zero contenção de mutex ou parsing pesado no caminho crítico.",
+            "Estruture escopos hierarquicamente começando na raiz `r` e empilhando `//r/file-<caminho>` no fork do runner para que toda dependência pré-carregada seja herdada naturalmente.",
+            "Audite a base buscando `Dir.glob`, `Find.find`, `readdir` ou varreduras de diretório dentro de testes; registre esses testes em uma lista explícita de obrigatórios (`mandatory`).",
+            "Monitore semanalmente o conjunto de arquivos gravados no escopo raiz `r` para evitar que pré-carregamentos acidentais inflem o tamanho médio dos builds."
+          ]
+        },
+        "whereToUse": {
+          "en": "Forking test runners that preload shared framework primitives (Rails/Ruby, pytest-xdist, Jest/Node workers) and run thousands of files per build.",
+          "pt": "Test runners com fork que pré-carregam primitivas compartilhadas de framework (Rails/Ruby, pytest-xdist, workers Jest/Node) e executam milhares de arquivos por build."
+        },
+        "whenToAvoid": {
+          "en": "Compiled-language unit tests where source files are never opened at test runtime (use compiler dependency outputs like `.d` depfiles or Bazel action graphs instead), or suites where heavy multi-threading inside one process shares scopes across unrelated tests without isolation.",
+          "pt": "Testes unitários em linguagens compiladas cujos arquivos-fonte nunca são abertos em runtime (prefira arquivos `.d` do compilador ou grafos de ação do Bazel), ou suítes multithread dentro do mesmo processo sem isolamento de escopo entre testes."
+        },
+        "verificationCheck": {
+          "en": "Benchmark test execution CPU time with and without `LD_PRELOAD` enabled (verify minimal overhead) and confirm that modifying a root-scope preloaded file selects 100% of forked test scopes.",
+          "pt": "Meça o tempo de CPU dos testes com e sem `LD_PRELOAD` ativo (confirmando overhead mínimo) e valide que modificar um arquivo pré-carregado no escopo raiz seleciona 100% dos escopos de teste filhos."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Test-file-level scope granularity vs. individual test-case granularity?", "pt": "Granularidade de escopo por arquivo de teste vs. por caso de teste individual?" },
+          "analysis": {
+            "en": "Test-file-level scopes align cleanly with process forks, keep the scope stack simple, and shrink index cardinality dramatically (100k test files vs 1.2M test units), while already achieving a 0.5% median selection rate.",
+            "pt": "Escopos por arquivo de teste alinham-se perfeitamente aos forks de processo, simplificam a pilha de escopos e reduzem drasticamente a cardinalidade do índice (100k arquivos vs 1,2M de unidades), já entregando mediana de 0,5%."
+          }
+        },
+        {
+          "decision": { "en": "Allowing root-scope edits to trigger full runs vs. manually excluding preloaded core files?", "pt": "Permitir que edições no escopo raiz disparem toda a suíte vs. excluir manualmente arquivos pré-carregados?" },
+          "analysis": {
+            "en": "Manually filtering out root-scope dependencies creates silent test escapes whenever shared primitives break; honoring root-scope inheritance trades occasional full runs for honesty and safety while incentivizing teams to keep root preloads small.",
+            "pt": "Filtrar manualmente dependências do escopo raiz cria fugas silenciosas quando primitivas compartilhadas quebram; respeitar a herança do escopo raiz troca execuções completas ocasionais por honestidade e segurança, incentivando times a manter o pré-carregamento enxuto."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Running path canonicalization, deduplication hash maps, or network RPCs directly inside the intercepted `open` syscall hot path.",
+          "Ignoring `Dir.glob` / directory-discovery tests and assuming `open` interception catches newly added files that didn't exist on the baseline run."
+        ],
+        "pt": [
+          "Executar canonicalização pesada de caminhos, mapas de deduplicação ou chamadas de rede diretamente dentro do caminho crítico da syscall `open` interceptada.",
+          "Ignorar testes com `Dir.glob` / descoberta de diretórios assumindo que interceptar `open` detecta arquivos recém-criados que não existiam na execução de baseline."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Exemplifies Ousterhout's critical-path design principle: strip everything non-essential out of the hot path (`open` syscall) and move heavy work off-path.",
+            "pt": "Exemplifica o princípio de design de caminho crítico de Ousterhout: remova tudo que não é essencial do caminho quente (syscall `open`) e mova o trabalho pesado para fora dele."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "modularity",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Root-scope blast radius makes hidden afferent coupling visible: every file preloaded globally into `r` increases change fan-out across all 100,000 test files.",
+            "pt": "O raio de impacto do escopo raiz torna visível o acoplamento aferente oculto: cada arquivo pré-carregado globalmente em `r` aumenta o fan-out de mudança nos 100.000 arquivos de teste."
+          }
+        }
+      ],
+      "searchTerms": "open syscall hot path temp directory per-process log scope stack root scope r cancel_build_test.rb directory globbing file discovery mandatory tests preloaded primitives"
+    },
+    {
+      "id": "roaring-bitmap-index-and-distributed-pipeline",
+      "num": "3",
+      "sourceHeading": "Going from raw logs to a compact selection index & Selecting tests for a new build",
+      "title": {
+        "en": "Distributed Log Aggregation and 3-Billion-Point Roaring Bitmap Selection Index",
+        "pt": "Agregação Distribuída de Logs e Índice de Seleção em Roaring Bitmaps de 3 Bilhões de Pontos"
+      },
+      "plainIdea": {
+        "en": "Per-process file logs are useless until inverted at scale. Stripe's build scheduler streams indexed logs from parallel workers, inverts them into a global `file -> impacted tests` roaring bitmap holding ~3 billion data points, uploads the artifact to S3 alongside a complete file inventory, and performs build-time test selection via lightning-fast bitmap unions.",
+        "pt": "Logs por processo não servem para nada até serem invertidos em escala. O agendador de builds da Stripe recebe logs indexados dos workers paralelos, inverte-os em um roaring bitmap global `arquivo -> testes impactados` com ~3 bilhões de pontos, envia o artefato para o S3 junto de um inventário completo de arquivos e faz a seleção em tempo de build via uniões ultrarrápidas de bitmaps."
+      },
+      "fullTheory": {
+        "en": [
+          "Turning raw `opened file -> scope` logs into sub-second build-time decisions follows a five-stage distributed pipeline. (1) Tests run under a wrapper script that enables tracing and `LD_PRELOAD` interception. (2) Each worker process emits per-process `opened file -> scope` logs to local temp storage. (3) As workers stream test unit results back to the **build scheduler**—a sidecar process coordinating test distribution across Stripe's massively parallel worker pool—worker tooling reads the opened-file logs and sends indexed representations upstream. (4) The build scheduler aggregates and inverts all worker streams into a single global `opened file -> scopes` map called the **selection index**. (5) At build completion, the scheduler writes out the compact selection index (explicitly shown in Fig. 4 as `Aggregate -> Upload opened files data to S3`) to power future builds.",
+          "Alongside the selection index, the scheduler produces a **file inventory** recording every file currently in the repository source tree—crucially capturing **both git-tracked source files and generated artifacts** produced prior to test execution. Each file in this inventory gets a stable global numeric index for that build, allowing the inverted selection index to drop verbose path strings completely.",
+          "To store and query approximately **three billion (3B) data points** performantly, Stripe encodes the selection index using **roaring bitmaps**: each key is a file's global numeric index in the inventory, and each value is a roaring bitmap of numeric indexes of test files that must run if that file changes. Bitmaps are ideal here because combining impacted tests across dozens or hundreds of changed files reduces to bitwise OR (union) or intersection operations over compressed integer sets. At new-build start, selection runs in four crisp steps: (1) determine changed files (including generated files); (2) translate changed file paths into numeric inventory indexes; (3) union the roaring bitmaps of impacted tests across all changed indexes; and (4) layer safety and ergonomics rules ('special cases')."
+        ],
+        "pt": [
+          "Transformar logs brutos `arquivo aberto -> escopo` em decisões subsegundo no início do build segue um pipeline distribuído em cinco etapas. (1) Os testes rodam sob um script wrapper que habilita rastreamento e interceptação `LD_PRELOAD`. (2) Cada processo gera logs locais `arquivo aberto -> escopo`. (3) Conforme os workers enviam resultados de testes ao **agendador de builds (build scheduler)** — um processo sidecar responsável por distribuir todos os testes pelos workers massivamente paralelos —, o ferramental do worker lê os logs de arquivos abertos e transmite representações indexadas upstream. (4) O agendador agrega e inverte os fluxos em um mapa global `arquivo aberto -> escopos` chamado **índice de seleção (selection index)**. (5) Ao final do build, o agendador grava o índice compacto (mostrado explicitamente na Fig. 4 como `Aggregate -> Upload opened files data to S3`) para alimentar builds futuros.",
+          "Junto com o índice de seleção, o agendador mantém um **inventário de arquivos (file inventory)** listando o conjunto atual de arquivos da árvore de código — abrangendo **não apenas arquivos rastreados no git, mas também artefatos gerados** antes da execução dos testes. Cada arquivo do inventário recebe um índice numérico global naquele build, eliminando strings longas de caminho de dentro do grafo invertido.",
+          "Para armazenar e consultar aproximadamente **três bilhões (3B) de pontos de dados** com alta performance, a Stripe codifica o índice de seleção com **roaring bitmaps**: cada chave é o índice numérico global de um arquivo no inventário, e cada valor é um roaring bitmap com os índices numéricos dos arquivos de teste que devem rodar caso aquele arquivo mude. Bitmaps são ideais porque combinar testes impactados por dezenas ou centenas de arquivos alterados vira uma operação bit a bit de união (OR) ou interseção sobre conjuntos comprimidos de inteiros. No início de um novo build, a seleção executa quatro passos diretos: (1) identificar arquivos alterados (incluindo gerados); (2) traduzir caminhos alterados em índices numéricos do inventário; (3) fazer a união dos roaring bitmaps de testes impactados; e (4) aplicar regras de segurança e ergonomia ('casos especiais')."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Integer-Intern Paths and Store Inverted Dependencies in Roaring Bitmaps", "pt": "Converta Caminhos em Inteiros e Armazene Dependências Invertidas em Roaring Bitmaps" },
+        "rule": {
+          "en": "Assign every repository and generated file a numeric inventory ID and encode the inverted `file_id -> test_file_ids` graph in roaring bitmaps so multi-file impact queries execute as compressed set unions.",
+          "pt": "Atribua um ID numérico de inventário a cada arquivo do repositório e artefato gerado e codifique o grafo invertido `file_id -> test_file_ids` em roaring bitmaps para que consultas de impacto multiarquivo rodem como uniões comprimidas de conjuntos."
+        },
+        "rationale": {
+          "en": "String-keyed JSON or naive edge lists explode in memory and latency at billions of edges, whereas roaring bitmaps compress both sparse leaf dependencies and dense root-scope sets while enabling SIMD-speed unions.",
+          "pt": "JSON com strings ou listas ingênuas de arestas explodem em memória e latência na casa dos bilhões de arestas, enquanto roaring bitmaps comprimem tanto dependências esparsas quanto conjuntos densos de escopo raiz com uniões em velocidade de SIMD."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "5-step pipeline: (1) wrapper script enables tracing/interception; (2) per-process `opened file -> scope` logs; (3) workers send test results & indexed opened-file representations to a build scheduler sidecar; (4) scheduler aggregates & inverts into global `opened file -> scopes` 'selection index'; (5) writes out compact index at build end (Fig. 4 explicitly labels final stages `Aggregate -> Upload opened files data to S3`).",
+            "Scheduler also maintains a 'file inventory' of the repository source tree including both git-tracked code and generated artifacts.",
+            "Selection index uses roaring bitmaps: key = global numeric index of the file in the inventory; value = list/bitmap of indexes of test files to run if that file changed; supports fast union/intersection across approximately three billion (3B) data points.",
+            "Build-time 4-step selection: (1) determine changed files (including generated); (2) translate changed files to file indexes; (3) union bitmap of impacted tests for each changed index; (4) apply safety and ergonomics rules ('special cases')."
+          ],
+          "pt": [
+            "Pipeline de 5 etapas: (1) script wrapper ativa rastreamento/interceptação; (2) logs por processo `arquivo aberto -> escopo`; (3) workers enviam resultados de testes e representações indexadas de arquivos abertos ao sidecar agendador de builds; (4) agendador agrega e inverte no 'selection index' global `arquivo aberto -> escopos`; (5) grava o índice compacto ao final (Fig. 4 rotula explicitamente `Aggregate -> Upload opened files data to S3`).",
+            "O agendador mantém ainda um 'file inventory' da árvore do repositório contendo tanto código versionado no git quanto artefatos gerados.",
+            "O índice de seleção usa roaring bitmaps: chave = índice numérico global do arquivo no inventário; valor = bitmap de índices dos arquivos de teste a rodar se o arquivo mudar; suporta união/interseção rápidas em aproximadamente três bilhões (3B) de pontos de dados.",
+            "Seleção em 4 passos no build: (1) detectar arquivos alterados (incluindo gerados); (2) traduzir arquivos alterados em índices; (3) fazer união dos bitmaps de testes impactados; (4) aplicar regras de segurança e ergonomia ('casos especiais')."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Roaring bitmaps shine specifically because STE's degree distribution is bimodal: leaf source files impact a handful of tests (stored as compact sorted 16-bit arrays inside Roaring containers), whereas root-scope files impact ~100,000 tests (stored as dense bitsets or run-length containers).",
+            "Piggybacking opened-file log shipping onto the existing test-result stream back to the build scheduler avoids spinning up a separate telemetry ingestion cluster and guarantees index completeness whenever the build finishes."
+          ],
+          "pt": [
+            "Roaring bitmaps brilham aqui justamente porque a distribuição de graus do STE é bimodal: arquivos folha impactam poucos testes (armazenados como arrays esparsos de 16 bits nos contêineres Roaring), enquanto arquivos de escopo raiz impactam ~100.000 testes (armazenados como bitsets densos ou runs comprimidos).",
+            "Pegar carona no fluxo existente de resultados de teste dos workers para o agendador evita manter um cluster separado de telemetria e garante integridade do índice quando o build termina."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Python/pseudocode roaring-bitmap selection query below is an original worked example illustrating Stripe's 4-step index lookup and union algorithm.",
+          "pt": "O pseudocódigo em Python de consulta em roaring bitmaps abaixo é um exemplo prático original ilustrando o algoritmo de busca e união em 4 passos da Stripe."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Roaring Bitmap Multi-File Impact Union Query",
+          "pt": "Consulta de Impacto Multiarquivo com União de Roaring Bitmaps"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A PR modifies 42 Ruby files and 6 generated protobuf/schema files; the build scheduler must compute the exact set of impacted test files from a 3B-edge index in milliseconds.",
+          "pt": "Um PR altera 42 arquivos Ruby e 6 arquivos gerados de protobuf/schema; o agendador precisa calcular o conjunto exato de arquivos de teste impactados a partir de um índice de 3 bilhões de arestas em milissegundos."
+        },
+        "implementation": {
+          "en": "Map each changed path to its numeric `file_id` from the baseline inventory, bitwise-OR the corresponding roaring bitmaps together, decode test IDs back to test file paths, and union in guardrail sets.",
+          "pt": "Mapeie cada caminho alterado para seu `file_id` numérico no inventário baseline, faça OR bit a bit nos roaring bitmaps correspondentes, decodifique os IDs de volta para caminhos de teste e una os conjuntos de guardrails."
+        },
+        "codeOrBlueprint": "from pyroaring import BitMap  # Illustrative example of Roaring Bitmap union\n\ndef select_tests(changed_paths, path_to_file_id, selection_index, test_id_to_path,\n                 prev_failed_tests, mandatory_tests):\n    impacted_ids = BitMap()\n    for path in changed_paths:\n        file_id = path_to_file_id.get(path)\n        if file_id is not None and file_id in selection_index:\n            impacted_ids |= selection_index[file_id]  # Fast roaring union\n\n    selected = {test_id_to_path[tid] for tid in impacted_ids}\n    # Step 4: Apply safety & ergonomics guardrails\n    selected |= set(prev_failed_tests)\n    selected |= set(mandatory_tests)\n    return sorted(selected)",
+        "outcome": {
+          "en": "Impact computation across dozens of changed files finishes in milliseconds with compact S3-downloadable index footprints.",
+          "pt": "O cálculo de impacto sobre dezenas de arquivos alterados termina em milissegundos com artefatos compactos fáceis de baixar do S3."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Launch test workers via a wrapper that sets `LD_PRELOAD` and points per-process logs to a job-scoped temp directory.",
+            "Have workers compress/index local file-access logs against a dictionary and stream them to the build scheduler alongside test results.",
+            "In the scheduler, invert `(test_scope -> opened_files)` into `(file_id -> RoaringBitmap<test_file_id>)` using a build-wide file inventory covering both tracked and generated files.",
+            "Upload the serialized roaring-bitmap index and file inventory atomically to object storage (e.g., S3) only after build aggregation completes."
+          ],
+          "pt": [
+            "Inicie os workers de teste via um wrapper que configura `LD_PRELOAD` e direciona logs por processo para um diretório temporário do job.",
+            "Faça os workers compactarem/indexarem logs locais contra um dicionário e transmitirem ao agendador junto dos resultados de teste.",
+            "No agendador, inverta `(escopo_teste -> arquivos_abertos)` em `(file_id -> RoaringBitmap<test_file_id>)` usando um inventário global cobrindo arquivos versionados e gerados.",
+            "Envie o índice serializado em roaring bitmaps e o inventário atomicamente para object storage (ex.: S3) somente após concluir a agregação do build."
+          ]
+        },
+        "whereToUse": {
+          "en": "Distributed CI architectures with tens to thousands of parallel workers and millions-to-billions of file-to-test dependency edges.",
+          "pt": "Arquiteturas distribuídas de CI com dezenas a milhares de workers paralelos e milhões a bilhões de arestas de dependência entre arquivos e testes."
+        },
+        "whenToAvoid": {
+          "en": "Small single-machine CI pipelines with <500 test files where a plain SQLite table or JSON adjacency map takes <1 MB and already resolves in milliseconds.",
+          "pt": "Pipelines de CI em máquina única com <500 arquivos de teste onde uma tabela SQLite simples ou mapa JSON ocupa <1 MB e já resolve em milissegundos."
+        },
+        "verificationCheck": {
+          "en": "Verify round-trip integrity by comparing raw per-process logs on a sample build against the deserialized S3 roaring bitmap to confirm zero dropped edges and sub-second union latency.",
+          "pt": "Valide a integridade de ponta a ponta comparando logs brutos de um build amostral com o roaring bitmap desserializado do S3, confirmando zero arestas perdidas e latência de união subsegundo."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Roaring bitmaps in object storage (S3) vs. querying a live graph/relational DB per changed file?", "pt": "Roaring bitmaps em object storage (S3) vs. consultar banco relacional/grafo ao vivo por arquivo alterado?" },
+          "analysis": {
+            "en": "Live DB queries per file create severe read amplification across 50,000 weekly builds and large PRs; immutable roaring-bitmap snapshots in S3 cache cleanly, avoid DB load spikes, and execute unions locally in memory.",
+            "pt": "Consultas ao vivo por arquivo geram forte amplificação de leitura em 50.000 builds semanais e PRs grandes; snapshots imutáveis de roaring bitmaps no S3 têm ótimo cache, evitam picos no banco e executam uniões localmente em memória."
+          }
+        },
+        {
+          "decision": { "en": "Aggregating in the build scheduler sidecar vs. post-processing raw logs in a separate batch job?", "pt": "Agregar no sidecar agendador de builds vs. pós-processar logs brutos em um job batch separado?" },
+          "analysis": {
+            "en": "Streaming to the scheduler produces an up-to-date selection index immediately at build end (minimizing baseline lag for the next commit), at the cost of extra memory/CPU budget on the scheduler node.",
+            "pt": "Transmitir ao agendador produz um índice atualizado imediatamente ao fim do build (minimizando defasagem de baseline para o commit seguinte), ao custo de orçamento extra de memória/CPU no nó agendador."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Storing 3 billion `(file_path, test_path)` string pairs in uncompressed JSON or CSV, turning index downloads and parsing into a multi-minute bottleneck.",
+          "Building the file inventory strictly from `git ls-files`, silently omitting generated code and artifacts from numeric indexing."
+        ],
+        "pt": [
+          "Armazenar 3 bilhões de pares de strings `(caminho_arquivo, caminho_teste)` em JSON ou CSV sem compressão, transformando o download e parsing do índice em um gargalo de vários minutos.",
+          "Construir o inventário de arquivos estritamente a partir de `git ls-files`, omitindo silenciosamente código gerado e artefatos da indexação numérica."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Shows how selecting the right data structure (roaring bitmaps over interned numeric IDs) solves a 3-billion-edge scaling problem cleanly rather than throwing hardware at naive formats.",
+            "pt": "Mostra como escolher a estrutura de dados certa (roaring bitmaps sobre IDs numéricos) resolve com elegância um problema de 3 bilhões de arestas em vez de jogar hardware sobre formatos ingênuos."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "takes-forever-build-dependencies",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates Feathers' dependency-reduction strategies for massive polyglot/dynamic monorepos by using inverted roaring-bitmap impact graphs to cut executed work by >90%.",
+            "pt": "Atualiza as estratégias de redução de dependências de build de Feathers para grandes monorepos dinâmicos usando grafos invertidos em roaring bitmaps para cortar mais de 90% do trabalho executado."
+          }
+        }
+      ],
+      "searchTerms": "roaring bitmaps selection index 3 billion data points build scheduler sidecar file inventory S3 upload union intersection inverted index"
+    },
+    {
+      "id": "hashdeep-change-detection-and-guardrails",
+      "num": "4",
+      "sourceHeading": "Detecting file changes with hashdeep & Special cases",
+      "title": {
+        "en": "Content Hashing with hashdeep and Pragmatic Safety/Ergonomics Guardrails",
+        "pt": "Detecção de Mudanças por Conteúdo com hashdeep e Guardrails Pragmáticos de Segurança"
+      },
+      "plainIdea": {
+        "en": "`git diff` alone misses code-generated files created before tests run. Stripe runs parallelized `hashdeep` over the entire workspace to compare file hashes against the baseline build's inventory, then layers three pragmatic guardrails: always rerun prior failures, always run mandatory directory-globbing tests, and feed changed-file lists into linters like RuboCop and YAML lint.",
+        "pt": "`git diff` sozinho perde arquivos gerados por código antes dos testes rodarem. A Stripe executa `hashdeep` em paralelo sobre toda a árvore de trabalho para comparar hashes contra o inventário do build baseline e aplica três guardrails pragmáticos: sempre reexecutar falhas anteriores, sempre rodar testes obrigatórios de globbing e entregar a lista de arquivos alterados para linters como RuboCop e YAML lint."
+      },
+      "fullTheory": {
+        "en": [
+          "A subtle trap in monorepo test selection is assuming `git diff` enumerates every changed input. In Stripe's monorepo, code-generation steps execute after checkout and before tests run—meaning a change to a schema, template, or generator script can mutate generated files that are not checked into git. To detect changes uniformly across both git-tracked source code and generated artifacts, Stripe uses **`hashdeep`**, a parallelized hash computation utility. Every build generates a **file inventory** pairing each file path with its computed content hash (for example: `9d27e374ddab7b5af150ebaa203d180d,/path/to/file1.rb`). When a new build starts, Stripe computes the current file inventory first and diffs its hashes against the previous baseline build's inventory to obtain the exact set of modified files.",
+          "Even with exact content-based change detection and a 3B-point dependency index, naively executing *only* the tests linked to changed files causes serious safety and developer-experience regressions. Stripe therefore layers three explicit operational guardrails ('special cases') on top of the bitmap union:",
+          "First, **always rerun previously failing tests**: if a test failed on the prior build of a branch, engineers expect that failure to stay red until fixed—even if their latest follow-up commit touched an unrelated file. Second, **always run mandatory directory-globbing and file-discovery tests**: because adding a new file alters glob results without any prior `open` signal on that new path, those codebase-health tests bypass selectivity completely. Third, **selective linting integration**: linters such as **RuboCop** or **YAML lint–style tools** would otherwise scan the entire 50M-line repository (either looking like root-scope monsters or wasting massive compute); STE integrates with them explicitly by passing changed-file data so they lint selectively."
+        ],
+        "pt": [
+          "Uma armadilha sutil em seleção de testes em monorepos é assumir que `git diff` enumera todas as entradas modificadas. No monorepo da Stripe, etapas de geração de código rodam após o checkout e antes dos testes — logo, alterar um schema, template ou gerador pode modificar arquivos gerados que não estão commitados no git. Para detectar mudanças de forma uniforme tanto no código versionado quanto nos artefatos gerados, a Stripe usa **`hashdeep`**, um utilitário paralelizado de cálculo de hashes. Cada build produz um **inventário de arquivos** associando cada caminho ao seu hash de conteúdo (por exemplo: `9d27e374ddab7b5af150ebaa203d180d,/path/to/file1.rb`). Ao iniciar um novo build, a Stripe calcula primeiro o inventário atual e compara seus hashes com o inventário do build baseline anterior para descobrir exatamente quais arquivos mudaram.",
+          "Mesmo com detecção exata por conteúdo e um índice de 3 bilhões de pontos, executar ingenuamente *apenas* os testes correlacionados aos arquivos alterados provoca regressões graves de segurança e experiência do desenvolvedor. Por isso, a Stripe empilha três guardrails operacionais explícitos ('casos especiais') sobre a união de bitmaps:",
+          "Primeiro, **sempre reexecutar testes que falharam anteriormente**: se um teste quebrou no build anterior de uma branch, o engenheiro espera que a falha continue aparecendo até ser corrigida — mesmo que o commit seguinte tenha mexido em outro arquivo. Segundo, **sempre rodar testes obrigatórios de globbing de diretório e descoberta de arquivos**: como adicionar um arquivo novo muda o resultado do glob sem nenhum sinal prévio de `open` naquele caminho, esses testes de saúde da base ignoram a seletividade. Terceiro, **integração seletiva com linters**: ferramentas como **RuboCop** ou **linters de YAML** acabariam varrendo o repositório inteiro de 50M de linhas; o STE trata esses casos passando explicitamente a lista de arquivos alterados para que façam lint seletivo."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Hash Post-Codegen Workspaces and Encode Everyday CI Guardrails Explicitly", "pt": "Faça Hash do Workspace Pós-Codegen e Codifique Guardrails Cotidianos de CI Explicitamente" },
+        "rule": {
+          "en": "Compute content hashes across the post-codegen workspace (not just `git diff`) and explicitly layer prior-failure persistence, mandatory discovery tests, and changed-file linting onto every selective run.",
+          "pt": "Calcule hashes de conteúdo sobre o workspace pós-codegen (não apenas `git diff`) e empilhe explicitamente persistência de falhas anteriores, testes obrigatórios de descoberta e linting por arquivos alterados em toda execução seletiva."
+        },
+        "rationale": {
+          "en": "Content hashing catches invisible codegen mutations, while explicit guardrails protect both correctness (new files, prior failures) and ergonomics (fast selective linting) against real-world developer expectations.",
+          "pt": "Hash de conteúdo captura mutações invisíveis de geração de código, enquanto guardrails explícitos protegem tanto a correção (novos arquivos, falhas prévias) quanto a ergonomia (linting seletivo rápido) frente às expectativas reais dos engenheiros."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Stripe uses `hashdeep`, a parallelized hash computation utility, to detect file changes between the current commit and the baseline commit associated with STE data.",
+            "`git` alone is insufficient because Stripe tracks both code checked into the source tree and code built by code-generation steps before tests run.",
+            "File inventory lists hashes and paths (`9d27e374ddab7b5af150ebaa203d180d,/path/to/file1.rb`, `bb5a16e1ba70ab96a2d84e1d43c2cb3d,/path/to/file2.rb`, `f87fdb23e667f0f055af660aadac4c60,/path/to/file3.rb`); new builds compute current inventory first and compare hashes against a previous build's inventory.",
+            "Three explicit special-case guardrails: (1) always rerun previously failing tests (users expect failures to persist until fixed); (2) always run directory-globbing / file-discovery tests as mandatory; (3) special handling for linters (RuboCop or YAML lint–style tools) passing changed-file data so they lint selectively instead of scanning the entire repo."
+          ],
+          "pt": [
+            "A Stripe usa `hashdeep`, utilitário paralelizado de cálculo de hashes, para detectar mudanças entre o commit atual e o commit baseline associado aos dados do STE.",
+            "Usar apenas `git` não basta porque a Stripe rastreia tanto código commitado quanto código gerado por etapas de codegen antes dos testes rodarem.",
+            "O inventário lista hashes e caminhos (`9d27e374ddab7b5af150ebaa203d180d,/path/to/file1.rb`, `bb5a16e1ba70ab96a2d84e1d43c2cb3d,/path/to/file2.rb`, `f87fdb23e667f0f055af660aadac4c60,/path/to/file3.rb`); novos builds calculam o inventário atual primeiro e comparam contra o inventário de um build anterior.",
+            "Três guardrails explícitos: (1) sempre reexecutar testes que falharam antes (usuários esperam falhas persistentes até correção); (2) sempre rodar testes de globbing/descoberta de arquivos como obrigatórios; (3) tratamento especial para linters (RuboCop ou YAML lint) passando arquivos alterados para fazerem lint seletivo sem varrer o repo inteiro."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Rerunning previously failing tests is doubly vital for AI coding agents: if a selective CI run turns falsely green on a second commit that didn't touch the broken file, an autonomous agent will immediately interpret CI green as permission to merge broken code.",
+            "Comparing content hashes rather than filesystem `mtime` avoids massive false-positive invalidations whenever code generators rewrite identical files with fresh timestamps."
+          ],
+          "pt": [
+            "Reexecutar testes que falharam antes é duplamente vital para agentes de código de IA: se um CI seletivo ficar falsamente verde num segundo commit que não tocou no arquivo quebrado, um agente autônomo interpretará o verde imediato como permissão para dar merge em código quebrado.",
+            "Comparar hashes de conteúdo em vez de `mtime` do sistema de arquivos evita invalidações falsas em massa toda vez que geradores de código reescrevem arquivos idênticos com timestamps novos."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The post-codegen `hashdeep` diff and selective-linter invocation snippet below is an original worked example adapting Stripe's inventory CSV format and three guardrails.",
+          "pt": "O trecho de diff pós-codegen com `hashdeep` e invocação seletiva de linter abaixo é um exemplo prático original adaptando o formato CSV de inventário e os três guardrails da Stripe."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Post-Codegen hashdeep Inventory Diff & Selective RuboCop Dispatch",
+          "pt": "Diff de Inventário Pós-Codegen com hashdeep e Despacho Seletivo do RuboCop"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A commit edits `schemas/invoice.proto`, which regenerates `gen/ruby/invoice_pb.rb` (gitignored); meanwhile `test/billing/tax_test.rb` failed on the previous commit of the same PR.",
+          "pt": "Um commit edita `schemas/invoice.proto`, que regenera `gen/ruby/invoice_pb.rb` (ignorado pelo git); enquanto isso, `test/billing/tax_test.rb` falhou no commit anterior do mesmo PR."
+        },
+        "implementation": {
+          "en": "Run codegen first, hash the full workspace with `hashdeep`, diff against the baseline inventory to catch both the `.proto` and generated `_pb.rb` files, union impacted tests with `tax_test.rb` and mandatory glob tests, and pass only changed `.rb`/`.yml` files to RuboCop/YAML lint.",
+          "pt": "Rode o codegen primeiro, gere o hash de todo o workspace com `hashdeep`, compare contra o inventário baseline para pegar tanto o `.proto` quanto o `_pb.rb` gerado, una os testes impactados com `tax_test.rb` e testes obrigatórios e passe só os `.rb`/`.yml` alterados ao RuboCop/YAML lint."
+        },
+        "codeOrBlueprint": "# 1. Run pre-test code generation\nbin/codegen --all\n\n# 2. Compute parallel content-hash inventory (git-tracked + generated files)\nhashdeep -r -l -c md5 lib/ app/ config/ gen/ test/ \\\n  | awk -F',' '!/^#/ && NF>=3 {print $2 \",\" $3}' | sort -t',' -k2 > current_inventory.csv\n\n# 3. Diff against STE base inventory (detects mutated gen/ruby/invoice_pb.rb)\npython3 scripts/diff_inventory.py base_inventory.csv current_inventory.csv > changed_files.txt\n\n# 4. Selective linting instead of repo-wide 50M-line scan\ngrep '\\.rb$' changed_files.txt | xargs -r bundle exec rubocop --force-exclusion\ngrep -E '\\.ya?ml$' changed_files.txt | xargs -r yamllint",
+        "outcome": {
+          "en": "Generated protobuf consumers are reliably tested even though `_pb.rb` is untracked in git, the previous PR failure stays visible until fixed, and RuboCop finishes in seconds instead of scanning 50M lines.",
+          "pt": "Consumidores do protobuf gerado são testados com segurança mesmo com `_pb.rb` fora do git, a falha anterior do PR segue visível até ser corrigida e o RuboCop termina em segundos em vez de varrer 50M de linhas."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Run all pre-test code-generation steps before computing the workspace file inventory so generated artifacts are included in hash comparison.",
+            "Use a parallelized content hasher (`hashdeep`, `b3sum`, or equivalent) to produce deterministic `(hash, path)` inventories and diff against the baseline inventory.",
+            "Persist each branch/PR's previously failing test files and unconditionally union them into the next build's selected test set until they pass.",
+            "Decouple static linters (RuboCop, ESLint, YAML lint) from generic test selection by explicitly feeding them the `changed_files` list (while still running full lint if linter config files change)."
+          ],
+          "pt": [
+            "Execute todas as etapas de geração de código antes de calcular o inventário de arquivos do workspace para incluir artefatos gerados na comparação de hashes.",
+            "Use um calculador paralelizado de hash de conteúdo (`hashdeep`, `b3sum` ou equivalente) para produzir inventários determinísticos `(hash, caminho)` e compará-los contra o inventário baseline.",
+            "Persista os arquivos de teste que falharam no build anterior de cada branch/PR e una-os incondicionalmente à próxima seleção até passarem.",
+            "Desacople linters estáticos (RuboCop, ESLint, YAML lint) da seleção genérica passando explicitamente a lista `changed_files` (mantendo lint amplo se a configuração do linter mudar)."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any monorepo with pre-test codegen (protobufs, GraphQL, Thrift, OpenAPI, Sorbet RBIs), iterative PR workflows, and repo-wide linting suites.",
+          "pt": "Qualquer monorepo com geração de código pré-teste (protobufs, GraphQL, Thrift, OpenAPI, RBIs do Sorbet), fluxos iterativos de PR e suítes de linting em todo o repositório."
+        },
+        "whenToAvoid": {
+          "en": "Purely static repositories with zero code generation where `git diff --name-only` is provably complete—though even there, the three guardrails (prior failures, mandatory glob tests, selective linting) remain valuable.",
+          "pt": "Repositórios puramente estáticos com zero geração de código onde `git diff --name-only` é comprovadamente completo — ainda assim, os três guardrails (falhas prévias, testes obrigatórios de glob e linting seletivo) continuam valiosos."
+        },
+        "verificationCheck": {
+          "en": "Test all four cases in CI: (1) mutate a gitignored generated file and verify dependent tests run; (2) push an unrelated commit on a failing PR and verify the prior failing test still runs; (3) add a new file in a globbed directory and verify the mandatory test runs; (4) confirm RuboCop inspects only changed files.",
+          "pt": "Teste os quatro casos no CI: (1) altere um arquivo gerado fora do git e confirme que testes dependentes rodam; (2) faça um commit não relacionado num PR vermelho e valide que o teste que falhou ainda roda; (3) adicione um arquivo em diretório com glob e valide o teste obrigatório; (4) confirme que o RuboCop inspeciona apenas arquivos alterados."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Workspace-wide `hashdeep` content hashing vs. fast `git diff`?", "pt": "Hashing de conteúdo em todo o workspace com `hashdeep` vs. `git diff` rápido?" },
+          "analysis": {
+            "en": "`git diff` runs in milliseconds but misses every gitignored generated file and build artifact; parallel `hashdeep` adds a small startup cost to hash the workspace in exchange for complete change visibility across tracked and generated code.",
+            "pt": "`git diff` roda em milissegundos, mas perde todo arquivo gerado ignorado pelo git; `hashdeep` paralelo adiciona um pequeno custo inicial de hashing em troca de visibilidade completa sobre código versionado e gerado."
+          }
+        },
+        {
+          "decision": { "en": "Special-casing linters with changed-file lists vs. treating linters as normal STE tests?", "pt": "Tratar linters como caso especial com lista de arquivos alterados vs. tratá-los como testes comuns do STE?" },
+          "analysis": {
+            "en": "As normal tests, linters open every file in the repo and would either run on every commit or scan all 50M lines; explicit changed-file dispatch requires a small integration hook per linter but eliminates enormous wasted CPU.",
+            "pt": "Como testes comuns, linters abrem todos os arquivos do repo e acabariam rodando em todo commit ou varrendo 50M de linhas; despacho explícito por arquivos alterados exige um pequeno gancho por linter, mas elimina enorme desperdício de CPU."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Computing changed files via `git diff` alone in a repo with pre-test code generation, missing regressions in generated clients or schemas.",
+          "Dropping previously failing tests from the next CI run on the same branch, creating phantom 'green builds' that fool engineers and merge queues."
+        ],
+        "pt": [
+          "Calcular arquivos alterados apenas com `git diff` em um repositório com codegen pré-teste, deixando passar regressões em clientes ou schemas gerados.",
+          "Descartar testes que falharam antes na próxima rodada de CI da mesma branch, criando 'builds verdes fantasmas' que enganam engenheiros e filas de merge."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-projects",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces PRAG Ch. 9 on ruthless, trustworthy CI automation: test pipelines must never produce misleading green signals when prior failures or generated code are broken.",
+            "pt": "Reforça o Cap. 9 de PRAG sobre automação de CI implacável e confiável: pipelines de teste nunca devem produzir sinais verdes enganosos quando falhas prévias ou código gerado estão quebrados."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Shows how automated fitness functions (linting, codebase health checks) stay fast at 50M-line scale by separating mandatory directory-discovery checks from changed-file selective linters.",
+            "pt": "Mostra como fitness functions automatizadas (linting, checagens de saúde de código) continuam rápidas na escala de 50M linhas separando checagens obrigatórias de descoberta de diretórios de linters seletivos por arquivos alterados."
+          }
+        }
+      ],
+      "searchTerms": "hashdeep file inventory code generation generated artifacts previously failing tests RuboCop YAML lint selective linting special cases guardrails"
+    },
+    {
+      "id": "monotonic-revision-ids-and-reproducible-baselines",
+      "num": "5",
+      "sourceHeading": "Making it reliable at scale & Wrapping up",
+      "title": {
+        "en": "MongoDB + Monotonic Revision IDs for Single-Query, Reproducible STE Baselines",
+        "pt": "MongoDB + Monotonic Revision IDs para Baselines STE Reprodutíveis em Consulta Única"
+      },
+      "plainIdea": {
+        "en": "At 50,000 builds per week, hunting through git history to find a usable baseline index is slow and flaky. Stripe persists completed build metadata in MongoDB ordered by Monotonic Revision IDs (MRIs) where ancestry implies `MRI(A) < MRI(B)`, letting every build pick its exact 'STE base' in one fast query—making selection both reliable and deterministically reproducible.",
+        "pt": "Com 50.000 builds por semana, garimpar o histórico git para achar um índice baseline utilizável é lento e instável. A Stripe persiste metadados de builds concluídos no MongoDB ordenados por Monotonic Revision IDs (MRIs), onde ancestralidade implica `MRI(A) < MRI(B)`, permitindo que cada build escolha sua 'STE base' exata em uma única consulta rápida — tornando a seleção confiável e deterministicamente reprodutível."
+      },
+      "fullTheory": {
+        "en": [
+          "A test-selection algorithm is only as reliable as its ability to fetch a recent, coherent baseline dataset quickly at the start of every build. Walking git commit history and probing storage buckets across concurrent in-flight builds turns build startup into a slow, failure-prone multistep discovery chain. Stripe eliminates that fragility by persisting STE build completion state and metadata in a database—internally **MongoDB**.",
+          "To order build datasets without consulting git history during CI startup, Stripe tags commits with an internal primitive called **Monotonic Revision IDs (MRIs)**: strictly increasing identifiers with the invariant that commit ancestry implies numeric ordering—if commit `A` is an ancestor of commit `B`, then `MRI(A) < MRI(B)`. At the start of a new build, STE executes a single fast MongoDB query keyed by MRI to retrieve the latest completed STE dataset(s) needed for selection. Stripe calls the build corresponding to this chosen dataset the **'STE base.'** As illustrated in Fig. 5, concurrent downstream builds for `Head` and `M2` commits can both cleanly and immediately use the completed baseline metadata from an earlier ancestor commit `M1` whose build finished before they started.",
+          "This single-query architecture delivers two decisive operational properties: (1) **reliability and performance**—selection never stalls on slow, multi-hop git/storage discovery at build start; and (2) **reproducibility**—'which baseline did you select?' becomes an explicit, debuggable input, allowing engineers to rerun selection against the exact same STE base and reproduce test-selection decisions deterministically. Wrapping up, Anchuri notes that this entire strategy transfers cleanly to any similarly dynamic language via four enduring patterns: choose a dependency signal robust to dynamism (file access), implement it at an efficient boundary (syscall/file I/O, not per-line tracing), store and serve baselines in an operationally scalable way (single query, monotonic ordering, reproducible baselines), and layer pragmatic guardrails for everyday edge cases."
+        ],
+        "pt": [
+          "Um algoritmo de seleção de testes só é tão confiável quanto sua capacidade de buscar um dataset baseline recente e coerente com rapidez no início de cada build. Percorrer histórico de commits git e sondar buckets de armazenamento entre builds concorrentes transforma a inicialização do CI em uma cadeia lenta e frágil de descoberta em múltiplas etapas. A Stripe elimina essa fragilidade persistindo o estado de conclusão e os metadados do STE em um banco de dados — internamente **MongoDB**.",
+          "Para ordenar os datasets de build sem precisar consultar o histórico git durante o início do build, a Stripe usa uma primitiva interna chamada **Monotonic Revision IDs (MRIs)**: identificadores estritamente crescentes com a invariante de que ancestralidade implica ordenação numérica — se o commit `A` é ancestral do commit `B`, então `MRI(A) < MRI(B)`. No início de um novo build, o STE executa uma única consulta rápida no MongoDB indexada por MRI para encontrar o(s) dataset(s) STE concluído(s) mais recente(s) necessários para a seleção. A Stripe chama o build correspondente a esse dataset escolhido de **'STE base'**. Como ilustra a Fig. 5, builds concorrentes para os commits `Head` e `M2` podem ambos usar de forma limpa e imediata os metadados de baseline concluídos de um commit ancestral anterior `M1` cujo build terminou antes de eles iniciarem.",
+          "Essa arquitetura de consulta única entrega duas propriedades operacionais decisivas: (1) **confiabilidade e performance** — a seleção não depende de descoberta lenta e propensa a falhas em múltiplas etapas no início do build; e (2) **reprodutibilidade** — 'qual baseline foi selecionada?' torna-se uma entrada explícita e depurável, permitindo reexecutar com a mesma STE base e reproduzir deterministicamente a decisão de seleção. Ao encerrar, Anchuri destaca que toda a estratégia se aplica a qualquer linguagem igualmente flexível por meio de quatro padrões duradouros: escolher um sinal robusto ao dinamismo (acesso a arquivos), implementar na fronteira eficiente (syscall/I/O, não linha a linha), armazenar e servir dados de modo escalável (consulta única, ordenação monotônica, baselines reprodutíveis) e empilhar guardrails pragmáticos para casos reais do dia a dia."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Decouple Baseline Lookup from Git History via Monotonic Revision IDs", "pt": "Desacople a Busca de Baseline do Histórico Git via Monotonic Revision IDs" },
+        "rule": {
+          "en": "Index completed selection baselines in a metadata database using strictly increasing ancestry-preserving revision IDs (`MRI(A) < MRI(B)`) and log the chosen baseline ID on every build for deterministic replay.",
+          "pt": "Indexe baselines concluídas de seleção em um banco de metadados usando IDs de revisão estritamente crescentes que preservam ancestralidade (`MRI(A) < MRI(B)`) e registre o ID da baseline em todo build para replay determinístico."
+        },
+        "rationale": {
+          "en": "A single indexed range query eliminates flaky multi-step git/object-store probing under concurrent CI traffic and turns mysterious test-selection bugs into deterministic replays against a pinned baseline.",
+          "pt": "Uma única consulta por faixa indexada elimina sondagens frágeis em git e object store sob tráfego concorrente de CI e transforma bugs misteriosos de seleção em replays determinísticos contra uma baseline fixada."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "STE persists build completion state and metadata in a database (internally MongoDB).",
+            "Orders build data using Monotonic Revision IDs (MRIs): strictly increasing identifiers where commit ancestry implies ordering (`if commit A is an ancestor of commit B, then MRI(A) < MRI(B)`), eliminating the need to consult git history during the build.",
+            "Fig. 5 illustrates builds for `Head` and `M2` commits powered by baseline metadata from prior commit `M1` whose build completed before they began.",
+            "At build start, a single fast DB query keyed by MRI finds the latest completed STE dataset(s); the corresponding build is called the 'STE base'.",
+            "Two benefits: (1) reliability and performance (avoids slow, failure-prone multistep discovery at build start); (2) reproducibility ('What baseline did you select?' is a debuggable input enabling deterministic reruns).",
+            "Wrapping up: strategy applies to any dynamic language via 4 patterns—(1) dynamism-robust dependency signal (file access), (2) efficient boundary (syscall/file I/O, not per-line execution), (3) operationally scalable storage/serving (single query, monotonic ordering, reproducible baselines), (4) pragmatic guardrails for everyday edge cases."
+          ],
+          "pt": [
+            "O STE persiste estado de conclusão e metadados de build em um banco de dados (internamente MongoDB).",
+            "Ordena dados de build usando Monotonic Revision IDs (MRIs): identificadores estritamente crescentes onde ancestralidade de commit implica ordenação (`se A é ancestral de B, então MRI(A) < MRI(B)`), dispensando consultar histórico git durante o build.",
+            "A Fig. 5 ilustra builds dos commits `Head` e `M2` alimentados por metadados de baseline do commit anterior `M1` cujo build concluiu antes de eles começarem.",
+            "No início do build, uma única consulta rápida no banco por MRI localiza o(s) dataset(s) STE concluído(s) mais recente(s); o build correspondente é chamado de 'STE base'.",
+            "Dois benefícios: (1) confiabilidade e performance (evita descoberta lenta e frágil em múltiplas etapas no início do build); (2) reprodutibilidade ('Qual baseline foi selecionada?' vira entrada depurável permitindo reexecuções determinísticas).",
+            "Conclusão: a estratégia vale para qualquer linguagem dinâmica via 4 padrões — (1) sinal robusto ao dinamismo (acesso a arquivos), (2) fronteira eficiente (syscall/I/O, não linha a linha), (3) armazenamento/entrega escalável (consulta única, ordenação monotônica, baselines reprodutíveis) e (4) guardrails pragmáticos para casos cotidianos."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because `MRI(A) < MRI(B)` is only guaranteed on main-line ancestry (and concurrent merges can complete out of order), storing the explicit `ste_base_build_id` + `s3_index_uri` + `s3_inventory_uri` in build telemetry is essential so an engineer investigating a missed test can replay the exact baseline even days later.",
+            "When main-branch builds fail or lag, bounding maximum MRI staleness (e.g., falling back to full suite if the newest completed STE base is older than N commits or K hours) prevents silent drift after a prolonged CI outage."
+          ],
+          "pt": [
+            "Como `MRI(A) < MRI(B)` vale sobre a ancestralidade da linha principal (e merges concorrentes podem concluir fora de ordem), registrar explicitamente `ste_base_build_id` + `s3_index_uri` + `s3_inventory_uri` na telemetria do build é essencial para que um engenheiro investigando um teste perdido consiga repetir a baseline exata dias depois.",
+            "Quando builds da branch principal falham ou atrasam, limitar a defasagem máxima de MRI (por exemplo, recuar para suíte completa se a STE base mais recente tiver mais de N commits ou K horas) evita deriva silenciosa após uma queda prolongada do CI."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The MongoDB schema and single-query `find_ste_base` lookup below is an original worked example illustrating Stripe's MRI ordering, `STE base` selection, and deterministic replay CLI.",
+          "pt": "O schema MongoDB e a consulta única `find_ste_base` abaixo são um exemplo prático original ilustrando a ordenação por MRI, seleção da `STE base` e CLI de replay determinístico da Stripe."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Single-Query MongoDB STE Base Lookup via Monotonic Revision IDs",
+          "pt": "Busca de STE Base em Consulta Única no MongoDB via Monotonic Revision IDs"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Commit M2 and branch Head start CI simultaneously while M2's parent build is still running, but ancestor M1 (MRI 104218) has already uploaded a complete selection index and file inventory.",
+          "pt": "O commit M2 e a branch Head iniciam o CI simultaneamente enquanto o build pai de M2 ainda está rodando, mas o ancestral M1 (MRI 104218) já concluiu o upload do índice de seleção e do inventário de arquivos."
+        },
+        "implementation": {
+          "en": "Index completed baseline documents by `(branch, status, mri: -1)` in MongoDB; query `mri <= target_base_mri` with `limit(1)` to select M1 in one round trip, and record `ste_base_build_id` so anyone can pass `--ste-base=<build_id>` to reproduce selection.",
+          "pt": "Indexe documentos de baseline concluídos por `(branch, status, mri: -1)` no MongoDB; consulte `mri <= target_base_mri` com `limit(1)` para escolher M1 em uma única ida ao banco e grave `ste_base_build_id` para que qualquer pessoa rode `--ste-base=<build_id>` e reproduza a seleção."
+        },
+        "codeOrBlueprint": "// MongoDB compound index on ste_baselines:\n// db.ste_baselines.createIndex({ branch: 1, status: 1, mri: -1 })\n\n// Single fast query at build start (zero git-log traversal):\nconst steBase = await db.ste_baselines.findOne(\n  {\n    branch: \"master\",\n    status: \"COMPLETED\",\n    mri: { $lte: currentCommitBaseMRI } // Ancestry invariant: MRI(ancestor) < MRI(child)\n  },\n  { sort: { mri: -1 } }\n);\n\n// Record steBase.build_id in build metadata for deterministic debugging:\n// $ ste-select --commit=HEAD --ste-base=build_m1_104218 --dry-run",
+        "outcome": {
+          "en": "Both M2 and Head immediately bind to M1's coherent dataset in a single indexed DB query, and any unexpected test selection can be replayed deterministically offline using `--ste-base`.",
+          "pt": "Tanto M2 quanto Head vinculam-se imediatamente ao dataset coerente de M1 em uma única consulta indexada, e qualquer seleção inesperada pode ser reproduzida deterministicamente usando `--ste-base`."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Assign a strictly increasing Monotonic Revision ID (e.g., linear merge-queue sequence number or commit-graph generation number) to every main-branch commit.",
+            "Write a completion record to a metadata database (MongoDB, Postgres, DynamoDB) only *after* both the roaring-bitmap selection index and file inventory are durably uploaded to object storage.",
+            "Query the latest completed baseline with `mri <= merge_base_mri` in a single indexed query at CI start, falling back safely to full-suite execution if no fresh baseline exists.",
+            "Persist the chosen `ste_base` build ID in CI logs and expose a `--ste-base=<id>` flag so engineers can deterministically reproduce and debug selection decisions."
+          ],
+          "pt": [
+            "Atribua um Monotonic Revision ID estritamente crescente (ex.: número sequencial linear da fila de merge ou generation number do grafo de commits) a todo commit da branch principal.",
+            "Grave o registro de conclusão em um banco de metadados (MongoDB, Postgres, DynamoDB) somente *após* o upload durável tanto do índice em roaring bitmaps quanto do inventário de arquivos para o object storage.",
+            "Consulte a baseline concluída mais recente com `mri <= merge_base_mri` em uma única consulta indexada no início do CI, recuando com segurança para a suíte completa se não houver baseline recente.",
+            "Persista o ID do build `ste_base` nos logs do CI e exponha uma flag `--ste-base=<id>` para que engenheiros possam reproduzir e depurar decisões de seleção deterministicamente."
+          ]
+        },
+        "whereToUse": {
+          "en": "High-concurrency CI fleets (thousands to tens of thousands of builds per week) where multiple commits are in flight simultaneously and deterministic debugging of test selection is mandatory.",
+          "pt": "Frotas de CI de alta concorrência (milhares a dezenas de milhares de builds por semana) com múltiplos commits em andamento simultaneamente e exigência de depuração determinística da seleção."
+        },
+        "whenToAvoid": {
+          "en": "Low-frequency repositories running only a handful of sequential builds per day where simply pointing to `latest-main-index` in CI artifacts causes zero race conditions.",
+          "pt": "Repositórios de baixa frequência com poucos builds sequenciais por dia onde apontar simplesmente para `latest-main-index` nos artefatos de CI não gera condições de corrida."
+        },
+        "verificationCheck": {
+          "en": "Verify that starting two concurrent builds while an intermediate main build is still running causes both to select the prior completed MRI in a single <50ms DB query, and confirm `--ste-base=<id>` reproduces the exact identical test list.",
+          "pt": "Confirme que disparar dois builds concorrentes enquanto um build intermediário da main ainda roda faz ambos selecionarem o MRI concluído anterior em uma única consulta <50ms, e valide que `--ste-base=<id>` reproduz exatamente a mesma lista de testes."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Metadata DB + Monotonic Revision IDs vs. walking git history to probe S3 keys?", "pt": "Banco de metadados + Monotonic Revision IDs vs. percorrer histórico git sondando chaves no S3?" },
+          "analysis": {
+            "en": "Walking git history avoids running a metadata DB, but turns every build start into variable-latency N+1 probes that break on shallow clones and concurrent failures; MongoDB + MRI adds minimal infra while guaranteeing O(1) lookup and deterministic replay.",
+            "pt": "Percorrer histórico git evita manter um banco de metadados, mas transforma o início de todo build em sondagens N+1 de latência variável que quebram em clones rasos e falhas concorrentes; MongoDB + MRI exige infraestrutura mínima e garante busca O(1) e replay determinístico."
+          }
+        },
+        {
+          "decision": { "en": "Using the latest completed ancestor (`M1`) vs. waiting for the immediate parent (`M2`) build to finish?", "pt": "Usar o ancestral concluído mais recente (`M1`) vs. esperar o build do pai imediato (`M2`) terminar?" },
+          "analysis": {
+            "en": "Using `M1` lets `Head` start immediately with zero queuing delay (at the tiny cost of diffing against a slightly older inventory); waiting for `M2` would serialize CI builds and destroy developer velocity.",
+            "pt": "Usar `M1` permite que `Head` comece imediatamente sem fila de espera (ao pequeno custo de comparar contra um inventário levemente mais antigo); esperar `M2` serializaria os builds de CI e destruiria a velocidade do time."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Recording a baseline as 'ready' in the database before its S3 roaring-bitmap index and file inventory upload finishes, causing cascading build startup crashes.",
+          "Failing to log which baseline commit/build powered a selective run, making missed-regression postmortems impossible to reproduce."
+        ],
+        "pt": [
+          "Marcar uma baseline como 'pronta' no banco antes de concluir o upload do índice roaring bitmap e do inventário no S3, causando falhas em cascata na inicialização dos builds.",
+          "Deixar de registrar qual commit/build baseline alimentou uma execução seletiva, tornando impossível reproduzir postmortems de regressões que escaparam."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "discerning-coupling",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Decouples CI build-time test selection from git-graph traversal by introducing an explicit monotonic-ID metadata contract between completed builds and incoming builds.",
+            "pt": "Desacopla a seleção de testes em tempo de build da travessia do grafo git ao introduzir um contrato explícito de metadados por ID monotônico entre builds concluídos e novos builds."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "the-basic-tools",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Demonstrates Pragmatic Programmer's focus on deterministic, reproducible tooling: pinning the exact `STE base` turns distributed CI behavior into a repeatable local command.",
+            "pt": "Demonstra o foco de O Programador Pragmático em ferramentas determinísticas e reprodutíveis: fixar a `STE base` exata transforma comportamento distribuído de CI em um comando repetível."
+          }
+        }
+      ],
+      "searchTerms": "MongoDB Monotonic Revision IDs MRI STE base single query reproducible baseline M1 M2 Head deterministic test selection dynamic languages"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-1-selectivity-distribution",
+      "figRef": "Fig. 1 (Inspected Chart — Test selectivity at Stripe)",
+      "sourceContext": "Original weekly bar chart (image3.png) showing average % of test suite run per build across ~26 weeks vs. <0.5% median",
+      "title": {
+        "en": "Weekly Test Selectivity Distribution: ~5% Mean vs. <0.5% Median",
+        "pt": "Distribuição Semanal de Seletividade: Média de ~5% vs. Mediana de <0,5%"
+      },
+      "whatItShows": {
+        "en": "A 26-week bar chart titled 'Test selectivity at Stripe' plotting 'Average percent tests run by builds' (0%–12% y-axis) across weeks: weekly averages oscillate between ~3.2% and a ~11.3% mid-series spike before settling around 4.3%–5.0%, averaging ~5% overall while the median stays below 0.5%.",
+        "pt": "Um gráfico de barras de 26 semanas intitulado 'Test selectivity at Stripe' plotando a porcentagem média de testes executados por build (eixo Y de 0% a 12%) por semana: as médias semanais oscilam entre ~3,2% e um pico de ~11,3% no meio da série antes de estabilizar em ~4,3%–5,0%, mantendo média geral de ~5% enquanto a mediana fica abaixo de 0,5%."
+      },
+      "howToRead": {
+        "en": "Compare the bar heights (weekly mean, ~5% overall) against the heavy-tail reference line (median <0.5%): at least half of all builds run a few hundred tests (<0.5% of 100,000 files), while occasional edits to root-scope preloaded primitives trigger full-suite runs that pull the weekly average up to 4%–11%.",
+        "pt": "Compare a altura das barras (média semanal, ~5% no geral) com a linha de referência da mediana (<0,5%): pelo menos metade dos builds roda apenas algumas centenas de testes (<0,5% dos 100.000 arquivos), enquanto edições ocasionais em primitivas pré-carregadas do escopo raiz disparam a suíte inteira e puxam a média semanal para 4%–11%."
+      },
+      "keyInsight": {
+        "en": "The 10x gap between mean (~5%) and median (0.5%) proves that leaf changes are isolated to tiny slices while occasional global root-scope changes honestly trigger broad safety runs—yielding <10% total compute spend.",
+        "pt": "A distância de 10× entre a média (~5%) e a mediana (0,5%) prova que mudanças folha ficam isoladas em fatias mínimas enquanto mudanças ocasionais no escopo raiz disparam execuções amplas com honestidade — resultando em <10% do custo computacional total."
+      },
+      "asciiDiagram": "Avg % tests run by builds (Stripe ~26-week trend)\n12% |                            #\n10% |                       #    #\n 8% |                 #  #  #  # #        #  #\n 6% | #  #  #        #  #  #  # #     #  #  #  #\n 4% | #  #  #  #  #  #  #  #  # #  #  #  #  #  #  #  #  #  #  #  #  <-- ~5% Mean\n 2% | #  #  #  #  #  #  #  #  # #  #  #  #  #  #  #  #  #  #  #  #\n 0% +-------------------------------------------------------------\n     |<================ Weeks (~3.2% to ~11.3%) ================>|\n     .... Median < 0.5% (at least half of builds run a few hundred of 100k test files)"
+    },
+    {
+      "id": "fig-4-distributed-ste-pipeline",
+      "figRef": "Fig. 4 + Fig. 5 (Inspected Architecture — Distributed Build, S3 Index & MongoDB MRI)",
+      "sourceContext": "Redrawn from inspected Fig. 4 (image1.png: Build scheduler -> Workers -> Aggregate -> Upload opened files data to S3) integrated with Fig. 5 (MongoDB MRI STE base lookup)",
+      "title": {
+        "en": "End-to-End Stripe STE Distributed Build, Roaring Bitmap Index & MRI Lookup",
+        "pt": "Arquitetura Distribuída Ponta a Ponta do STE da Stripe: Índice Roaring Bitmap e Consulta MRI"
+      },
+      "whatItShows": {
+        "en": "How the Build Scheduler dispatches tests to parallel Workers running `LD_PRELOAD` `file_access_interceptor`, streams indexed opened-file logs back upstream, aggregates and inverts them into a 3B-point roaring bitmap uploaded to S3, and records completion metadata in MongoDB keyed by Monotonic Revision IDs for single-query `STE base` selection on future builds.",
+        "pt": "Como o Build Scheduler distribui testes para Workers paralelos rodando o `file_access_interceptor` via `LD_PRELOAD`, recebe logs indexados de arquivos abertos de volta, agrega e inverte tudo em um roaring bitmap de 3B de pontos enviado ao S3 e grava os metadados de conclusão no MongoDB indexados por Monotonic Revision IDs para seleção em consulta única da `STE base` nos builds seguintes."
+      },
+      "howToRead": {
+        "en": "Read the top loop left-to-right for index production (Scheduler -> Workers -> Aggregate Roaring Bitmap -> Upload to S3 -> Record MRI in MongoDB), then read the bottom path for a new build (hashdeep workspace inventory -> single MongoDB MRI query for STE base -> roaring bitmap union -> + guardrails -> dispatch ~0.5%–5% tests).",
+        "pt": "Leia o fluxo superior da esquerda para a direita para produção do índice (Scheduler -> Workers -> Agregar Roaring Bitmap -> Upload para S3 -> Gravar MRI no MongoDB) e o fluxo inferior para um novo build (inventário hashdeep -> consulta única por MRI no MongoDB para STE base -> união de roaring bitmaps -> + guardrails -> despachar ~0,5%–5% dos testes)."
+      },
+      "keyInsight": {
+        "en": "Separating ultra-cheap hot-path syscall logging on workers from off-path roaring-bitmap aggregation, S3 storage, and O(1) MongoDB MRI lookup enables fast, reproducible selectivity across 50,000 weekly builds.",
+        "pt": "Separar o logging ultraleve de syscalls no caminho crítico dos workers da agregação em roaring bitmaps fora do caminho crítico, armazenamento no S3 e busca O(1) por MRI no MongoDB viabiliza seletividade rápida e reprodutível em 50.000 builds semanais."
+      },
+      "asciiDiagram": "INDEX PRODUCTION (Completed Build, e.g. M1)\n+-------------------+  stream indexed logs   +-------------+   +---------------------------+\n|  Build Scheduler  | <====================  |  Aggregate  |-->| Upload opened files +     |\n|  (sidecar node)   | =====================> |  & Invert   |   | Roaring Bitmaps (3B) -> S3|\n+---+-----+---------+    (Roaring Bitmaps)   +-------------+   +-------------+-------------+\n    |     | Send tests                                                       |\n    v     v                                                        Record MRI + status\n  +-------------------------+   +-------------------------+                  v\n  | Worker 1 (LD_PRELOAD)   |   | Worker N (LD_PRELOAD)   |      +-----------------------+\n  | open() -> /tmp/pid.log  |   | open() -> /tmp/pid.log  |      | MongoDB (MRI-ordered) |\n  +-------------------------+   +-------------------------+      +-----------+-----------+\n                                                                             |\nNEW BUILD SELECTION (e.g. M2 / Head)                             Single MRI query -> STE base\n  [hashdeep: git + codegen] -> diff vs base inventory -> union bitmaps + guardrails -> ~0.5%-5% tests"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "CI Test Selection Strategies for a 50M-Line Dynamic Monorepo",
+      "pt": "Estratégias de Seleção de Testes em CI para um Monorepo Dinâmico de 50M de Linhas"
+    },
+    "columns": {
+      "en": ["Strategy", "Dynamic Ruby & Non-Code Files (YAML/Fixtures)", "Runtime Overhead", "Failure Modes & Operational Trade-Off"],
+      "pt": ["Estratégia", "Ruby Dinâmico e Arquivos Não-Código (YAML/Fixtures)", "Overhead em Execução", "Modos de Falha e Trade-Off Operacional"]
+    },
+    "rows": [
+      {
+        "en": ["Always run everything", "100% covered (no selection)", "None extra, but 10×+ CI compute cost", "4 months sequential; economically unsustainable at 50k builds/week"],
+        "pt": ["Rodar tudo sempre", "100% coberto (sem seleção)", "Nenhum extra, mas >10× o custo de CI", "4 meses sequencial; economicamente inviável a 50k builds/semana"]
+      },
+      {
+        "en": ["Static dependency analysis (AST/imports)", "Misses metaprogramming, env branches, YAML/JSON/templates/fixtures", "Zero runtime overhead (pre-run)", "Dangerous underselection (escaped bugs) or slow overselection near 'run all'"],
+        "pt": ["Análise estática (AST/imports)", "Perde metaprogramação, branches por env, YAML/JSON/templates/fixtures", "Overhead zero em runtime (pré-execução)", "Subseleção perigosa (bugs escapam) ou superseleção lenta perto de 'rodar tudo'"]
+      },
+      {
+        "en": ["VM per-line code coverage tracing", "Captures Ruby execution lines, still misses non-Ruby assets & subprocesses", "High CPU overhead on interpreted VMs", "Heavy slowdown on massive Ruby suites; noisy per-line data volume"],
+        "pt": ["Rastreamento linha a linha na VM", "Captura linhas Ruby, mas perde ativos não-Ruby e subprocessos", "Alto custo de CPU em VMs interpretadas", "Lentidão pesada em suítes Ruby massivas; volume ruidoso linha a linha"]
+      },
+      {
+        "en": ["Stripe STE (LD_PRELOAD `open` + Roaring Bitmaps + hashdeep + MRI)", "Captures Ruby, metaprogramming, YAML/JSON/fixtures, generated files & child processes", "Ultra-low (append-only temp log inside `open`)", "Requires mandatory list for directory-globbing tests, baseline DB (MongoDB + MRI) & selective linter hooks; runs ~5% avg (0.5% median) at <10% compute"],
+        "pt": ["STE da Stripe (`LD_PRELOAD` `open` + Roaring Bitmaps + hashdeep + MRI)", "Captura Ruby, metaprogramação, YAML/JSON/fixtures, arquivos gerados e processos filhos", "Ultrabaixo (append-only em log temporário no `open`)", "Exige lista obrigatória para testes de globbing, banco de baseline (MongoDB + MRI) e ganchos para linters; roda ~5% na média (0,5% mediana) com <10% do custo"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "legacy-code",
+      "targetChapterId": "takes-forever-build-dependencies",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates Feathers' build-dependency reduction playbook for 2026 50M-line dynamic monorepos: when compile-time dependency breaking isn't enough, OS-level `LD_PRELOAD` `open` interception, 3B-point roaring bitmaps, and `hashdeep` inventories cut CI execution to ~5% avg (0.5% median) and <10% compute without touching application code.",
+        "pt": "Atualiza o manual de redução de dependências de build de Feathers para monorepos dinâmicos de 50M linhas em 2026: quando quebrar dependências em compilação não basta, interceptação de `open` via `LD_PRELOAD`, roaring bitmaps de 3B pontos e inventários `hashdeep` cortam a execução no CI para ~5% na média (0,5% mediana) e <10% da computação sem alterar código de aplicação."
+      },
+      "evidenceDate": "2026-04-09"
+    },
+    {
+      "targetBook": "legacy-code",
+      "targetChapterId": "working-with-feedback",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Feathers' core thesis that rapid, safe test feedback is the bedrock of software change—demonstrating at 50,000 builds/week (accelerating under AI coding adoption) that minute-scale CI feedback requires selective execution backed by honest global-scope attribution and prior-failure persistence.",
+        "pt": "Confirma a tese central de Feathers de que feedback rápido e seguro de testes é a base da evolução de software — demonstrando em 50.000 builds/semana (acelerando com adoção de IA) que feedback em minutos exige execução seletiva apoiada em atribuição honesta de escopo global e persistência de falhas anteriores."
+      },
+      "evidenceDate": "2026-04-09"
+    },
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "measuring-and-governing-architecture-characteristics",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates architectural fitness-function governance for massive monorepos: hierarchical scope stacks (`r` root scope) automatically expose shared global coupling by triggering full runs on preloaded primitives, while mandatory globbing specs and selective RuboCop/YAML linters keep codebase-health fitness functions fast without blind spots.",
+        "pt": "Atualiza a governança de fitness functions arquiteturais para monorepos massivos: pilhas hierárquicas de escopo (escopo raiz `r`) expõem automaticamente acoplamento global ao disparar execuções completas em primitivas pré-carregadas, enquanto testes obrigatórios de globbing e linters seletivos (RuboCop/YAML) mantêm checagens de saúde rápidas sem pontos cegos."
+      },
+      "evidenceDate": "2026-04-09"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-projects",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms PRAG Ch. 9's emphasis on ruthless, trustworthy automated testing: algorithmic test selection succeeds in production only when paired with pragmatic guardrails (always rerunning prior failures, mandatory discovery tests) and deterministic reproducibility via MongoDB + Monotonic Revision IDs.",
+        "pt": "Confirma a ênfase do Cap. 9 de PRAG em testes automatizados implacáveis e confiáveis: seleção algorítmica de testes só funciona em produção quando combinada com guardrails pragmáticos (reexecutar falhas anteriores, testes obrigatórios de descoberta) e reprodutibilidade determinística via MongoDB + Monotonic Revision IDs."
+      },
+      "evidenceDate": "2026-04-09"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/08-stripe-selective-test-execution.ledger.json",
+    "ledgerStats": { "total": 18, "extracted": 14, "merged": 3, "skipped": 1 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Stripe Ruby monorepo scale and STE efficiency metrics",
+        "passed": true,
+        "note": "Exact match: 50M LOC, 100k test files, 1.2M test units, 4 months sequential vs minutes parallel, 50k builds/week, ~5% mean / 0.5% median (<0.5% for at least half), <10% compute, a few hundred tests per change."
+      },
+      {
+        "num": 2,
+        "question": "Why static dependency analysis fails in Ruby and its two failure modes",
+        "passed": true,
+        "note": "Exact match: works in other Stripe codebases with explicit boundaries; Ruby fails due to metaprogramming/dynamic dispatch, config/env branching, and non-Ruby inputs (YAML/JSON, templates, fixtures, generated artifacts); underselection (dangerous) vs overselection (slow)."
+      },
+      {
+        "num": 3,
+        "question": "file_access_interceptor implementation, 3 responsibilities, and hot-path speed",
+        "passed": true,
+        "note": "Exact match: in-house dynamically linked C++ shared library via LD_PRELOAD; external scope API, open syscall/variant interception, worm/virus-like LD_PRELOAD child propagation; append-only per-process temp log inside open with off-path aggregation/indexing/inversion."
+      },
+      {
+        "num": 4,
+        "question": "Why open syscalls work in Ruby vs compiled languages and directory-globbing edge case",
+        "passed": true,
+        "note": "Exact match: interpreted Ruby accesses all code/config at runtime vs statically compiled languages (barring dynamic linking); directory globbing/file discovery tests miss newly added files; small set of codebase health/linting tests marked mandatory."
+      },
+      {
+        "num": 5,
+        "question": "STE test-file granularity, hierarchical scope stack, and root-scope behavior",
+        "passed": true,
+        "note": "Exact match: test file level; root scope 'r', '//' separator, example '//r/file-/cibot/test/tasks/cancel_build_test.rb'; hierarchical parent inheritance; root-scope preloaded primitives triggering all tests viewed as a feature, not a bug."
+      },
+      {
+        "num": 6,
+        "question": "End-to-end distributed pipeline from raw open logs to reusable selection index",
+        "passed": true,
+        "note": "Exact match: wrapper script -> per-process temp logs -> worker tooling streams indexed representations + unit results to build scheduler sidecar -> scheduler aggregates/inverts into selection index + file inventory -> written out/uploaded to S3."
+      },
+      {
+        "num": 7,
+        "question": "Selection index data structure, schema, 3B scale, and 4 build-time steps",
+        "passed": true,
+        "note": "Exact match: roaring bitmaps (~3B data points), global numeric file index -> test file indexes bitmap with fast union/intersection; 4 steps: detect changed files (incl. generated), map to indexes, union bitmaps, apply special cases."
+      },
+      {
+        "num": 8,
+        "question": "Why git is insufficient, hashdeep file inventory format, and build-start diffing",
+        "passed": true,
+        "note": "Exact match: tracks git-tracked and pre-test generated code; parallelized hashdeep builds <hash>,<file_path> inventory (e.g., 9d27e374ddab7b5af150ebaa203d180d,/path/to/file1.rb); build start computes current inventory and diffs hashes vs baseline."
+      },
+      {
+        "num": 9,
+        "question": "Three safety and ergonomics guardrails ('special cases') and problems solved",
+        "passed": true,
+        "note": "Exact match: always rerun previously failing tests (failure persistence), always run mandatory directory-globbing/discovery tests (new files without prior open), selective linting (RuboCop/YAML lint fed changed-file data)."
+      },
+      {
+        "num": 10,
+        "question": "MongoDB + Monotonic Revision IDs, STE base benefits, and 4 concluding patterns",
+        "passed": true,
+        "note": "Exact match: MongoDB persistence, MRI invariant MRI(A) < MRI(B) for ancestor A of B avoiding git history, single fast DB query for 'STE base', reliability/performance + deterministic reproducibility, and all 4 concluding patterns."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "dynamic-selective-test-execution",
+      "domain": "ai-native-engineering",
+      "sectionIds": [
+        "ste-scale-and-dynamic-file-interception",
+        "syscall-hot-path-scopes-and-edge-cases",
+        "roaring-bitmap-index-and-distributed-pipeline",
+        "hashdeep-change-detection-and-guardrails",
+        "monotonic-revision-ids-and-reproducible-baselines"
+      ],
+      "title": {
+        "en": "Dynamic Selective Test Execution (STE) Pipeline Design",
+        "pt": "Design de Pipeline de Execução Seletiva Dinâmica de Testes (STE)"
+      },
+      "description": "Use when designing, scaling, or debugging selective test execution (test impact analysis) for a large dynamic-language or polyglot monorepo (Ruby, Python, JS/TS) whose CI compute and latency are growing rapidly under high commit rates or AI-assisted development. Covers OS-level `LD_PRELOAD` `open` syscall interception with child propagation, append-only hot-path logging, hierarchical scope stacks, roaring-bitmap inverted indexes, post-codegen `hashdeep` inventories, mandatory/prior-failure/linter guardrails, and MongoDB + Monotonic Revision ID reproducible baselines.",
+      "descriptionPt": "Use ao projetar, escalar ou depurar execução seletiva de testes (análise de impacto de testes) para um grande monorepo em linguagem dinâmica ou poliglota (Ruby, Python, JS/TS) cujo custo e latência de CI crescem rapidamente com altas taxas de commit ou desenvolvimento assistido por IA. Cobre interceptação de syscalls `open` via `LD_PRELOAD` com propagação para filhos, logging append-only no caminho crítico, pilhas hierárquicas de escopos, índices invertidos em roaring bitmaps, inventários `hashdeep` pós-codegen, guardrails de falhas prévias/obrigatórios/linters e baselines reprodutíveis com MongoDB + Monotonic Revision IDs.",
+      "defaultRule": "Observe OS-level `open` syscalls with minimal append-only logging and hierarchical scopes, invert dependencies into roaring bitmaps indexed by post-codegen content hashes, enforce explicit safety guardrails, and select reproducible baselines via single-query Monotonic Revision IDs.",
+      "defaultRulePt": "Observe syscalls `open` no nível do SO com logging append-only mínimo e escopos hierárquicos, inverta dependências em roaring bitmaps indexados por hashes de conteúdo pós-codegen, aplique guardrails explícitos de segurança e selecione baselines reprodutíveis com consulta única via Monotonic Revision IDs.",
+      "checklist": {
+        "en": [
+          "Intercept `open` (and variant) syscalls via an `LD_PRELOAD` shared library that exposes a scope-setting API to the test runner and propagates `LD_PRELOAD` into all forked/spawned child processes.",
+          "Keep the intercepted `open` hot path strictly append-only to a per-process temp log file; offload all deduplication, indexing, and inversion to post-test worker tooling and the build scheduler.",
+          "Model attribution with a hierarchical scope stack starting at root scope `r` and pushing `//r/file-<test_path>` on fork so preloaded shared primitives honestly trigger all dependent tests.",
+          "Build a post-codegen workspace file inventory using parallel content hashing (`hashdeep` or equivalent) covering both git-tracked and generated files, and invert `opened file -> scopes` into a roaring-bitmap selection index uploaded to object storage (e.g., S3).",
+          "Apply all three safety & ergonomics guardrails at build time: (1) always rerun previously failing tests on the branch, (2) always run mandatory directory-globbing / file-discovery tests, and (3) feed changed-file lists directly to linters (RuboCop, YAML lint, ESLint) for selective linting.",
+          "Persist completed baseline metadata in a database (e.g., MongoDB) keyed by strictly increasing Monotonic Revision IDs (`MRI(ancestor) < MRI(child)`), pick the latest completed `STE base` in one fast query, and expose `--ste-base=<id>` for deterministic replay."
+        ],
+        "pt": [
+          "Intercepte syscalls `open` (e variantes) via biblioteca compartilhada `LD_PRELOAD` que expõe uma API de escopo ao test runner e propaga `LD_PRELOAD` para todos os processos filhos criados por fork/spawn.",
+          "Mantenha o caminho crítico da syscall `open` estritamente append-only em um arquivo temporário por processo; mova toda deduplicação, indexação e inversão para fora do caminho quente no worker e no agendador de builds.",
+          "Modele a atribuição com uma pilha hierárquica de escopos iniciando na raiz `r` e empilhando `//r/file-<caminho_teste>` no fork para que primitivas pré-carregadas disparem com honestidade todos os testes dependentes.",
+          "Construa um inventário do workspace pós-codegen usando hashing paralelo de conteúdo (`hashdeep` ou equivalente) cobrindo arquivos versionados e gerados, e inverta `arquivo aberto -> escopos` em um índice de roaring bitmaps enviado ao object storage (ex.: S3).",
+          "Aplique os três guardrails de segurança e ergonomia em tempo de build: (1) sempre reexecutar testes que falharam antes na branch, (2) sempre rodar testes obrigatórios de globbing/descoberta de diretórios e (3) alimentar linters (RuboCop, YAML lint, ESLint) diretamente com a lista de arquivos alterados.",
+          "Persista metadados de baselines concluídas em um banco de dados (ex.: MongoDB) ordenados por Monotonic Revision IDs estritamente crescentes (`MRI(ancestral) < MRI(filho)`), selecione a `STE base` mais recente em consulta única e exponha `--ste-base=<id>` para replay determinístico."
+        ]
+      },
+      "blueprint": "Test Execution (Baseline Build)\n  └─> Wrapper sets LD_PRELOAD=libfile_access_interceptor.so (propagated to children)\n        ├─> Scope stack: //r (preloaded global primitives) -> //r/file-<test_file>\n        ├─> Hot path open(): append (scope, path) to /tmp/ste/<pid>.log ONLY\n        └─> Workers stream indexed logs -> Build Scheduler -> Invert to Roaring Bitmaps -> S3\n              + Post-codegen hashdeep inventory (git + generated files) -> S3\n              + Mark COMPLETED with Monotonic Revision ID (MRI) in MongoDB\n\nNew Build Selection\n  ├─> 1. Run pre-test codegen + hashdeep workspace inventory\n  ├─> 2. Single MongoDB query (mri <= base_mri, status=COMPLETED) -> pin STE base\n  ├─> 3. Diff inventories -> map changed paths to file_ids -> Roaring Bitmap OR union\n  └─> 4. Union guardrails: + prior failing tests + mandatory glob tests + selective linters",
+      "gotchas": {
+        "en": [
+          "Relying on static AST/import graphs in dynamic languages (Ruby, Python, JS), silently missing metaprogramming, env-driven branches, YAML/JSON configs, and fixtures.",
+          "Forgetting to propagate `LD_PRELOAD` across `fork`/`exec` child processes, making helper binaries and shell scripts invisible dependency blind spots.",
+          "Doing locking, deduplication, or path normalization inside the intercepted `open` syscall hot path and erasing CI savings through CPU overhead.",
+          "Using `git diff` alone instead of post-codegen content hashing (`hashdeep`), silently skipping tests broken by regenerated artifacts.",
+          "Omitting directory-globbing tests from a mandatory list or dropping previously failing tests on subsequent commits, causing silent regressions and false green builds.",
+          "Publishing a baseline record in MongoDB before the S3 index/inventory upload finishes, or omitting the chosen `STE base` ID from logs so selection bugs cannot be reproduced."
+        ],
+        "pt": [
+          "Confiar em grafos estáticos de AST/imports em linguagens dinâmicas (Ruby, Python, JS), deixando escapar metaprogramação, branches por env, configs YAML/JSON e fixtures.",
+          "Esquecer de propagar `LD_PRELOAD` para processos filhos em `fork`/`exec`, tornando binários auxiliares e scripts shell pontos cegos invisíveis.",
+          "Executar locks, deduplicação ou normalização pesada dentro do caminho crítico da syscall `open` interceptada, anulando a economia de CI com overhead de CPU.",
+          "Usar apenas `git diff` em vez de hashing de conteúdo pós-codegen (`hashdeep`), pulando silenciosamente testes quebrados por artefatos regenerados.",
+          "Deixar testes de globbing de diretórios fora da lista obrigatória ou descartar testes que falharam em commits anteriores, gerando regressões silenciosas e builds falsamente verdes.",
+          "Publicar o registro de baseline no MongoDB antes do upload no S3 concluir, ou omitir o ID da `STE base` nos logs impedindo a reprodução determinística de falhas de seleção."
+        ]
+      },
+      "validation": {
+        "en": "Run a shadow-mode audit comparing STE selections against full-suite builds across >=1 week of commits: verify ~0 escaped regressions, confirm mean/median test selection percentages and <10% compute target, validate all four edge cases (subprocess read, generated file change, new globbed file, prior failing test), and verify `--ste-base=<id>` reproduces selection deterministically.",
+        "pt": "Execute uma auditoria em modo sombra comparando seleções do STE com builds completos durante >=1 semana de commits: verifique ~0 regressões escapadas, confirme média/mediana de testes selecionados e meta de <10% de computação, valide os quatro casos extremos (leitura em subprocesso, mudança em arquivo gerado, novo arquivo em glob, teste que falhou antes) e confirme que `--ste-base=<id>` reproduz a seleção deterministicamente."
+      },
+      "aiEraTip": {
+        "en": "AI coding agents dramatically increase commit and PR volume (as Stripe already sees past 50,000 weekly builds) and routinely iterate in rapid fix-and-retry loops: pairing fast sub-1%-median STE with strict prior-failure persistence keeps agent feedback loops under a few minutes without letting agents accidentally merge red code on a false green selective run.",
+        "pt": "Agentes de código de IA aumentam drasticamente o volume de commits e PRs (como a Stripe já observa acima de 50.000 builds semanais) e iteram em ciclos rápidos de correção: combinar um STE com mediana abaixo de 1% e persistência rígida de falhas anteriores mantém o feedback dos agentes em poucos minutos sem deixá-los dar merge em código quebrado por um verde falso."
+      }
+    }
+  ]
+}
