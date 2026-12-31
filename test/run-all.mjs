@@ -20,6 +20,27 @@ for (const slug of BOOK_ORDER) {
   ok(fs.existsSync(path.join(PUB, 'pt', 'books', `${slug}.md`)), `PT Markdown missing for ${slug}`);
 }
 
+// 1b. Verify modular ledger-tracked books (e.g. DLWP3 + Pilot Chapter 5 + 22 SVGs + Cross-Book Map)
+ok((brain.modularBooks || []).length >= 1, 'Expected >=1 modular ledger-tracked book');
+for (const entry of brain.modularBooks || []) {
+  const slug = entry.book.id;
+  ok(fs.existsSync(path.join(PUB, 'books', slug, 'index.html')), `EN HTML missing for modular book ${slug}`);
+  ok(fs.existsSync(path.join(PUB, 'pt', 'books', slug, 'index.html')), `PT HTML missing for modular book ${slug}`);
+  ok(fs.existsSync(path.join(PUB, 'books', `${slug}.md`)), `EN Markdown missing for modular book ${slug}`);
+  ok(fs.existsSync(path.join(PUB, 'pt', 'books', `${slug}.md`)), `PT Markdown missing for modular book ${slug}`);
+  for (const chEntry of entry.extractedChapters || []) {
+    ok(fs.existsSync(path.join(PUB, 'books', slug, chEntry.slug, 'index.html')), `EN HTML missing for ${slug}/${chEntry.slug}`);
+    ok(fs.existsSync(path.join(PUB, 'pt', 'books', slug, chEntry.slug, 'index.html')), `PT HTML missing for ${slug}/${chEntry.slug}`);
+    ok(fs.existsSync(path.join(PUB, 'books', slug, `${chEntry.slug}.md`)), `EN MD missing for ${slug}/${chEntry.slug}`);
+    ok(fs.existsSync(path.join(PUB, 'pt', 'books', slug, `${chEntry.slug}.md`)), `PT MD missing for ${slug}/${chEntry.slug}`);
+    for (const d of chEntry.diagramsAndVisuals || []) {
+      const svgOut = path.join(PUB, 'media', 'figures', slug, `${d.id}.svg`);
+      ok(fs.existsSync(svgOut) && fs.statSync(svgOut).size > 200, `Figure SVG missing/tiny: ${svgOut}`);
+    }
+  }
+}
+ok((brain.crossBookMap?.clusters || []).length >= 5, 'Expected >=5 cross-book concept clusters');
+
 for (const ex of brain.explainers) {
   const mp4 = path.join(PUB, ex.video.replace(/^\//, ''));
   const png = path.join(PUB, ex.poster.replace(/^\//, ''));
@@ -115,5 +136,5 @@ for (const hf of htmlFiles) {
 console.log(
   `ALL TESTS PASSED (${checks} assertions across ${htmlFiles.length} HTML pages, ` +
   `${brain.stats.chapters} chapters, ${brain.stats.sections} sections, ` +
-  `${brain.stats.diagrams} inspected diagrams, ${brain.stats.skills} Agent Skills, and 6 HyperFrames explainers).`
+  `${brain.stats.diagrams} inspected diagrams, ${brain.stats.skills} Agent Skills, and ${brain.explainers.length} HyperFrames explainers).`
 );

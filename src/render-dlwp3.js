@@ -168,7 +168,7 @@ export function renderModularBookPage(brain, entry, lang, layout) {
         </nav>
 
         <div class="book-header-row">
-          <div style="flex:1 1 320px;min-width:0">
+          <div>
             <div class="book-meta" style="margin-bottom:10px">
               <span class="tag tag-accent">${esc(b.code)}</span>
               <span class="tag">${esc(PILLARS[b.pillar]?.[lang] || b.pillar)}</span>
@@ -191,7 +191,7 @@ export function renderModularBookPage(brain, entry, lang, layout) {
           <div class="pilot-callout">
             <div>
               <div class="marker" style="margin-bottom:4px">
-                <span class="marker-num">[PILOT CHAPTER READY]</span>
+                <span class="marker-num">${tr('[PILOT CHAPTER READY]', '[CAPÍTULO PILOTO PRONTO]')}</span>
                 <span class="marker-sep">·</span>
                 <span>${tr('17 SECTIONS · 22 ORIGINAL SVG DIAGRAMS · 10.0/10 BLIND PROOF', '17 SEÇÕES · 22 DIAGRAMAS SVG ORIGINAIS · PROVA CEGA 10.0/10')}</span>
               </div>
@@ -695,7 +695,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
     <div class="reader-layout">
       <aside class="reader-left" aria-label="${tr('Chapter sections', 'Seções do capítulo')}">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
-          <span>${esc(b.code)} · Ch.${ch.num}</span>
+          <span>${esc(b.code)} · ${tr('Ch.', 'Cap.')} ${ch.num}</span>
           <span data-chapter-count>${chEntry.sections.length} / ${chEntry.sections.length}</span>
         </div>
         <input class="toc-filter" type="search" data-toc-filter placeholder="${tr('Filter sections…', 'Filtrar seções…')}" aria-label="${tr('Filter sections in Chapter 5', 'Filtrar seções do Capítulo 5')}">
@@ -710,7 +710,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
         </nav>
 
         <div class="book-header-row">
-          <div style="flex:1 1 320px;min-width:0">
+          <div>
             <div class="book-meta" style="margin-bottom:10px">
               <span class="tag tag-accent">${esc(b.code)} · ${tr('CH', 'CAP')} 0${ch.num}</span>
               <span class="tag">pp. ${esc(ch.printedPages)} (MEAP V03)</span>

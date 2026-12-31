@@ -1,6 +1,45 @@
 # Princípios e Conceitos Fundamentais de Engenharia de Software
 
-> 56 princípios duradouros extraídos de 6 livros fundamentais.
+> 64 princípios duradouros extraídos de 7 livros fundamentais.
+
+## Mapa Unificado Entre Livros (Consensos, Divergências e Contextos)
+
+### Harnesses de Avaliação, Fitness Functions e Testes de Caracterização
+- **Fontes mescladas:** DLWP3 Ch. 5 (§5.2–5.2.3, pp. 179–185, MEAP V03) · AIE Ch. 3–4 (pp. 113–210) · FSA2 Ch. 6 (pp. 144–162) · WELC Ch. 13 (pp. 185–196)
+- **Onde concordam:** Os quatro livros convergem para a mesma invariante: não é possível melhorar com segurança um sistema complexo que você não mede objetivamente. Chollet ('você só controla o que consegue observar', DLWP3 p. 179), Huyen (Desenvolvimento Orientado a Avaliações, AIE Caps. 3–4), Richards e Ford (Fitness Functions automatizadas, FSA2 Cap. 6) e Feathers (Testes de Caracterização antes de refatorar, WELC Cap. 13) proíbem alterar comportamento antes de travar um ciclo automatizado de feedback.
+- **Onde divergem:** Eles divergem fortemente sobre o que significa 'passar' e sobre a fragilidade do oráculo. Feathers e Richards/Ford confiam em asserções determinísticas de passa/falha (preservação exata de saída ou limiares) que não vazam informação mesmo rodando 100 vezes no CI. Chollet destaca que em ML supervisionado consultar repetidamente a validação vaza bits para os hiperparâmetros e causa overfitting na validação — exigindo um teste intocado — enquanto Huyen aponta que em LLMs generativos abertos muitas vezes não há gabarito exato, exigindo rubricas com AI-as-a-Judge e feedback em produção.
+  - **Chollet (DLWP3 Ch. 5):** Certo sempre que você treina ou ajusta modelos supervisionados em datasets rotulados fixos (tabular, visão, séries temporais, classificação), onde disciplina de hold-out/K-fold, cortes temporais e teste intocado são inegociáveis.
+  - **Huyen (AIE Ch. 3–4):** Certa ao avaliar aplicações generativas abertas com foundation models (chatbots, RAG, agentes) onde múltiplas respostas são válidas e juízes por rubrica mais fatias de produção complementam métricas estáticas.
+  - **Feathers (WELC Ch. 13) & Richards/Ford (FSA2 Ch. 6):** Certos para comportamento determinístico de software e invariantes arquiteturais estruturais (orçamentos de latência, ciclos de dependência, segurança de contratos) onde asserções no CI rodam sem vazar dados estatísticos.
+
+### Amostragem Densa de Dados Primeiro vs. Inversão Produto-Primeiro com Foundation Models
+- **Fontes mescladas:** DLWP3 Ch. 5 (§5.1.2 & §5.4.1, pp. 178–179, 192–193, MEAP V03) · AIE Ch. 1 & Ch. 8 (pp. 1–48, 363–404) · PRAG Ch. 2 Tracer Bullets (pp. 73–142)
+- **Onde concordam:** Tanto Chollet quanto Huyen concordam que, quando você treina ou faz fine-tuning de pesos, qualidade de dados, deduplicação e limpeza de rótulos entregam ROI muito maior do que ajustes de arquitetura (DLWP3 §5.4.1 p. 193; AIE Cap. 8). Ambos também alinham-se ao espírito de Bala Traçante de Hunt e Thomas: coloque um fluxo ponta a ponta mínimo no ar cedo para provar viabilidade antes de investir pesado.
+- **Onde divergem:** Eles invertem a sequência do Dia 1 do projeto. Chollet (DLWP3 Cap. 5) ensina a ordem clássica de ML supervisionado (Dados -> Modelo -> Produto): é preciso montar primeiro um manifold de treino denso e limpo porque um modelo treinado do zero só contém o que entrou nos seus dados e priors. Huyen (AIE Cap. 1) argumenta que foundation models prontos inverteram o fluxo para Produto -> Dados -> Modelo: valide o produto com prompts/RAG primeiro e só invista em datasets proprietários e fine-tuning depois que a tração real comprovar o caso de uso.
+  - **Chollet (DLWP3 Ch. 5):** Certo ao construir modelos preditivos específicos de domínio do zero (séries temporais de sensores, visão industrial, fraude/churn tabular, classificadores em edge) onde nenhum foundation model pronto conhece seu mapeamento.
+  - **Huyen (AIE Ch. 1 & Ch. 8):** Certa ao criar produtos de linguagem, código ou multimodais onde APIs de fronteira já cobrem mais de 80% do manifold latente de fábrica — permitindo validar valor de produto antes de curar datasets de fine-tuning.
+
+### Exploração 'Overfit Primeiro' e Navalha de Occam vs. Simplicidade Estratégica e Trade-Offs
+- **Fontes mescladas:** DLWP3 Ch. 5 (§5.3 & §5.4.4, pp. 185, 196–201, MEAP V03) · APOSD Ch. 3 & Ch. 4 (pp. 27–43) · SAHP Ch. 1 & Ch. 15 (pp. 1–22, 399–418)
+- **Onde concordam:** Os três defendem simplicidade disciplinada guiada por evidências: a regularização pela Navalha de Occam de Chollet (modelos mais suaves e de menor entropia generalizam melhor, DLWP3 p. 200) dialoga com a cruzada de Ousterhout contra complexidade acidental (APOSD Caps. 2–4) e com a análise explícita de trade-offs de Ford e Richards (SAHP Cap. 1).
+- **Onde divergem:** Chollet viola intencionalmente o 'nunca exagere' na Fase 1 da modelagem: 'para alcançar o ajuste perfeito, você precisa primeiro fazer overfitting' (DLWP3 p. 185) e usa rotineiramente redes superparametrizadas contidas por early stopping e dropout. Ousterhout alerta contra exageros táticos ('código que funciona não basta', APOSD Cap. 3) porque complexidade de código se acumula permanentemente, enquanto Ford e Richards rejeitam 'melhores práticas' universais (SAHP Cap. 1) em favor de matrizes contextuais de trade-off — ao passo que Chollet prescreve receitas claras de ajuste e regularização em ML.
+  - **Chollet (DLWP3 Ch. 5):** Certo em experimentos estatísticos descartáveis onde a fronteira de capacidade é desconhecida a priori e passar do ponto em um treino de 10 minutos custa quase nada enquanto revela a fronteira real.
+  - **Ousterhout (APOSD Ch. 3–4):** Certo para bases de código de produção duradouras (incluindo pipelines de dados, feature stores e APIs de inferência ao redor do modelo), onde atalhos táticos viram dívida estrutural permanente.
+  - **Ford, Richards, Sadalage & Dehghani (SAHP Ch. 1 & 15):** Certos em decisões de arquitetura distribuída (topologia de deploy, posse de dados, latência vs. consistência no serving) onde nenhuma receita única domina e todo ganho cobra outro atributo de qualidade.
+
+### Engenharia de Features (Mudança de Coordenadas) e Priors vs. Módulos Profundos e Ortogonalidade
+- **Fontes mescladas:** DLWP3 Ch. 5 (§5.3.2 & §5.4.2, pp. 187, 193–195, MEAP V03) · APOSD Ch. 4 & Ch. 7 (pp. 34–43, 65–74) · PRAG Ch. 2 Orthogonality & Ch. 5 Transforming Programming (pp. 73–142, 226–288)
+- **Onde concordam:** Os três provam que escolher a representação certa reduz a dificuldade do problema em uma ordem de grandeza. Transformar pixels de relógio em ângulos polares (DLWP3 Fig. 5.17, p. 194) elimina uma CNN inteira, assim como um Módulo Profundo esconde estado complexo atrás de uma interface mínima (APOSD Cap. 4) e a Programação por Transformação troca mutações emaranhadas por pipelines limpos (PRAG Cap. 5).
+- **Onde divergem:** Na engenharia de software (APOSD/PRAG), humanos SEMPRE criam abstrações explícitas e pipelines ortogonais — nunca delegam o design da representação à otimização estatística. Em deep learning (DLWP3 §5.4.2), Chollet mostra que engenharia manual de features brilha principalmente sob poucos dados ou restrição de computação, enquanto em grandes volumes não estruturados (imagens, linguagem), representações aprendidas ponta a ponta superam features manuais.
+  - **Chollet (DLWP3 §5.4.2 — Learned Representations):** Certo para domínios perceptuais de alta dimensão (visão, áudio, linguagem natural) com dados abundantes ou backbones pré-treinados, onde heurísticas manuais não capturam regularidades sutis.
+  - **Chollet (DLWP3 §5.4.2 — Clock Rule), Ousterhout (APOSD) & Hunt/Thomas (PRAG):** Certos quando invariantes geométricos, físicos, cíclicos ou de negócio já são conhecidos — codificá-los explicitamente como transformações limpas ou código determinístico vence pedir a uma rede neural que aproxime matemática conhecida a partir de poucas amostras.
+
+### Limites da Interpolação Local no Manifold vs. Arquitetura Defensiva de IA em Produção
+- **Fontes mescladas:** DLWP3 Ch. 5 (§5.1.2, pp. 175–178, MEAP V03) · AIE Ch. 2, Ch. 6 & Ch. 10 (pp. 49–112, 253–306, 449–494) · PRAG Ch. 4 Design by Contract & Dead Programs Tell No Lies (pp. 188–225)
+- **Onde concordam:** Chollet e Huyen concordam que redes neurais são máquinas estatísticas probabilísticas — nunca raciocinadores infalíveis — e falham abruptamente fora da distribuição de treino. A Paranoia Pragmática de Hunt e Thomas ('você não escreve software perfeito') reforça diretamente o desenho de fronteiras defensivas ao redor de componentes falíveis.
+- **Onde divergem:** Chollet enquadra a limitação de forma epistemológica (DLWP3 §5.1.2 p. 176: deep learning entrega intuição interpolativa local, não raciocínio extremo — exigindo híbridos neuro-simbólicos no Cap. 19), enquanto Huyen foca pragmaticamente na contenção em nível de sistema HOJE (AIE Caps. 6 e 10: envolva modelos probabilísticos em RAG Híbrido, guardrails de entrada/saída, ferramentas determinísticas, roteadores e fallback humano).
+  - **Chollet (DLWP3 §5.1.2):** Certo ao decidir se uma tarefa deve sequer ser delegada a uma rede neural (evitando DL puro em lógica simbólica discreta como ordenação ou provas inéditas) e ao diagnosticar falhas fora da distribuição.
+  - **Huyen (AIE Ch. 6 & 10) & Hunt/Thomas (PRAG Ch. 4):** Certos ao colocar recursos de IA em produção hoje: aceite os limites da interpolação local como restrição permanente de projeto e imponha schemas determinísticos, guardrails, verificação por ferramentas e fallbacks ao redor de cada chamada.
 
 ## Primeira Lei: Tudo É um Trade-Off (+ Corolários 1 e 2) (FSA2)
 
@@ -225,3 +264,35 @@ Edições de quebra de dependências sem testes devem priorizar segurança verif
 ## Expanda Ilhas Testadas até Formarem Continentes (WELC)
 
 Nunca tente uma reescrita big-bang de um sistema legado; entregue mudanças incrementais de negócio enquanto expande núcleos testados e mais limpos ao redor das áreas ativas de mudança até que a facilidade de alterar vire regra.
+
+## A Tensão entre Otimização e Generalização (DLWP3)
+
+Você só consegue otimizar diretamente a perda de treino, mas o único objetivo do machine learning é generalizar para dados inéditos; toda técnica prática de ML existe para navegar a transição inevitável do underfitting para o overfitting.
+
+## Hipótese do Manifold e Interpolação Local (DLWP3)
+
+Redes profundas generalizam porque dados naturais vivem em manifolds latentes suaves e de baixa dimensão; elas aprendem curvas contínuas que interpolam localmente entre amostras densas de treino — não raciocínio abstrato.
+
+## Avaliação Sem Vazamento e Baselines de Senso Comum (DLWP3)
+
+Meça sempre a generalização contra um baseline não-ML em uma divisão de validação representativa, deduplicada e temporalmente válida, mantendo um conjunto de teste intocado para detectar vazamento de informação da validação.
+
+## Faça Overfitting Primeiro, Regularize Depois (DLWP3)
+
+Como não se sabe de antemão onde está a fronteira ótima de capacidade, cruze-a intencionalmente primeiro — ajuste a descida do gradiente, use bons priors arquiteturais e aumente a capacidade até surgir overfitting — e só então recue com dados melhores, early stopping, redução de capacidade, weight decay e dropout.
+
+## Curadoria de Dados e Engenharia de Features Vencem Ajustes no Modelo (DLWP3)
+
+Amostragem mais densa do manifold, rótulos mais limpos, remoção de features ruidosas espúrias e transformações de coordenadas guiadas pelo domínio entregam consistentemente maior retorno em generalização do que ajustes cosméticos de arquitetura.
+
+## Modularidade-Hierarquia-Reúso e Priors por Modalidade (DLWP3)
+
+Alinhe o viés indutivo da rede à geometria dos dados — convoluções hierárquicas invariantes à translação para visão, dinâmicas recorrentes/causais para sequências e self-attention com blocos residuais para grafos arbitrários de tokens.
+
+## Divulgação Progressiva da Complexidade de APIs (DLWP3)
+
+Use a abstração mais simples que expresse seu modelo com clareza (Sequential -> API Funcional -> Subclassing; fit() nativo -> train_step() customizado -> loop completo) preservando portabilidade multi-backend entre TF, PyTorch e JAX.
+
+## Escala Melhora Interpolação, Não Generalização Extrema (DLWP3)
+
+Escalar parâmetros e datasets adensa a interpolação local no manifold, mas resistir a distratores de formulação e adaptar-se a novidade fora da distribuição exige combinar redes neurais centradas em valores com síntese simbólica centrada em programas.

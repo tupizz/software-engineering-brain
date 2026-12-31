@@ -107,6 +107,25 @@ export function renderBookCover(bookId) {
       <rect x="26" y="172" width="128" height="36" rx="6" fill="#064e3b" stroke="#34d399" stroke-width="1.6"/>
       <text x="90" y="194" fill="#a7f3d0" font-family="JetBrains Mono,monospace" font-size="10" font-weight="700" text-anchor="middle">SEAM + TESTS</text>
     </svg>`,
+
+    'deep-learning-python-3e': `<svg viewBox="0 0 180 240" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="180" height="240" fill="#0f172a"/>
+      <path d="M0 40h180M0 80h180M0 120h180M0 160h180M0 200h180M45 0v240M90 0v240M135 0v240" stroke="#1e293b" stroke-width="1"/>
+      <rect x="20" y="22" width="60" height="18" rx="3" fill="#0052cc"/>
+      <text x="50" y="34" fill="#ffffff" font-family="JetBrains Mono,monospace" font-size="10" font-weight="700" text-anchor="middle">DLWP3</text>
+      <!-- Latent manifold wave + dense samples -->
+      <path d="M22 118 C46 66, 78 68, 92 98 C106 128, 134 114, 158 68" stroke="#34d399" stroke-width="2.4" fill="none"/>
+      <circle cx="34" cy="96" r="3.2" fill="#34d399"/>
+      <circle cx="64" cy="74" r="3.2" fill="#34d399"/>
+      <circle cx="92" cy="98" r="3.8" fill="#fbbf24"/>
+      <circle cx="122" cy="112" r="3.2" fill="#34d399"/>
+      <circle cx="150" cy="80" r="3.2" fill="#34d399"/>
+      <!-- Optimization vs Generalization U-curve -->
+      <path d="M24 148 C46 184, 72 200, 158 208" stroke="#60a5fa" stroke-width="2" stroke-dasharray="3 3" fill="none"/>
+      <path d="M24 144 C48 184, 74 198, 92 196 C116 194, 138 172, 158 148" stroke="#fb923c" stroke-width="2.2" fill="none"/>
+      <line x1="92" y1="142" x2="92" y2="212" stroke="#34d399" stroke-width="1.3" stroke-dasharray="3 3"/>
+      <text x="90" y="226" fill="#93c5fd" font-family="JetBrains Mono,monospace" font-size="8.5" text-anchor="middle">MANIFOLD · FIT · REG</text>
+    </svg>`,
   };
   return covers[bookId] || covers['fundamentos-arq'];
 }
