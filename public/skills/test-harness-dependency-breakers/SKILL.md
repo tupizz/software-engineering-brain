@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Working Effectively with Legacy Code (Michael C. Feathers)"
-  source_chapters: "Ch. 7: It Takes Forever to Make a Change (pp. 77–86); Ch. 9: I Can't Get This Class into a Test Harness (pp. 105–136); Ch. 10: I Can't Run This Method in a Test Harness (pp. 137–150); Ch. 25: Dependency-Breaking Techniques (All 24 Techniques) (pp. 325–414)"
+  source_type: "book"
+  source_work: "Working Effectively with Legacy Code (Michael C. Feathers)"
+  source_sections: "Ch. 7: It Takes Forever to Make a Change (pp. 77–86); Ch. 9: I Can't Get This Class into a Test Harness (pp. 105–136); Ch. 10: I Can't Run This Method in a Test Harness (pp. 137–150); Ch. 25: Dependency-Breaking Techniques (All 24 Techniques) (pp. 325–414)"
   domain: "legacy-evolution"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/test-harness-dependency-breakers"
   raw_url: "https://software-engineering-brain.vercel.app/skills/test-harness-dependency-breakers/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Test-Harness Instantiation & 24 Dependency-Breaking Techniques
 
-> Source: **Working Effectively with Legacy Code** — Ch. 7: It Takes Forever to Make a Change (pp. 77–86); Ch. 9: I Can't Get This Class into a Test Harness (pp. 105–136); Ch. 10: I Can't Run This Method in a Test Harness (pp. 137–150); Ch. 25: Dependency-Breaking Techniques (All 24 Techniques) (pp. 325–414).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Working Effectively with Legacy Code (Michael C. Feathers)** — Ch. 7: It Takes Forever to Make a Change (pp. 77–86); Ch. 9: I Can't Get This Class into a Test Harness (pp. 105–136); Ch. 10: I Can't Run This Method in a Test Harness (pp. 137–150); Ch. 25: Dependency-Breaking Techniques (All 24 Techniques) (pp. 325–414).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -53,7 +54,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: The target class instantiates and target method executes in <10ms with zero real DB/network/UI windows, zero production caller regressions, and clean static state reset in `tearDown()`.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -63,7 +64,7 @@ Give AI agents the exact Chapter 25 technique name in your prompt (e.g., 'Apply 
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#takes-forever-build-dependencies
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#class-into-test-harness
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#method-into-test-harness

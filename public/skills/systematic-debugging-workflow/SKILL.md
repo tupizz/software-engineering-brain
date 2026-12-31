@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
-  source_chapters: "Ch. 3: The Basic Tools (pp. 143–187); Ch. 7: While You Are Coding (pp. 324–402)"
+  source_type: "book"
+  source_work: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
+  source_sections: "Ch. 3: The Basic Tools (pp. 143–187); Ch. 7: While You Are Coding (pp. 324–402)"
   domain: "pragmatic-craft"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/systematic-debugging-workflow"
   raw_url: "https://software-engineering-brain.vercel.app/skills/systematic-debugging-workflow/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Systematic Debugging, Binary Chop & Root-Cause Proof
 
-> Source: **The Pragmatic Programmer** — Ch. 3: The Basic Tools (pp. 143–187); Ch. 7: While You Are Coding (pp. 324–402).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **The Pragmatic Programmer (David Thomas, Andrew Hunt)** — Ch. 3: The Basic Tools (pp. 143–187); Ch. 7: While You Are Coding (pp. 324–402).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -54,7 +55,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every bug-fix PR includes a deterministic regression test that fails before the patch and passes after, names the proven root cause (not a guess), and documents any sibling occurrences fixed.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -64,7 +65,7 @@ AI agents frequently fall into shotgun-debugging loops—mutating code repeatedl
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#the-basic-tools
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#while-you-are-coding
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/pragmatic-programmer.md

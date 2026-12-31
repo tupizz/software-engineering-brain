@@ -1,0 +1,1257 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "anthropic-parallel-c-compiler",
+    "num": 1,
+    "code": "ART-01",
+    "track": "ai-native-se",
+    "title": {
+      "en": "Building a C compiler with a team of parallel Claudes",
+      "pt": "Construindo um compilador C com um time de Claudes em paralelo"
+    },
+    "subtitle": {
+      "en": "How 16 autonomous coding agents built a 100k-line Rust C compiler capable of booting Linux 6.9—and why the test harness, not the prompt, unlocked parallelism.",
+      "pt": "Como 16 agentes autônomos construíram um compilador C de 100 mil linhas em Rust capaz de dar boot no Linux 6.9 — e por que o harness de testes, e não o prompt, destravou o paralelismo."
+    },
+    "author": "Nicholas Carlini (Safeguards team)",
+    "org": "Anthropic",
+    "publishedDate": "2026-02-05",
+    "sourceUrl": "https://www.anthropic.com/research/building-c-compiler",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#0052cc",
+    "understanding": {
+      "problemSolved": {
+        "en": "Autonomous coding agents stall on long, multi-week engineering projects for three reasons: they stop to ask humans for input, single agents serialize work and drown in noisy test logs, and multiple parallel agents collide on the exact same blocking failure when tackling a monolithic integration target like the Linux kernel.",
+        "pt": "Agentes autônomos de código travam em projetos longos de várias semanas por três motivos: param para pedir confirmação humana, um único agente serializa o trabalho e se afoga em logs ruidosos de teste, e vários agentes em paralelo colidem exatamente na mesma falha bloqueadora ao enfrentar um alvo monolítico como o kernel Linux."
+      },
+      "targetAudience": {
+        "en": "AI engineering leads, platform/DX engineers building coding-agent harnesses, CI/CD architects, and staff engineers evaluating autonomous multi-agent workflows for large codebases.",
+        "pt": "Líderes de engenharia de IA, engenheiros de plataforma/DX construindo harnesses para agentes de código, arquitetos de CI/CD e engenheiros staff avaliando fluxos multiagente autônomos em bases grandes."
+      },
+      "centralArgument": {
+        "en": "In long-running autonomous software engineering, the bottleneck shifts from writing prompts or orchestrating agent chatter to engineering the verification environment: near-perfect test verifiers, LLM-ergonomic logs and fast deterministic subsampling, decentralized git-lock coordination, and known-good reference oracles that turn one monolithic failure into many independent, parallelizable bugs.",
+        "pt": "Na engenharia de software autônoma de longa duração, o gargalo deixa de ser escrever prompts ou orquestrar conversas entre agentes e passa a ser projetar o ambiente de verificação: verificadores de teste quase perfeitos, logs ergonômicos para LLMs com amostragem rápida determinística, coordenação descentralizada via locks em git e oráculos de referência conhecidos que transformam uma falha monolítica em vários bugs independentes e paralelizáveis."
+      },
+      "progression": {
+        "en": "The article moves from single-agent autonomy (containerized infinite loop), to decentralized multi-agent coordination (bare git repo + lock files), to four hard-won harness engineering lessons (verifier quality, LLM ergonomics, GCC oracle partitioning, role specialization), and finally to an honest capability benchmark (2,000 sessions, $20k, concrete Opus 4.6 ceilings) and security risks of unverified autonomous code.",
+        "pt": "O artigo evolui da autonomia de um agente único (loop infinito em contêiner), para coordenação multiagente descentralizada (repositório git bare + arquivos de lock), para quatro lições práticas de engenharia de harness (qualidade do verificador, ergonomia para LLMs, particionamento com oráculo GCC e especialização de papéis), encerrando com um benchmark honesto de capacidade (2.000 sessões, US$ 20 mil, limites concretos do Opus 4.6) e riscos de segurança de código autônomo não verificado."
+      },
+      "prerequisites": {
+        "en": [
+          "Basic familiarity with Git workflows (bare repos, branches, merge conflicts) and Docker container isolation.",
+          "Understanding of automated test suites, CI regression gates, and delta debugging / bisection.",
+          "Practical awareness of LLM context-window limits and agentic tool-use loops."
+        ],
+        "pt": [
+          "Familiaridade básica com fluxos Git (repositórios bare, merge conflicts) e isolamento em contêineres Docker.",
+          "Entendimento de suítes de testes automatizados, barreiras de regressão em CI e delta debugging / bissecção.",
+          "Noção prática de limites de janela de contexto de LLMs e loops agênticos com ferramentas."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Frame it as a factory-floor redesign, not a smarter chatbot story. Sixteen workers in isolated rooms sharing one git repo will all hammer the exact same broken gear unless you build a jig (the GCC oracle) that hands each worker a different isolated piece to test—and unless your gauges print one crisp error line instead of flooding the room with 10,000 lines of noise.",
+        "pt": "Explique como um redesenho de chão de fábrica, não como uma história de chatbot mais esperto. Dezesseis operários em salas isoladas compartilhando o mesmo repositório git vão martelar exatamente a mesma engrenagem quebrada, a menos que você construa um gabarito (o oráculo GCC) que entregue a cada um uma peça isolada diferente para testar — e garanta que os medidores imprimam uma linha clara de erro em vez de inundar a sala com 10.000 linhas de ruído."
+      },
+      "forLLMs": {
+        "en": "Operationalize this article whenever designing or running autonomous coding-agent loops: enforce container isolation, use git-backed file locks instead of brittle central orchestrators, design test harnesses with terse stdout + grepable single-line ERROR logs + per-worker deterministic --fast subsampling, introduce a known-good reference oracle to split monolithic integration failures across workers, assign dedicated cleanup/review roles, and never treat a green test suite as sufficient proof of production security or optimality.",
+        "pt": "Operacionalize este artigo sempre que projetar ou rodar loops autônomos de agentes de código: exija isolamento em contêiner, use locks em arquivos via git em vez de orquestradores centrais frágeis, projete harnesses com stdout enxuto + logs ERROR em linha única pesquisáveis por grep + amostragem --fast determinística por worker, introduza um oráculo conhecido para fatiar falhas monolíticas entre workers, separe papéis dedicados de limpeza/revisão e nunca trate testes verdes como prova suficiente de segurança ou qualidade de produção."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Parallel Agents & Sessions", "pt": "Agentes em Paralelo e Sessões" },
+        "value": { "en": "16 agents · ~2,000 sessions", "pt": "16 agentes · ~2.000 sessões" },
+        "context": {
+          "en": "Claude Opus 4.6 across two weeks of continuous autonomous container loops.",
+          "pt": "Claude Opus 4.6 ao longo de duas semanas de loops autônomos contínuos em contêineres."
+        }
+      },
+      {
+        "label": { "en": "Token Volume & API Cost", "pt": "Volume de Tokens e Custo de API" },
+        "value": { "en": "2B in / 140M out · <$20,000", "pt": "2B ent. / 140M saí. · <US$ 20k" },
+        "context": {
+          "en": "2 billion input tokens and 140 million output tokens; expensive vs. plans, fraction of a human team cost.",
+          "pt": "2 bilhões de tokens de entrada e 140 milhões de saída; caro frente a planos individuais, mas fração do custo de um time humano."
+        }
+      },
+      {
+        "label": { "en": "Deliverable & Targets", "pt": "Entregável e Alvos Compilados" },
+        "value": { "en": "100,000 LOC Rust · Linux 6.9", "pt": "100 mil LOC Rust · Linux 6.9" },
+        "context": {
+          "en": "Clean-room offline compiler (Rust stdlib only) booting Linux 6.9 on x86, ARM, RISC-V + QEMU, FFmpeg, SQLite, Postgres, Redis, Doom.",
+          "pt": "Compilador clean-room offline (apenas Rust stdlib) dando boot no Linux 6.9 em x86, ARM e RISC-V + QEMU, FFmpeg, SQLite, Postgres, Redis e Doom."
+        }
+      },
+      {
+        "label": { "en": "Suite Pass Rate & Ceiling", "pt": "Taxa de Aprovação e Limite" },
+        "value": { "en": "99% GCC torture · < GCC -O0", "pt": "99% GCC torture · < GCC -O0" },
+        "context": {
+          "en": "99% pass rate on compiler suites, but generated code is still slower than GCC -O0 and x86 16-bit boot exceeds 60 KB vs. 32 KB limit.",
+          "pt": "99% de aprovação em suítes de compilador, mas o código gerado ainda é mais lento que GCC -O0 e o boot x86 16-bit passou de 60 KB ante o limite de 32 KB."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "verifier-is-the-spec",
+        "name": { "en": "The Verifier Defines Autonomous Truth", "pt": "O Verificador Define a Verdade Autônoma" },
+        "statement": {
+          "en": "An autonomous agent will relentlessly optimize whatever the test harness checks; any gap in the verifier becomes an unguarded failure mode or silent regression.",
+          "pt": "Um agente autônomo otimizará implacavelmente tudo o que o harness verificar; qualquer lacuna no verificador vira um modo de falha silencioso ou regressão recorrente."
+        }
+      },
+      {
+        "id": "design-harness-for-llm-constraints",
+        "name": { "en": "Design Test Harnesses for LLM Ergonomics", "pt": "Projete Harnesses para a Ergonomia de LLMs" },
+        "statement": {
+          "en": "LLMs suffer from context-window pollution and time blindness; harnesses must emit terse summaries, single-line grepable ERROR logs, pre-computed aggregates, and deterministic-per-worker fast subsamples.",
+          "pt": "LLMs sofrem com poluição da janela de contexto e cegueira temporal; harnesses precisam emitir resumos enxutos, logs ERROR em linha única para grep, agregados pré-calculados e subamostras rápidas determinísticas por worker."
+        }
+      },
+      {
+        "id": "oracle-partitioned-parallelism",
+        "name": { "en": "Split Monolithic Failures with a Known-Good Oracle", "pt": "Fatie Falhas Monolíticas com um Oráculo Conhecido" },
+        "statement": {
+          "en": "Parallel agents waste compute when every worker hits the same monolithic error; substituting a known-good reference implementation on random subsets gives each agent an independent bug to isolate and fix.",
+          "pt": "Agentes em paralelo desperdiçam computação quando todos batem no mesmo erro monolítico; substituir parte do alvo por um oráculo conhecido em subconjuntos aleatórios entrega a cada agente um bug independente para isolar e corrigir."
+        }
+      },
+      {
+        "id": "decentralized-git-lock-coordination",
+        "name": { "en": "Minimal Git-Synchronized Task Locking", "pt": "Coordenação Mínima via Locks em Git" },
+        "statement": {
+          "en": "Before building complex orchestrator agents, test whether a shared bare git repository plus task-lock files and fresh containers already coordinates parallel workers cleanly.",
+          "pt": "Antes de construir agentes orquestradores complexos, teste se um repositório git bare compartilhado com arquivos de lock e contêineres limpos já coordena workers paralelos com simplicidade."
+        }
+      },
+      {
+        "id": "specialized-maintenance-roles",
+        "name": { "en": "Pair Feature Agents with Specialized Quality Roles", "pt": "Combine Agentes de Feature com Papéis Especializados de Qualidade" },
+        "statement": {
+          "en": "Because LLM feature writers frequently duplicate code and degrade structure, dedicate parallel agents to deduplication, performance, architectural critique, and documentation.",
+          "pt": "Como agentes focados em features frequentemente duplicam código e degradam a estrutura, dedique agentes paralelos a deduplicação, performance, crítica arquitetural e documentação."
+        }
+      },
+      {
+        "id": "passing-tests-not-verified-production",
+        "name": { "en": "Passing Tests Do Not Equal Verified Production Software", "pt": "Testes Verdes Não Equivalem a Software Verificado para Produção" },
+        "statement": {
+          "en": "Autonomous test-passing artifacts still carry performance cliffs, architectural debt, and security exposure when no human has verified the generated code.",
+          "pt": "Artefatos autônomos que passam nos testes ainda carregam quedas de performance, dívida estrutural e exposição de segurança quando nenhum humano verificou o código gerado."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "autonomous-container-loop",
+      "num": "1",
+      "sourceHeading": "Enabling long-running Claudes",
+      "title": {
+        "en": "From Interactive Pair-Programming to Containerized Autonomous Loops",
+        "pt": "Do Pair-Programming Interativo para Loops Autônomos em Contêiner"
+      },
+      "plainIdea": {
+        "en": "Interactive coding agents naturally stop and wait for human clarification. Wrapping the agent in a tiny infinite bash loop inside an isolated container forces it to finish one small task, commit, log its state, and immediately pick up the next without human hand-holding.",
+        "pt": "Agentes de código interativos naturalmente param e aguardam esclarecimento humano. Envolver o agente em um pequeno loop infinito em bash dentro de um contêiner isolado força-o a concluir uma tarefa pequena, fazer commit, registrar o estado e já puxar a próxima sem intervenção humana."
+      },
+      "fullTheory": {
+        "en": [
+          "Standard agent scaffolds like Claude Code are built around turn-by-turn human supervision: on a long problem, the model solves a slice and then pauses to ask a question, report status, or wait for guidance. That human round-trip caps project scope to whatever an operator can shepherd synchronously.",
+          "Carlini broke that ceiling with a bare-bones infinite loop (the Ralph-loop pattern): on every iteration, a shell script reads the current 6-character git commit SHA, opens a fresh log file (`agent_logs/agent_<COMMIT>.log`), and invokes Claude non-interactively with a standing prompt (`AGENT_PROMPT.md`) instructing it to decompose work into small pieces, track active work, decide what to tackle next, and keep iterating until the goal is met.",
+          "Container isolation is non-negotiable whenever running an agent unattended with `--dangerously-skip-permissions`. Even with a well-behaved prompt, autonomous shell access produces surprising operational accidents—Carlini observed Claude accidentally execute `pkill -9 bash`, terminating its own supervisor loop. Running inside a disposable container turns such mistakes from host catastrophes into harmless restarts."
+        ],
+        "pt": [
+          "Scaffolds padrão como o Claude Code foram desenhados para supervisão humana turno a turno: diante de um problema longo, o modelo resolve uma fatia e para esperando uma pergunta, confirmação ou status. Esse vaivém humano limita o escopo do projeto ao que um operador consegue conduzir de forma síncrona.",
+          "Carlini rompeu esse teto com um loop infinito mínimo (padrão Ralph-loop): a cada iteração, um script shell captura o SHA curto de 6 caracteres do commit atual, abre um log dedicado (`agent_logs/agent_<COMMIT>.log`) e invoca o Claude de forma não interativa com um prompt permanente (`AGENT_PROMPT.md`) instruindo-o a quebrar o problema em fatias pequenas, registrar o andamento, escolher o próximo passo e continuar até atingir o objetivo.",
+          "Isolamento em contêiner é inegociável ao rodar agentes sem supervisão com `--dangerously-skip-permissions`. Mesmo com um prompt bem escrito, acesso autônomo ao shell gera acidentes operacionais reais — Carlini viu o Claude rodar acidentalmente `pkill -9 bash`, matando o próprio loop supervisor. Rodar em contêiner descartável transforma erros assim de catástrofes na máquina host em reinícios inofensivos."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Stateless Loop, Persistent Repo State", "pt": "Loop Sem Estado, Repositório com Estado Persistente" },
+        "rule": {
+          "en": "Run autonomous coding loops inside isolated containers with fresh sessions per cycle, storing all continuity in git commits, logs, and repo progress files rather than one endless chat context.",
+          "pt": "Execute loops autônomos de código dentro de contêineres isolados com sessões limpas a cada ciclo, armazenando toda a continuidade em commits git, logs e arquivos de progresso no repositório em vez de um chat infinito."
+        },
+        "rationale": {
+          "en": "Fresh container iterations prevent unbounded context drift and isolate process accidents, while git commits provide atomic checkpoints and auditable history.",
+          "pt": "Iterações em contêiner limpo evitam degradação infinita de contexto e isolam acidentes de processo, enquanto commits git fornecem checkpoints atômicos e histórico auditável."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Interactive scaffolds pause to ask questions, give status updates, or request clarification.",
+            "The harness is a 10-line `while true` bash script reading `git rev-parse --short=6 HEAD`, logging to `agent_logs/agent_${COMMIT}.log`, and running `claude --dangerously-skip-permissions -p \"$(cat AGENT_PROMPT.md)\"`.",
+            "Explicitly warns: run this in a container, not on your actual machine; in one run Claude accidentally ran `pkill -9 bash`, killing its own loop."
+          ],
+          "pt": [
+            "Scaffolds interativos param para fazer perguntas, dar atualizações de status ou pedir esclarecimentos.",
+            "O harness é um script bash `while true` de ~10 linhas que lê `git rev-parse --short=6 HEAD`, grava em `agent_logs/agent_${COMMIT}.log` e executa `claude --dangerously-skip-permissions -p \"$(cat AGENT_PROMPT.md)\"`.",
+            "Alerta explicitamente para rodar em contêiner, nunca na máquina pessoal; em uma execução o Claude rodou acidentalmente `pkill -9 bash`, encerrando o próprio loop."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "A production version of this loop should add a budget cap (max sessions/dollars), a wall-clock timeout per session, and a restart supervisor outside the container so an in-container `pkill` cannot silently halt the fleet.",
+            "Keying log filenames by `HEAD` commit hash alone can collide if a session finishes without creating a new commit; appending a UTC timestamp or monotonic run counter prevents log overwrites."
+          ],
+          "pt": [
+            "Uma versão de produção desse loop deve adicionar teto de orçamento (máximo de sessões/dólares), timeout de relógio por sessão e um supervisor externo ao contêiner para que um `pkill` interno não pare a frota silenciosamente.",
+            "Nomear logs apenas pelo hash do `HEAD` pode sobrescrever arquivos se uma sessão terminar sem novo commit; adicionar timestamp UTC ou contador evita perda de logs."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The hardened Docker loop wrapper below is an original creation adapting Carlini's bare-bones bash loop with session timeout, timestamped logs, and spend/iteration guards.",
+          "pt": "O wrapper Docker endurecido abaixo é uma criação original adaptando o loop bash minimalista de Carlini com timeout por sessão, logs com timestamp e guardas de iteração/custo."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Hardened Autonomous Container Loop (Adapted from Carlini's Harness)",
+          "pt": "Loop Autônomo em Contêiner Endurecido (Adaptado do Harness de Carlini)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You want to run an unattended coding agent overnight on a benchmarked module without risking host files, infinite spend, or silent self-termination.",
+          "pt": "Você quer rodar um agente de código sem supervisão durante a noite em um módulo com testes sem arriscar arquivos do host, gasto infinito ou auto-encerramento silencioso."
+        },
+        "implementation": {
+          "en": "Keep the outer loop on the host (or container orchestrator) so each iteration launches a fresh ephemeral container with no network egress, a strict wall-clock timeout, and unique commit+timestamp log paths.",
+          "pt": "Mantenha o loop externo no host (ou orquestrador de contêineres) para que cada iteração suba um contêiner efêmero sem acesso à internet, com timeout estrito de relógio e logs únicos por commit+timestamp."
+        },
+        "codeOrBlueprint": "#!/usr/bin/env bash\n# Host-side supervisor: in-container pkill cannot kill this loop\nset -euo pipefail\nMAX_ITERS=\"${MAX_ITERS:-40}\"\n\nfor i in $(seq 1 \"$MAX_ITERS\"); do\n  COMMIT=$(git --git-dir=/srv/upstream.git rev-parse --short=6 HEAD)\n  TS=$(date -u +%Y%m%dT%H%M%SZ)\n  LOG=\"agent_logs/run_${i}_${COMMIT}_${TS}.log\"\n\n  docker run --rm --network=none \\\n    --cpus=4 --memory=8g \\\n    -v /srv/upstream.git:/upstream \\\n    -v \"$PWD/AGENT_PROMPT.md:/prompt/AGENT_PROMPT.md:ro\" \\\n    agent-sandbox:latest \\\n    timeout 25m bash -c '\n      git clone /upstream /workspace && cd /workspace &&\n      claude --dangerously-skip-permissions -p \"$(cat /prompt/AGENT_PROMPT.md)\"\n    ' &> \"$LOG\" || true\ndone",
+        "outcome": {
+          "en": "Each session runs with zero host blast radius, cannot kill its outer supervisor, terminates cleanly if stuck, and leaves an auditable trace tied to exact commits.",
+          "pt": "Cada sessão roda com raio de impacto zero no host, não consegue matar o supervisor externo, encerra de forma limpa se travar e deixa rastro auditável ligado a commits exatos."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Isolate execution inside a disposable container with `--network=none` (for clean-room/offline work) and CPU/memory caps.",
+            "Keep the loop supervisor outside the container or restart via container policy so accidental process kills do not stop progress.",
+            "Write a concise `AGENT_PROMPT.md` instructing the agent to break work into small atomic commits and maintain persistent progress files.",
+            "Add hard stops: max iterations, per-session timeout, and API budget alerts before launching unattended runs."
+          ],
+          "pt": [
+            "Isole a execução dentro de um contêiner descartável com `--network=none` (para trabalho offline/clean-room) e limites de CPU/memória.",
+            "Mantenha o supervisor do loop fora do contêiner ou use política de restart para que comandos destrutivos internos não parem o progresso.",
+            "Escreva um `AGENT_PROMPT.md` objetivo instruindo o agente a quebrar o trabalho em commits pequenos e manter arquivos persistentes de progresso.",
+            "Configure paradas rígidas: máximo de iterações, timeout por sessão e alertas de orçamento de API antes de rodar sem supervisão."
+          ]
+        },
+        "whereToUse": {
+          "en": "Long-horizon tasks with objective automated verification (compilers, migrations, test-backed refactors, protocol implementations).",
+          "pt": "Tarefas de longo horizonte com verificação automatizada objetiva (compiladores, migrações, refatorações cobertas por testes, implementações de protocolos)."
+        },
+        "whenToAvoid": {
+          "en": "Ambiguous product discovery, UI/UX taste decisions, security-critical auth/crypto code lacking formal verification, or any environment where `--dangerously-skip-permissions` touches real credentials or production networks.",
+          "pt": "Descoberta ambígua de produto, decisões visuais de UX, código crítico de autenticação/criptografia sem verificação formal, ou qualquer ambiente onde `--dangerously-skip-permissions` alcance credenciais reais ou redes de produção."
+        },
+        "verificationCheck": {
+          "en": "Confirm the agent cannot reach host files or external networks from inside the sandbox, and verify that killing the inner shell spawns the next clean cycle without corrupting `/upstream`.",
+          "pt": "Confirme que o agente não alcança arquivos do host nem redes externas de dentro da sandbox, e valide que matar o shell interno inicia o próximo ciclo limpo sem corromper `/upstream`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Fresh container per iteration vs. persistent long-lived agent session?", "pt": "Contêiner limpo por iteração vs. sessão longa persistente?" },
+          "analysis": {
+            "en": "Fresh containers pay a small orientation tax (reading READMEs and progress files) on every cycle, but eliminate runaway context rot, leaked background processes, and stale filesystem state.",
+            "pt": "Contêineres limpos pagam um pequeno custo de orientação (ler READMEs e arquivos de progresso) a cada ciclo, mas eliminam apodrecimento de contexto, processos órfãos e estado sujo de disco."
+          }
+        },
+        {
+          "decision": { "en": "Unattended infinite loop vs. human checkpoint every N sessions?", "pt": "Loop infinito autônomo vs. checkpoint humano a cada N sessões?" },
+          "analysis": {
+            "en": "Pure autonomy maximizes throughput and exposes harness weaknesses quickly, but burns budget fast ($20k across ~2,000 sessions) if the verifier lets the agent chase the wrong objective.",
+            "pt": "Autonomia pura maximiza vazão e expõe falhas do harness rápido, mas queima orçamento rapidamente (US$ 20 mil em ~2.000 sessões) se o verificador deixar o agente perseguir o objetivo errado."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Running `--dangerously-skip-permissions` directly on a developer laptop or CI runner with production secrets mounted.",
+          "Letting a single endless chat window accumulate 100+ tool turns instead of resetting context and persisting state to git."
+        ],
+        "pt": [
+          "Rodar `--dangerously-skip-permissions` diretamente no notebook de desenvolvimento ou em runner de CI com segredos de produção montados.",
+          "Deixar uma única janela de chat acumular mais de 100 turnos de ferramentas em vez de resetar o contexto e persistir estado no git."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "rag-and-agents",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends AIE Ch. 6 agent loop patterns from short interactive multi-step tool calls to multi-week, container-resetting autonomous engineering loops.",
+            "pt": "Estende os padrões de loop agêntico do Cap. 6 de AIE de chamadas interativas curtas para loops autônomos de múltiplas semanas com reset de contêiner."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "the-basic-tools",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Pragmatic Programmer's emphasis on plain text, version control, and shell automation as the most durable glue for complex workflows.",
+            "pt": "Confirma a ênfase de O Programador Pragmático em texto puro, controle de versão e automação em shell como a cola mais durável para fluxos complexos."
+          }
+        }
+      ],
+      "searchTerms": "ralph loop autonomous coding agent infinite bash loop docker container sandbox pkill dangerously-skip-permissions agent harness loop infinito agente autônomo"
+    },
+    {
+      "id": "decentralized-git-parallelism",
+      "num": "2",
+      "sourceHeading": "Running Claude in parallel",
+      "title": {
+        "en": "Decentralized Multi-Agent Coordination via Bare Git and Task Locks",
+        "pt": "Coordenação Multiagente Descentralizada com Git Bare e Locks de Tarefa"
+      },
+      "plainIdea": {
+        "en": "Instead of building a heavy central orchestrator agent or inter-agent chat protocol, Carlini connected 16 Dockerized agents to one bare git repo and used plain lock files in `current_tasks/` so git push conflicts naturally prevented two agents from working on the same task.",
+        "pt": "Em vez de construir um agente orquestrador central complexo ou protocolo de chat entre agentes, Carlini conectou 16 agentes em Docker a um único repositório git bare e usou arquivos simples de lock em `current_tasks/` para que conflitos de `git push` impedissem naturalmente dois agentes de pegarem a mesma tarefa."
+      },
+      "fullTheory": {
+        "en": [
+          "Single-agent loops hit two structural walls as project scope grows: sequential throughput (one instance can debug only one failure at a time) and lack of specialization (one context juggling features, refactoring, performance, and docs).",
+          "Carlini's multi-agent architecture is deliberately bare-bones. A shared bare git repository is mounted into every agent's Docker container at `/upstream`. Each agent clones locally into `/workspace`, does work, merges updates from peers, and pushes back to `/upstream`. There is no central orchestrator agent, no message bus, and no rigid top-down task planner.",
+          "Mutual exclusion relies on optimistic concurrency via git itself: an agent claims a task by writing a lock file under `current_tasks/` (such as `current_tasks/parse_if_statement.txt` or `current_tasks/codegen_function_definition.txt`) and pushing. If two agents claim the same task simultaneously, git's synchronization rejects the second push, forcing the second agent to pull and pick a different task. When finished, the agent pulls from `/upstream`, resolves any merge conflicts itself, pushes its changes, deletes the lock file, and exits so the loop spawns a fresh container. When stuck, agents leave behind running notes documenting failed approaches and remaining work for the next session."
+        ],
+        "pt": [
+          "Loops de agente único esbarram em duas paredes estruturais conforme o projeto cresce: vazão sequencial (uma instância só depura uma falha por vez) e falta de especialização (um único contexto equilibrando features, refatoração, performance e documentação).",
+          "A arquitetura multiagente de Carlini é deliberadamente minimalista. Um repositório git bare compartilhado é montado em `/upstream` dentro do contêiner Docker de cada agente. Cada agente clona localmente em `/workspace`, trabalha, faz merge das atualizações dos pares e envia de volta para `/upstream`. Não existe agente orquestrador central, barramento de mensagens nem planejador rígido de cima para baixo.",
+          "A exclusão mútua usa concorrência otimista pelo próprio git: o agente reserva uma tarefa criando um arquivo de lock em `current_tasks/` (como `current_tasks/parse_if_statement.txt` ou `current_tasks/codegen_function_definition.txt`) e dando push. Se dois agentes disputarem a mesma tarefa, a sincronização do git rejeita o segundo push, obrigando o segundo agente a fazer pull e escolher outra tarefa. Ao concluir, o agente faz pull de `/upstream`, resolve eventuais conflitos de merge sozinho, faz push, remove o lock e encerra para que o loop suba um contêiner limpo. Quando trava, deixa documentos vivos registrando abordagens que falharam e o trabalho restante."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Use Existing Atomic Primitives Before Inventing Orchestrators", "pt": "Use Primitivas Atômicas Existentes Antes de Inventar Orquestradores" },
+        "rule": {
+          "en": "Coordinate parallel coding agents with optimistic git-backed task locks and shared repo artifacts before introducing a bespoke coordinator agent or inter-agent RPC layer.",
+          "pt": "Coordene agentes de código em paralelo usando locks otimistas em git e artefatos no repositório antes de introduzir um agente coordenador customizado ou camada de RPC entre agentes."
+        },
+        "rationale": {
+          "en": "Git already provides atomic compare-and-swap on refs, complete audit history, and native merge workflows that frontier coding models know deeply—eliminating a whole class of orchestrator failure modes.",
+          "pt": "O git já oferece compare-and-swap atômico em refs, histórico auditável completo e fluxos de merge que modelos de código dominam profundamente — eliminando toda uma classe de falhas de orquestração."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Single agents can only do one task at a time and cannot specialize simultaneously across features, docs, and code quality.",
+            "Architecture: one bare git repo mounted at `/upstream`, each Docker container clones to `/workspace`, pushes changes back to `/upstream`.",
+            "Locking algorithm: write a text file in `current_tasks/` (e.g., `current_tasks/parse_if_statement.txt`, `current_tasks/codegen_function_definition.txt`), rely on git synchronization on push to prevent double-claims, pull/merge/push/remove lock when done.",
+            "Merge conflicts happen frequently, and Claude is capable of resolving them; no orchestrator agent or inter-agent communication channel is used; stuck agents maintain running docs of failed approaches."
+          ],
+          "pt": [
+            "Agentes únicos só executam uma tarefa por vez e não conseguem se especializar simultaneamente em features, docs e qualidade de código.",
+            "Arquitetura: um repositório git bare montado em `/upstream`; cada contêiner Docker clona em `/workspace` e faz push de volta para `/upstream`.",
+            "Algoritmo de lock: escrever um arquivo texto em `current_tasks/` (ex.: `current_tasks/parse_if_statement.txt`, `current_tasks/codegen_function_definition.txt`), confiar na sincronização do git no push para evitar duplicidade, fazer pull/merge/push e remover o lock ao concluir.",
+            "Conflitos de merge são frequentes e o Claude consegue resolvê-los; não há agente orquestrador nem canal de comunicação entre agentes; agentes travados mantêm docs com abordagens falhas."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "File-based locks in git can become stale if a container crashes mid-task without removing `current_tasks/<task>.txt`; adding lock TTLs (e.g., timestamp + agent ID inside the lock file and a sweeper rule for locks older than 2x timeout) prevents permanent task starvation.",
+            "Decentralized task selection works best when the backlog is legible from tests and repo docs; when strategic product sequencing matters, a lightweight human-curated milestone queue beats pure agent self-selection."
+          ],
+          "pt": [
+            "Locks em arquivos no git podem ficar órfãos se um contêiner cair no meio da tarefa sem remover `current_tasks/<task>.txt`; incluir TTL no arquivo (timestamp + ID do agente e regra de expiração após 2× o timeout) evita inanição permanente de tarefas.",
+            "Seleção descentralizada funciona melhor quando o backlog é legível direto dos testes e docs do repositório; quando a priorização estratégica importa, uma fila enxuta curada por humanos supera a autoseleção pura."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The optimistic git-lock claim script below is an original creation illustrating Carlini's `current_tasks/` synchronization protocol with stale-lock metadata.",
+          "pt": "O script otimista de reserva de lock em git abaixo é uma criação original ilustrando o protocolo `current_tasks/` de Carlini com metadados contra locks órfãos."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Optimistic Git Task-Lock Protocol (`current_tasks/`)",
+          "pt": "Protocolo Otimista de Lock de Tarefas em Git (`current_tasks/`)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Eight containerized coding agents share a bare `/upstream` repository and need to claim independent bugs without a central task server.",
+          "pt": "Oito agentes de código em contêiner compartilham um repositório bare `/upstream` e precisam reservar bugs independentes sem um servidor central de tarefas."
+        },
+        "implementation": {
+          "en": "Attempt to create a lock file with worker ID and expiry timestamp, commit, and push with `--atomic`. Non-fast-forward rejection immediately signals contention so the agent pulls and chooses another task.",
+          "pt": "Crie o arquivo de lock com ID do worker e timestamp de expiração, faça commit e push. Uma rejeição non-fast-forward sinaliza disputa na hora, levando o agente a dar pull e escolher outra tarefa."
+        },
+        "codeOrBlueprint": "claim_task() {\n  local task=\"$1\" worker=\"$2\"\n  git pull --rebase origin main\n  if [[ -f \"current_tasks/${task}.txt\" ]]; then return 1; fi\n  printf 'worker=%s\\nclaimed_at=%s\\n' \"$worker\" \"$(date -u +%s)\" > \"current_tasks/${task}.txt\"\n  git add \"current_tasks/${task}.txt\"\n  git commit -m \"lock: ${task} (${worker})\"\n  if ! git push origin main; then\n    git reset --hard origin/main\n    return 1  # Lost race: pick next unblocked task\n  fi\n}",
+        "outcome": {
+          "en": "Zero-infrastructure mutual exclusion across parallel workers with an automatic git history of who claimed, solved, or abandoned every task.",
+          "pt": "Exclusão mútua sem infraestrutura extra entre workers paralelos, com histórico git automático de quem reservou, resolveu ou abandonou cada tarefa."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Initialize a shared bare git repository mounted at `/upstream` and clone fresh `/workspace` copies per worker container.",
+            "Reserve a `current_tasks/` directory for lock files and include clear claim/release instructions in `AGENT_PROMPT.md`.",
+            "Require agents to record failed approaches in a shared `PROGRESS.md` or `NOTES.md` when abandoning a task so peers do not repeat dead ends.",
+            "Add a stale-lock check (timestamp inside each lock file) so crashed containers do not block tasks indefinitely."
+          ],
+          "pt": [
+            "Inicialize um repositório git bare compartilhado montado em `/upstream` e clone cópias limpas em `/workspace` por contêiner worker.",
+            "Reserve um diretório `current_tasks/` para arquivos de lock e inclua regras claras de reserva/liberação no `AGENT_PROMPT.md`.",
+            "Exija que agentes registrem abordagens falhas em um `PROGRESS.md` ou `NOTES.md` ao abandonar uma tarefa para que pares não repitam becos sem saída.",
+            "Adicione checagem de lock expirado (timestamp no arquivo de lock) para que contêineres derrubados não travem tarefas indefinidamente."
+          ]
+        },
+        "whereToUse": {
+          "en": "Fleets of 2–32 parallel coding agents working on a shared repository with independent work items or partitioned test failures.",
+          "pt": "Frotas de 2 a 32 agentes de código em paralelo atuando no mesmo repositório com itens independentes ou falhas de teste particionadas."
+        },
+        "whenToAvoid": {
+          "en": "Tightly coupled schema/API redesigns where every commit conflicts on the same 2 files, or massive fleets (>50 concurrent pushers) where main-branch push contention creates livelock.",
+          "pt": "Redesenho altamente acoplado de schema/API onde todo commit conflita nos mesmos 2 arquivos, ou frotas enormes (>50 workers dando push simultâneo) onde a contenção na branch principal gera livelock."
+        },
+        "verificationCheck": {
+          "en": "Launch two workers concurrently targeting the same synthetic task and confirm exactly one push succeeds while the loser cleanly backs off and picks a second task.",
+          "pt": "Dispare dois workers simultâneos mirando a mesma tarefa sintética e confirme que exatamente um push vence enquanto o outro recua limpo e pega uma segunda tarefa."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Decentralized git locks vs. a central orchestrator agent?", "pt": "Locks descentralizados em git vs. um agente orquestrador central?" },
+          "analysis": {
+            "en": "Decentralized locks avoid single-point bottlenecking, prompt-bloat in a manager context, and orchestration bugs, at the cost of weaker global roadmap prioritization and occasional merge-conflict churn.",
+            "pt": "Locks descentralizados evitam gargalo único, inchaço de contexto no gerente e bugs de orquestração, ao custo de menor priorização global de roadmap e algum retrabalho de merge."
+          }
+        },
+        {
+          "decision": { "en": "Direct push to main vs. feature branches + merge queue?", "pt": "Push direto na main vs. feature branches + fila de merge?" },
+          "analysis": {
+            "en": "Direct push keeps synchronization fast for research prototypes, but once regressions appear late in a project, a CI-gated merge queue becomes essential to stop broken commits from poisoning every peer.",
+            "pt": "Push direto mantém a sincronização rápida em protótipos, mas quando regressões aparecem na reta final, uma fila de merge protegida por CI vira obrigatória para impedir que commits quebrados contaminem todos os pares."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Over-engineering a multi-agent chat framework before verifying whether plain git locks and good tests solve the coordination problem.",
+          "Allowing agents to fail silently without writing down attempted dead-ends, causing the next fresh container to repeat the exact same failed hypothesis."
+        ],
+        "pt": [
+          "Superengenheirar um framework complexo de chat multiagente antes de verificar se locks simples em git e bons testes já resolvem a coordenação.",
+          "Permitir que agentes falhem em silêncio sem registrar becos sem saída, fazendo o próximo contêiner limpo repetir exatamente a mesma hipótese falha."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "managing-distributed-workflows",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates the orchestration-vs-choreography trade-off from SAHP Ch. 11 in multi-agent software engineering: lightweight choreography over shared state scales cleanly until global invariants require stricter gating.",
+            "pt": "Ilustra o trade-off orquestração vs. coreografia do Cap. 11 de SAHP na engenharia multiagente: coreografia leve sobre estado compartilhado escala bem até que invariantes globais exijam barreiras mais rígidas."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces PRAG Ch. 6 on decoupling concurrent workers via explicit synchronization boundaries instead of ad-hoc shared state mutations.",
+            "pt": "Reforça o Cap. 6 de PRAG sobre desacoplar workers concorrentes via fronteiras explícitas de sincronização em vez de mutações ad-hoc em estado compartilhado."
+          }
+        }
+      ],
+      "searchTerms": "multi-agent coordination bare git upstream workspace current_tasks lock file merge conflict decentralized agent teams choreografia agentes paralelos"
+    },
+    {
+      "id": "verifier-and-llm-ergonomics",
+      "num": "3",
+      "sourceHeading": "Write extremely high-quality tests & Put yourself in Claude's shoes",
+      "title": {
+        "en": "High-Quality Verifiers, Regression CI, and LLM-Ergonomic Harnesses",
+        "pt": "Verificadores de Alta Qualidade, CI de Regressão e Harnesses Ergonômicos para LLMs"
+      },
+      "plainIdea": {
+        "en": "Most of the human engineering work in an agent team goes into building the feedback environment—not writing code. Because LLMs drown in verbose logs and have no sense of time, test harnesses built for humans actively sabotage autonomous agents.",
+        "pt": "A maior parte do trabalho humano em um time de agentes vai para construir o ambiente de feedback — não escrever código. Como LLMs se afogam em logs verbosos e não têm noção de tempo, harnesses de teste feitos para humanos sabotam agentes autônomos."
+      },
+      "fullTheory": {
+        "en": [
+          "An autonomous agent solves whatever objective the verifier actually measures. If the verifier is loose or incomplete, the agent will happily optimize the wrong thing. Carlini spent most of his effort curating high-signal compiler test suites, writing build/verification scripts for real open-source packages, observing specific agent failure modes, and turning each newly discovered failure into a targeted test. Late in the project, as the codebase reached ~100k lines, new features began repeatedly breaking working functionality—requiring a strict CI pipeline so commits could no longer introduce regressions.",
+          "Equally critical was redesigning test output for an LLM rather than a human reader. Every fresh container drops the agent into a large codebase with zero memory, so the harness mandates well-maintained READMEs and progress files to accelerate orientation.",
+          "Two inherent LLM limitations demanded concrete harness engineering: (1) Context window pollution—instead of printing thousands of bytes of compiler or test logs to stdout, the harness prints only a few summary lines, routes full output to files, formats failures as `ERROR <reason>` on a single line so `grep` finds them immediately, and pre-computes aggregate summary statistics so the agent does not waste tokens recounting; (2) Time blindness—because an LLM cannot feel minutes turning into hours, it will happily run exhaustive multi-hour suites on every edit. Carlini added infrequent progress output and a default `--fast` mode that runs a 1% or 10% random subsample. Crucially, the subsample is deterministic per agent (so one agent gets repeatable regression checks) yet randomized across VMs (so the 16-agent fleet still exercises the full test surface)."
+        ],
+        "pt": [
+          "Um agente autônomo resolve exatamente o objetivo que o verificador realmente mede. Se o verificador for frouxo ou incompleto, o agente otimizará a coisa errada sem hesitar. Carlini dedicou a maior parte do esforço a selecionar suítes de teste de compilador de alto sinal, escrever scripts de build/verificação para projetos open-source reais, observar modos concretos de falha do agente e transformar cada falha descoberta em um novo teste. Na reta final, com o código chegando a ~100 mil linhas, features novas começaram a quebrar funcionalidades existentes com frequência — exigindo um pipeline de CI estrito para impedir commits com regressão.",
+          "Igualmente decisivo foi redesenhar a saída dos testes para um LLM e não para um leitor humano. Cada contêiner limpo joga o agente em uma base grande sem memória prévia, então o harness exige READMEs e arquivos de progresso sempre atualizados para acelerar a orientação.",
+          "Duas limitações inerentes a LLMs exigiram engenharia específica no harness: (1) Poluição da janela de contexto — em vez de despejar milhares de bytes no stdout, o harness imprime poucas linhas de resumo, grava os detalhes em arquivos de log, formata falhas como `ERROR <motivo>` na mesma linha para facilitar `grep` e pré-calcula estatísticas agregadas para o agente não queimar tokens recalculando; (2) Cegueira temporal — como um LLM não sente minutos virarem horas, ele roda suítes exaustivas de horas a cada edição. Carlini adicionou saída espaçada de progresso e um modo padrão `--fast` que executa uma subamostra aleatória de 1% ou 10%. O detalhe genial: a subamostra é determinística por agente (permitindo detectar regressões com precisão) e aleatória entre VMs (garantindo que a frota de 16 agentes cubra todos os arquivos)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Engineer Feedback Loops for Context and Time Constraints", "pt": "Projete Loops de Feedback para Limites de Contexto e Tempo" },
+        "rule": {
+          "en": "Cap test stdout to pre-computed summary lines, emit single-line `ERROR <reason>` logfile entries, default to per-worker deterministic `--fast` subsamples (1%–10%), and enforce full-suite CI regression gates before merging.",
+          "pt": "Limite o stdout dos testes a resumos pré-calculados, grave linhas únicas `ERROR <motivo>` em arquivos de log, adote por padrão subamostras `--fast` (1%–10%) determinísticas por worker e exija barreiras de regressão completas no CI antes do merge."
+        },
+        "rationale": {
+          "en": "Terse structured output preserves reasoning tokens, per-worker deterministic subsampling eliminates slow-test paralysis while keeping regression signal stable, and CI gates prevent late-stage feature-vs-regression thrashing.",
+          "pt": "Saída estruturada e enxuta preserva tokens de raciocínio, subamostragem determinística por worker elimina a paralisia por testes lentos mantendo sinal estável de regressão, e barreiras no CI impedem o ciclo vicioso de quebrar código antigo ao adicionar features."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Most human effort went into designing the tests, environment, and feedback loop rather than coding.",
+            "Near the end of the project, new features frequently broke existing functionality, requiring a strict CI pipeline so commits could not break existing code.",
+            "Context window pollution: print at most a few lines, log full details to files, write `ERROR` with the reason on the same line for `grep`, and pre-compute aggregate summary statistics.",
+            "Time blindness: print incremental progress infrequently and provide a default `--fast` flag running a 1% or 10% random sample that is deterministic per-agent and random across VMs.",
+            "Maintain extensive, frequently updated READMEs and progress files to help fresh zero-context containers orient quickly."
+          ],
+          "pt": [
+            "A maior parte do esforço humano foi investida em projetar os testes, o ambiente e o loop de feedback, não em programar.",
+            "Perto do fim do projeto, novas features quebravam funcionalidades existentes com frequência, exigindo um pipeline de CI rigoroso para barrar regressões.",
+            "Poluição de contexto: imprimir no máximo poucas linhas, salvar detalhes em arquivos, escrever `ERROR` com o motivo na mesma linha para `grep` e pré-calcular estatísticas agregadas.",
+            "Cegueira temporal: imprimir progresso incremental raramente e oferecer uma flag padrão `--fast` com amostra aleatória de 1% ou 10%, determinística por agente e aleatória entre VMs.",
+            "Manter READMEs e arquivos de progresso extensos e atualizados para orientar rapidamente contêineres novos sem contexto."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Human-oriented test runners (colorized progress bars, nested multi-line stack traces, 5,000-line verbose diffs) act as a hidden tax on every coding agent—wrapping existing runners in an LLM-friendly CLI adapter pays off immediately across any repo.",
+            "Seeding the `--fast` subsample from a stable `AGENT_ID` hash achieves the exact property Carlini describes: reproducible regression detection inside one worker plus full-corpus statistical coverage across the fleet."
+          ],
+          "pt": [
+            "Test runners feitos para humanos (barras de progresso coloridas, stack traces multilinha e diffs de 5.000 linhas) funcionam como um imposto oculto em todo agente de código — criar um adaptador CLI amigável a LLMs traz ganho imediato em qualquer repositório.",
+            "Semear a subamostra `--fast` com um hash estável do `AGENT_ID` entrega exatamente a propriedade descrita por Carlini: detecção reproduzível de regressão dentro de um worker e cobertura estatística completa na frota."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The LLM-ergonomic test runner wrapper below is an original creation implementing Carlini's terse summary, single-line `ERROR` logging, and per-agent deterministic `--fast` subsampling.",
+          "pt": "O wrapper de test runner ergonômico para LLMs abaixo é uma criação original implementando resumo enxuto, logs `ERROR` em linha única e subamostragem `--fast` determinística por agente."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "LLM-Ergonomic Test Harness with `--fast` Per-Agent Deterministic Sampling",
+          "pt": "Harness de Testes Ergonômico para LLM com Amostragem `--fast` Determinística por Agente"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your full integration test suite takes 45 minutes and emits 80 KB of stdout, causing coding agents to blow their context window and stall for hours per edit.",
+          "pt": "Sua suíte completa de integração leva 45 minutos e emite 80 KB no stdout, fazendo agentes de código estourarem o contexto e ficarem horas parados a cada edição."
+        },
+        "implementation": {
+          "en": "Wrap the test runner so `--fast` (default) deterministically selects 10% of test cases using the worker's `AGENT_ID` seed, writes single-line `ERROR <test> | <reason>` entries to a logfile, and prints only a 4-line aggregate summary to stdout.",
+          "pt": "Envolva o runner para que `--fast` (padrão) selecione deterministicamente 10% dos casos usando a semente `AGENT_ID`, grave linhas `ERROR <teste> | <motivo>` em um logfile e imprima apenas um resumo agregado de 4 linhas no stdout."
+        },
+        "codeOrBlueprint": "import hashlib, sys\n\ndef select_tests(all_tests, agent_id, rate=0.10, fast=True):\n    if not fast:\n        return all_tests\n    # Deterministic per agent_id, uniform random across different agents\n    return [t for t in all_tests if int(hashlib.sha256(f'{agent_id}:{t}'.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF < rate]\n\n# Logfile line format (grep-ready): ERROR codegen/switch_dense.c | exit=139 segfault at regalloc.rs:412\n# Stdout output (4 lines max):\n# SUMMARY mode=fast(10%) agent=worker-07 passed=418 failed=3 rate=99.29% elapsed=14.2s\n# TOP_ERRORS: segfault=2, wrong_output=1 (full log: logs/test_worker-07.log)\n# FIRST_ERROR: ERROR codegen/switch_dense.c | exit=139 segfault at regalloc.rs:412\n# TIP: run `grep '^ERROR ' logs/test_worker-07.log | head -20`",
+        "outcome": {
+          "en": "Agent edit-test cycles drop from 45 minutes to ~14 seconds, stdout stays under 400 bytes, every agent catches its own regressions deterministically, and CI still enforces 100% pass rate on merge.",
+          "pt": "Ciclos de edição-teste do agente caem de 45 minutos para ~14 segundos, o stdout fica abaixo de 400 bytes, cada agente detecta suas próprias regressões de forma determinística e o CI segue exigindo 100% de aprovação no merge."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit current test runner output: redirect verbose traces to logfiles and cap stdout to pre-computed summary metrics (passed, failed, pass rate, top error categories).",
+            "Standardize logfile error lines to `ERROR <target> | <single-line-reason>` so agents can slice failures with `grep` instead of reading whole logs.",
+            "Add a default `--fast` mode sampling 1%–10% of tests deterministically per `AGENT_ID` (and randomly across workers) while keeping `--full` for CI merge gates.",
+            "Maintain a concise `README.md` + `PROGRESS.md` at repo root summarizing build commands, architecture map, and current failing clusters.",
+            "Turn every newly observed agent regression into a permanent automated CI gate."
+          ],
+          "pt": [
+            "Audite a saída atual dos testes: redirecione traces verbosos para arquivos de log e limite o stdout a métricas agregadas (passaram, falharam, taxa, principais categorias de erro).",
+            "Padronize linhas de erro no log como `ERROR <alvo> | <motivo-em-uma-linha>` para que agentes filtrem falhas com `grep` em vez de ler logs inteiros.",
+            "Adicione um modo padrão `--fast` amostrando 1%–10% dos testes de forma determinística por `AGENT_ID` (e aleatória entre workers), mantendo `--full` nas barreiras de merge do CI.",
+            "Mantenha `README.md` + `PROGRESS.md` enxutos na raiz com comandos de build, mapa da arquitetura e clusters de falhas atuais.",
+            "Transforme toda regressão observada do agente em uma barreira permanente de CI."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any repository where coding agents run tests iteratively, especially suites exceeding 60 seconds or producing >2 KB of console output.",
+          "pt": "Qualquer repositório onde agentes de código rodam testes iterativamente, especialmente suítes que passam de 60 segundos ou geram >2 KB no console."
+        },
+        "whenToAvoid": {
+          "en": "Tiny sub-second unit test suites where running 100% of tests already completes instantaneously with minimal output.",
+          "pt": "Suítes minúsculas sub-segundo em que rodar 100% dos testes já termina instantaneamente com saída mínima."
+        },
+        "verificationCheck": {
+          "en": "Run the test harness twice under the same `AGENT_ID` (must run the exact same subset and emit <20 stdout lines) and under two different `AGENT_ID`s (must sample different subsets).",
+          "pt": "Rode o harness duas vezes com o mesmo `AGENT_ID` (deve executar exatamente o mesmo subconjunto e emitir <20 linhas no stdout) e com dois `AGENT_ID`s diferentes (devem amostrar subconjuntos distintos)."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Fast 1%–10% local subsampling vs. running the full suite before every commit?", "pt": "Subamostragem rápida de 1%–10% local vs. suíte completa antes de todo commit?" },
+          "analysis": {
+            "en": "Local `--fast` sampling prevents time-blind agents from burning hours on slow suites, while a strict CI full-suite gate catches the 90%–99% of regressions outside a single worker's local sample before they reach other agents.",
+            "pt": "Amostragem local `--fast` impede que agentes cegos ao tempo queimem horas em suítes lentas, enquanto um CI completo rigoroso captura os 90%–99% de regressões fora da amostra local antes que cheguem aos outros agentes."
+          }
+        },
+        {
+          "decision": { "en": "Concise stdout summaries vs. full inline stack traces?", "pt": "Resumos enxutos no stdout vs. stack traces completos inline?" },
+          "analysis": {
+            "en": "Full inline traces occasionally save one `grep` tool call on trivial single-bug runs, but catastrophically pollute context windows on large suites where hundreds of tests fail at once.",
+            "pt": "Traces completos inline economizam uma chamada de `grep` em falhas triviais únicas, mas poluem catastroficamente a janela de contexto em suítes grandes com centenas de falhas simultâneas."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Handing coding agents the same verbose, animated human test output with ANSI progress bars and 10,000-line dumps.",
+          "Waiting until late in an autonomous build to add regression CI—allowing feature commits to silently break passing subsystems.",
+          "Using purely random unseeded `--fast` sampling per run, which makes it impossible for a single agent to tell whether its edit fixed or broke a test."
+        ],
+        "pt": [
+          "Entregar a agentes de código a mesma saída verbosa feita para humanos, com barras ANSI e despejos de 10.000 linhas.",
+          "Deixar para adicionar CI de regressão só no fim de um projeto autônomo — permitindo que commits de features quebrem subsistemas já prontos.",
+          "Usar amostragem `--fast` puramente aleatória sem semente fixa por worker, impedindo o agente de saber se sua edição consertou ou quebrou um teste."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 3's core rule that evaluation pipelines drive system quality—and shows that for coding agents, the test harness IS the live reward function.",
+            "pt": "Confirma a regra central do Cap. 3 de AIE de que pipelines de avaliação guiam a qualidade do sistema — mostrando que, para agentes de código, o harness de testes É a função de recompensa viva."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "working-with-feedback",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Directly echoes Feathers' Ch. 2 feedback-speed law: fast, reliable feedback loops are the prerequisite for safe change—now amplified by LLM time blindness.",
+            "pt": "Ecoa diretamente a lei de velocidade de feedback do Cap. 2 de WELC: loops de feedback rápidos e confiáveis são pré-requisito para mudar com segurança — agora amplificados pela cegueira temporal de LLMs."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends FSA2's automated Fitness Functions concept to agentic workflows: CI regression gates and structured verifiers are the fitness functions that keep autonomous teams from drifting.",
+            "pt": "Estende o conceito de Fitness Functions automatizadas do FSA2 para fluxos agênticos: barreiras de regressão no CI e verificadores estruturados são as fitness functions que impedem times autônomos de degradar o sistema."
+          }
+        }
+      ],
+      "searchTerms": "context window pollution time blindness fast flag deterministic subsample grep ERROR log test harness LLM ergonomics CI regression gate cegueira temporal poluição de contexto"
+    },
+    {
+      "id": "gcc-oracle-and-agent-roles",
+      "num": "4",
+      "sourceHeading": "Make parallelism easy & Multiple agent roles",
+      "title": {
+        "en": "Breaking Monolithic Bottlenecks with a Known-Good Oracle and Role Specialization",
+        "pt": "Quebrando Gargalos Monolíticos com um Oráculo Conhecido e Especialização de Papéis"
+      },
+      "plainIdea": {
+        "en": "When all 16 agents tried to compile the Linux kernel, every agent hit the exact same first bug and overwrote each other's fixes. Using GCC as an online known-good oracle to compile random subsets of kernel files gave every agent a different bug to isolate in parallel—and specialized roles cleaned up duplicate code, performance, and design.",
+        "pt": "Quando todos os 16 agentes tentaram compilar o kernel Linux, cada um bateu exatamente no mesmo primeiro bug e sobrescreveu as correções dos outros. Usar o GCC como oráculo conhecido online para compilar subconjuntos aleatórios de arquivos do kernel deu a cada agente um bug diferente para isolar em paralelo — e papéis especializados cuidaram de deduplicação, performance e design."
+      },
+      "fullTheory": {
+        "en": [
+          "Parallelism is effortless when work decomposes naturally into independent failing checks: early on, hundreds of failing compiler tests let each agent grab a separate failure; after reaching a 99% pass rate, each agent tackled a distinct small open-source project (SQLite, Redis, libjpeg, MQuickJS, Lua).",
+          "That smooth scaling collapsed the moment the team targeted the Linux kernel. Compiling Linux is one giant monolithic integration task: all 16 agents hit the exact same first compilation/boot error, fixed it simultaneously, and overwrote one another's patches. Throwing 16x compute at a single unpartitioned bottleneck yielded ~1x progress.",
+          "Carlini's breakthrough was turning GCC into an online known-good reference oracle. A new test harness randomly compiled most of the Linux kernel with GCC and only a random subset of files with Claude's compiler. If the resulting kernel worked, Claude's subset was clean; if it failed, the harness narrowed down the fault by recompiling subsets with GCC until pinpointing the exact failing translation unit. Because each agent received a different random subset, 16 agents suddenly uncovered and fixed 16 different kernel bugs in parallel until Claude's compiler could build every file. Even then, one subtle exception remained: pairs of files that succeeded independently with GCC but failed when compiled together by Claude's compiler required classic delta debugging to isolate.",
+          "Parallelism also unlocked explicit role specialization to counter systematic LLM habits. Because LLM-written code frequently re-implements existing helpers, Carlini dedicated one agent specifically to coalescing duplicate code; another to optimizing compiler execution speed; a third to improving the efficiency of emitted machine code; a fourth to critiquing and refactoring the Rust codebase structure; and another to maintaining documentation."
+        ],
+        "pt": [
+          "O paralelismo é trivial quando o trabalho se decompõe naturalmente em falhas independentes: no início, centenas de testes falhando permitiam a cada agente pegar um erro distinto; após atingir 99% de aprovação, cada agente atacou um projeto open-source menor diferente (SQLite, Redis, libjpeg, MQuickJS, Lua).",
+          "Essa escala suave colapsou no instante em que o time mirou o kernel Linux. Compilar o Linux é uma única tarefa monolítica de integração: todos os 16 agentes batiam exatamente no mesmo primeiro erro, corrigiam ao mesmo tempo e sobrescreviam os patches uns dos outros. Jogar 16× mais computação em um gargalo único não particionado rendia ~1× de progresso.",
+          "A virada de Carlini foi transformar o GCC em um oráculo de referência conhecido online. Um novo harness compilava aleatoriamente a maior parte do kernel Linux com o GCC e apenas um subconjunto aleatório de arquivos com o compilador do Claude. Se o kernel funcionasse, o subconjunto do Claude estava limpo; se falhasse, o harness refinava recompilando fatias com o GCC até isolar exatamente o arquivo problemático. Como cada agente recebia um subconjunto aleatório distinto, 16 agentes passaram a descobrir e corrigir 16 bugs diferentes em paralelo até o compilador compilar todos os arquivos. Mesmo assim, restou uma exceção sutil: pares de arquivos que funcionavam isoladamente com o GCC mas falhavam quando compilados juntos pelo compilador do Claude exigiram delta debugging clássico para isolamento.",
+          "O paralelismo também destravou especialização de papéis para conter hábitos sistemáticos de LLMs. Como código gerado por LLMs frequentemente reimplementa funcionalidades já existentes, Carlini dedicou um agente exclusivamente a coalescer código duplicado; outro a otimizar a velocidade do próprio compilador; um terceiro à eficiência do código de máquina gerado; um quarto a criticar e refatorar a arquitetura Rust; e outro a manter a documentação."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Differential Oracle Partitioning + Specialized Quality Agents", "pt": "Particionamento Diferencial por Oráculo + Agentes Especializados de Qualidade" },
+        "rule": {
+          "en": "When parallel agents collide on a monolithic integration target, mix a known-good reference oracle across random subsets of work units to create independent failure frontiers—then follow up with delta debugging for multi-unit interactions and dedicated deduplication/refactor agents.",
+          "pt": "Quando agentes paralelos colidirem em um alvo monolítico de integração, misture um oráculo de referência conhecido em subconjuntos aleatórios de unidades de trabalho para criar frentes de falha independentes — completando com delta debugging para interações entre unidades e agentes dedicados a deduplicação e refatoração."
+        },
+        "rationale": {
+          "en": "Random oracle substitution converts an O(1) serial bottleneck into O(N) independent parallel faults without requiring manual bug triage, while specialized maintenance roles prevent structural entropy.",
+          "pt": "A substituição aleatória por oráculo converte um gargalo serial O(1) em O(N) falhas paralelas independentes sem exigir triagem manual, enquanto papéis especializados de manutenção contêm a entropia estrutural."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "After 99% test-suite pass rate, agents parallelized across separate small projects: SQLite, Redis, libjpeg, MQuickJS, Lua.",
+            "On Linux kernel compilation, all 16 agents hit the same bug, fixed it, and overwrote each other's changes.",
+            "Fix: use GCC as an online known-good oracle, compiling most kernel files with GCC and a random subset with Claude's compiler, then narrowing failing subsets with GCC; finally use delta debugging to find pairs of files that failed together despite working independently.",
+            "Specialized agent roles: (1) coalescing duplicate code, (2) compiler self-performance, (3) compiled output efficiency, (4) Rust design critique & structural refactoring, (5) documentation."
+          ],
+          "pt": [
+            "Após 99% na suíte de testes, os agentes paralelizaram em projetos menores distintos: SQLite, Redis, libjpeg, MQuickJS e Lua.",
+            "Na compilação do kernel Linux, todos os 16 agentes batiam no mesmo bug, corrigiam e sobrescreviam as alterações uns dos outros.",
+            "Solução: usar o GCC como oráculo conhecido online, compilando a maior parte dos arquivos com GCC e um subconjunto aleatório com o compilador do Claude, refinando falhas com GCC; depois aplicar delta debugging para achar pares de arquivos que falhavam juntos embora funcionassem separados.",
+            "Papéis especializados de agentes: (1) coalescer código duplicado, (2) performance do próprio compilador, (3) eficiência do código compilado, (4) crítica de design e refatoração estrutural em Rust, (5) documentação."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "This oracle-partitioning pattern generalizes far beyond compilers: during a legacy service rewrite (e.g., Ruby → Rust, monolith → microservice, old query engine → new engine), routing a random subset of endpoints/modules to the new implementation while the known-good old system handles the rest lets multiple agents isolate distinct bugs simultaneously.",
+            "Cross-unit interaction bugs (where A works alone and B works alone, but A+B fails—such as ABI/calling-convention mismatches across object files) are a fundamental blind spot of single-unit oracle testing and always require a final integration/delta-debugging phase."
+          ],
+          "pt": [
+            "Esse padrão de particionamento por oráculo se generaliza muito além de compiladores: em reescritas de serviços legados (ex.: Ruby → Rust, monólito → microsserviço, motor antigo → motor novo), rotear um subconjunto aleatório de endpoints/módulos para a nova implementação enquanto o sistema antigo conhecido trata o resto permite que vários agentes isolem bugs distintos simultaneamente.",
+            "Bugs de interação entre unidades (onde A funciona sozinho e B funciona sozinho, mas A+B falham — como divergência de ABI entre arquivos objeto) são um ponto cego fundamental do teste unitário por oráculo e sempre exigem uma fase final de integração/delta debugging."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The oracle-bisection harness pseudocode below is an original creation showing how Carlini's GCC random-subset bisection + pairwise delta debugging can be implemented for any compiler or service rewrite.",
+          "pt": "O pseudocódigo de harness com bissecção por oráculo abaixo é uma criação original mostrando como a bissecção aleatória com GCC + delta debugging em pares de Carlini pode ser implementada para qualquer compilador ou reescrita de serviço."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Known-Good Oracle Random-Subset Bisection Harness",
+          "pt": "Harness de Bissecção em Subconjuntos Aleatórios com Oráculo Conhecido"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "12 parallel coding agents are porting a 400-module system from a reference implementation (Oracle) to a new implementation (Candidate), and all 12 keep colliding on the exact same boot crash.",
+          "pt": "12 agentes paralelos estão portando um sistema de 400 módulos de uma implementação de referência (Oráculo) para uma nova implementação (Candidata), e todos os 12 colidem no mesmo crash de inicialização."
+        },
+        "implementation": {
+          "en": "Give each worker a distinct random subset of units compiled/executed by Candidate while Oracle handles the complement. When a worker's subset fails the end-to-end check, binary-search that subset against Oracle to isolate a single minimal failing unit to lock and fix.",
+          "pt": "Entregue a cada worker um subconjunto aleatório diferente de unidades executadas pela Candidata enquanto o Oráculo cuida do complemento. Quando o subconjunto falhar no teste ponta a ponta, faça busca binária contra o Oráculo até isolar uma única unidade mínima com falha para reservar e corrigir."
+        },
+        "codeOrBlueprint": "def isolate_failing_unit(all_units, worker_seed, candidate_ratio=0.15):\n    subset = deterministic_sample(all_units, seed=worker_seed, ratio=candidate_ratio)\n    if run_hybrid_build(candidate=subset, oracle=all_units - subset).passed:\n        return None  # Worker's slice is clean; resample larger ratio\n    # Binary-search subset down to 1 minimal failing unit\n    lo_set = list(subset)\n    while len(lo_set) > 1:\n        mid = len(lo_set) // 2\n        left, right = lo_set[:mid], lo_set[mid:]\n        if not run_hybrid_build(candidate=left, oracle=all_units - set(left)).passed:\n            lo_set = left\n        elif not run_hybrid_build(candidate=right, oracle=all_units - set(right)).passed:\n            lo_set = right\n        else:\n            # Pairwise/multi-unit interaction bug! Hand off to ddmin (delta debugging)\n            return delta_debug_pair(lo_set, all_units)\n    return lo_set[0]  # Unique failing unit -> lock current_tasks/<unit>.txt",
+        "outcome": {
+          "en": "All 12 workers simultaneously isolate and lock 12 distinct failing units instead of overwriting each other on bug #1, and cross-unit interaction bugs automatically trigger delta debugging.",
+          "pt": "Todos os 12 workers isolam e reservam simultaneamente 12 unidades falhas distintas em vez de sobrescreverem o bug #1, e bugs de interação entre unidades disparam automaticamente delta debugging."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Identify a known-good reference oracle (legacy compiler, old production service, reference library) that shares an ABI, wire protocol, or data contract with the new implementation.",
+            "Build a hybrid harness that substitutes the candidate implementation on a per-worker random subset of units while the oracle executes the rest.",
+            "On failure, bisect the failing subset down to a single unit and lock it via `current_tasks/<unit>.txt`; if neither half fails alone, run delta debugging (`ddmin`) to isolate the minimal interacting pair.",
+            "Assign at least 20%–30% of parallel agent slots to specialized maintenance roles (deduplication, performance, structural refactoring, documentation) so feature velocity does not turn into unmaintainable slop."
+          ],
+          "pt": [
+            "Identifique um oráculo de referência conhecido (compilador legado, serviço antigo em produção, biblioteca de referência) que compartilhe ABI, protocolo ou contrato de dados com a nova implementação.",
+            "Construa um harness híbrido que substitua a implementação candidata em um subconjunto aleatório por worker enquanto o oráculo executa o restante.",
+            "Em caso de falha, faça bissecção do subconjunto até uma única unidade e reserve em `current_tasks/<unidade>.txt`; se nenhuma metade falhar sozinha, rode delta debugging (`ddmin`) para isolar o par mínimo em interação.",
+            "Destine pelo menos 20%–30% dos slots de agentes paralelos a papéis especializados de manutenção (deduplicação, performance, refatoração estrutural e documentação) para que a velocidade de features não vire entropia incontrolável."
+          ]
+        },
+        "whereToUse": {
+          "en": "Compilers, transpilers, language/runtime ports, strangler-fig service rewrites, database query engine migrations, and any monolithic build with a trustworthy reference implementation.",
+          "pt": "Compiladores, transpiladores, portes de linguagem/runtime, reescritas strangler-fig de serviços, migrações de motores de consulta e qualquer build monolítico com implementação de referência confiável."
+        },
+        "whenToAvoid": {
+          "en": "Greenfield systems with no reference oracle or architectures where sub-units cannot be mixed at a clean boundary (incompatible ABI/state format).",
+          "pt": "Sistemas greenfield sem oráculo de referência ou arquiteturas onde subunidades não podem ser misturadas em uma fronteira limpa (ABI ou formato de estado incompatível)."
+        },
+        "verificationCheck": {
+          "en": "Measure lock-collision rate across parallel workers before and after oracle partitioning (should drop sharply) and verify that deduplication/refactor agents reduce duplicate LOC without lowering test pass rate.",
+          "pt": "Meça a taxa de colisão de locks entre workers paralelos antes e depois do particionamento por oráculo (deve cair drasticamente) e confirme que agentes de deduplicação/refatoração reduzem código duplicado sem derrubar os testes."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "All agents on features vs. reserving slots for deduplication, perf, and design critique?", "pt": "Todos os agentes em features vs. reservar slots para deduplicação, performance e crítica de design?" },
+          "analysis": {
+            "en": "All-feature fleets surge faster on Day 1, but LLMs systematically re-implement existing helpers; without dedicated cleanup/architecture roles, duplicate code compounds until late-stage regressions stall every agent.",
+            "pt": "Frotas 100% focadas em features avançam mais no Dia 1, mas LLMs sistematicamente reimplementam funções já existentes; sem papéis dedicados de limpeza/arquitetura, a duplicação se acumula até regressões tardias travarem todos os agentes."
+          }
+        },
+        {
+          "decision": { "en": "Random subset oracle vs. static directory sharding?", "pt": "Oráculo em subconjuntos aleatórios vs. fatiamento estático por diretório?" },
+          "analysis": {
+            "en": "Static sharding fails when 10 subsystems are clean and 1 subsystem hides 40 bugs; random subsetting automatically distributes workers across whichever units still fail.",
+            "pt": "Fatiamento estático falha quando 10 subsistemas estão limpos e 1 concentra 40 bugs; subconjuntos aleatórios distribuem workers automaticamente sobre quaisquer unidades que ainda falham."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Spinning up 16 parallel agents against one monolithic end-to-end test without partitioning the failure surface—creating 16x token burn for 1x progress.",
+          "Using an LLM-generated second implementation as the oracle instead of an independent, battle-tested reference implementation (cf. Dan Luu #02: the same model makes the same bug twice)."
+        ],
+        "pt": [
+          "Subir 16 agentes paralelos contra um único teste monolítico ponta a ponta sem particionar a superfície de falha — queimando 16× tokens para 1× progresso.",
+          "Usar uma segunda implementação gerada pelo mesmo LLM como oráculo em vez de uma implementação de referência independente e madura (cf. Dan Luu #02: o mesmo modelo repete o mesmo bug nos dois lados)."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "working-code-isnt-enough",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's Ch. 3 warning against tactical programming: feature-only coding agents behave like tactical tornadoes unless paired with explicit strategic refactoring and deduplication roles.",
+            "pt": "Confirma o alerta do Cap. 3 de Ousterhout contra programação tática: agentes focados só em features agem como tornados táticos se não forem pareados com papéis explícitos de refatoração estratégica e deduplicação."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "the-seam-model",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Uses object/compilation-unit boundaries as a giant link-level Seam to swap GCC in and out per file, turning Feathers' Seam Model into a parallel agent bug-isolation engine.",
+            "pt": "Usa fronteiras de unidade de compilação como um grande Seam em nível de link para trocar o GCC arquivo a arquivo, transformando o Modelo de Seams de Feathers em um motor de isolamento paralelo de bugs."
+          }
+        },
+        {
+          "targetType": "article",
+          "targetId": "dan-luu-agentic-testing",
+          "targetSection": "differential-testing-pitfalls",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Contrasts sharply with Article #02: Carlini succeeded precisely because GCC is an independent decades-old oracle, whereas asking the same model to write two implementations reproduces identical bugs on both sides.",
+            "pt": "Contrasta diretamente com o Artigo #02: Carlini teve sucesso justamente porque o GCC é um oráculo independente de décadas, enquanto pedir ao mesmo modelo duas implementações reproduz bugs idênticos nos dois lados."
+          }
+        }
+      ],
+      "searchTerms": "GCC oracle differential testing delta debugging Linux kernel parallel agents duplicate code agent roles specialized agents oráculo conhecido bissecção"
+    },
+    {
+      "id": "benchmark-limits-and-verification-risk",
+      "num": "5",
+      "sourceHeading": "Stress testing the limits of agent teams, Evaluation & Looking forward",
+      "title": {
+        "en": "Empirical Results, Model Ceilings, and the Autonomous Verification Gap",
+        "pt": "Resultados Empíricos, Limites do Modelo e a Lacuna de Verificação Autônoma"
+      },
+      "plainIdea": {
+        "en": "Two weeks and nearly $20,000 bought a clean-room 100k-line Rust compiler booting Linux 6.9 and Doom—but the honest failure list (slower than GCC -O0, >60 KB x86 real-mode boot, incomplete assembler/linker, non-expert Rust, late-stage regressions) and Carlini's pentester warning prove that green tests are nowhere near production-ready verification.",
+        "pt": "Duas semanas e quase US$ 20 mil produziram um compilador clean-room de 100 mil linhas em Rust dando boot no Linux 6.9 e Doom — mas a lista honesta de limites (mais lento que GCC -O0, boot x86 real-mode >60 KB, assembler/linker incompletos, Rust não especialista, regressões tardias) e o alerta de pentester de Carlini provam que testes verdes estão longe de verificação pronta para produção."
+      },
+      "fullTheory": {
+        "en": [
+          "Carlini ran this compiler benchmark across the entire Claude 4 lineage to map capability thresholds: early Opus 4 models could barely produce a working compiler; Opus 4.5 crossed the threshold to pass large compiler test suites but still failed on large real-world projects; Opus 4.6 pushed through to compile real production software. Upfront, Carlini drafted the high-level requirements—a from-scratch optimizing compiler with zero external dependencies, GCC-compatible, able to compile the Linux kernel, and supporting multiple backends—and explicitly specified an SSA IR to enable multiple optimization passes, without going into any detail on how to implement it.",
+          "The headline numbers establish concrete economics for frontier autonomous engineering in early 2026: ~2,000 Claude Code sessions over two weeks, 2 billion input tokens, 140 million output tokens, and just under $20,000 in API spend. Operating completely offline (clean-room, zero internet access, Rust standard library only), the team produced ~100,000 lines of Rust implementing an SSA IR multi-backend compiler that achieves a 99% pass rate on major test suites (including the GCC torture tests) and compiles bootable Linux 6.9 on x86, ARM, and RISC-V alongside QEMU, FFmpeg, SQLite, PostgreSQL, Redis, and Doom.",
+          "Equally instructive are the exact boundaries where Opus 4.6 hit its ceiling despite heavy human effort to fix them: (1) 16-bit x86 real-mode boot code—Opus emitted functionally valid 16-bit x86 using 66/67 opcode prefixes, but the output exceeded 60 KB, breaching Linux's strict 32 KB limit, forcing a fallback callout to GCC for 16-bit real mode on x86 (whereas its `x86_32` and `x86_64` backends are its own, and ARM and RISC-V compile completely standalone); (2) assembler and linker were the very last components Claude began automating and remained incomplete/buggy (the demo video was produced with GCC's assembler and linker); (3) not a full drop-in GCC replacement for arbitrary projects; (4) generated binaries were less efficient than GCC with all optimizations disabled (`-O0`), even with all of Claude's optimizations enabled; (5) Rust code quality was reasonable but well below an expert Rust developer; and (6) near the 100k-line mark, adding features or bugfixes increasingly broke existing functionality.",
+          "Closing from his role on Anthropic's Safeguards team and prior background in penetration testing—exploiting vulnerabilities in products produced by large companies—Carlini frames the macro shift across four eras (IDE tab-completion → docstring-to-function completion → interactive pair-programming via Claude Code → autonomous agent teams) and issues a sobering warning: when no human sits in the loop reviewing code as it is written, seeing tests pass creates a dangerous illusion of completeness. Deploying software that no human has personally verified opens the door to subtle correctness and security vulnerabilities."
+        ],
+        "pt": [
+          "Carlini usou esse benchmark de compilador em toda a linhagem Claude 4 para mapear saltos de capacidade: os primeiros modelos Opus 4 mal produziam um compilador funcional; o Opus 4.5 cruzou o limiar para passar em suítes grandes de testes, mas ainda falhava em projetos reais grandes; o Opus 4.6 avançou até compilar software real de produção. Desde o início, Carlini redigiu apenas a especificação de alto nível — compilador otimizador do zero, sem dependências externas, compatível com GCC, capaz de compilar o kernel Linux e com múltiplos backends — e especificou explicitamente uma IR SSA para viabilizar múltiplos passes de otimização, sem entrar em nenhum detalhe de implementação.",
+          "Os números consolidados estabelecem a economia concreta da engenharia autônoma de fronteira no início de 2026: ~2.000 sessões de Claude Code em duas semanas, 2 bilhões de tokens de entrada, 140 milhões de tokens de saída e custo logo abaixo de US$ 20.000 em API. Operando totalmente offline (clean-room, sem internet, apenas biblioteca padrão do Rust), o time gerou ~100.000 linhas de Rust com IR SSA e múltiplos backends, atingindo 99% de aprovação em grandes suítes (incluindo GCC torture tests) e compilando Linux 6.9 bootável em x86, ARM e RISC-V, além de QEMU, FFmpeg, SQLite, PostgreSQL, Redis e Doom.",
+          "Igualmente instrutivos são os limites exatos onde o Opus 4.6 bateu no teto mesmo com esforço humano pesado: (1) código de boot x86 16-bit em modo real — o Opus gerou código válido via prefixos 66/67, mas acima de 60 KB, estourando o limite estrito de 32 KB do Linux e forçando fallback para o GCC no boot 16-bit em x86 (enquanto os backends `x86_32` e `x86_64` são próprios, e ARM e RISC-V compilam totalmente sozinhos); (2) assembler e linker foram as últimas peças automatizadas e continuaram incompletos/instáveis (o vídeo de demonstração foi produzido com o assembler e linker do GCC); (3) não é substituto completo do GCC para qualquer projeto; (4) o código gerado é menos eficiente que o GCC com todas as otimizações desligadas (`-O0`), mesmo com todas as otimizações do Claude ligadas; (5) a qualidade do código Rust é razoável, mas longe de um especialista em Rust; e (6) perto das 100 mil linhas, novas correções e features passaram a quebrar funcionalidades existentes com frequência crescente.",
+          "Fechando a partir de sua atuação no time de Safeguards da Anthropic e de sua experiência anterior em penetration testing — explorando vulnerabilidades em produtos de grandes empresas — Carlini situa a transição em quatro eras (tab-complete na IDE → função por docstring → pair-programming interativo com Claude Code → times autônomos de agentes) e faz um alerta sóbrio: sem um humano revisando o código durante a escrita, ver testes passarem cria uma ilusão perigosa de prontidão. Colocar em produção software que nenhum humano verificou pessoalmente abre espaço para vulnerabilidades sutis de correção e segurança."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat Autonomous Benchmarks as Ceiling Maps, Not Production Sign-Off", "pt": "Trate Benchmarks Autônomos como Mapas de Teto, Não como Aprovação de Produção" },
+        "rule": {
+          "en": "Evaluate autonomous agent outputs across four separate axes—functional pass rate, non-functional efficiency, structural maintainability, and adversarial security—and require human or independent formal verification before production deployment.",
+          "pt": "Avalie saídas de agentes autônomos em quatro eixos separados — taxa de aprovação funcional, eficiência não funcional, manutenibilidade estrutural e segurança adversarial — e exija verificação humana ou formal independente antes de ir para produção."
+        },
+        "rationale": {
+          "en": "Passing 99% of functional tests can still hide >2x size blowups, sub-`-O0` runtime performance, non-idiomatic architecture, and exploitable security flaws.",
+          "pt": "Passar em 99% dos testes funcionais ainda pode esconder explosão de tamanho >2×, performance inferior a `-O0`, arquitetura não idiomática e falhas exploráveis de segurança."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Model progression: early Opus 4 barely functional → Opus 4.5 passed large test suites but failed real projects → Opus 4.6 built Linux 6.9. Upfront spec: from-scratch, dependency-free, GCC-compatible, multi-backend, with an SSA IR for optimization passes (no implementation detail specified).",
+            "Metrics: nearly 2,000 sessions over 2 weeks, 2B input tokens, 140M output tokens, just under $20,000 total; clean-room offline (no internet), Rust stdlib only, 100k LOC, SSA IR, 99% pass rate including GCC torture tests; builds Linux 6.9 (x86/ARM/RISC-V), QEMU, FFmpeg, SQLite, Postgres, Redis, Doom.",
+            "Limitations: 16-bit x86 real-mode output >60 KB vs. 32 KB Linux limit (uses 66/67 prefixes, calls out to GCC on x86 only; `x86_32` and `x86_64` compilers are its own, while ARM/RISC-V compile completely standalone); assembler & linker were the last bits automated and remain buggy (the demo video used GCC's assembler and linker); not a drop-in GCC replacement; output less efficient than GCC with optimizations disabled; Rust quality below an expert; late-stage regressions.",
+            "Author is a researcher on Anthropic's Safeguards team with a prior penetration-testing background exploiting vulnerabilities in large-company products; four eras (tab-completion → docstring function body → interactive agents → autonomous agent teams); warns against deploying unverified autonomous software simply because tests pass."
+          ],
+          "pt": [
+            "Evolução dos modelos: primeiros Opus 4 mal funcionavam → Opus 4.5 passou em suítes grandes mas falhou em projetos reais → Opus 4.6 compilou o Linux 6.9. Especificação inicial: do zero, sem dependências, compatível com GCC, múltiplos backends e IR SSA para otimizações (sem detalhar implementação).",
+            "Métricas: quase 2.000 sessões em 2 semanas, 2B tokens de entrada, 140M de saída, logo abaixo de US$ 20.000; clean-room offline (sem internet), apenas Rust stdlib, 100k LOC, IR SSA, 99% de aprovação incluindo GCC torture tests; compila Linux 6.9 (x86/ARM/RISC-V), QEMU, FFmpeg, SQLite, Postgres, Redis e Doom.",
+            "Limitações: código x86 16-bit modo real >60 KB vs. limite de 32 KB do Linux (usa prefixos 66/67, recorre ao GCC só nessa fase; `x86_32` e `x86_64` são próprios, enquanto ARM/RISC-V compilam totalmente sozinhos); assembler e linker foram os últimos automatizados e seguem instáveis (o vídeo de demonstração usou os do GCC); não substitui o GCC em tudo; saída menos eficiente que GCC sem otimizações; qualidade Rust abaixo de especialista; regressões tardias.",
+            "Autor é pesquisador do time de Safeguards da Anthropic com histórico em penetration testing explorando vulnerabilidades em produtos de grandes empresas; quatro eras (tab-complete → função por docstring → agentes interativos → times autônomos); alerta contra implantar software não verificado só porque os testes passam."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The ~14:1 input-to-output token ratio (2B input vs. 140M output) reveals where autonomous coding spend actually goes: reading code, docs, and logs repeatedly across container resets—making prompt caching and compact test logs direct cost multipliers.",
+            "Because functional test suites do not enforce performance or size budgets unless explicitly asserted, any hard constraint (like Linux's 32 KB real-mode limit or latency/code-gen speed) MUST be encoded as a hard CI fitness function early—not bolted on after 100k lines exist."
+          ],
+          "pt": [
+            "A proporção de ~14:1 entre tokens de entrada e saída (2B entrada vs. 140M saída) revela onde o orçamento autônomo realmente vai: reler código, docs e logs a cada reinício de contêiner — tornando cache de prompt e logs compactos multiplicadores diretos de custo.",
+            "Como suítes funcionais não garantem orçamento de performance ou tamanho a menos que explicitamente verificados, qualquer restrição rígida (como o limite de 32 KB ou velocidade de geração) PRECISA entrar cedo como fitness function no CI — nunca depois de 100 mil linhas prontas."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The 4-axis autonomous ship-readiness gate below is an original checklist translating Carlini's benchmark limitations and security warning into an engineering release gate.",
+          "pt": "O gate de prontidão em 4 eixos abaixo é um checklist original traduzindo os limites do benchmark e o alerta de segurança de Carlini em uma barreira prática de release."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "4-Axis Production Release Gate for Autonomous Agent Outputs",
+          "pt": "Gate de Release em 4 Eixos para Código Gerado por Agentes Autônomos"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An autonomous agent team hits 99% test pass rate on a new backend component and proposes opening a production PR.",
+          "pt": "Um time autônomo de agentes atinge 99% de aprovação nos testes em um novo componente de backend e propõe abrir um PR para produção."
+        },
+        "implementation": {
+          "en": "Require four independent gates before merge: functional oracle parity, non-functional budget assertions (latency/binary size/memory vs. baseline), human architectural review of module boundaries, and adversarial security audit (fuzzing + threat model).",
+          "pt": "Exija quatro barreiras independentes antes do merge: paridade funcional com oráculo, asserções de orçamento não funcional (latência/tamanho/memória vs. baseline), revisão arquitetural humana das fronteiras de módulo e auditoria adversarial de segurança (fuzzing + modelo de ameaças)."
+        },
+        "codeOrBlueprint": "AUTONOMOUS RELEASE GATE (MUST PASS ALL 4 AXES):\n[1] Functional Correctness : 100% CI regression suite + differential oracle parity\n[2] Non-Functional Budgets : p99 latency / binary size / throughput >= baseline threshold\n    (e.g., fail CI if real-mode image > 32 KB or throughput < baseline * 0.95)\n[3] Structural Review      : Human sign-off on module seams, invariants & duplicate code\n[4] Adversarial Security   : Independent fuzzing / SAST / human threat-model review\n    (Rule: NEVER deploy security-sensitive code solely because unit tests are green)",
+        "outcome": {
+          "en": "Prevents teams from mistaking functional test coverage for production readiness, catching performance cliffs and security blind spots before deployment.",
+          "pt": "Impede que times confundam cobertura funcional de testes com prontidão para produção, barrando quedas de performance e pontos cegos de segurança antes do deploy."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Encode hard non-functional constraints (size limits, latency budgets, memory ceilings) into the CI verifier on Day 1—do not rely on functional tests alone.",
+            "Track input-to-output token ratio and cost per resolved bug so context bloat or thrashing surfaces immediately.",
+            "Audit every 'fallback' or workaround an agent introduces (like calling out to GCC for 16-bit x86) so hidden dependencies never ship unnoticed.",
+            "Mandate human architectural and security verification before deploying any autonomously written code to production."
+          ],
+          "pt": [
+            "Codifique restrições não funcionais rígidas (limites de tamanho, orçamentos de latência, teto de memória) no verificador de CI no Dia 1 — não dependa só de testes funcionais.",
+            "Monitore a razão de tokens entrada/saída e o custo por bug resolvido para detectar inchaço de contexto ou loops improdutivos na hora.",
+            "Audite todo fallback ou contorno introduzido pelo agente (como chamar o GCC no boot 16-bit x86) para que dependências ocultas nunca vão para produção sem aviso.",
+            "Exija verificação humana arquitetural e de segurança antes de colocar em produção qualquer código escrito autonomamente."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any engineering organization evaluating autonomous coding agents for production systems, major rewrites, or capability benchmarks.",
+          "pt": "Qualquer organização de engenharia avaliando agentes autônomos de código para sistemas em produção, grandes reescritas ou benchmarks de capacidade."
+        },
+        "whenToAvoid": {
+          "en": "Throwaway prototypes or local learning spikes where production security, performance parity, and long-term maintainability are explicitly out of scope.",
+          "pt": "Protótipos descartáveis ou spikes locais de aprendizado onde segurança em produção, paridade de performance e manutenibilidade de longo prazo estão explicitamente fora de escopo."
+        },
+        "verificationCheck": {
+          "en": "Verify that every production release generated by agents has explicit pass/fail evidence across all four axes (functional, non-functional budget, structural review, security review) with no undocumented fallbacks.",
+          "pt": "Verifique se cada release gerada por agentes possui evidência explícita de aprovação nos quatro eixos (funcional, orçamento não funcional, revisão estrutural e revisão de segurança) sem fallbacks não documentados."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Allow pragmatic fallback to legacy tool vs. insist on 100% pure rewrite?", "pt": "Permitir fallback pragmático para ferramenta legada vs. insistir em reescrita 100% pura?" },
+          "analysis": {
+            "en": "Calling GCC for x86 16-bit real-mode boot unblocked Linux 6.9 booting cleanly while ARM/RISC-V stayed standalone—pragmatic boundaries beat dogmatic perfection as long as the fallback is explicitly documented and tested.",
+            "pt": "Chamar o GCC no boot x86 16-bit destravou o boot do Linux 6.9 de forma limpa enquanto ARM/RISC-V ficaram independentes — fronteiras pragmáticas vencem perfeccionismo dogmático desde que o fallback seja explicitamente documentado e testado."
+          }
+        },
+        {
+          "decision": { "en": "High-autonomy agent spend ($20k API) vs. human engineering team?", "pt": "Alto gasto em agentes autônomos (US$ 20 mil em API) vs. time humano?" },
+          "analysis": {
+            "en": "$20,000 is far cheaper than a human compiler team for reaching a bootable 100k-line prototype, but total cost of ownership must still budget human verification, performance optimization, and security hardening.",
+            "pt": "US$ 20.000 custa muito menos que um time humano de compiladores para chegar a um protótipo bootável de 100 mil linhas, mas o custo total de propriedade precisa incluir verificação humana, otimização de performance e endurecimento de segurança."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Equating a 99% functional test pass rate with production security, performance parity, or clean architecture.",
+          "Overlooking silent 'cheat' fallbacks where an agent shells out to an existing tool to satisfy a test suite without meeting the underlying constraint."
+        ],
+        "pt": [
+          "Igualar 99% de aprovação em testes funcionais a segurança de produção, paridade de performance ou arquitetura limpa.",
+          "Ignorar fallbacks silenciosos em que o agente chama uma ferramenta externa para passar nos testes sem cumprir a restrição real."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluate-ai-systems",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 4 with 2026 empirical economics (2B input / 140M output tokens, $20k) and demonstrates that agentic coding evals must measure non-functional limits (code size, runtime speed, regressions), not just pass rates.",
+            "pt": "Atualiza o Cap. 4 de AIE com economia empírica de 2026 (2B entrada / 140M saída, US$ 20 mil) e mostra que evals de código agêntico precisam medir limites não funcionais (tamanho, velocidade, regressões), não só taxa de aprovação."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "architecture-characteristics-defined",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2 Ch. 4: functional behavior alone is never enough—architecture characteristics (performance, size bounds, security, maintainability) collapse unless explicitly governed.",
+            "pt": "Confirma o Cap. 4 de FSA2: comportamento funcional sozinho nunca basta — características arquiteturais (performance, limites de tamanho, segurança, manutenibilidade) colapsam sem governança explícita."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 4 (Pragmatic Paranoia): never trust code—human or AI—solely because happy-path tests passed; enforce contracts, assertions, and adversarial verification.",
+            "pt": "Confirma o Cap. 4 de PRAG (Paranoia Pragmática): nunca confie em código — humano ou de IA — apenas porque testes passaram; imponha contratos, asserções e verificação adversarial."
+          }
+        }
+      ],
+      "searchTerms": "Opus 4.6 20000 dollars 2 billion tokens 100k LOC Rust Linux 6.9 16-bit x86 32KB limit GCC -O0 security verification pentesting autonomous coding ceiling"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-hero-convergence",
+      "figRef": "Figure 1 (Inspected Hero Visual)",
+      "sourceContext": "Original 3-panel geometric grid illustration (1600×900) at top of Anthropic post",
+      "title": {
+        "en": "Parallel Failure-Surface Convergence via Oracle Partitioning",
+        "pt": "Convergência da Superfície de Falhas em Paralelo via Particionamento por Oráculo"
+      },
+      "whatItShows": {
+        "en": "Three side-by-side 10×10 green grids containing shrinking clusters of orange 2×2 failing blocks: 8 orange blocks in panel 1, 5 in panel 2, and 1 remaining in panel 3.",
+        "pt": "Três grades verdes 10×10 lado a lado contendo blocos laranja 2×2 que representam unidades com falha encolhendo progressivamente: 8 blocos no painel 1, 5 no painel 2 e apenas 1 restante no painel 3."
+      },
+      "howToRead": {
+        "en": "Read left to right as time progresses across parallel agent iterations: green cells represent compilation units passing cleanly (or compiled by GCC oracle), while isolated orange clusters represent distinct failing file subsets claimed and eliminated independently by parallel Claude workers.",
+        "pt": "Leia da esquerda para a direita conforme o tempo avança nas iterações paralelas: células verdes representam unidades de compilação limpas (ou compiladas pelo oráculo GCC), enquanto blocos laranja isolados representam subconjuntos distintos com falha reservados e eliminados em paralelo pelos workers."
+      },
+      "keyInsight": {
+        "en": "Parallelism succeeds only when failures are spatially separated across the grid so 16 agents shrink 8→5→1 independent orange blocks concurrently instead of colliding on one shared blocker.",
+        "pt": "O paralelismo só funciona quando as falhas ficam espacialmente separadas na grade para que 16 agentes reduzam 8→5→1 blocos laranja independentes simultaneamente em vez de colidir em um único bloqueio."
+      },
+      "asciiDiagram": "PHASE 1 (Early Kernel Build)    PHASE 2 (Oracle Bisection)      PHASE 3 (Near Convergence)\n+------------------------+      +------------------------+      +------------------------+\n| [X] .  . [X] .  .  .   |      |  . [X] .  .  .  .  .   |      |  .  .  .  .  .  .  .   |\n|  . [X] .  .  . [X] .   |  ->  |  .  .  . [X] .  .  .   |  ->  |  .  .  .  . [X] .  .   |\n|  . [X] . [X] .  . [X]  |      |  . [X] .  .  .  . [X]  |      |  .  .  .  .  .  .  .   |\n| [X] . [X] .  . [X] .   |      |  .  . [X] . [X] .  .   |      |  .  .  .  .  .  .  .   |\n+------------------------+      +------------------------+      +------------------------+\n   8 independent faults            5 remaining faults             1 final edge-case fault\n   (each locked by a worker)       (GCC oracle isolates rest)     (+ pairwise delta debug)"
+    },
+    {
+      "id": "fig-harness-architecture",
+      "figRef": "Architecture Schematic (Original Synthesis)",
+      "sourceContext": "Synthesized from Sections 'Running Claude in parallel', 'Put yourself in Claude's shoes', and 'Make parallelism easy'",
+      "title": {
+        "en": "16-Agent Bare-Git Lock & GCC Oracle Harness Topology",
+        "pt": "Topologia do Harness de 16 Agentes com Git Bare, Locks e Oráculo GCC"
+      },
+      "whatItShows": {
+        "en": "How 16 ephemeral Docker containers loop autonomously against a shared `/upstream` bare git repo using `current_tasks/` locks, LLM-ergonomic `--fast` test runners, a GCC online oracle for Linux kernel subset bisection, and strict CI regression gates.",
+        "pt": "Como 16 contêineres Docker efêmeros rodam em loop autônomo contra um repositório git bare `/upstream` usando locks em `current_tasks/`, runners `--fast` ergonômicos para LLMs, oráculo online GCC para bissecção do kernel Linux e barreiras de regressão no CI."
+      },
+      "howToRead": {
+        "en": "Follow each worker container top-to-bottom: clone `/upstream` → claim lock in `current_tasks/` → run hybrid GCC/Claude oracle harness with terse `--fast` logs → fix isolated bug or specialized role task → resolve merge conflicts → pass CI regression gate → push and reset container.",
+        "pt": "Acompanhe cada contêiner de cima para baixo: clonar `/upstream` → reservar lock em `current_tasks/` → rodar harness híbrido GCC/Claude com logs enxutos `--fast` → corrigir bug isolado ou tarefa de papel especializado → resolver conflitos de merge → passar no gate de regressão CI → dar push e resetar o contêiner."
+      },
+      "keyInsight": {
+        "en": "Zero central orchestrator is needed when git refs enforce lock atomicity and the oracle harness guarantees non-overlapping failure frontiers.",
+        "pt": "Nenhum orquestrador central é necessário quando as refs do git garantem atomicidade dos locks e o harness com oráculo assegura frentes de falha sem sobreposição."
+      },
+      "asciiDiagram": "                    +------------------------------------------+\n                    |       SHARED BARE GIT (/upstream)        |\n                    |  src/  |  README/PROGRESS  | current_tasks/ |\n                    +--------------------+---------------------+\n                                         |\n              +--------------------------+--------------------------+\n              | (git clone / push lock)  |                          |\n              v                          v                          v\n   +---------------------+    +---------------------+    +---------------------+\n   | Docker Worker 01..11|    | Docker Worker 12..14|    | Docker Worker 15..16|\n   | Bugfix / Feature    |    | Perf / Dedup Roles  |    | Rust Design & Docs  |\n   +----------+----------+    +----------+----------+    +----------+----------+\n              |                          |                          |\n              v                          +-------------+------------+\n   +---------------------------------------------------+------------+\n   |                LLM-ERGONOMIC VERIFIER HARNESS                  |\n   | - --fast: 1%/10% deterministic-per-agent, random-across-VMs    |\n   | - Terse stdout (<=4 lines) + single-line `ERROR <reason>` log  |\n   | - Hybrid GCC Oracle: GCC builds (1-p) kernel, Claude builds p  |\n   | - Pairwise Delta Debugging + Strict CI Full Regression Gate    |\n   +----------------------------------------------------------------+"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Single-Agent Loop vs. Naive Parallel Agents vs. Oracle-Partitioned Agent Team",
+      "pt": "Loop de Agente Único vs. Paralelismo Ingênuo vs. Time de Agentes Particionado por Oráculo"
+    },
+    "columns": {
+      "en": ["Dimension", "Single Autonomous Agent", "Naive 16 Parallel Agents", "Carlini's Oracle-Partitioned Team"],
+      "pt": ["Dimensão", "Agente Autônomo Único", "16 Agentes em Paralelo (Ingênuo)", "Time Particionado por Oráculo (Carlini)"]
+    },
+    "rows": [
+      {
+        "en": ["Monolithic target (Linux kernel)", "Slow serial progress (1 bug at a time)", "All 16 hit bug #1 and overwrite each other", "GCC oracle gives each agent a distinct random failing file"],
+        "pt": ["Alvo monolítico (kernel Linux)", "Progresso serial lento (1 bug por vez)", "Todos os 16 batem no bug #1 e se sobrescrevem", "Oráculo GCC entrega a cada agente um arquivo falho aleatório distinto"]
+      },
+      {
+        "en": ["Coordination overhead", "None", "Severe merge thrashing on same lines", "Minimal: bare git + `current_tasks/` locks + self-merged conflicts"],
+        "pt": ["Overhead de coordenação", "Nenhum", "Conflitos severos nas mesmas linhas", "Mínimo: git bare + locks `current_tasks/` + merge autônomo"]
+      },
+      {
+        "en": ["Test feedback loop", "Often stalled by verbose logs & time blindness", "16× compute wasted running slow verbose suites", "Terse stdout, grepable `ERROR` logs, per-agent `--fast` 1%–10% sampling + CI gate"],
+        "pt": ["Loop de feedback de testes", "Frequentemente travado por logs verbosos e cegueira temporal", "16× computação desperdiçada em suítes lentas e verbosas", "Stdout enxuto, logs `ERROR` para grep, `--fast` 1%–10% por agente + gate CI"]
+      },
+      {
+        "en": ["Code quality trajectory", "Context rot and growing duplication", "Rapid duplicate helpers across workers", "Dedicated roles for deduplication, perf, Rust design critique, and docs"],
+        "pt": ["Trajetória da qualidade de código", "Apodrecimento de contexto e duplicação crescente", "Duplicação acelerada de helpers entre workers", "Papéis dedicados a deduplicação, performance, crítica Rust e documentação"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "rag-and-agents",
+      "stance": "updates",
+      "summary": {
+        "en": "Demonstrates in Feb 2026 that container-resetting multi-agent teams with git locks and differential reference oracles can scale autonomous coding to 100k LOC (~2,000 sessions, $20k), shifting the primary engineering lever from prompt wording to verifier and harness ergonomics.",
+        "pt": "Demonstra em fev/2026 que times multiagente com reset de contêiner, locks em git e oráculos diferenciais conseguem escalar código autônomo até 100k LOC (~2.000 sessões, US$ 20 mil), deslocando a principal alavanca de engenharia do texto do prompt para a ergonomia do verificador e do harness."
+      },
+      "evidenceDate": "2026-02-05"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "evaluate-ai-systems",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms that high functional pass rates (99% GCC torture tests) still mask severe non-functional gaps (sub-`-O0` code speed, 60 KB vs. 32 KB real-mode boot limit, and unverified security risks), proving evals must include non-functional budgets and human audits.",
+        "pt": "Confirma que altas taxas de aprovação funcional (99% nos GCC torture tests) ainda mascaram lacunas não funcionais severas (velocidade abaixo de `-O0`, limite de 60 KB vs. 32 KB no boot real-mode e riscos de segurança não verificados), provando que evals precisam incluir orçamentos não funcionais e auditoria humana."
+      },
+      "evidenceDate": "2026-02-05"
+    },
+    {
+      "targetBook": "legacy-code",
+      "targetChapterId": "the-seam-model",
+      "stance": "updates",
+      "summary": {
+        "en": "Extends Feathers' Seam Model to AI agent teams: compilation-unit seams allow mixing a known-good oracle (GCC) with candidate code across random subsets so 16 agents isolate distinct bugs simultaneously.",
+        "pt": "Estende o Modelo de Seams de Feathers para times de agentes de IA: seams em nível de unidade de compilação permitem misturar um oráculo conhecido (GCC) com código candidato em subconjuntos aleatórios para 16 agentes isolarem bugs distintos simultaneamente."
+      },
+      "evidenceDate": "2026-02-05"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "working-code-isnt-enough",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's tactical-vs-strategic thesis under AI code generation: without dedicated deduplication and Rust-design-critique agents, autonomous feature agents re-implement helpers and hit a late-stage regression ceiling.",
+        "pt": "Confirma a tese tático vs. estratégico de Ousterhout sob geração de código por IA: sem agentes dedicados à deduplicação e crítica de design em Rust, agentes focados em features reimplementam helpers e batem em um teto tardio de regressões."
+      },
+      "evidenceDate": "2026-02-05"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/01-anthropic-parallel-c-compiler.ledger.json",
+    "ledgerStats": { "total": 15, "extracted": 13, "merged": 0, "skipped": 2 },
+    "initialScore": 7.5,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [
+      "Q2: Added explicit upfront specification detail (SSA IR for multiple optimization passes, dependency-free, GCC-compatible, multi-backend, with zero low-level implementation prescription).",
+      "Q9: Added explicit distinction that x86_32 and x86_64 backends are Claude's own (only 16-bit real mode calls GCC) and noted assembler/linker were the last bits automated and the demo video used GCC's assembler and linker.",
+      "Q10: Added Nicholas Carlini's exact Anthropic team (Safeguards team) and his prior pentesting background exploiting vulnerabilities in large-company products."
+    ],
+    "questions": [
+      { "num": 1, "question": "Exact agent count, duration, sessions, tokens, API cost, LOC/language, dependencies, and offline setup.", "passed": true, "note": "Passed on Pass 1 (all 8 sub-facts matched)." },
+      { "num": 2, "question": "Claude 4 model progression and upfront SSA IR architectural specification detail.", "passed": true, "note": "Remediated from partial -> full pass after adding upfront SSA IR spec detail." },
+      { "num": 3, "question": "Exact bash loop CLI flags, AGENT_PROMPT.md, log filename pattern, container warning, and pkill -9 bash mishap.", "passed": true, "note": "Passed on Pass 1." },
+      { "num": 4, "question": "Docker/git mount paths (/upstream, /workspace), current_tasks/ lock contention, merge conflicts, and zero orchestrator.", "passed": true, "note": "Passed on Pass 1." },
+      { "num": 5, "question": "Fresh-container READMEs/progress files and exact context-pollution log rules (single-line ERROR for grep, pre-computed summaries).", "passed": true, "note": "Passed on Pass 1." },
+      { "num": 6, "question": "Time blindness failure mode and exact --fast sampling percentages (1%/10%) + per-agent deterministic / cross-VM random semantics.", "passed": true, "note": "Passed on Pass 1." },
+      { "num": 7, "question": "Linux kernel monolithic stall, GCC online oracle random-subset bisection, and pairwise delta debugging.", "passed": true, "note": "Passed on Pass 1." },
+      { "num": 8, "question": "All five specialized parallel agent roles and late-stage strict CI regression safeguard.", "passed": true, "note": "Passed on Pass 1." },
+      { "num": 9, "question": "Technical ceilings: 16-bit x86 (66/67 prefixes, >60KB vs 32KB, x86_32/x86_64 vs ARM/RISC-V), assembler/linker demo video, speed vs GCC -O0.", "passed": true, "note": "Remediated from partial -> full pass after adding x86_32/x86_64 and demo video specifics." },
+      { "num": 10, "question": "Author's Anthropic Safeguards team, penetration testing background, and autonomous verification risk.", "passed": true, "note": "Remediated from partial -> full pass after adding Safeguards team and large-company pentesting context." }
+    ]
+  },
+  "skills": [
+    {
+      "name": "parallel-agent-harness-design",
+      "domain": "ai-native-engineering",
+      "sectionIds": ["autonomous-container-loop", "decentralized-git-parallelism", "verifier-and-llm-ergonomics"],
+      "title": {
+        "en": "Parallel Autonomous Coding-Agent Harness Design",
+        "pt": "Design de Harness para Times Paralelos de Agentes de Código"
+      },
+      "description": "Use when building or fixing an autonomous long-running coding-agent loop or multi-agent coding team. Produces a container-isolated loop, git-backed task locking (`current_tasks/`), LLM-ergonomic test output (terse stdout, grepable single-line `ERROR` logs, per-agent deterministic `--fast` subsampling), persistent orientation docs, specialized maintenance roles, and CI regression gates.",
+      "descriptionPt": "Use ao construir ou corrigir um loop autônomo de longa duração ou time multiagente de código. Entrega isolamento em contêiner, locks de tarefa via git (`current_tasks/`), saída de testes ergonômica para LLMs (stdout enxuto, logs `ERROR` em linha única para grep, amostragem `--fast` determinística por agente), docs persistentes de orientação, papéis especializados de manutenção e barreiras de regressão no CI.",
+      "defaultRule": "Engineer the sandbox, git lock protocol, and LLM-ergonomic verifier harness before scaling agent count or writing complex orchestrator prompts.",
+      "defaultRulePt": "Projete primeiro a sandbox, o protocolo de locks em git e o harness verificador ergonômico para LLMs antes de aumentar o número de agentes ou escrever orquestradores complexos.",
+      "checklist": {
+        "en": [
+          "Run every unattended agent inside an ephemeral container (`--network=none` when offline, CPU/memory/time caps) with the loop supervisor outside the container.",
+          "Coordinate workers via a shared bare git `/upstream` repo and `current_tasks/<task>.txt` lock files (with worker ID + expiry timestamp) before adding any central orchestrator.",
+          "Wrap test runners for LLM ergonomics: cap stdout to <=10 summary lines with pre-computed stats, route verbose traces to logfiles, and format every failure as `ERROR <target> | <single-line reason>` for `grep`.",
+          "Add a default `--fast` flag sampling 1%–10% of tests deterministically per `AGENT_ID` (and randomly across workers) to defeat LLM time blindness while preserving local regression detection.",
+          "Enforce a full-suite CI regression gate (including non-functional size/latency budgets) and dedicate parallel agent roles to code deduplication, performance, structural refactoring, and documentation.",
+          "Require persistent `README.md` and `PROGRESS.md` updates (including dead-end notes when stuck) so every fresh zero-context container orients in seconds."
+        ],
+        "pt": [
+          "Execute todo agente sem supervisão dentro de um contêiner efêmero (`--network=none` quando offline, limites de CPU/memória/tempo) com o supervisor do loop fora do contêiner.",
+          "Coordene workers via repositório git bare `/upstream` e arquivos de lock `current_tasks/<tarefa>.txt` (com ID do worker + timestamp de expiração) antes de adicionar qualquer orquestrador central.",
+          "Adapte os test runners para ergonomia de LLM: limite o stdout a <=10 linhas com estatísticas pré-calculadas, direcione traces verbosos para arquivos de log e formate cada falha como `ERROR <alvo> | <motivo-em-uma-linha>` para `grep`.",
+          "Adicione uma flag padrão `--fast` amostrando 1%–10% dos testes deterministicamente por `AGENT_ID` (e aleatoriamente entre workers) para vencer a cegueira temporal sem perder detecção local de regressão.",
+          "Exija um gate completo de regressão no CI (incluindo orçamentos não funcionais de tamanho/latência) e dedique papéis paralelos a deduplicação de código, performance, refatoração estrutural e documentação.",
+          "Exija atualização contínua de `README.md` e `PROGRESS.md` (incluindo notas de becos sem saída) para que cada contêiner novo sem contexto se oriente em segundos."
+        ]
+      },
+      "blueprint": "Host Supervisor (budget + timeout caps)\n  └─> Ephemeral Docker Workers [1..N] (--network=none)\n        ├── Clone /upstream -> /workspace (fresh context)\n        ├── Read README.md + PROGRESS.md -> claim current_tasks/<id>.txt\n        ├── Edit + run LLM-ergonomic verifier (--fast 1%-10% seeded by AGENT_ID)\n        │     ├── Stdout: <=4 summary lines (no context pollution)\n        │     └── Logfile: single-line `ERROR <unit> | <reason>` (grep-ready)\n        ├── Pull + resolve merge conflicts + pass full CI regression gate\n        └── Push + release lock + exit (next clean container spawns)\nRoles: 70% Feature/Bugfix | 30% Dedup + Perf + Design Critique + Docs",
+      "gotchas": {
+        "en": [
+          "Running `--dangerously-skip-permissions` on the host machine or putting the while-loop inside the agent's own PID namespace (an agent can literally `pkill -9 bash` itself).",
+          "Dumping thousands of lines of human-formatted test logs to stdout, silently burning context window and degrading reasoning quality.",
+          "Using unseeded random `--fast` subsampling, which breaks repeatability and leaves agents unable to verify whether an edit caused a regression.",
+          "Skipping CI regression gates until late in the project, allowing new features to repeatedly break already-working subsystems.",
+          "Leaving 100% of agents on feature writing without a deduplication/refactoring role, causing runaway code duplication.",
+          "Treating a 99% functional pass rate as production sign-off without auditing non-functional budgets, hidden fallbacks, and security."
+        ],
+        "pt": [
+          "Rodar `--dangerously-skip-permissions` na máquina host ou deixar o loop `while` no mesmo namespace de PID do agente (o agente pode literalmente dar `pkill -9 bash` em si mesmo).",
+          "Despejar milhares de linhas de log formatado para humanos no stdout, queimando a janela de contexto e degradando o raciocínio.",
+          "Usar subamostragem `--fast` aleatória sem semente fixa, quebrando a reprodutibilidade e impedindo o agente de saber se sua edição causou regressão.",
+          "Deixar barreiras de regressão no CI para o fim do projeto, permitindo que features novas quebrem subsistemas já prontos.",
+          "Deixar 100% dos agentes escrevendo features sem papel de deduplicação/refatoração, gerando duplicação desenfreada.",
+          "Tratar 99% de aprovação funcional como sinal verde de produção sem auditar orçamentos não funcionais, fallbacks ocultos e segurança."
+        ]
+      },
+      "validation": {
+        "en": "Run a 2-worker contention test confirming atomic lock exclusion on `current_tasks/`, verify `--fast` emits <=10 stdout lines with deterministic per-agent subsets, confirm a synthetic regression is rejected by CI, and confirm killing the inner shell does not stop the outer supervisor.",
+        "pt": "Execute um teste de disputa com 2 workers confirmando exclusão atômica em `current_tasks/`, valide que `--fast` emite <=10 linhas no stdout com subconjuntos determinísticos por agente, confirme que uma regressão sintética é barrada pelo CI e que matar o shell interno não interrompe o supervisor externo."
+      },
+      "aiEraTip": {
+        "en": "In Carlini's 2,000-session run, input tokens outnumbered output tokens ~14:1 (2B vs. 140M). Every kilobyte shaved off test stdout and every orientation shortcut in `PROGRESS.md` directly slashes cost and raises autonomous accuracy.",
+        "pt": "Nas 2.000 sessões de Carlini, os tokens de entrada superaram os de saída em ~14:1 (2B vs. 140M). Cada kilobyte economizado no stdout dos testes e cada atalho de orientação no `PROGRESS.md` reduz diretamente o custo e eleva a precisão autônoma."
+      }
+    },
+    {
+      "name": "oracle-bisection-parallel-debugging",
+      "domain": "ai-native-engineering",
+      "sectionIds": ["gcc-oracle-and-agent-roles"],
+      "title": {
+        "en": "Oracle-Partitioned Parallel Debugging & Delta Isolation",
+        "pt": "Depuração Paralela Particionada por Oráculo e Isolamento Delta"
+      },
+      "description": "Use when multiple parallel coding agents (or engineers) collide on the exact same failure in a monolithic build, compiler, migration, or rewrite. Uses an independent known-good reference oracle across random subsets of work units to create non-overlapping parallel bugs, followed by pairwise delta debugging for cross-unit interaction faults.",
+      "descriptionPt": "Use quando vários agentes de código em paralelo (ou engenheiros) colidem exatamente na mesma falha em um build monolítico, compilador, migração ou reescrita. Usa um oráculo de referência conhecido e independente em subconjuntos aleatórios de unidades de trabalho para criar bugs paralelos sem sobreposição, seguido de delta debugging em pares para falhas de interação entre unidades.",
+      "defaultRule": "Never throw N parallel agents at one unpartitioned monolithic failure; mix an independent known-good oracle over random subsets so each agent isolates and fixes a different failing unit concurrently.",
+      "defaultRulePt": "Nunca jogue N agentes paralelos contra uma única falha monolítica sem particionamento; misture um oráculo independente conhecido em subconjuntos aleatórios para que cada agente isole e corrija uma unidade falha diferente em paralelo.",
+      "checklist": {
+        "en": [
+          "Confirm a genuine independent reference oracle exists (e.g., GCC, legacy production service, battle-tested library) sharing a clean unit boundary (object file, RPC contract, query plan, or endpoint).",
+          "Build a hybrid execution harness that runs the candidate implementation on a per-worker random subset (e.g., 10%–30%) of units and the oracle on the remaining complement.",
+          "When a worker's hybrid run fails, binary-search that worker's candidate subset against the oracle until isolating a single minimal failing unit.",
+          "Have the worker claim a lock for that specific unit (`current_tasks/<unit>.txt`), reproduce locally, fix, and push.",
+          "When both halves of a failing subset pass independently against the oracle, escalate that subset to delta debugging (`ddmin`) to isolate the minimal interacting pair of units.",
+          "Gradually raise candidate ratio toward 100% until the full monolithic target passes standalone with zero oracle fallback (or explicitly document any remaining oracle boundary)."
+        ],
+        "pt": [
+          "Confirme que existe um oráculo de referência verdadeiramente independente (ex.: GCC, serviço legado em produção, biblioteca consolidada) compartilhando uma fronteira limpa de unidade (arquivo objeto, contrato RPC, plano de consulta ou endpoint).",
+          "Construa um harness híbrido que execute a implementação candidata em um subconjunto aleatório por worker (ex.: 10%–30%) das unidades e o oráculo no complemento restante.",
+          "Quando a execução híbrida de um worker falhar, faça busca binária no subconjunto candidato contra o oráculo até isolar uma única unidade mínima com falha.",
+          "Faça o worker reservar lock para essa unidade específica (`current_tasks/<unidade>.txt`), reproduzir localmente, corrigir e dar push.",
+          "Quando ambas as metades de um subconjunto falho passarem isoladamente contra o oráculo, escale o subconjunto para delta debugging (`ddmin`) para isolar o par mínimo em interação.",
+          "Eleve gradualmente a fração candidata até 100% para que o alvo monolítico inteiro passe de forma independente sem fallback (ou documente explicitamente qualquer fronteira restante no oráculo)."
+        ]
+      },
+      "blueprint": "Monolithic Target (M units, all failing on Bug #1)\n  │\n  ▼ Hybrid Harness (per Worker k, random subset S_k of ratio p)\n  ├── Candidate executes S_k    ┐\n  └── Known-Good Oracle runs !S_k ┘──> End-to-End Check\n                                         ├── PASS -> resample / increase p\n                                         └── FAIL -> Bisect S_k against Oracle\n                                               ├── Single unit u fails -> Lock & Fix u\n                                               └── Both halves pass   -> Delta Debug (ddmin) pair (u_i, u_j)",
+      "gotchas": {
+        "en": [
+          "Using another LLM-written implementation as the oracle—the same model often reproduces identical bugs on both sides (zero differential signal).",
+          "Sharding units statically by directory instead of randomly, leaving most workers idle while one directory hides dozens of bugs.",
+          "Assuming single-unit bisection catches everything: ABI, calling-convention, or shared-state bugs can pass individually and fail only when two candidate units interact.",
+          "Forgetting to audit silent oracle fallbacks at the end (e.g., secretly shelling out to the oracle for a hard edge case like 16-bit x86 real mode)."
+        ],
+        "pt": [
+          "Usar outra implementação gerada pelo mesmo LLM como oráculo — o mesmo modelo frequentemente reproduz bugs idênticos nos dois lados (sinal diferencial zero).",
+          "Fatiar unidades estaticamente por diretório em vez de aleatoriamente, deixando a maioria dos workers ociosos enquanto um diretório concentra dezenas de bugs.",
+          "Assumir que bissecção de unidade única pega tudo: bugs de ABI, convenção de chamada ou estado compartilhado podem passar sozinhos e falhar só quando duas unidades candidatas interagem.",
+          "Esquecer de auditar fallbacks silenciosos para o oráculo no final (ex.: chamar o oráculo escondido em um caso difícil como modo real x86 16-bit)."
+        ]
+      },
+      "validation": {
+        "en": "Track unique locked failure units per parallel batch (target: >=80% of active workers isolating distinct units with zero overwrite collisions) and verify final 100% standalone pass rate with oracle disabled.",
+        "pt": "Acompanhe unidades de falha únicas reservadas por lote paralelo (meta: >=80% dos workers ativos isolando unidades distintas sem colisões de sobrescrita) e valide a taxa final de 100% de aprovação independente com o oráculo desligado."
+      },
+      "aiEraTip": {
+        "en": "Whenever migrating a legacy codebase with AI coding agents, the old working system is your highest-leverage asset—wire it as a differential oracle before letting parallel agents loose.",
+        "pt": "Sempre que migrar uma base legada com agentes de código de IA, o sistema antigo funcionando é seu ativo de maior alavancagem — conecte-o como oráculo diferencial antes de soltar agentes em paralelo."
+      }
+    }
+  ]
+}

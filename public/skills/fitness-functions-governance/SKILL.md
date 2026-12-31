@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
-  source_chapters: "Ch. 6: Measuring and Governing Architecture Characteristics (pp. 144–162); Ch. 10: Layered Architecture Style (pp. 251–267); Ch. 11: Modular Monolith Architecture Style (pp. 268–287); Ch. 26: Architectural Intersections (pp. 776–800)"
+  source_type: "book"
+  source_work: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
+  source_sections: "Ch. 6: Measuring and Governing Architecture Characteristics (pp. 144–162); Ch. 10: Layered Architecture Style (pp. 251–267); Ch. 11: Modular Monolith Architecture Style (pp. 268–287); Ch. 26: Architectural Intersections (pp. 776–800)"
   domain: "architecture-foundations"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/fitness-functions-governance"
   raw_url: "https://software-engineering-brain.vercel.app/skills/fitness-functions-governance/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Automated Architectural Fitness Functions & CI Governance
 
-> Source: **Fundamentals of Software Architecture** — Ch. 6: Measuring and Governing Architecture Characteristics (pp. 144–162); Ch. 10: Layered Architecture Style (pp. 251–267); Ch. 11: Modular Monolith Architecture Style (pp. 268–287); Ch. 26: Architectural Intersections (pp. 776–800).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Fundamentals of Software Architecture (Mark Richards, Neal Ford)** — Ch. 6: Measuring and Governing Architecture Characteristics (pp. 144–162); Ch. 10: Layered Architecture Style (pp. 251–267); Ch. 11: Modular Monolith Architecture Style (pp. 268–287); Ch. 26: Architectural Intersections (pp. 776–800).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -54,7 +55,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Intentionally adding one forbidden cross-module import or cyclic dependency fails CI automatically with a clear error message pointing to the violated ADR.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -64,7 +65,7 @@ Generative AI coding tools routinely brute-force complex functions (high CC) and
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#measuring-and-governing-architecture-characteristics
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#layered-architecture
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#modular-monolith-architecture

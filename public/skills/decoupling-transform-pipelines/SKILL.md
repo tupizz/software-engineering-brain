@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
-  source_chapters: "Ch. 5: Bend, or Break (pp. 226–288)"
+  source_type: "book"
+  source_work: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
+  source_sections: "Ch. 5: Bend, or Break (pp. 226–288)"
   domain: "pragmatic-craft"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/decoupling-transform-pipelines"
   raw_url: "https://software-engineering-brain.vercel.app/skills/decoupling-transform-pipelines/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Decoupling, Transformation Pipelines, Event Models & Composition Over Inheritance
 
-> Source: **The Pragmatic Programmer** — Ch. 5: Bend, or Break (pp. 226–288).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **The Pragmatic Programmer (David Thomas, Andrew Hunt)** — Ch. 5: Bend, or Break (pp. 226–288).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -52,7 +53,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Zero new implementation-inheritance hierarchies added, domain objects expose zero multi-dot mutable traversal chains, complex conditional state logic is expressed as an explicit FSM or flat pure pipeline, and config changes require zero code rebuilds.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -62,6 +63,6 @@ LLMs trained on legacy enterprise Java/C# frequently default to abstract base cl
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#bend-or-break
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/pragmatic-programmer.md

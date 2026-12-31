@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
-  source_chapters: "Ch. 8: Before the Project (pp. 403–434); Ch. 9: Pragmatic Projects (pp. 435–473)"
+  source_type: "book"
+  source_work: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
+  source_sections: "Ch. 8: Before the Project (pp. 403–434); Ch. 9: Pragmatic Projects (pp. 435–473)"
   domain: "pragmatic-craft"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/pragmatic-requirements-agility"
   raw_url: "https://software-engineering-brain.vercel.app/skills/pragmatic-requirements-agility/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Pragmatic Requirements Discovery, Recursive Agility & Starter Kit Delivery
 
-> Source: **The Pragmatic Programmer** — Ch. 8: Before the Project (pp. 403–434); Ch. 9: Pragmatic Projects (pp. 435–473).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **The Pragmatic Programmer (David Thomas, Andrew Hunt)** — Ch. 8: Before the Project (pp. 403–434); Ch. 9: Pragmatic Projects (pp. 435–473).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -53,7 +54,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every active initiative has a stated user business-outcome metric and shared glossary, releases run 100% automatically from VCS tags on ephemeral runners with feature flags, and burnup charts + retrospectives visibly drive continuous process adjustments.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -63,7 +64,7 @@ AI accelerates code generation dramatically, which makes building the WRONG thin
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#before-the-project
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#pragmatic-projects
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/pragmatic-programmer.md

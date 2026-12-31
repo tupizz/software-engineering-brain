@@ -24,10 +24,13 @@ const errors = [];
 const routes = [
   { name: 'home-en', path: '/' },
   { name: 'home-pt', path: '/pt/' },
-  { name: 'book-aposd-en', path: '/books/philosophy-design' },
+  { name: 'articles-hub-en', path: '/articles' },
+  { name: 'articles-hub-pt', path: '/pt/articles' },
+  { name: 'article-01-en', path: '/articles/anthropic-parallel-c-compiler' },
+  { name: 'article-01-pt', path: '/pt/articles/anthropic-parallel-c-compiler' },
+  { name: 'book-aie-en', path: '/books/ai-engineering' },
   { name: 'book-aie-pt', path: '/pt/books/ai-engineering' },
-  { name: 'book-fsa2-en', path: '/books/fundamentos-arq' },
-  { name: 'concepts-en', path: '/concepts' },
+  { name: 'skill-art01-en', path: '/skills/parallel-agent-harness-design' },
   { name: 'skills-en', path: '/skills' },
   { name: 'workbench-en', path: '/workbench' },
 ];
@@ -76,7 +79,7 @@ try {
     await mpage.goto(`${BASE_URL}${r.path}`, { waitUntil: 'networkidle' });
     const overflow = await mpage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.equal(overflow, 0, `Mobile 390px horizontal overflow ${overflow}px on ${r.path}`);
-    if (['home-en', 'book-aposd-en', 'skills-en', 'workbench-en'].includes(r.name)) {
+    if (['home-en', 'articles-hub-en', 'article-01-en', 'article-01-pt', 'skills-en'].includes(r.name)) {
       await mpage.screenshot({ path: path.join(OUT_DIR, `${r.name}-390.png`), fullPage: false });
     }
   }

@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
-  source_chapters: "Ch. 22: Analyzing Architecture Risk (pp. 667–700); Ch. 23: Diagramming Architecture (pp. 701–714); Ch. 24: Making Teams Effective (pp. 715–748); Ch. 25: Negotiation and Leadership Skills (pp. 749–775)"
+  source_type: "book"
+  source_work: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
+  source_sections: "Ch. 22: Analyzing Architecture Risk (pp. 667–700); Ch. 23: Diagramming Architecture (pp. 701–714); Ch. 24: Making Teams Effective (pp. 715–748); Ch. 25: Negotiation and Leadership Skills (pp. 749–775)"
   domain: "architecture-foundations"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/risk-storming-assessment"
   raw_url: "https://software-engineering-brain.vercel.app/skills/risk-storming-assessment/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Collaborative Risk Storming & Directional Risk Assessment
 
-> Source: **Fundamentals of Software Architecture** — Ch. 22: Analyzing Architecture Risk (pp. 667–700); Ch. 23: Diagramming Architecture (pp. 701–714); Ch. 24: Making Teams Effective (pp. 715–748); Ch. 25: Negotiation and Leadership Skills (pp. 749–775).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Fundamentals of Software Architecture (Mark Richards, Neal Ford)** — Ch. 22: Analyzing Architecture Risk (pp. 667–700); Ch. 23: Diagramming Architecture (pp. 701–714); Ch. 24: Making Teams Effective (pp. 715–748); Ch. 25: Negotiation and Leadership Skills (pp. 749–775).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -55,7 +56,7 @@ Updated C4 Diagram + Single Risk Criterion (e.g., Availability / Elasticity / Se
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every Risk 6–9 hotspot has an updated architecture mitigation diagram, verified external vendor SLA/SLO, team training plan, or documented business risk acceptance—and Risk Direction trends are tracked continuously.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -65,7 +66,7 @@ Use AI tools (like vision-capable diagram reviewers) as ONE extra participant in
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#analyzing-architecture-risk
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#diagramming-and-presenting-architecture
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#making-teams-effective

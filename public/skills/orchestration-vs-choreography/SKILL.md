@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
-  source_chapters: "Ch. 11: Managing Distributed Workflows (pp. 299–322 (PDF pp. 317–340))"
+  source_type: "book"
+  source_work: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
+  source_sections: "Ch. 11: Managing Distributed Workflows (pp. 299–322 (PDF pp. 317–340))"
   domain: "distributed-systems"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/orchestration-vs-choreography"
   raw_url: "https://software-engineering-brain.vercel.app/skills/orchestration-vs-choreography/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Distributed Workflow Coordination: Orchestration vs. Choreography
 
-> Source: **Software Architecture: The Hard Parts** — Ch. 11: Managing Distributed Workflows (pp. 299–322 (PDF pp. 317–340)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)** — Ch. 11: Managing Distributed Workflows (pp. 299–322 (PDF pp. 317–340)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -54,7 +55,7 @@ WORKFLOW COMPLEXITY VS. COORDINATION STYLE (Fig 11-14)
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every multi-service workflow ADR includes both happy-path and failure-path diagrams, explicit state ownership, and verified single-workflow orchestrator scoping.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -64,6 +65,6 @@ AI agents prompted to 'design an event-driven workflow' default to fragile uncoo
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#managing-distributed-workflows
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/arch-hard-parts.md

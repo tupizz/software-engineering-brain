@@ -15,7 +15,7 @@ function locPath(lang, route) {
   return lang === 'pt' ? `/pt${clean || '/'}` : (clean || '/');
 }
 
-function layout({ lang, route, title, description, mdAlt, bodyHtml, extraScripts = '' }) {
+export function layout({ lang, route, title, description, mdAlt, bodyHtml, extraScripts = '' }) {
   const isPt = lang === 'pt';
   const tr = (en, pt) => (isPt ? pt : en);
   const enUrl = `${SITE_URL}${route === '/' ? '' : route}`;
@@ -27,6 +27,7 @@ function layout({ lang, route, title, description, mdAlt, bodyHtml, extraScripts
   const navItems = [
     { href: '/', label: tr('Brain', 'Cérebro') },
     { href: '/books/fundamentos-arq', matchPrefix: '/books', label: tr('Books', 'Livros') },
+    { href: '/articles', matchPrefix: '/articles', label: tr('Articles 2026', 'Artigos 2026') },
     { href: '/concepts', label: tr('Principles', 'Princípios') },
     { href: '/skills', label: tr('Agent Skills', 'Agent Skills') },
     { href: '/workbench', label: tr('Workbench', 'Bancada') },
@@ -64,7 +65,7 @@ function layout({ lang, route, title, description, mdAlt, bodyHtml, extraScripts
       <a class="brand" href="${locPath(lang, '/')}">
         ${ICONS.brand}
         <span>SE·BRAIN</span>
-        <span class="brand-tag">6 BOOKS · LLMs</span>
+        <span class="brand-tag">6 BOOKS · 2026 · LLMs</span>
       </a>
       <nav class="main-nav" aria-label="${tr('Primary navigation', 'Navegação principal')}">
         ${navItems.map(it => `<a href="${locPath(lang, it.href)}"${isCurrent(it) ? ' aria-current="page"' : ''}>${it.label}</a>`).join('')}
@@ -108,6 +109,7 @@ function layout({ lang, route, title, description, mdAlt, bodyHtml, extraScripts
       <div class="footer-col">
         <h4>${tr('Workbench', 'Ferramentas')}</h4>
         <ul>
+          <li><a href="${locPath(lang, '/articles')}">${tr('2026 Engineering Articles (Top 50)', 'Artigos de Engenharia 2026 (Top 50)')}</a></li>
           <li><a href="${locPath(lang, '/concepts')}">${tr('Principles & Concept Graph', 'Grafo de Princípios e Conceitos')}</a></li>
           <li><a href="${locPath(lang, '/skills')}">${tr('Installable Agent Skills', 'Agent Skills Instaláveis')}</a></li>
           <li><a href="${locPath(lang, '/workbench')}">${tr('Interactive Decision Workbench', 'Bancada Interativa de Decisão')}</a></li>
@@ -188,6 +190,7 @@ export function renderHomePage(brain, lang) {
 
           <div class="hero-actions">
             <a class="btn btn-primary" href="#books">${ICONS.book} ${tr('Browse 6 Books', 'Explorar 6 Livros')}</a>
+            <a class="btn btn-secondary" href="${locPath(lang, '/articles')}">${tr(`2026 Articles (${st.articles}/${st.articlesPlanned})`, `Artigos 2026 (${st.articles}/${st.articlesPlanned})`)}</a>
             <a class="btn btn-secondary" href="${locPath(lang, '/skills')}">${ICONS.terminal} ${st.skills} Agent Skills</a>
             <a class="btn btn-secondary" href="${locPath(lang, '/workbench')}">${ICONS.sliders} ${tr('Decision Workbench', 'Bancada de Decisão')}</a>
           </div>
@@ -310,6 +313,48 @@ export function renderHomePage(brain, lang) {
               </div>
             </div>
           </article>`;
+        }).join('')}
+      </div>
+    </section>
+
+    <!-- 2026 Primary-Source Engineering Field Reports Band -->
+    <section class="band" id="articles-2026">
+      <div class="marker"><span class="marker-num">[02B / 2026 FIELD REPORTS]</span><span class="marker-sep">·</span><span>${st.articles}/${st.articlesPlanned} ${tr('VERIFIED PRIMARY-SOURCE EXTRACTIONS', 'EXTRAÇÕES VERIFICADAS DE FONTES PRIMÁRIAS')}</span></div>
+      <div class="book-header-row" style="border-bottom:0;padding-bottom:0;margin-bottom:16px">
+        <div>
+          <h2 style="margin-bottom:6px">${tr('The 50 Best AI & Engineering Articles of 2026', 'Os 50 Melhores Artigos de IA e Engenharia de 2026')}</h2>
+          <p style="color:var(--ink-muted);max-width:68ch;margin:0">${tr(
+            'Books age—field reports show what changed in 2026. Every article is inventoried in a ledger, extracted with strict Author-vs-Inferred provenance, proven with a >=9/10 independent Q&A test, bridged back to the 6 books, and packaged into Agent Skills.',
+            'Livros envelhecem — relatos de campo mostram o que mudou em 2026. Cada artigo é inventariado em ledger, extraído com proveniência explícita (Autor vs. Inferência), aprovado em prova independente >=9/10, conectado aos 6 livros e empacotado em Agent Skills.'
+          )}</p>
+        </div>
+        <div class="copy-bar">
+          <a class="btn btn-primary btn-sm" href="${locPath(lang, '/articles')}">${tr('Explore all 50 articles →', 'Explorar todos os 50 artigos →')}</a>
+          <a class="btn btn-ghost btn-sm" href="${isPt ? '/pt/articles.md' : '/articles.md'}">articles.md</a>
+        </div>
+      </div>
+      <div class="articles-table">
+        ${(brain.articles || []).slice(0, 6).map(entry => {
+          const a = entry.article;
+          const mdHref = isPt ? `/pt/articles/${a.id}.md` : `/articles/${a.id}.md`;
+          return `
+            <article class="article-row is-verified">
+              <div class="article-row-num">${esc(a.code)}</div>
+              <div class="article-row-body">
+                <div class="article-row-meta">
+                  <span class="tag">${esc(a.org)}</span>
+                  <span class="tag tag-ok">${tr('Verified', 'Verificado')} ${entry.verification.testScore}/10</span>
+                  <span class="tag tag-accent">${entry.sections.length} ${tr('sections', 'seções')} · ${(entry.skills || []).length} skills</span>
+                </div>
+                <h3><a href="${locPath(lang, `/articles/${a.id}`)}">${esc(t(a.title))}</a></h3>
+                <p>${esc(t(a.subtitle))}</p>
+              </div>
+              <div class="article-row-actions">
+                <a class="btn btn-secondary btn-sm" href="${locPath(lang, `/articles/${a.id}`)}">${tr('Read →', 'Ler →')}</a>
+                <a class="btn btn-ghost btn-sm" href="${mdHref}">.md</a>
+              </div>
+            </article>
+          `;
         }).join('')}
       </div>
     </section>
@@ -686,6 +731,37 @@ export function renderBookPage(brain, entry, lang) {
           `).join('')}
         </div>
 
+        ${(brain.bookUpdatesByBook?.[b.id]?.length) ? `
+          <div class="field-evidence-box">
+            <div class="marker" style="margin-bottom:8px">
+              <span class="marker-num">[2026 FIELD EVIDENCE]</span>
+              <span class="marker-sep">·</span>
+              <span>${tr('STORED APART FROM BOOK TEXT · PRIMARY SOURCES', 'SEPARADO DO TEXTO DO LIVRO · FONTES PRIMÁRIAS')}</span>
+            </div>
+            <h3 style="margin-bottom:10px">${tr('What Changed in 2026 (Linked Engineering Articles)', 'O Que Mudou em 2026 (Artigos de Engenharia Conectados)')}</h3>
+            <div class="tradeoff-list">
+              ${brain.bookUpdatesByBook[b.id].map(bu => {
+                const stMap = {
+                  confirms: { cls: 'tag-ok', lbl: tr('Confirms', 'Confirma') },
+                  updates: { cls: 'tag-accent', lbl: tr('Updates (2026)', 'Atualiza (2026)') },
+                  contradicts: { cls: 'tag-heat', lbl: tr('Contradicts', 'Contradiz') },
+                };
+                const badge = stMap[bu.stance] || { cls: '', lbl: bu.stance };
+                return `
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag ${badge.cls}">${esc(badge.lbl)}</span>
+                      <a href="${locPath(lang, `/articles/${bu.articleId}`)}">${esc(bu.articleCode)} · ${esc(t(bu.articleTitle))}</a>
+                      <span class="tag">${esc(bu.org)} · ${esc(bu.evidenceDate)}</span>
+                    </div>
+                    <p class="tradeoff-a">${fmtInline(t(bu.summary))} · <a href="#${escAttr(bu.targetChapterId)}">${tr('Jump to chapter ↓', 'Ir ao capítulo ↓')}</a> · <a href="${escAttr(bu.sourceUrl)}" target="_blank" rel="noopener">${tr('Primary source ↗', 'Fonte primária ↗')}</a></p>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
         ${chaptersHtml}
 
         <!-- Prev / Next Book Navigation -->
@@ -820,29 +896,32 @@ export function renderSkillsHubPage(brain, lang) {
         <button class="filter-pill" type="button" data-domain-filter="all" aria-pressed="true">${tr('All', 'Todas')} (${brain.allSkills.length})</button>
         ${Object.entries(SKILL_DOMAINS).map(([k, v]) => {
           const cnt = brain.allSkills.filter(s => s.domain === k).length;
-          return `<button class="filter-pill" type="button" data-domain-filter="${k}" aria-pressed="false">${esc(v[lang])} (${cnt})</button>`;
+          return cnt ? `<button class="filter-pill" type="button" data-domain-filter="${k}" aria-pressed="false">${esc(v[lang])} (${cnt})</button>` : '';
         }).join('')}
       </div>
 
       <div class="skills-grid">
-        ${brain.allSkills.map(sk => `
+        ${brain.allSkills.map(sk => {
+          const refFile = sk.referenceFile || 'chapter.md';
+          return `
           <article class="skill-cell" data-domain="${sk.domain}" data-search="${escAttr(`${sk.name} ${sk.bookCode} ${sk.domain} ${sk.title.en} ${sk.title.pt} ${sk.description} ${sk.descriptionPt}`)}">
             <div class="skill-cell-head">
               <div style="display:flex;flex-wrap:wrap;gap:6px">
                 <span class="tag tag-accent">${sk.bookCode}</span>
                 <span class="tag">${esc(SKILL_DOMAINS[sk.domain]?.[lang] || sk.domain)}</span>
               </div>
-              <input class="skill-check" type="checkbox" value="${sk.name}" aria-label="${tr('Select skill', 'Selecionar skill')} ${sk.name}">
+              <input class="skill-check" type="checkbox" value="${sk.name}" data-ref-file="${refFile}" aria-label="${tr('Select skill', 'Selecionar skill')} ${sk.name}">
             </div>
             <h3><a href="${locPath(lang, `/skills/${sk.name}`)}">${esc(t(sk.title))}</a></h3>
             <p>${esc(isPt ? sk.descriptionPt : sk.description)}</p>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:6px;font-family:var(--font-mono);font-size:12px">
               <a href="${locPath(lang, `/skills/${sk.name}`)}">${tr('Open guide →', 'Abrir guia →')}</a>
               <a href="/skills/${sk.name}/SKILL.md">SKILL.md</a>
-              <a href="/skills/${sk.name}/references/chapter.md">chapter.md</a>
+              <a href="/skills/${sk.name}/references/${refFile}">${refFile}</a>
             </div>
           </article>
-        `).join('')}
+        `;
+        }).join('')}
       </div>
 
       <!-- Sticky 1-Command Pack Builder -->
@@ -874,10 +953,21 @@ export function renderSkillDetailPage(brain, skill, rawSkillMd, lang) {
   const tr = (en, pt) => (isPt ? pt : en);
   const t = o => (o && typeof o === 'object' ? (o[lang] || o.en || '') : String(o || ''));
   const tArr = o => (o && typeof o === 'object' ? (o[lang] || o.en || []) : []);
-  const entry = brain.bookMap[skill.bookId];
-  const chs = (skill.chapterIds || []).map(cid => entry.chapters.find(c => c.id === cid)).filter(Boolean);
+  const isArticle = skill.sourceType === 'article';
+  const refFile = isArticle ? 'article.md' : 'chapter.md';
 
-  const installCmd = `mkdir -p ~/.agents/skills/${skill.name}/references && curl -fsSL ${SITE_URL}/skills/${skill.name}/SKILL.md -o ~/.agents/skills/${skill.name}/SKILL.md && curl -fsSL ${SITE_URL}/skills/${skill.name}/references/chapter.md -o ~/.agents/skills/${skill.name}/references/chapter.md`;
+  let sourceLinksHtml = '';
+  if (isArticle) {
+    const artEntry = brain.articleMap[skill.articleId];
+    const secs = (skill.sectionIds || []).map(sid => artEntry?.sections.find(s => s.id === sid)).filter(Boolean);
+    sourceLinksHtml = secs.map(s => `<a class="btn btn-secondary btn-sm" href="${locPath(lang, `/articles/${skill.articleId}#${s.id}`)}">${skill.bookCode} §${s.num} · ${esc(t(s.title))} →</a>`).join('');
+  } else {
+    const entry = brain.bookMap[skill.bookId];
+    const chs = (skill.chapterIds || []).map(cid => entry?.chapters.find(c => c.id === cid)).filter(Boolean);
+    sourceLinksHtml = chs.map(c => `<a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${skill.bookId}#${c.id}`)}">${skill.bookCode} ${tr('Ch.', 'Cap.')} ${c.num} · ${esc(t(c.title))} →</a>`).join('');
+  }
+
+  const installCmd = `mkdir -p ~/.agents/skills/${skill.name}/references && curl -fsSL ${SITE_URL}/skills/${skill.name}/SKILL.md -o ~/.agents/skills/${skill.name}/SKILL.md && curl -fsSL ${SITE_URL}/skills/${skill.name}/references/${refFile} -o ~/.agents/skills/${skill.name}/references/${refFile}`;
 
   const bodyHtml = `
     <section class="band">
@@ -900,7 +990,7 @@ export function renderSkillDetailPage(brain, skill, rawSkillMd, lang) {
         <div class="copy-bar">
           <button class="btn btn-primary btn-sm" type="button" data-copy-target="#raw-skill-md">${ICONS.copy} ${tr('Copy SKILL.md', 'Copiar SKILL.md')}</button>
           <a class="btn btn-secondary btn-sm" href="/skills/${skill.name}/SKILL.md" download="${skill.name}-SKILL.md">${ICONS.download} SKILL.md</a>
-          <a class="btn btn-ghost btn-sm" href="/skills/${skill.name}/references/chapter.md">chapter.md</a>
+          <a class="btn btn-ghost btn-sm" href="/skills/${skill.name}/references/${refFile}">${refFile}</a>
         </div>
       </div>
 
@@ -935,9 +1025,9 @@ export function renderSkillDetailPage(brain, skill, rawSkillMd, lang) {
         <div class="apply-box"><strong>${tr('Why This Matters in the AI Era', 'Por Que Importa na Era da IA')}</strong>${fmtInline(t(skill.aiEraTip))}</div>
       </div>
 
-      <div class="chapter-sub">${tr('Grounded Source Chapters', 'Capítulos de Origem')}</div>
+      <div class="chapter-sub">${isArticle ? tr('Grounded 2026 Article Sections', 'Seções de Origem no Artigo 2026') : tr('Grounded Source Chapters', 'Capítulos de Origem')}</div>
       <div class="track-links">
-        ${chs.map(c => `<a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${skill.bookId}#${c.id}`)}">${skill.bookCode} ${tr('Ch.', 'Cap.')} ${c.num} · ${esc(t(c.title))} →</a>`).join('')}
+        ${sourceLinksHtml}
       </div>
 
       <div class="chapter-sub">${tr('Raw SKILL.md (Universal English spec)', 'SKILL.md Bruto (Especificação Universal)')}</div>

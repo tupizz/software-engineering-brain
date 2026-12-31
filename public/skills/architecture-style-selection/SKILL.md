@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
-  source_chapters: "Ch. 9: Foundations (pp. 217–250); Ch. 14: Service-Based Architecture Style (pp. 332–361); Ch. 16: Space-Based Architecture Style (pp. 463–520); Ch. 18: Microservices Architecture (pp. 545–596); Ch. 19: Choosing the Appropriate Architecture Style (pp. 597–616); Ch. 27: The Laws of Software Architecture, Revisited (pp. 801–816)"
+  source_type: "book"
+  source_work: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
+  source_sections: "Ch. 9: Foundations (pp. 217–250); Ch. 14: Service-Based Architecture Style (pp. 332–361); Ch. 16: Space-Based Architecture Style (pp. 463–520); Ch. 18: Microservices Architecture (pp. 545–596); Ch. 19: Choosing the Appropriate Architecture Style (pp. 597–616); Ch. 27: The Laws of Software Architecture, Revisited (pp. 801–816)"
   domain: "architecture-foundations"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/architecture-style-selection"
   raw_url: "https://software-engineering-brain.vercel.app/skills/architecture-style-selection/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Weighted Architecture Style Selection & Hybridization
 
-> Source: **Fundamentals of Software Architecture** — Ch. 9: Foundations (pp. 217–250); Ch. 14: Service-Based Architecture Style (pp. 332–361); Ch. 16: Space-Based Architecture Style (pp. 463–520); Ch. 18: Microservices Architecture (pp. 545–596); Ch. 19: Choosing the Appropriate Architecture Style (pp. 597–616); Ch. 27: The Laws of Software Architecture, Revisited (pp. 801–816).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Fundamentals of Software Architecture (Mark Richards, Neal Ford)** — Ch. 9: Foundations (pp. 217–250); Ch. 14: Service-Based Architecture Style (pp. 332–361); Ch. 16: Space-Based Architecture Style (pp. 463–520); Ch. 18: Microservices Architecture (pp. 545–596); Ch. 19: Choosing the Appropriate Architecture Style (pp. 597–616); Ch. 27: The Laws of Software Architecture, Revisited (pp. 801–816).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -52,7 +53,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: The selected style is justified by a context-weighted comparison of >=2 alternatives, explicit quantum count, mitigation plans for its 1–2★ weaknesses, and alignment across all 9 intersections.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -62,7 +63,7 @@ Never ask an AI model 'Which architecture style is best for X?'—supply your we
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#architecture-styles-foundations
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#service-based-architecture
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#space-based-architecture

@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "A Philosophy of Software Design (John K. Ousterhout)"
-  source_chapters: "Ch. 12: Why Write Comments? The Four Excuses (pp. 109–115); Ch. 13: Comments Should Describe Things that Aren't Obvious from the Code (pp. 116–135); Ch. 15: Write The Comments First (Use Comments As Part Of The Design Process) (pp. 145–149); Ch. 16: Modifying Existing Code (pp. 150–155)"
+  source_type: "book"
+  source_work: "A Philosophy of Software Design (John K. Ousterhout)"
+  source_sections: "Ch. 12: Why Write Comments? The Four Excuses (pp. 109–115); Ch. 13: Comments Should Describe Things that Aren't Obvious from the Code (pp. 116–135); Ch. 15: Write The Comments First (Use Comments As Part Of The Design Process) (pp. 145–149); Ch. 16: Modifying Existing Code (pp. 150–155)"
   domain: "software-design"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/comments-first-design-review"
   raw_url: "https://software-engineering-brain.vercel.app/skills/comments-first-design-review/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Comments-First Design & Non-Obvious Documentation
 
-> Source: **A Philosophy of Software Design** — Ch. 12: Why Write Comments? The Four Excuses (pp. 109–115); Ch. 13: Comments Should Describe Things that Aren't Obvious from the Code (pp. 116–135); Ch. 15: Write The Comments First (Use Comments As Part Of The Design Process) (pp. 145–149); Ch. 16: Modifying Existing Code (pp. 150–155).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **A Philosophy of Software Design (John K. Ousterhout)** — Ch. 12: Why Write Comments? The Four Excuses (pp. 109–115); Ch. 13: Comments Should Describe Things that Aren't Obvious from the Code (pp. 116–135); Ch. 15: Write The Comments First (Use Comments As Part Of The Design Process) (pp. 145–149); Ch. 16: Modifying Existing Code (pp. 150–155).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -51,7 +52,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every public interface can be called accurately without reading implementation bodies; zero comments repeat adjacent code; zero public docstrings leak internal mechanics; git diff updates comments alongside code.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -61,7 +62,7 @@ Asking an AI coding agent to output the Comments-First interface skeleton BEFORE
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#why-write-comments
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#comments-describe-non-obvious
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#write-comments-first

@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "A Philosophy of Software Design (John K. Ousterhout)"
-  source_chapters: "Ch. 3: Working Code Isn't Enough (Strategic vs. Tactical Programming) (pp. 27–33); Ch. 11: Design it Twice (pp. 106–108); Ch. 16: Modifying Existing Code (pp. 150–155); Ch. 19: Software Trends (pp. 166–172)"
+  source_type: "book"
+  source_work: "A Philosophy of Software Design (John K. Ousterhout)"
+  source_sections: "Ch. 3: Working Code Isn't Enough (Strategic vs. Tactical Programming) (pp. 27–33); Ch. 11: Design it Twice (pp. 106–108); Ch. 16: Modifying Existing Code (pp. 150–155); Ch. 19: Software Trends (pp. 166–172)"
   domain: "software-design"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/design-it-twice-architecture"
   raw_url: "https://software-engineering-brain.vercel.app/skills/design-it-twice-architecture/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Design It Twice & Strategic Abstraction Increments
 
-> Source: **A Philosophy of Software Design** — Ch. 3: Working Code Isn't Enough (Strategic vs. Tactical Programming) (pp. 27–33); Ch. 11: Design it Twice (pp. 106–108); Ch. 16: Modifying Existing Code (pp. 150–155); Ch. 19: Software Trends (pp. 166–172).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **A Philosophy of Software Design (John K. Ousterhout)** — Ch. 3: Working Code Isn't Enough (Strategic vs. Tactical Programming) (pp. 27–33); Ch. 11: Design it Twice (pp. 106–108); Ch. 16: Modifying Existing Code (pp. 150–155); Ch. 19: Software Trends (pp. 166–172).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -54,7 +55,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: PR or design note documents at least two genuinely distinct interface options with explicit trade-off comparison, explains why the selected design minimizes complexity, and includes comprehensive unit tests.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -64,7 +65,7 @@ AI coding agents exhibit extreme first-draft anchoring and act as 10x tactical t
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#working-code-isnt-enough
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#design-it-twice
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#modifying-existing-code

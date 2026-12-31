@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
-  source_chapters: "Ch. 7: Service Granularity (pp. 185–216 (PDF pp. 203–234))"
+  source_type: "book"
+  source_work: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
+  source_sections: "Ch. 7: Service Granularity (pp. 185–216 (PDF pp. 203–234))"
   domain: "distributed-systems"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/service-granularity-tradeoffs"
   raw_url: "https://software-engineering-brain.vercel.app/skills/service-granularity-tradeoffs/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Service Granularity Force-Balance (Disintegrators vs. Integrators)
 
-> Source: **Software Architecture: The Hard Parts** — Ch. 7: Service Granularity (pp. 185–216 (PDF pp. 203–234)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)** — Ch. 7: Service Granularity (pp. 185–216 (PDF pp. 203–234)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -55,7 +56,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every service boundary has an ADR citing measured Disintegrator vs. Integrator scores, clear domain naming with strong cohesion, and <=30% non-critical multi-service workflow chatter.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -65,6 +66,6 @@ When generating architectures from specs, LLMs reflexively create one microservi
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#service-granularity
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/arch-hard-parts.md

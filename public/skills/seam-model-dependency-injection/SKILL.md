@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Working Effectively with Legacy Code (Michael C. Feathers)"
-  source_chapters: "Ch. 3: Sensing and Separation (pp. 21–28); Ch. 4: The Seam Model (pp. 29–44); Ch. 14: Dependencies on Libraries Are Killing Me (pp. 197–198); Ch. 15: My Application Is All API Calls (pp. 199–208)"
+  source_type: "book"
+  source_work: "Working Effectively with Legacy Code (Michael C. Feathers)"
+  source_sections: "Ch. 3: Sensing and Separation (pp. 21–28); Ch. 4: The Seam Model (pp. 29–44); Ch. 14: Dependencies on Libraries Are Killing Me (pp. 197–198); Ch. 15: My Application Is All API Calls (pp. 199–208)"
   domain: "legacy-evolution"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/seam-model-dependency-injection"
   raw_url: "https://software-engineering-brain.vercel.app/skills/seam-model-dependency-injection/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Seam Model & Sensing/Separation Decoupling
 
-> Source: **Working Effectively with Legacy Code** — Ch. 3: Sensing and Separation (pp. 21–28); Ch. 4: The Seam Model (pp. 29–44); Ch. 14: Dependencies on Libraries Are Killing Me (pp. 197–198); Ch. 15: My Application Is All API Calls (pp. 199–208).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Working Effectively with Legacy Code (Michael C. Feathers)** — Ch. 3: Sensing and Separation (pp. 21–28); Ch. 4: The Seam Model (pp. 29–44); Ch. 14: Dependencies on Libraries Are Killing Me (pp. 197–198); Ch. 15: My Application Is All API Calls (pp. 199–208).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -50,7 +51,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: You can name both the exact Seam line and its Enabling Point, domain classes contain zero direct imports of sealed external I/O SDKs, and tests fail when collaborator arguments are perturbed.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -60,7 +61,7 @@ AI agents reflexively reach for global module monkey-patching (`jest.mock`, `uni
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#sensing-and-separation
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#the-seam-model
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#library-dependencies

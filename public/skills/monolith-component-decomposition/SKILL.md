@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
-  source_chapters: "Ch. 3: Architectural Modularity (pp. 45–62 (PDF pp. 63–80)); Ch. 4: Architectural Decomposition (pp. 63–80 (PDF pp. 81–98)); Ch. 5: Component-Based Decomposition Patterns (pp. 81–130 (PDF pp. 99–148))"
+  source_type: "book"
+  source_work: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
+  source_sections: "Ch. 3: Architectural Modularity (pp. 45–62 (PDF pp. 63–80)); Ch. 4: Architectural Decomposition (pp. 63–80 (PDF pp. 81–98)); Ch. 5: Component-Based Decomposition Patterns (pp. 81–130 (PDF pp. 99–148))"
   domain: "distributed-systems"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/monolith-component-decomposition"
   raw_url: "https://software-engineering-brain.vercel.app/skills/monolith-component-decomposition/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Monolith Decomposability & 6-Pattern Component Migration
 
-> Source: **Software Architecture: The Hard Parts** — Ch. 3: Architectural Modularity (pp. 45–62 (PDF pp. 63–80)); Ch. 4: Architectural Decomposition (pp. 63–80 (PDF pp. 81–98)); Ch. 5: Component-Based Decomposition Patterns (pp. 81–130 (PDF pp. 99–148)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)** — Ch. 3: Architectural Modularity (pp. 45–62 (PDF pp. 63–80)); Ch. 4: Architectural Decomposition (pp. 63–80 (PDF pp. 81–98)); Ch. 5: Component-Based Decomposition Patterns (pp. 81–130 (PDF pp. 99–148)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -57,7 +58,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: CI fitness functions pass with zero orphaned files in root namespaces, zero oversized outlier components (>3σ), bounded inter-component coupling, and strict domain package isolation inside every extracted domain service.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -67,7 +68,7 @@ Coding agents love dropping new helper files into parent folders or importing ac
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#architectural-modularity
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#architectural-decomposition
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#component-based-decomposition-patterns

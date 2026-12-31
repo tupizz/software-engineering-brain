@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
-  source_chapters: "Ch. 7: Finetuning (pp. 307–362 (PDF pp. 331–386))"
+  source_type: "book"
+  source_work: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
+  source_sections: "Ch. 7: Finetuning (pp. 307–362 (PDF pp. 331–386))"
   domain: "ai-engineering"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/finetuning-lora-vs-rag"
   raw_url: "https://software-engineering-brain.vercel.app/skills/finetuning-lora-vs-rag/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Finetuning vs. RAG Decision, VRAM Math & LoRA/Merging Strategy
 
-> Source: **AI Engineering: Building Applications with Foundation Models** — Ch. 7: Finetuning (pp. 307–362 (PDF pp. 331–386)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **AI Engineering: Building Applications with Foundation Models (Chip Huyen)** — Ch. 7: Finetuning (pp. 307–362 (PDF pp. 331–386)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -56,7 +57,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Finetuned adapter beats prompted base and RAG baselines on private evals with <=2% regression on general slices, verified VRAM fits target GPU, and train/val loss shows zero overfitting.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -66,6 +67,6 @@ Engineers and AI assistants often propose finetuning prematurely before systemat
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/ai-engineering#finetuning
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/ai-engineering.md

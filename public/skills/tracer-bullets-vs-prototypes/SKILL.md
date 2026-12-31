@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
-  source_chapters: "Ch. 2: A Pragmatic Approach (pp. 73–142); Ch. 4: Pragmatic Paranoia (pp. 188–225)"
+  source_type: "book"
+  source_work: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
+  source_sections: "Ch. 2: A Pragmatic Approach (pp. 73–142); Ch. 4: Pragmatic Paranoia (pp. 188–225)"
   domain: "pragmatic-craft"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/tracer-bullets-vs-prototypes"
   raw_url: "https://software-engineering-brain.vercel.app/skills/tracer-bullets-vs-prototypes/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Tracer Bullets, Throwaway Prototypes & Model-Based Estimation
 
-> Source: **The Pragmatic Programmer** — Ch. 2: A Pragmatic Approach (pp. 73–142); Ch. 4: Pragmatic Paranoia (pp. 188–225).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **The Pragmatic Programmer (David Thomas, Andrew Hunt)** — Ch. 2: A Pragmatic Approach (pp. 73–142); Ch. 4: Pragmatic Paranoia (pp. 188–225).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -52,7 +53,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Within the first sprint/week, a thin production-grade vertical slice runs end-to-end in CI/staging, any prototype branches are explicitly archived/deleted, and schedule estimates document assumptions, units, and post-iteration actuals.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -62,7 +63,7 @@ AI coding tools can generate deceptive prototype UIs in minutes, amplifying the 
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#a-pragmatic-approach
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#pragmatic-paranoia
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/pragmatic-programmer.md

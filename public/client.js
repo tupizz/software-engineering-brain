@@ -281,11 +281,11 @@
       const selected = cards
         .map(c => c.querySelector('.skill-check'))
         .filter(cb => cb && cb.checked)
-        .map(cb => cb.value);
+        .map(cb => ({ slug: cb.value, refFile: cb.dataset.refFile || 'chapter.md' }));
       if (countOut) countOut.textContent = String(selected.length);
       const script = selected.length
-        ? selected.map(slug =>
-            `mkdir -p ~/.agents/skills/${slug}/references && curl -fsSL ${baseUrl}/skills/${slug}/SKILL.md -o ~/.agents/skills/${slug}/SKILL.md && curl -fsSL ${baseUrl}/skills/${slug}/references/chapter.md -o ~/.agents/skills/${slug}/references/chapter.md`
+        ? selected.map(({ slug, refFile }) =>
+            `mkdir -p ~/.agents/skills/${slug}/references && curl -fsSL ${baseUrl}/skills/${slug}/SKILL.md -o ~/.agents/skills/${slug}/SKILL.md && curl -fsSL ${baseUrl}/skills/${slug}/references/${refFile} -o ~/.agents/skills/${slug}/references/${refFile}`
           ).join(' && \\\n')
         : tr('# Select skills above or pick a curated role preset', '# Selecione skills acima ou escolha um preset de papel');
       if (cmdOut) cmdOut.textContent = script;
@@ -340,5 +340,43 @@
       pillarBtns.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
       apply();
     }));
+  }
+
+  // 12. 2026 Articles Hub Filter (track + verified-only + live search)
+  const articlesHub = document.querySelector('[data-articles-hub]');
+  if (articlesHub) {
+    const rows = [...articlesHub.querySelectorAll('[data-article-row]')];
+    const blocks = [...articlesHub.querySelectorAll('[data-track-block]')];
+    const trackBtns = [...articlesHub.querySelectorAll('[data-article-track]')];
+    const statusBtn = articlesHub.querySelector('[data-article-status]');
+    const searchInput = articlesHub.querySelector('[data-article-search]');
+    let activeTrack = 'all';
+    let verifiedOnly = false;
+
+    const applyArticles = () => {
+      const q = (searchInput?.value || '').trim().toLowerCase();
+      rows.forEach(r => {
+        const okT = activeTrack === 'all' || r.dataset.track === activeTrack;
+        const okS = !verifiedOnly || r.dataset.status === 'verified';
+        const okQ = !q || (r.dataset.search || '').toLowerCase().includes(q);
+        r.hidden = !(okT && okS && okQ);
+      });
+      blocks.forEach(b => {
+        const anyVisible = [...b.querySelectorAll('[data-article-row]')].some(r => !r.hidden);
+        b.hidden = !anyVisible;
+      });
+    };
+
+    searchInput?.addEventListener('input', applyArticles);
+    trackBtns.forEach(btn => btn.addEventListener('click', () => {
+      activeTrack = btn.dataset.articleTrack;
+      trackBtns.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      applyArticles();
+    }));
+    statusBtn?.addEventListener('click', () => {
+      verifiedOnly = !verifiedOnly;
+      statusBtn.setAttribute('aria-pressed', String(verifiedOnly));
+      applyArticles();
+    });
   }
 })();

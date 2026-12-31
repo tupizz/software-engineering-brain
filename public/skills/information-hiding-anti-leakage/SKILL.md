@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "A Philosophy of Software Design (John K. Ousterhout)"
-  source_chapters: "Ch. 5: Information Hiding (and Leakage) (pp. 44–53); Ch. 7: Different Layer, Different Abstraction (pp. 65–74); Ch. 9: Better Together Or Better Apart? (pp. 79–90)"
+  source_type: "book"
+  source_work: "A Philosophy of Software Design (John K. Ousterhout)"
+  source_sections: "Ch. 5: Information Hiding (and Leakage) (pp. 44–53); Ch. 7: Different Layer, Different Abstraction (pp. 65–74); Ch. 9: Better Together Or Better Apart? (pp. 79–90)"
   domain: "software-design"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/information-hiding-anti-leakage"
   raw_url: "https://software-engineering-brain.vercel.app/skills/information-hiding-anti-leakage/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Information Hiding, Anti-Leakage & Layer Integrity
 
-> Source: **A Philosophy of Software Design** — Ch. 5: Information Hiding (and Leakage) (pp. 44–53); Ch. 7: Different Layer, Different Abstraction (pp. 65–74); Ch. 9: Better Together Or Better Apart? (pp. 79–90).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **A Philosophy of Software Design (John K. Ousterhout)** — Ch. 5: Information Hiding (and Leakage) (pp. 44–53); Ch. 7: Different Layer, Different Abstraction (pp. 65–74); Ch. 9: Better Together Or Better Apart? (pp. 79–90).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -51,7 +52,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Changing any wire format, file schema, or internal collection impacts at most 1 module; zero adjacent classes have >30% pass-through methods; zero raw internal collections are returned.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -61,7 +62,7 @@ When asked to build a 'clean layered architecture' or 'data pipeline', LLMs habi
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#information-hiding-and-leakage
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#different-layer-different-abstraction
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#better-together-or-better-apart

@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Working Effectively with Legacy Code (Michael C. Feathers)"
-  source_chapters: "Ch. 1: Changing Software (pp. 3–8); Ch. 2: Working with Feedback (pp. 9–20); Ch. 8: How Do I Add a Feature? (pp. 87–104); Ch. 24: We Feel Overwhelmed. It Isn't Going to Get Any Better (pp. 319–322)"
+  source_type: "book"
+  source_work: "Working Effectively with Legacy Code (Michael C. Feathers)"
+  source_sections: "Ch. 1: Changing Software (pp. 3–8); Ch. 2: Working with Feedback (pp. 9–20); Ch. 8: How Do I Add a Feature? (pp. 87–104); Ch. 24: We Feel Overwhelmed. It Isn't Going to Get Any Better (pp. 319–322)"
   domain: "legacy-evolution"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/legacy-code-change-algorithm"
   raw_url: "https://software-engineering-brain.vercel.app/skills/legacy-code-change-algorithm/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Legacy Code Change Algorithm (Cover and Modify)
 
-> Source: **Working Effectively with Legacy Code** — Ch. 1: Changing Software (pp. 3–8); Ch. 2: Working with Feedback (pp. 9–20); Ch. 8: How Do I Add a Feature? (pp. 87–104); Ch. 24: We Feel Overwhelmed. It Isn't Going to Get Any Better (pp. 319–322).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Working Effectively with Legacy Code (Michael C. Feathers)** — Ch. 1: Changing Software (pp. 3–8); Ch. 2: Working with Feedback (pp. 9–20); Ch. 8: How Do I Add a Feature? (pp. 87–104); Ch. 24: We Feel Overwhelmed. It Isn't Going to Get Any Better (pp. 319–322).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -49,7 +50,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Unit tests run completely offline (no DB/network/filesystem) in <50ms total, fail immediately on intentional mutation of the change point, and structural vs. functional commits remain cleanly separated.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -59,7 +60,7 @@ AI coding agents default to 'Edit and Pray' at 100x speed—eagerly editing unco
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#changing-software
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#working-with-feedback
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#adding-a-feature-tdd-difference

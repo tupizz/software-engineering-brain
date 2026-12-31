@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "A Philosophy of Software Design (John K. Ousterhout)"
-  source_chapters: "Ch. 7: Different Layer, Different Abstraction (pp. 65–74); Ch. 10: Define Errors Out Of Existence (pp. 91–105); Ch. 20: Designing for Performance (pp. 173–183); Ch. 21: Decide What Matters (pp. 184–187)"
+  source_type: "book"
+  source_work: "A Philosophy of Software Design (John K. Ousterhout)"
+  source_sections: "Ch. 7: Different Layer, Different Abstraction (pp. 65–74); Ch. 10: Define Errors Out Of Existence (pp. 91–105); Ch. 20: Designing for Performance (pp. 173–183); Ch. 21: Decide What Matters (pp. 184–187)"
   domain: "software-design"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/critical-path-performance-design"
   raw_url: "https://software-engineering-brain.vercel.app/skills/critical-path-performance-design/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Critical-Path Performance Design & Evidence-Driven Optimization
 
-> Source: **A Philosophy of Software Design** — Ch. 7: Different Layer, Different Abstraction (pp. 65–74); Ch. 10: Define Errors Out Of Existence (pp. 91–105); Ch. 20: Designing for Performance (pp. 173–183); Ch. 21: Decide What Matters (pp. 184–187).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **A Philosophy of Software Design (John K. Ousterhout)** — Ch. 7: Different Layer, Different Abstraction (pp. 65–74); Ch. 10: Define Errors Out Of Existence (pp. 91–105); Ch. 20: Designing for Performance (pp. 173–183); Ch. 21: Decide What Matters (pp. 184–187).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -55,7 +56,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: PR includes reproducible before/after micro-benchmark or profiler numbers proving meaningful latency/throughput improvement while keeping or reducing total module complexity.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -65,7 +66,7 @@ Without profiler output, LLMs routinely propose speculative micro-optimizations 
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#different-layer-different-abstraction
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#define-errors-out-of-existence
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#designing-for-performance

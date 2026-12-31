@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
-  source_chapters: "Ch. 6: Pulling Apart Operational Data (pp. 131–184 (PDF pp. 149–202))"
+  source_type: "book"
+  source_work: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
+  source_sections: "Ch. 6: Pulling Apart Operational Data (pp. 131–184 (PDF pp. 149–202))"
   domain: "distributed-systems"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/operational-data-decomposition"
   raw_url: "https://software-engineering-brain.vercel.app/skills/operational-data-decomposition/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Operational Database Decomposition & Polyglot Selection
 
-> Source: **Software Architecture: The Hard Parts** — Ch. 6: Pulling Apart Operational Data (pp. 131–184 (PDF pp. 149–202)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)** — Ch. 6: Pulling Apart Operational Data (pp. 131–184 (PDF pp. 149–202)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -53,7 +54,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every service connects exclusively to one bounded-context schema/server, zero cross-domain SQL views/synonyms remain, connection wait alerts are zero at peak load, and every non-RDBMS engine has an aggregate-modeled ADR.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -63,6 +64,6 @@ AI assistants routinely bypass bounded contexts by writing convenience SQL JOINs
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#pulling-apart-operational-data
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/arch-hard-parts.md

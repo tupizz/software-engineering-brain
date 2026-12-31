@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
-  source_chapters: "Ch. 8: Component-Based Thinking (pp. 182–215); Ch. 9: Foundations (pp. 217–250); Ch. 10: Layered Architecture Style (pp. 251–267); Ch. 11: Modular Monolith Architecture Style (pp. 268–287)"
+  source_type: "book"
+  source_work: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
+  source_sections: "Ch. 8: Component-Based Thinking (pp. 182–215); Ch. 9: Foundations (pp. 217–250); Ch. 10: Layered Architecture Style (pp. 251–267); Ch. 11: Modular Monolith Architecture Style (pp. 268–287)"
   domain: "architecture-foundations"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/domain-vs-technical-partitioning"
   raw_url: "https://software-engineering-brain.vercel.app/skills/domain-vs-technical-partitioning/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Logical Component Discovery & Top-Level Partitioning
 
-> Source: **Fundamentals of Software Architecture** — Ch. 8: Component-Based Thinking (pp. 182–215); Ch. 9: Foundations (pp. 217–250); Ch. 10: Layered Architecture Style (pp. 251–267); Ch. 11: Modular Monolith Architecture Style (pp. 268–287).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Fundamentals of Software Architecture (Mark Richards, Neal Ford)** — Ch. 8: Component-Based Thinking (pp. 182–215); Ch. 9: Foundations (pp. 217–250); Ch. 10: Layered Architecture Style (pp. 251–267); Ch. 11: Modular Monolith Architecture Style (pp. 268–287).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -54,7 +55,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every leaf namespace maps 1-to-1 to a single cohesive behavioral component with zero '*Manager/*Handler' blobs, and top-level folders match the chosen Domain or Technical partitioning strategy.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -64,7 +65,7 @@ When prompting AI coding agents to scaffold a project, explicitly provide your t
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#component-based-thinking
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#architecture-styles-foundations
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#layered-architecture

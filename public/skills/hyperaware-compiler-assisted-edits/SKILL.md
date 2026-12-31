@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Working Effectively with Legacy Code (Michael C. Feathers)"
-  source_chapters: "Ch. 5: Tools (pp. 45–54); Ch. 23: How Do I Know That I'm Not Breaking Anything? (pp. 309–318); Ch. 25: Dependency-Breaking Techniques (All 24 Techniques) (pp. 325–414)"
+  source_type: "book"
+  source_work: "Working Effectively with Legacy Code (Michael C. Feathers)"
+  source_sections: "Ch. 5: Tools (pp. 45–54); Ch. 23: How Do I Know That I'm Not Breaking Anything? (pp. 309–318); Ch. 25: Dependency-Breaking Techniques (All 24 Techniques) (pp. 325–414)"
   domain: "legacy-evolution"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/hyperaware-compiler-assisted-edits"
   raw_url: "https://software-engineering-brain.vercel.app/skills/hyperaware-compiler-assisted-edits/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Hyperaware, Single-Goal & Compiler-Assisted Pre-Test Editing
 
-> Source: **Working Effectively with Legacy Code** — Ch. 5: Tools (pp. 45–54); Ch. 23: How Do I Know That I'm Not Breaking Anything? (pp. 309–318); Ch. 25: Dependency-Breaking Techniques (All 24 Techniques) (pp. 325–414).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Working Effectively with Legacy Code (Michael C. Feathers)** — Ch. 5: Tools (pp. 45–54); Ch. 23: How Do I Know That I'm Not Breaking Anything? (pp. 309–318); Ch. 25: Dependency-Breaking Techniques (All 24 Techniques) (pp. 325–414).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -52,7 +53,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every line in `git diff` maps to exactly one behavior-preserving mechanical goal, all copied signatures match verbatim, inheritance hierarchy was audited, and build succeeds with zero new warnings.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -62,7 +63,7 @@ AI agents are NOT deterministic AST refactoring engines; they routinely drift ac
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#tools
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#safe-editing-without-tests
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#dependency-breaking-techniques

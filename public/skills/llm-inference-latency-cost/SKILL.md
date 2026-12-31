@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
-  source_chapters: "Ch. 9: Inference Optimization (pp. 405–448 (PDF pp. 429–472))"
+  source_type: "book"
+  source_work: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
+  source_sections: "Ch. 9: Inference Optimization (pp. 405–448 (PDF pp. 429–472))"
   domain: "ai-engineering"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/llm-inference-latency-cost"
   raw_url: "https://software-engineering-brain.vercel.app/skills/llm-inference-latency-cost/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # LLM Inference Latency, Throughput & Serving Optimization
 
-> Source: **AI Engineering: Building Applications with Foundation Models** — Ch. 9: Inference Optimization (pp. 405–448 (PDF pp. 429–472)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **AI Engineering: Building Applications with Foundation Models (Chip Huyen)** — Ch. 9: Inference Optimization (pp. 405–448 (PDF pp. 429–472)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -60,7 +61,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Load test confirms Goodput >=95% at peak RPM against p95 TTFT and TPOT SLOs, prefix cache hit rate >70% on repetitive prompts, and <=1% quality delta after any quantization or provider switch.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -70,6 +71,6 @@ When AI agents generate system prompts or batch jobs, explicitly enforce prefix 
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/ai-engineering#inference-optimization
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/ai-engineering.md

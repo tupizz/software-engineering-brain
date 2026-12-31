@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Working Effectively with Legacy Code (Michael C. Feathers)"
-  source_chapters: "Ch. 16: I Don't Understand the Code Well Enough to Change It (pp. 209–214); Ch. 17: My Application Has No Structure (pp. 215–226); Ch. 20: This Class Is Too Big and I Don't Want It to Get Any Bigger (pp. 245–268); Ch. 21: I'm Changing the Same Code All Over the Place (pp. 269–288); Ch. 22: I Need to Change a Monster Method and I Can't Write Tests for It (pp. 289–308)"
+  source_type: "book"
+  source_work: "Working Effectively with Legacy Code (Michael C. Feathers)"
+  source_sections: "Ch. 16: I Don't Understand the Code Well Enough to Change It (pp. 209–214); Ch. 17: My Application Has No Structure (pp. 215–226); Ch. 20: This Class Is Too Big and I Don't Want It to Get Any Bigger (pp. 245–268); Ch. 21: I'm Changing the Same Code All Over the Place (pp. 269–288); Ch. 22: I Need to Change a Monster Method and I Can't Write Tests for It (pp. 289–308)"
   domain: "legacy-evolution"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/taming-god-classes-monster-methods"
   raw_url: "https://software-engineering-brain.vercel.app/skills/taming-god-classes-monster-methods/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Taming God Classes, Monster Methods & Code Duplication
 
-> Source: **Working Effectively with Legacy Code** — Ch. 16: I Don't Understand the Code Well Enough to Change It (pp. 209–214); Ch. 17: My Application Has No Structure (pp. 215–226); Ch. 20: This Class Is Too Big and I Don't Want It to Get Any Bigger (pp. 245–268); Ch. 21: I'm Changing the Same Code All Over the Place (pp. 269–288); Ch. 22: I Need to Change a Monster Method and I Can't Write Tests for It (pp. 289–308).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Working Effectively with Legacy Code (Michael C. Feathers)** — Ch. 16: I Don't Understand the Code Well Enough to Change It (pp. 209–214); Ch. 17: My Application Has No Structure (pp. 215–226); Ch. 20: This Class Is Too Big and I Don't Want It to Get Any Bigger (pp. 245–268); Ch. 21: I'm Changing the Same Code All Over the Place (pp. 269–288); Ch. 22: I Need to Change a Monster Method and I Can't Write Tests for It (pp. 289–308).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -51,7 +52,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Zero temporary sensing variables remain, max indentation depth and class method count drop measurably, every extracted unit has isolated fast tests, and no superclass shadowing regressions exist.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -61,7 +62,7 @@ AI agents excel at generating Feature Sketches (field-to-method dependency matri
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#understanding-unfamiliar-code
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#no-structure-system-story
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#big-class-responsibilities

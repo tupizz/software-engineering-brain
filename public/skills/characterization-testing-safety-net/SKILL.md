@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Working Effectively with Legacy Code (Michael C. Feathers)"
-  source_chapters: "Ch. 13: I Need to Make a Change, but I Don't Know What Tests to Write (pp. 185–196); Ch. 16: I Don't Understand the Code Well Enough to Change It (pp. 209–214); Ch. 18: My Test Code Is in the Way (pp. 227–230)"
+  source_type: "book"
+  source_work: "Working Effectively with Legacy Code (Michael C. Feathers)"
+  source_sections: "Ch. 13: I Need to Make a Change, but I Don't Know What Tests to Write (pp. 185–196); Ch. 16: I Don't Understand the Code Well Enough to Change It (pp. 209–214); Ch. 18: My Test Code Is in the Way (pp. 227–230)"
   domain: "legacy-evolution"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/characterization-testing-safety-net"
   raw_url: "https://software-engineering-brain.vercel.app/skills/characterization-testing-safety-net/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Characterization Testing & Empirical Behavior Lock-Down
 
-> Source: **Working Effectively with Legacy Code** — Ch. 13: I Need to Make a Change, but I Don't Know What Tests to Write (pp. 185–196); Ch. 16: I Don't Understand the Code Well Enough to Change It (pp. 209–214); Ch. 18: My Test Code Is in the Way (pp. 227–230).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Working Effectively with Legacy Code (Michael C. Feathers)** — Ch. 13: I Need to Make a Change, but I Don't Know What Tests to Write (pp. 185–196); Ch. 16: I Don't Understand the Code Well Enough to Change It (pp. 209–214); Ch. 18: My Test Code Is in the Way (pp. 227–230).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -49,7 +50,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every target branch and type conversion has a passing characterization test proven by temporarily mutating the branch/cast and confirming the test turns red.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -59,7 +60,7 @@ LLMs love writing 'speculative' unit tests based on what a function name sounds 
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#characterization-tests
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#understanding-unfamiliar-code
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#test-code-organization

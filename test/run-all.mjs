@@ -28,13 +28,24 @@ for (const ex of brain.explainers) {
 }
 
 // 2. Verify all core routes in EN + PT
-for (const r of ['index.html', 'concepts/index.html', 'skills/index.html', 'workbench/index.html']) {
+for (const r of ['index.html', 'articles/index.html', 'concepts/index.html', 'skills/index.html', 'workbench/index.html']) {
   ok(fs.existsSync(path.join(PUB, r)), `EN route missing: ${r}`);
   ok(fs.existsSync(path.join(PUB, 'pt', r)), `PT route missing: pt/${r}`);
 }
 
+// 2b. Verify all extracted 2026 articles in EN + PT (HTML + Markdown)
+ok(brain.articles.length >= 1, `Expected >=1 verified 2026 article, got ${brain.articles.length}`);
+for (const entry of brain.articles) {
+  const slug = entry.article.id;
+  ok(fs.existsSync(path.join(PUB, 'articles', slug, 'index.html')), `EN HTML missing for article ${slug}`);
+  ok(fs.existsSync(path.join(PUB, 'pt', 'articles', slug, 'index.html')), `PT HTML missing for article ${slug}`);
+  ok(fs.existsSync(path.join(PUB, 'articles', `${slug}.md`)), `EN Markdown missing for article ${slug}`);
+  ok(fs.existsSync(path.join(PUB, 'pt', 'articles', `${slug}.md`)), `PT Markdown missing for article ${slug}`);
+  ok((entry.verification?.testScore || 0) >= 9, `Article ${slug} failed >=9/10 verification gate`);
+}
+
 // 3. Verify all LLM-native endpoints & agentskills.io contracts
-for (const f of ['llms.txt', 'llms-full.txt', 'concepts.md', 'pt/concepts.md', 'search-index.json', 'knowledge/brain.json', 'skills/manifest.json']) {
+for (const f of ['llms.txt', 'llms-full.txt', 'articles.md', 'pt/articles.md', 'concepts.md', 'pt/concepts.md', 'search-index.json', 'knowledge/brain.json', 'skills/manifest.json']) {
   const fp = path.join(PUB, f);
   ok(fs.existsSync(fp) && fs.statSync(fp).size > 200, `LLM artifact missing/empty: ${f}`);
 }
@@ -43,9 +54,10 @@ const manifest = JSON.parse(fs.readFileSync(path.join(PUB, 'skills', 'manifest.j
 ok(manifest.count === brain.allSkills.length && manifest.count >= 40, `Expected >=40 Agent Skills, got ${manifest.count}`);
 for (const sk of manifest.skills) {
   const smd = path.join(PUB, 'skills', sk.name, 'SKILL.md');
-  const cref = path.join(PUB, 'skills', sk.name, 'references', 'chapter.md');
+  const refName = sk.sourceType === 'article' ? 'article.md' : 'chapter.md';
+  const cref = path.join(PUB, 'skills', sk.name, 'references', refName);
   ok(fs.existsSync(smd), `SKILL.md missing for ${sk.name}`);
-  ok(fs.existsSync(cref), `references/chapter.md missing for ${sk.name}`);
+  ok(fs.existsSync(cref), `references/${refName} missing for ${sk.name}`);
   const raw = fs.readFileSync(smd, 'utf8');
   ok(raw.startsWith('---\nname: ' + sk.name), `SKILL.md invalid frontmatter for ${sk.name}`);
   ok(raw.includes('## Workflow checklist') && raw.includes('## Gotchas'), `SKILL.md missing sections for ${sk.name}`);

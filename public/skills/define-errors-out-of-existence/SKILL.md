@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "A Philosophy of Software Design (John K. Ousterhout)"
-  source_chapters: "Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 10: Define Errors Out Of Existence (pp. 91–105)"
+  source_type: "book"
+  source_work: "A Philosophy of Software Design (John K. Ousterhout)"
+  source_sections: "Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 10: Define Errors Out Of Existence (pp. 91–105)"
   domain: "software-design"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/define-errors-out-of-existence"
   raw_url: "https://software-engineering-brain.vercel.app/skills/define-errors-out-of-existence/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Define Errors Out of Existence & Exception Simplification
 
-> Source: **A Philosophy of Software Design** — Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 10: Define Errors Out Of Existence (pp. 91–105).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **A Philosophy of Software Design (John K. Ousterhout)** — Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 10: Define Errors Out Of Existence (pp. 91–105).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -51,7 +52,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Business handlers contain zero duplicated error-formatting try/catch blocks, edge inputs like empty ranges/idempotent deletes succeed cleanly without exceptions, and every remaining exception handler has an automated test.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -61,7 +62,7 @@ LLMs strongly over-generate defensive `try/catch` blocks and custom exception cl
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#general-purpose-modules
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#define-errors-out-of-existence
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/philosophy-design.md

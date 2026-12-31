@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "A Philosophy of Software Design (John K. Ousterhout)"
-  source_chapters: "Ch. 4: Modules Should Be Deep (pp. 34–43); Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 9: Better Together Or Better Apart? (pp. 79–90); Ch. 21: Decide What Matters (pp. 184–187)"
+  source_type: "book"
+  source_work: "A Philosophy of Software Design (John K. Ousterhout)"
+  source_sections: "Ch. 4: Modules Should Be Deep (pp. 34–43); Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 9: Better Together Or Better Apart? (pp. 79–90); Ch. 21: Decide What Matters (pp. 184–187)"
   domain: "software-design"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/deep-modules-interface-design"
   raw_url: "https://software-engineering-brain.vercel.app/skills/deep-modules-interface-design/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Deep Modules & Interface Depth Design
 
-> Source: **A Philosophy of Software Design** — Ch. 4: Modules Should Be Deep (pp. 34–43); Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 9: Better Together Or Better Apart? (pp. 79–90); Ch. 21: Decide What Matters (pp. 184–187).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **A Philosophy of Software Design (John K. Ousterhout)** — Ch. 4: Modules Should Be Deep (pp. 34–43); Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 9: Better Together Or Better Apart? (pp. 79–90); Ch. 21: Decide What Matters (pp. 184–187).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -56,7 +57,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every public class/module has an interface markedly simpler than its implementation, common-case usage takes 1–2 calls with automatic defaults, and zero Conjoined Methods or single-use UI-leaking helpers exist.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -66,7 +67,7 @@ LLMs default to enterprise-style classitis (Manager/Helper/Mapper/Wrapper chains
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#modules-should-be-deep
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#general-purpose-modules
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#better-together-or-better-apart

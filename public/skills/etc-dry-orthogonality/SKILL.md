@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
-  source_chapters: "Ch. 2: A Pragmatic Approach (pp. 73–142); Ch. 1: A Pragmatic Philosophy (pp. 34–72)"
+  source_type: "book"
+  source_work: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
+  source_sections: "Ch. 2: A Pragmatic Approach (pp. 73–142); Ch. 1: A Pragmatic Philosophy (pp. 34–72)"
   domain: "pragmatic-craft"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/etc-dry-orthogonality"
   raw_url: "https://software-engineering-brain.vercel.app/skills/etc-dry-orthogonality/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # ETC, Knowledge DRY & Orthogonality Design Audit
 
-> Source: **The Pragmatic Programmer** — Ch. 2: A Pragmatic Approach (pp. 73–142); Ch. 1: A Pragmatic Philosophy (pp. 34–72).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **The Pragmatic Programmer (David Thomas, Andrew Hunt)** — Ch. 2: A Pragmatic Approach (pp. 73–142); Ch. 1: A Pragmatic Philosophy (pp. 34–72).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -53,7 +54,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Unit tests for any modified module run without booting unrelated subsystems, VCS bug-fix blast radius stays localized (~1–2 modules), and swapping a third-party adapter requires changing only one boundary module.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -63,7 +64,7 @@ LLMs eagerly duplicate API DTOs across frontend/backend (true DRY violation) whi
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#a-pragmatic-approach
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#a-pragmatic-philosophy
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/pragmatic-programmer.md

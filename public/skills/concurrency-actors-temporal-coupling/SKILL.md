@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
-  source_chapters: "Ch. 6: Concurrency (pp. 289–323)"
+  source_type: "book"
+  source_work: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
+  source_sections: "Ch. 6: Concurrency (pp. 289–323)"
   domain: "pragmatic-craft"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/concurrency-actors-temporal-coupling"
   raw_url: "https://software-engineering-brain.vercel.app/skills/concurrency-actors-temporal-coupling/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Breaking Temporal Coupling, Share-Nothing Actors & Blackboard Workflows
 
-> Source: **The Pragmatic Programmer** — Ch. 6: Concurrency (pp. 289–323).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **The Pragmatic Programmer (David Thomas, Andrew Hunt)** — Ch. 6: Concurrency (pp. 289–323).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -52,7 +53,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Concurrent stress/load tests show zero double-allocations or deadlocks under parallel requests, independent I/O calls execute concurrently, and any async business flow can be reconstructed end-to-end from logs using one correlation `trace_id`.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -62,6 +63,6 @@ AI agents default to sequential `await` loops and naive read-modify-write DB upd
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#concurrency
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/pragmatic-programmer.md

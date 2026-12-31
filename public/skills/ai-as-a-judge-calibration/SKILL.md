@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
-  source_chapters: "Ch. 3: Evaluation Methodology (pp. 113–158 (PDF pp. 137–182)); Ch. 4: Evaluate AI Systems (pp. 159–210 (PDF pp. 183–234))"
+  source_type: "book"
+  source_work: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
+  source_sections: "Ch. 3: Evaluation Methodology (pp. 113–158 (PDF pp. 137–182)); Ch. 4: Evaluate AI Systems (pp. 159–210 (PDF pp. 183–234))"
   domain: "ai-engineering"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/ai-as-a-judge-calibration"
   raw_url: "https://software-engineering-brain.vercel.app/skills/ai-as-a-judge-calibration/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # AI-as-a-Judge Design, Debiasing & Calibration
 
-> Source: **AI Engineering: Building Applications with Foundation Models** — Ch. 3: Evaluation Methodology (pp. 113–158 (PDF pp. 137–182)); Ch. 4: Evaluate AI Systems (pp. 159–210 (PDF pp. 183–234)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **AI Engineering: Building Applications with Foundation Models (Chip Huyen)** — Ch. 3: Evaluation Methodology (pp. 113–158 (PDF pp. 137–182)); Ch. 4: Evaluate AI Systems (pp. 159–210 (PDF pp. 183–234)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -57,7 +58,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Judge-to-human agreement meets or exceeds calibration target (e.g., >=80%), pairwise position-flip rate is logged, and every eval run records immutable judge model + prompt hashes.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -67,7 +68,7 @@ Never allow an AI coding agent to modify both the system prompt under test and t
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/ai-engineering#evaluation-methodology
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/ai-engineering#evaluate-ai-systems
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/ai-engineering.md

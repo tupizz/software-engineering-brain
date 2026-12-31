@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
-  source_chapters: "Ch. 4: Pragmatic Paranoia (pp. 188–225)"
+  source_type: "book"
+  source_work: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
+  source_sections: "Ch. 4: Pragmatic Paranoia (pp. 188–225)"
   domain: "pragmatic-craft"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/design-by-contract-assertions"
   raw_url: "https://software-engineering-brain.vercel.app/skills/design-by-contract-assertions/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Design by Contract, Crash-Early Assertions & Scoped Resource Balancing
 
-> Source: **The Pragmatic Programmer** — Ch. 4: Pragmatic Paranoia (pp. 188–225).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **The Pragmatic Programmer (David Thomas, Andrew Hunt)** — Ch. 4: Pragmatic Paranoia (pp. 188–225).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -54,7 +55,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Zero side effects inside assertion predicates, assertions enabled in staging/production config, zero catch-and-swallow blocks, and leak/stress tests confirm flat open-handle counts under forced exception paths.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -64,6 +65,6 @@ Coding LLMs habitually wrap generated code in overly broad `try/catch` blocks th
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#pragmatic-paranoia
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/pragmatic-programmer.md

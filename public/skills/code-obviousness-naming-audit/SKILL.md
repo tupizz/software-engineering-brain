@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "A Philosophy of Software Design (John K. Ousterhout)"
-  source_chapters: "Ch. 2: The Nature of Complexity (pp. 19–26); Ch. 14: Choosing Names (pp. 136–144); Ch. 17: Consistency (pp. 156–159); Ch. 18: Code Should be Obvious (pp. 160–165)"
+  source_type: "book"
+  source_work: "A Philosophy of Software Design (John K. Ousterhout)"
+  source_sections: "Ch. 2: The Nature of Complexity (pp. 19–26); Ch. 14: Choosing Names (pp. 136–144); Ch. 17: Consistency (pp. 156–159); Ch. 18: Code Should be Obvious (pp. 160–165)"
   domain: "software-design"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/code-obviousness-naming-audit"
   raw_url: "https://software-engineering-brain.vercel.app/skills/code-obviousness-naming-audit/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Code Obviousness, Naming Precision & Consistency Audit
 
-> Source: **A Philosophy of Software Design** — Ch. 2: The Nature of Complexity (pp. 19–26); Ch. 14: Choosing Names (pp. 136–144); Ch. 17: Consistency (pp. 156–159); Ch. 18: Code Should be Obvious (pp. 160–165).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **A Philosophy of Software Design (John K. Ousterhout)** — Ch. 2: The Nature of Complexity (pp. 19–26); Ch. 14: Choosing Names (pp. 136–144); Ch. 17: Consistency (pp. 156–159); Ch. 18: Code Should be Obvious (pp. 160–165).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -50,7 +51,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Zero vague names or generic Pair/Tuple returns appear in non-trivial scopes; automated linters/formatters pass; a peer unfamiliar with the PR accurately predicts behavior on a single quick read.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -60,7 +61,7 @@ LLMs frequently emit generic variable names (`data`, `res`, `item`), ad-hoc tupl
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#nature-of-complexity
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#choosing-names
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#consistency

@@ -30,6 +30,19 @@ export const SKILL_DOMAINS = {
   'software-design': { en: 'Software Design', pt: 'Design de Software' },
   'pragmatic-craft': { en: 'Pragmatic Craft', pt: 'Ofício Pragmático' },
   'legacy-evolution': { en: 'Legacy Evolution', pt: 'Evolução de Legado' },
+  'ai-native-engineering': { en: 'AI-Native Engineering (2026)', pt: 'Engenharia Nativa de IA (2026)' },
+  'applied-ai-evals': { en: 'Applied AI & Evals (2026)', pt: 'IA Aplicada e Evals (2026)' },
+  'performance-engineering': { en: 'Performance Engineering (2026)', pt: 'Engenharia de Performance (2026)' },
+  'systems-reliability': { en: 'Systems Reliability (2026)', pt: 'Confiabilidade de Sistemas (2026)' },
+  'engineering-practice': { en: 'Engineering Practice (2026)', pt: 'Prática de Engenharia (2026)' },
+};
+
+export const ARTICLE_TRACKS = {
+  'ai-native-se': { num: '01', en: 'AI-Native Software Engineering', pt: 'Engenharia de Software Nativa de IA' },
+  'applied-ai-evals': { num: '02', en: 'Applied AI & Experimentation', pt: 'IA Aplicada e Experimentação' },
+  'performance-engineering': { num: '03', en: 'Performance Engineering', pt: 'Engenharia de Performance' },
+  'systems-reliability': { num: '04', en: 'Systems Reliability', pt: 'Confiabilidade de Sistemas' },
+  'engineering-practice': { num: '05', en: 'Engineering Practice', pt: 'Prática de Engenharia' },
 };
 
 export const EXPLAINERS = [
@@ -217,18 +230,82 @@ export function loadBrain() {
   // Aggregate skills with book metadata
   const allSkills = [];
   const skillsByChapter = {};
+  const skillsByArticle = {};
   for (const entry of books) {
     const bId = entry.book.id;
     for (const sk of entry.skills || []) {
       const enriched = {
         ...sk,
+        sourceType: 'book',
         bookId: bId,
         bookCode: entry.book.code,
         bookTitle: entry.book.title,
+        referenceFile: 'chapter.md',
       };
       allSkills.push(enriched);
       for (const cid of sk.chapterIds || []) {
         (skillsByChapter[`${bId}:${cid}`] ||= []).push(enriched);
+      }
+    }
+  }
+
+  // Load 2026 Engineering Articles manifest + extracted articles
+  const articlesDir = path.join(ROOT, 'knowledge', 'articles', '2026');
+  const articleManifestPath = path.join(articlesDir, 'manifest.json');
+  const articleManifest = fs.existsSync(articleManifestPath)
+    ? JSON.parse(fs.readFileSync(articleManifestPath, 'utf8'))
+    : { collection: { tracks: [] }, articles: [] };
+
+  const articles = [];
+  const articleMap = {};
+  const bookUpdatesByBook = {};
+  const bookUpdatesByChapter = {};
+
+  if (fs.existsSync(articlesDir)) {
+    const aFiles = fs
+      .readdirSync(articlesDir)
+      .filter(f => f.endsWith('.json') && f !== 'manifest.json')
+      .sort();
+    for (const f of aFiles) {
+      const raw = JSON.parse(fs.readFileSync(path.join(articlesDir, f), 'utf8'));
+      articles.push(raw);
+      articleMap[raw.article.id] = raw;
+    }
+    articles.sort((a, b) => (a.article.num || 0) - (b.article.num || 0));
+
+    for (const entry of articles) {
+      const a = entry.article;
+      for (const sk of entry.skills || []) {
+        const enriched = {
+          ...sk,
+          sourceType: 'article',
+          articleId: a.id,
+          bookId: a.id,
+          bookCode: a.code,
+          bookTitle: a.title,
+          chapterIds: sk.sectionIds || [],
+          referenceFile: 'article.md',
+        };
+        allSkills.push(enriched);
+        (skillsByArticle[a.id] ||= []).push(enriched);
+      }
+
+      for (const bu of entry.bookUpdates || []) {
+        const item = {
+          ...bu,
+          articleId: a.id,
+          articleCode: a.code,
+          articleNum: a.num,
+          articleTitle: a.title,
+          org: a.org,
+          author: a.author,
+          sourceUrl: a.sourceUrl,
+          publishedDate: a.publishedDate,
+        };
+        (bookUpdatesByBook[bu.targetBook] ||= []).push(item);
+        if (bu.targetChapterId) {
+          (bookUpdatesByChapter[`${bu.targetBook}:${bu.targetChapterId}`] ||= []).push(item);
+        }
       }
     }
   }
@@ -283,11 +360,22 @@ export function loadBrain() {
     skills: allSkills.length,
     explainers: EXPLAINERS.length,
     episodes: episodes.length,
+    articles: articles.length,
+    articlesPlanned: (articleManifest.articles || []).length || 50,
+    articleSections: articles.reduce((acc, a) => acc + (a.sections?.length || 0), 0),
+    articleDiagrams: articles.reduce((acc, a) => acc + (a.diagramsAndVisuals?.length || 0), 0),
+    articleSkills: allSkills.filter(s => s.sourceType === 'article').length,
   };
 
   // Curated 1-command skill packs by engineering role
   const byDomain = dom => allSkills.filter(s => s.domain === dom).map(s => s.name);
+  const articleSkillNames = allSkills.filter(s => s.sourceType === 'article').map(s => s.name);
   const presets = [
+    ...(articleSkillNames.length ? [{
+      id: 'field-reports-2026',
+      label: { en: '2026 Field Reports Pack', pt: 'Pack Artigos de Campo 2026' },
+      skills: articleSkillNames,
+    }] : []),
     {
       id: 'architect',
       label: { en: 'System Architect Pack', pt: 'Pack Arquiteto de Sistemas' },
@@ -301,7 +389,7 @@ export function loadBrain() {
     {
       id: 'ai-eng',
       label: { en: 'Production AI Engineer', pt: 'Engenheiro de IA em Produção' },
-      skills: byDomain('ai-engineering'),
+      skills: [...byDomain('ai-engineering'), ...byDomain('ai-native-engineering'), ...byDomain('applied-ai-evals')],
     },
     {
       id: 'design-craft',
@@ -323,6 +411,12 @@ export function loadBrain() {
   return {
     books,
     bookMap,
+    articles,
+    articleMap,
+    articleManifest,
+    skillsByArticle,
+    bookUpdatesByBook,
+    bookUpdatesByChapter,
     allSkills,
     skillsByChapter,
     allConcepts,

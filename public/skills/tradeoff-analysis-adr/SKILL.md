@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
-  source_chapters: "Ch. 1: What Happens When There Are No \"Best Practices\"? (pp. 1–22 (PDF pp. 19–40)); Ch. 14: Managing Analytical Data (pp. 381–398 (PDF pp. 399–416)); Ch. 15: Build Your Own Trade-Off Analysis (pp. 399–418 (PDF pp. 417–436))"
+  source_type: "book"
+  source_work: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
+  source_sections: "Ch. 1: What Happens When There Are No \"Best Practices\"? (pp. 1–22 (PDF pp. 19–40)); Ch. 14: Managing Analytical Data (pp. 381–398 (PDF pp. 399–416)); Ch. 15: Build Your Own Trade-Off Analysis (pp. 399–418 (PDF pp. 417–436))"
   domain: "distributed-systems"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/tradeoff-analysis-adr"
   raw_url: "https://software-engineering-brain.vercel.app/skills/tradeoff-analysis-adr/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Bespoke Trade-Off Analysis, MECE Evaluation & ADR Authoring
 
-> Source: **Software Architecture: The Hard Parts** — Ch. 1: What Happens When There Are No "Best Practices"? (pp. 1–22 (PDF pp. 19–40)); Ch. 14: Managing Analytical Data (pp. 381–398 (PDF pp. 399–416)); Ch. 15: Build Your Own Trade-Off Analysis (pp. 399–418 (PDF pp. 417–436)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)** — Ch. 1: What Happens When There Are No "Best Practices"? (pp. 1–22 (PDF pp. 19–40)); Ch. 14: Managing Analytical Data (pp. 381–398 (PDF pp. 399–416)); Ch. 15: Build Your Own Trade-Off Analysis (pp. 399–418 (PDF pp. 417–436)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -54,7 +55,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every consequential decision has a versioned 1–2 page ADR with MECE alternatives, >=3 modeled domain scenarios, explicit Consequences/trade-offs accepted, and automated tests or fitness functions guarding the top risk.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -64,7 +65,7 @@ LLMs naturally produce symmetrical, out-of-context pro/con tables and lean towar
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#no-best-practices
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#managing-analytical-data
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#build-your-own-trade-off-analysis

@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
-  source_chapters: "Ch. 2: Discerning Coupling in Software Architecture (pp. 25–44 (PDF pp. 43–62)); Ch. 6: Pulling Apart Operational Data (pp. 131–184 (PDF pp. 149–202)); Ch. 14: Managing Analytical Data (pp. 381–398 (PDF pp. 399–416))"
+  source_type: "book"
+  source_work: "Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)"
+  source_sections: "Ch. 2: Discerning Coupling in Software Architecture (pp. 25–44 (PDF pp. 43–62)); Ch. 6: Pulling Apart Operational Data (pp. 131–184 (PDF pp. 149–202)); Ch. 14: Managing Analytical Data (pp. 381–398 (PDF pp. 399–416))"
   domain: "distributed-systems"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/architecture-quantum-coupling"
   raw_url: "https://software-engineering-brain.vercel.app/skills/architecture-quantum-coupling/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Architecture Quantum & Static/Dynamic Coupling Audit
 
-> Source: **Software Architecture: The Hard Parts** — Ch. 2: Discerning Coupling in Software Architecture (pp. 25–44 (PDF pp. 43–62)); Ch. 6: Pulling Apart Operational Data (pp. 131–184 (PDF pp. 149–202)); Ch. 14: Managing Analytical Data (pp. 381–398 (PDF pp. 399–416)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Software Architecture: The Hard Parts (Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani)** — Ch. 2: Discerning Coupling in Software Architecture (pp. 25–44 (PDF pp. 43–62)); Ch. 6: Pulling Apart Operational Data (pp. 131–184 (PDF pp. 149–202)); Ch. 14: Managing Analytical Data (pp. 381–398 (PDF pp. 399–416)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -52,7 +53,7 @@ STATIC QUANTUM CHECK (Bootstrap Test)          DYNAMIC QUANTUM CHECK (Runtime)
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every declared architecture quantum can boot, pass tests, deploy, and autoscale independently in staging without deploying sibling services or running shared schema migrations.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -62,7 +63,7 @@ AI coding agents routinely introduce hidden coupling by wiring new services with
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#discerning-coupling
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#pulling-apart-operational-data
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/arch-hard-parts#managing-analytical-data

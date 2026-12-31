@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
-  source_chapters: "Ch. 8: Dataset Engineering (pp. 363–404 (PDF pp. 387–428))"
+  source_type: "book"
+  source_work: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
+  source_sections: "Ch. 8: Dataset Engineering (pp. 363–404 (PDF pp. 387–428))"
   domain: "ai-engineering"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/ai-dataset-curation-synthesis"
   raw_url: "https://software-engineering-brain.vercel.app/skills/ai-dataset-curation-synthesis/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # AI Dataset Curation, Verified Synthesis & Cleaning Pipeline
 
-> Source: **AI Engineering: Building Applications with Foundation Models** — Ch. 8: Dataset Engineering (pp. 363–404 (PDF pp. 387–428)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **AI Engineering: Building Applications with Foundation Models (Chip Huyen)** — Ch. 8: Dataset Engineering (pp. 363–404 (PDF pp. 387–428)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -53,7 +54,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Dataset manifest verifies license compliance, zero PII detections, <1% cross-split MinHash overlap, cleaned markup, and 100% pass on exact chat-template round-trip formatting tests.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -63,6 +64,6 @@ Never outsource dataset inspection completely to scripts or agents—15 minutes 
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/ai-engineering#dataset-engineering
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/ai-engineering.md

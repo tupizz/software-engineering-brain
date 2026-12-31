@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
-  source_chapters: "Ch. 4: Architecture Characteristics Defined (pp. 98–119); Ch. 5: Identifying Architecture Characteristics (pp. 120–143)"
+  source_type: "book"
+  source_work: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
+  source_sections: "Ch. 4: Architecture Characteristics Defined (pp. 98–119); Ch. 5: Identifying Architecture Characteristics (pp. 120–143)"
   domain: "architecture-foundations"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/architecture-characteristics-discovery"
   raw_url: "https://software-engineering-brain.vercel.app/skills/architecture-characteristics-discovery/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Architecture Characteristics Discovery & Top-3 Prioritization
 
-> Source: **Fundamentals of Software Architecture** — Ch. 4: Architecture Characteristics Defined (pp. 98–119); Ch. 5: Identifying Architecture Characteristics (pp. 120–143).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Fundamentals of Software Architecture (Mark Richards, Neal Ford)** — Ch. 4: Architecture Characteristics Defined (pp. 98–119); Ch. 5: Identifying Architecture Characteristics (pp. 120–143).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -59,7 +60,7 @@ Business Concerns + Requirements + Implicit Domain Knowledge
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every selected characteristic passes all 3 criteria, has an explicit objective metric (not vague adjectives), totals <=7 items, and carries joint business/tech sign-off on the Top 3.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -69,7 +70,7 @@ LLMs eagerly generate 20+ generic NFRs when summarizing a PRD; enforce the 3-cri
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#architecture-characteristics-defined
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#identifying-architecture-characteristics
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/fundamentos-arq.md

@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
-  source_chapters: "Ch. 7: Scope of Architecture Characteristics (pp. 163–181); Ch. 14: Service-Based Architecture Style (pp. 332–361); Ch. 18: Microservices Architecture (pp. 545–596)"
+  source_type: "book"
+  source_work: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
+  source_sections: "Ch. 7: Scope of Architecture Characteristics (pp. 163–181); Ch. 14: Service-Based Architecture Style (pp. 332–361); Ch. 18: Microservices Architecture (pp. 545–596)"
   domain: "architecture-foundations"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/architecture-quantum-scoping"
   raw_url: "https://software-engineering-brain.vercel.app/skills/architecture-quantum-scoping/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Architecture Quantum Scoping & Monolith-vs-Distributed Analysis
 
-> Source: **Fundamentals of Software Architecture** — Ch. 7: Scope of Architecture Characteristics (pp. 163–181); Ch. 14: Service-Based Architecture Style (pp. 332–361); Ch. 18: Microservices Architecture (pp. 545–596).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Fundamentals of Software Architecture (Mark Richards, Neal Ford)** — Ch. 7: Scope of Architecture Characteristics (pp. 163–181); Ch. 14: Service-Based Architecture Style (pp. 332–361); Ch. 18: Microservices Architecture (pp. 545–596).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -52,7 +53,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Every claimed architectural quantum has independent deployment, its own data store (or explicitly documented shared zone), high functional cohesion, and zero unbuffered synchronous calls to slower quanta.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -62,7 +63,7 @@ Before asking an AI agent to scaffold microservices, run a quantum count explici
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#scope-of-architecture-characteristics
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#service-based-architecture
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#microservices-architecture

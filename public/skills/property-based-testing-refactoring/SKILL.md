@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
-  source_chapters: "Ch. 7: While You Are Coding (pp. 324–402); Ch. 9: Pragmatic Projects (pp. 435–473)"
+  source_type: "book"
+  source_work: "The Pragmatic Programmer (David Thomas, Andrew Hunt)"
+  source_sections: "Ch. 7: While You Are Coding (pp. 324–402); Ch. 9: Pragmatic Projects (pp. 435–473)"
   domain: "pragmatic-craft"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/property-based-testing-refactoring"
   raw_url: "https://software-engineering-brain.vercel.app/skills/property-based-testing-refactoring/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Test-to-Code API Design, Property-Based Testing & Safe Continuous Refactoring
 
-> Source: **The Pragmatic Programmer** — Ch. 7: While You Are Coding (pp. 324–402); Ch. 9: Pragmatic Projects (pp. 435–473).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **The Pragmatic Programmer (David Thomas, Andrew Hunt)** — Ch. 7: While You Are Coding (pp. 324–402); Ch. 9: Pragmatic Projects (pp. 435–473).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -55,7 +56,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: 100% of test suites pass on every commit, core domain invariants are verified by automated property-based generators, intentional saboteur mutations trigger immediate test failures, and refactoring PRs preserve identical external behavior.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -65,7 +66,7 @@ When an LLM writes both implementation and example-based unit tests, it mirrors 
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#while-you-are-coding
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/pragmatic-programmer#pragmatic-projects
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/pragmatic-programmer.md

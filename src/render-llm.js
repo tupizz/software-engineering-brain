@@ -1,12 +1,13 @@
 // Generates all LLM-native & agentskills.io outputs:
 // - /llms.txt & /llms-full.txt
 // - /books/<slug>.md (EN) & /pt/books/<slug>.md (PT-BR)
+// - /articles.md & /pt/articles.md + /articles/<slug>.md & /pt/articles/<slug>.md
 // - /concepts.md (EN) & /pt/concepts.md (PT-BR)
-// - /skills/<name>/SKILL.md + /skills/<name>/references/chapter.md + /skills/manifest.json
+// - /skills/<name>/SKILL.md + /skills/<name>/references/(chapter|article).md + /skills/manifest.json
 // - /search-index.json & /knowledge/brain.json
 import fs from 'node:fs';
 import path from 'node:path';
-import { PILLARS, SITE_URL, SKILL_DOMAINS } from './synthesis.js';
+import { ARTICLE_TRACKS, PILLARS, SITE_URL, SKILL_DOMAINS } from './synthesis.js';
 
 const yamlStr = s => `"${String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ')}"`;
 
@@ -178,14 +179,207 @@ export function renderBookMd(entry, lang = 'en') {
   return out.join('\n');
 }
 
-export function renderSkillMd(skill, entry) {
-  const b = entry.book;
-  const chs = (skill.chapterIds || [])
-    .map(cid => entry.chapters.find(c => c.id === cid))
-    .filter(Boolean);
-  const chSummary = chs.map(c => `Ch. ${c.num}: ${c.title.en} (${c.pages})`).join('; ');
+export function renderArticleSectionMd(entry, sec, lang = 'en') {
+  const isPt = lang === 'pt';
+  const t = obj => (obj && typeof obj === 'object' ? (obj[lang] || obj.en || '') : String(obj || ''));
+  const tArr = obj => (obj && typeof obj === 'object' ? (obj[lang] || obj.en || []) : []);
+  const a = entry.article;
+  const routePrefix = isPt ? '/pt' : '';
+
+  const out = [
+    `## ${sec.num}. ${t(sec.title)}`,
+    '',
+    `- **${isPt ? 'Seção original' : 'Original heading'}:** ${sec.sourceHeading}`,
+    `- **URL:** ${SITE_URL}${routePrefix}/articles/${a.id}#${sec.id}`,
+    '',
+    `> **${isPt ? 'Em linguagem simples' : 'Plain idea'}:** ${t(sec.plainIdea)}`,
+    '',
+    `### ${isPt ? 'Teoria Completa e Raciocínio' : 'Full Theory & Reasoning'}`,
+    '',
+    ...tArr(sec.fullTheory).flatMap(p => [p, '']),
+  ];
+
+  if (sec.principle) {
+    out.push(
+      `### ${isPt ? 'Princípio e Regra' : 'Principle & Rule'}`,
+      '',
+      `- **${t(sec.principle.name)}:** ${t(sec.principle.rule)} *(${t(sec.principle.rationale)})*`,
+      ''
+    );
+  }
+
+  if (sec.provenance) {
+    out.push(`### ${isPt ? 'Proveniência (Fatos do Autor vs. Inferências)' : 'Provenance (Author Says vs. Inferred)'}`, '');
+    out.push(`**${isPt ? 'O que o autor afirma (fonte primária):' : 'What the author says (primary source):'}**`);
+    for (const item of tArr(sec.provenance.authorSays)) out.push(`- ${item}`);
+    out.push('', `**${isPt ? 'O que inferimos para engenharia:' : 'What we infer for engineering:'}**`);
+    for (const item of tArr(sec.provenance.inferred)) out.push(`- ${item}`);
+    if (sec.provenance.createdExamplesNote) {
+      out.push('', `*${t(sec.provenance.createdExamplesNote)}*`);
+    }
+    out.push('');
+  }
+
+  if (sec.workedExample) {
+    const ex = sec.workedExample;
+    out.push(
+      `### ${isPt ? 'Exemplo Prático' : 'Worked Example'}${ex.isOriginalCreation ? (isPt ? ' (Exemplo Criado para Ensino)' : ' (Original Created Example)') : ''}: ${t(ex.title)}`,
+      '',
+      `- **${isPt ? 'Cenário' : 'Scenario'}:** ${t(ex.scenario)}`,
+      `- **${isPt ? 'Implementação' : 'Implementation'}:** ${t(ex.implementation)}`,
+      ''
+    );
+    if (ex.codeOrBlueprint) {
+      out.push('```text', ex.codeOrBlueprint.trimEnd(), '```', '');
+    }
+    out.push(`- **${isPt ? 'Resultado' : 'Outcome'}:** ${t(ex.outcome)}`, '');
+  }
+
+  if (sec.howToApply) {
+    out.push(`### ${isPt ? 'Como Aplicar Passo a Passo' : 'How to Apply Step by Step'}`, '');
+    tArr(sec.howToApply.steps).forEach((s, i) => out.push(`${i + 1}. ${s}`));
+    out.push(
+      '',
+      `- **${isPt ? 'Onde usar' : 'Where to use'}:** ${t(sec.howToApply.whereToUse)}`,
+      `- **${isPt ? 'Quando evitar' : 'When NOT to use'}:** ${t(sec.howToApply.whenToAvoid)}`,
+      `- **${isPt ? 'Verificação' : 'Verification check'}:** ${t(sec.howToApply.verificationCheck)}`,
+      ''
+    );
+  }
+
+  if (sec.tradeOffs?.length) {
+    out.push(`### ${isPt ? 'Trade-Offs' : 'Trade-Offs'}`, '');
+    for (const tr of sec.tradeOffs) out.push(`- **${t(tr.decision)}** ${t(tr.analysis)}`);
+    out.push('');
+  }
+
+  if (tArr(sec.antiPatterns).length) {
+    out.push(`### ${isPt ? 'Erros Comuns e Anti-Padrões' : 'Common Mistakes & Anti-Patterns'}`, '');
+    for (const ap of tArr(sec.antiPatterns)) out.push(`- ${ap}`);
+    out.push('');
+  }
+
+  if (sec.links?.length) {
+    out.push(`### ${isPt ? 'Conexões no Cérebro' : 'Knowledge Connections'}`, '');
+    for (const lk of sec.links) {
+      out.push(`- **[${lk.relationType}] ${lk.targetId}** (${lk.targetSection}): ${t(lk.explanation)}`);
+    }
+    out.push('');
+  }
+
+  return out.join('\n');
+}
+
+export function renderArticleMd(entry, lang = 'en') {
+  const isPt = lang === 'pt';
+  const t = obj => (obj && typeof obj === 'object' ? (obj[lang] || obj.en || '') : String(obj || ''));
+  const tArr = obj => (obj && typeof obj === 'object' ? (obj[lang] || obj.en || []) : []);
+  const a = entry.article;
+  const track = ARTICLE_TRACKS[a.track];
+  const ver = entry.verification;
+
+  const out = [
+    `# ${a.code} · ${t(a.title)}`,
+    '',
+    `> ${t(a.subtitle)}`,
+    '',
+    `- **${isPt ? 'Autor / Organização' : 'Author / Organization'}:** ${a.author} · ${a.org}`,
+    `- **${isPt ? 'Publicado em' : 'Published'}:** ${a.publishedDate}`,
+    `- **${isPt ? 'Trilha' : 'Track'}:** ${track ? track[lang] : a.track}`,
+    `- **${isPt ? 'Fonte Original' : 'Original Source'}:** ${a.sourceUrl}`,
+    `- **${isPt ? 'Leitor Interativo' : 'Interactive Reader'}:** ${SITE_URL}${isPt ? '/pt' : ''}/articles/${a.id}`,
+    ...(ver ? [`- **${isPt ? 'Prova de Verificação' : 'Verification Proof'}:** ${ver.testScore}/${ver.testTotal} independent Q&A · Ledger ${ver.ledgerStats.extracted}/${ver.ledgerStats.total} extracted (${ver.ledgerStats.skipped} skipped)`] : []),
+    '',
+    `## ${isPt ? 'Entendendo o Artigo' : 'Understanding the Article'}`,
+    '',
+    `- **${isPt ? 'Problema resolvido' : 'Problem solved'}:** ${t(a.understanding?.problemSolved)}`,
+    `- **${isPt ? 'Público-alvo' : 'Target audience'}:** ${t(a.understanding?.targetAudience)}`,
+    `- **${isPt ? 'Argumento central' : 'Central argument'}:** ${t(a.understanding?.centralArgument)}`,
+    `- **${isPt ? 'Progressão' : 'Progression'}:** ${t(a.understanding?.progression)}`,
+    '',
+    `### ${isPt ? 'Como Explicar para Humanos' : 'How to Explain to Humans'}`,
+    '',
+    t(a.howToExplain?.forHumans),
+    '',
+    `### ${isPt ? 'Como Operacionalizar em LLMs' : 'How LLMs Should Operationalize This'}`,
+    '',
+    t(a.howToExplain?.forLLMs),
+    '',
+    `## ${isPt ? 'Princípios Centrais' : 'Core Principles'}`,
+    '',
+    ...(a.corePrinciples || []).map(p => `- **${t(p.name)}:** ${t(p.statement)}`),
+    '',
+    '---',
+    '',
+  ];
+
+  for (const sec of entry.sections || []) {
+    out.push(renderArticleSectionMd(entry, sec, lang), '---', '');
+  }
+
+  if (entry.diagramsAndVisuals?.length) {
+    out.push(`## ${isPt ? 'Diagramas e Modelos Visuais' : 'Diagrams & Visual Models'}`, '');
+    for (const d of entry.diagramsAndVisuals) {
+      out.push(`### ${d.figRef} — ${t(d.title)}`, '');
+      out.push(`- **${isPt ? 'O que mostra' : 'What it shows'}:** ${t(d.whatItShows)}`);
+      out.push(`- **${isPt ? 'Como ler' : 'How to read'}:** ${t(d.howToRead)}`);
+      out.push(`- **${isPt ? 'Insight central' : 'Key insight'}:** ${t(d.keyInsight)}`, '');
+      if (d.asciiDiagram) out.push('```text', d.asciiDiagram.trimEnd(), '```', '');
+    }
+  }
+
+  if (entry.comparisonTable) {
+    const tab = entry.comparisonTable;
+    const cols = tArr(tab.columns);
+    out.push(`## ${t(tab.title)}`, '', `| ${cols.join(' | ')} |`, `| ${cols.map(() => '---').join(' | ')} |`);
+    for (const row of tab.rows || []) {
+      const cells = (row[lang] || row.en || []).map(c => String(c).replace(/\|/g, '\\|').replace(/\n/g, ' '));
+      out.push(`| ${cells.join(' | ')} |`);
+    }
+    out.push('');
+  }
+
+  if (entry.bookUpdates?.length) {
+    out.push(`## ${isPt ? 'O Que Muda nos Livros Fundamentais (Evidência 2026)' : 'Impact on Foundational Books (2026 Evidence)'}`, '');
+    for (const bu of entry.bookUpdates) {
+      out.push(`- **[${bu.stance.toUpperCase()}] ${bu.targetBook}#${bu.targetChapterId}** (${bu.evidenceDate}): ${t(bu.summary)}`);
+    }
+    out.push('');
+  }
+
+  return out.join('\n');
+}
+
+export function renderSkillMd(skill, sourceEntry) {
+  const isArticle = skill.sourceType === 'article';
+  const refFile = isArticle ? 'article.md' : 'chapter.md';
   const pageUrl = `${SITE_URL}/skills/${skill.name}`;
   const rawUrl = `${SITE_URL}/skills/${skill.name}/SKILL.md`;
+
+  let sourceLabel = '';
+  let sectionsSummary = '';
+  let interactiveLinks = [];
+  let fullMdLink = '';
+
+  if (isArticle) {
+    const a = sourceEntry.article;
+    const secs = (skill.sectionIds || [])
+      .map(sid => sourceEntry.sections.find(s => s.id === sid))
+      .filter(Boolean);
+    sourceLabel = `${a.title.en} (${a.author} · ${a.org}, ${a.publishedDate})`;
+    sectionsSummary = secs.map(s => `Sec. ${s.num}: ${s.title.en}`).join('; ');
+    interactiveLinks = secs.map(s => `- Interactive section: ${SITE_URL}/articles/${a.id}#${s.id}`);
+    fullMdLink = `- Full article Markdown mirror: ${SITE_URL}/articles/${a.id}.md\n- Original primary source: ${a.sourceUrl}`;
+  } else {
+    const b = sourceEntry.book;
+    const chs = (skill.chapterIds || [])
+      .map(cid => sourceEntry.chapters.find(c => c.id === cid))
+      .filter(Boolean);
+    sourceLabel = `${b.title.en} (${(b.authors || []).join(', ')})`;
+    sectionsSummary = chs.map(c => `Ch. ${c.num}: ${c.title.en} (${c.pages})`).join('; ');
+    interactiveLinks = chs.map(c => `- Interactive chapter: ${SITE_URL}/books/${b.id}#${c.id}`);
+    fullMdLink = `- Full book Markdown mirror: ${SITE_URL}/books/${b.id}.md`;
+  }
 
   return [
     '---',
@@ -195,8 +389,9 @@ export function renderSkillMd(skill, entry) {
     'metadata:',
     '  author: software-engineering-brain',
     '  version: "1.0.0"',
-    `  source_book: ${yamlStr(`${b.title.en} (${(b.authors || []).join(', ')})`)}`,
-    `  source_chapters: ${yamlStr(chSummary)}`,
+    `  source_type: ${yamlStr(isArticle ? 'article-2026' : 'book')}`,
+    `  source_work: ${yamlStr(sourceLabel)}`,
+    `  source_sections: ${yamlStr(sectionsSummary)}`,
     `  domain: ${yamlStr(skill.domain)}`,
     `  canonical_url: ${yamlStr(pageUrl)}`,
     `  raw_url: ${yamlStr(rawUrl)}`,
@@ -204,8 +399,8 @@ export function renderSkillMd(skill, entry) {
     '',
     `# ${skill.title.en}`,
     '',
-    `> Source: **${b.title.en}** — ${chSummary}.`,
-    `> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.`,
+    `> Source: **${sourceLabel}** — ${sectionsSummary}.`,
+    `> Load [references/${refFile}](references/${refFile}) only when you need the full section extraction, diagrams, worked examples, or provenance details.`,
     '',
     '## Default recommendation',
     '',
@@ -228,7 +423,7 @@ export function renderSkillMd(skill, entry) {
     '',
     '## Validation loop & acceptance gate',
     '',
-    '1. Apply the pattern behind an explicit module or service boundary.',
+    '1. Apply the pattern behind an explicit module, container, or harness boundary.',
     `2. Run verification: ${skill.validation?.en || ''}`,
     '3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.',
     '',
@@ -238,9 +433,9 @@ export function renderSkillMd(skill, entry) {
     '',
     '## References',
     '',
-    `- Detailed chapter reference: [references/chapter.md](references/chapter.md)`,
-    ...chs.map(c => `- Interactive chapter: ${SITE_URL}/books/${b.id}#${c.id}`),
-    `- Full book Markdown mirror: ${SITE_URL}/books/${b.id}.md`,
+    `- Detailed reference: [references/${refFile}](references/${refFile})`,
+    ...interactiveLinks,
+    fullMdLink,
     '',
   ].join('\n');
 }
@@ -258,6 +453,33 @@ export function generateAllLLMFiles(publicDir, brain) {
     writeOut(publicDir, `pt/books/${entry.book.id}.md`, ptMd);
   }
 
+  // 1b. Per-article Markdown mirrors + index (EN + PT-BR)
+  const articleMdEn = {};
+  for (const entry of brain.articles || []) {
+    const enMd = renderArticleMd(entry, 'en');
+    const ptMd = renderArticleMd(entry, 'pt');
+    articleMdEn[entry.article.id] = enMd;
+    writeOut(publicDir, `articles/${entry.article.id}.md`, enMd);
+    writeOut(publicDir, `pt/articles/${entry.article.id}.md`, ptMd);
+  }
+  for (const lang of ['en', 'pt']) {
+    const isPt = lang === 'pt';
+    const lines = [
+      `# ${isPt ? 'Os 50 Melhores Artigos de IA e Engenharia de 2026' : 'The 50 Best AI & Engineering Articles of 2026'}`,
+      '',
+      `> ${brain.stats.articles}/${brain.stats.articlesPlanned} ${isPt ? 'artigos extraídos e verificados (prova independente >= 9/10)' : 'articles extracted and independently verified (>= 9/10 proof test)'}.`,
+      '',
+      `## ${isPt ? 'Artigos Verificados' : 'Verified Field Reports'}`,
+      ...(brain.articles || []).map(e => {
+        const a = e.article;
+        const pfx = isPt ? '/pt' : '';
+        return `- [${a.code} · ${a.title[lang]} (${a.org})](${SITE_URL}${pfx}/articles/${a.id}.md) — ${a.subtitle[lang]} (${e.verification?.testScore || 0}/10)`;
+      }),
+      '',
+    ];
+    writeOut(publicDir, isPt ? 'pt/articles.md' : 'articles.md', lines.join('\n'));
+  }
+
   // 2. Concepts & Principles Markdown mirrors (EN + PT-BR)
   for (const lang of ['en', 'pt']) {
     const isPt = lang === 'pt';
@@ -273,29 +495,45 @@ export function generateAllLLMFiles(publicDir, brain) {
     writeOut(publicDir, isPt ? 'pt/concepts.md' : 'concepts.md', lines.join('\n'));
   }
 
-  // 3. Individual agentskills.io SKILL.md + references/chapter.md + manifest.json
+  // 3. Individual agentskills.io SKILL.md + references/(chapter|article).md + manifest.json
   const manifestSkills = [];
   for (const sk of brain.allSkills) {
-    const entry = brain.bookMap[sk.bookId];
-    const rawSkill = renderSkillMd(sk, entry);
+    const isArticle = sk.sourceType === 'article';
+    const sourceEntry = isArticle ? brain.articleMap[sk.articleId] : brain.bookMap[sk.bookId];
+    const refFile = isArticle ? 'article.md' : 'chapter.md';
+    const rawSkill = renderSkillMd(sk, sourceEntry);
     rawSkillsMap[sk.name] = rawSkill;
     writeOut(publicDir, `skills/${sk.name}/SKILL.md`, rawSkill);
 
-    const chDocs = (sk.chapterIds || [])
-      .map(cid => entry.chapters.find(c => c.id === cid))
-      .filter(Boolean)
-      .map(ch => renderChapterMd(entry, ch, 'en'))
-      .join('\n---\n\n');
-    writeOut(
-      publicDir,
-      `skills/${sk.name}/references/chapter.md`,
-      `# Reference Chapters for \`${sk.name}\`\n\n${chDocs}\n`
-    );
+    if (isArticle) {
+      const secDocs = (sk.sectionIds || [])
+        .map(sid => sourceEntry.sections.find(s => s.id === sid))
+        .filter(Boolean)
+        .map(sec => renderArticleSectionMd(sourceEntry, sec, 'en'))
+        .join('\n---\n\n');
+      writeOut(
+        publicDir,
+        `skills/${sk.name}/references/article.md`,
+        `# Reference Article Sections for \`${sk.name}\`\n\n- Original source: ${sourceEntry.article.sourceUrl}\n\n${secDocs}\n`
+      );
+    } else {
+      const chDocs = (sk.chapterIds || [])
+        .map(cid => sourceEntry.chapters.find(c => c.id === cid))
+        .filter(Boolean)
+        .map(ch => renderChapterMd(sourceEntry, ch, 'en'))
+        .join('\n---\n\n');
+      writeOut(
+        publicDir,
+        `skills/${sk.name}/references/chapter.md`,
+        `# Reference Chapters for \`${sk.name}\`\n\n${chDocs}\n`
+      );
+    }
 
     manifestSkills.push({
       name: sk.name,
       title: sk.title.en,
       titlePt: sk.title.pt,
+      sourceType: sk.sourceType || 'book',
       domain: sk.domain,
       domainLabel: SKILL_DOMAINS[sk.domain]?.en || sk.domain,
       bookId: sk.bookId,
@@ -304,7 +542,7 @@ export function generateAllLLMFiles(publicDir, brain) {
       description: sk.description,
       url: `${SITE_URL}/skills/${sk.name}`,
       skillMd: `${SITE_URL}/skills/${sk.name}/SKILL.md`,
-      referenceMd: `${SITE_URL}/skills/${sk.name}/references/chapter.md`,
+      referenceMd: `${SITE_URL}/skills/${sk.name}/references/${refFile}`,
     });
   }
 
@@ -314,10 +552,11 @@ export function generateAllLLMFiles(publicDir, brain) {
     JSON.stringify({
       schema: 'https://agentskills.io/manifest/v1',
       name: 'software-engineering-brain',
-      version: '1.0.0',
+      version: '1.1.0',
       site: SITE_URL,
       count: manifestSkills.length,
       books: brain.books.map(b => b.book.id),
+      articles: (brain.articles || []).map(a => a.article.id),
       skills: manifestSkills,
     }, null, 2) + '\n'
   );
@@ -326,10 +565,17 @@ export function generateAllLLMFiles(publicDir, brain) {
   const llmsTxt = [
     '# Software Engineering Brain',
     '',
-    `> Bilingual (EN / PT-BR) software engineering knowledge brain distilled from ${brain.stats.books} foundational books (${brain.stats.pages} pages, ${brain.stats.chapters} chapters, ${brain.stats.sections} sections, ${brain.stats.diagrams} visually inspected PDF diagrams, ${brain.stats.examples} worked examples, ${brain.stats.skills} agentskills.io Agent Skills).`,
+    `> Bilingual (EN / PT-BR) software engineering knowledge brain distilled from ${brain.stats.books} foundational books (${brain.stats.pages} pages, ${brain.stats.chapters} chapters, ${brain.stats.diagrams} inspected diagrams) + ${brain.stats.articles}/${brain.stats.articlesPlanned} verified 2026 primary-source engineering articles and ${brain.stats.skills} agentskills.io Agent Skills.`,
     '',
     '## Books (Markdown Mirrors)',
     ...brain.books.map(e => `- [${e.book.title.en} (${e.book.code})](${SITE_URL}/books/${e.book.id}.md): ${e.chapters.length} chapters · ${e.book.subtitle.en} ([PT-BR](${SITE_URL}/pt/books/${e.book.id}.md))`),
+    '',
+    '## 2026 Engineering Field Reports (Markdown Mirrors)',
+    `- [All 2026 Field Reports Index (EN)](${SITE_URL}/articles.md) · [PT-BR](${SITE_URL}/pt/articles.md)`,
+    ...(brain.articles || []).map(e => {
+      const a = e.article;
+      return `- [${a.code} · ${a.title.en} (${a.org})](${SITE_URL}/articles/${a.id}.md): ${a.subtitle.en} ([PT-BR](${SITE_URL}/pt/articles/${a.id}.md))`;
+    }),
     '',
     '## Cross-Book Knowledge & Machine Indexes',
     `- [Full Corpus (llms-full.txt)](${SITE_URL}/llms-full.txt)`,
@@ -348,9 +594,12 @@ export function generateAllLLMFiles(publicDir, brain) {
   const llmsFull = [
     '# Software Engineering Brain — Complete Corpus',
     '',
-    `Generated from ${brain.stats.books} foundational books (${brain.stats.chapters} chapters, ${brain.stats.sections} sections, ${brain.stats.skills} Agent Skills).`,
+    `Generated from ${brain.stats.books} foundational books (${brain.stats.chapters} chapters), ${brain.stats.articles} verified 2026 engineering articles, and ${brain.stats.skills} Agent Skills.`,
     '',
     ...brain.books.map(e => bookMdEn[e.book.id]),
+    '# 2026 Engineering Field Reports',
+    '',
+    ...(brain.articles || []).map(e => articleMdEn[e.article.id]),
     '# Installable Agent Skills (SKILL.md)',
     '',
     ...brain.allSkills.map(s => rawSkillsMap[s.name]),
@@ -389,6 +638,35 @@ export function generateAllLLMFiles(publicDir, brain) {
     }
   }
 
+  for (const e of brain.articles || []) {
+    const a = e.article;
+    searchEntries.push({
+      type: 'article',
+      badge: `${a.code} · ${a.org}`,
+      en: a.title.en,
+      pt: a.title.pt,
+      subEn: a.subtitle.en,
+      subPt: a.subtitle.pt,
+      url: `/articles/${a.id}`,
+      ptUrl: `/pt/articles/${a.id}`,
+      hay: `${a.code} ${a.org} ${a.author} ${a.track} ${a.title.en} ${a.title.pt} ${a.subtitle.en} ${a.subtitle.pt} ${a.understanding?.centralArgument?.en || ''} ${a.understanding?.centralArgument?.pt || ''}`,
+    });
+
+    for (const sec of e.sections || []) {
+      searchEntries.push({
+        type: 'article-section',
+        badge: `${a.code} §${sec.num}`,
+        en: sec.title.en,
+        pt: sec.title.pt,
+        subEn: sec.plainIdea.en,
+        subPt: sec.plainIdea.pt,
+        url: `/articles/${a.id}#${sec.id}`,
+        ptUrl: `/pt/articles/${a.id}#${sec.id}`,
+        hay: `${a.code} ${a.org} ${sec.title.en} ${sec.title.pt} ${sec.plainIdea.en} ${sec.plainIdea.pt} ${sec.searchTerms || ''}`,
+      });
+    }
+  }
+
   for (const c of brain.allConcepts) {
     searchEntries.push({
       type: 'concept',
@@ -422,7 +700,7 @@ export function generateAllLLMFiles(publicDir, brain) {
 
   // 7. /knowledge/brain.json (clean programmatic graph summary)
   const brainSummary = {
-    version: '1.0.0',
+    version: '1.1.0',
     stats: brain.stats,
     books: brain.books.map(e => ({
       id: e.book.id,
@@ -436,6 +714,22 @@ export function generateAllLLMFiles(publicDir, brain) {
       skillsCount: e.skills.length,
       markdownEn: `/books/${e.book.id}.md`,
       markdownPt: `/pt/books/${e.book.id}.md`,
+    })),
+    articles2026: (brain.articles || []).map(e => ({
+      id: e.article.id,
+      num: e.article.num,
+      code: e.article.code,
+      track: e.article.track,
+      org: e.article.org,
+      author: e.article.author,
+      publishedDate: e.article.publishedDate,
+      sourceUrl: e.article.sourceUrl,
+      title: e.article.title,
+      sectionsCount: e.sections.length,
+      skillsCount: (e.skills || []).length,
+      testScore: e.verification?.testScore || null,
+      markdownEn: `/articles/${e.article.id}.md`,
+      markdownPt: `/pt/articles/${e.article.id}.md`,
     })),
     tracks: brain.tracks,
     explainers: brain.explainers,

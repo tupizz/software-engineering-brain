@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
-  source_chapters: "Ch. 5: Prompt Engineering (pp. 211–252 (PDF pp. 235–276)); Ch. 6: RAG and Agents (pp. 253–306 (PDF pp. 277–330))"
+  source_type: "book"
+  source_work: "AI Engineering: Building Applications with Foundation Models (Chip Huyen)"
+  source_sections: "Ch. 5: Prompt Engineering (pp. 211–252 (PDF pp. 235–276)); Ch. 6: RAG and Agents (pp. 253–306 (PDF pp. 277–330))"
   domain: "ai-engineering"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/ai-agent-planning-eval"
   raw_url: "https://software-engineering-brain.vercel.app/skills/ai-agent-planning-eval/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # AI Agent Planning, Tool Inventory & Failure Evaluation
 
-> Source: **AI Engineering: Building Applications with Foundation Models** — Ch. 5: Prompt Engineering (pp. 211–252 (PDF pp. 235–276)); Ch. 6: RAG and Agents (pp. 253–306 (PDF pp. 277–330)).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **AI Engineering: Building Applications with Foundation Models (Chip Huyen)** — Ch. 5: Prompt Engineering (pp. 211–252 (PDF pp. 235–276)); Ch. 6: RAG and Agents (pp. 253–306 (PDF pp. 277–330)).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -53,7 +54,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Agent benchmark tracks valid-plan rate, invalid-tool/param rates, task success rate under time/budget constraints, and average steps/cost per task, with zero unapproved write actions.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -63,7 +64,7 @@ Autonomous coding and ops agents fail most often from poor tool ergonomics and u
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/ai-engineering#prompt-engineering
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/ai-engineering#rag-and-agents
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/ai-engineering.md

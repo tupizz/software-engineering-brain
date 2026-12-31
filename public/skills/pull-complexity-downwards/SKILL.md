@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "A Philosophy of Software Design (John K. Ousterhout)"
-  source_chapters: "Ch. 4: Modules Should Be Deep (pp. 34–43); Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 8: Pull Complexity Downwards (pp. 75–78); Ch. 21: Decide What Matters (pp. 184–187)"
+  source_type: "book"
+  source_work: "A Philosophy of Software Design (John K. Ousterhout)"
+  source_sections: "Ch. 4: Modules Should Be Deep (pp. 34–43); Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 8: Pull Complexity Downwards (pp. 75–78); Ch. 21: Decide What Matters (pp. 184–187)"
   domain: "software-design"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/pull-complexity-downwards"
   raw_url: "https://software-engineering-brain.vercel.app/skills/pull-complexity-downwards/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Pull Complexity Downwards & Zero-Config Defaults
 
-> Source: **A Philosophy of Software Design** — Ch. 4: Modules Should Be Deep (pp. 34–43); Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 8: Pull Complexity Downwards (pp. 75–78); Ch. 21: Decide What Matters (pp. 184–187).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **A Philosophy of Software Design (John K. Ousterhout)** — Ch. 4: Modules Should Be Deep (pp. 34–43); Ch. 6: General-Purpose Modules are Deeper (pp. 54–64); Ch. 8: Pull Complexity Downwards (pp. 75–78); Ch. 21: Decide What Matters (pp. 184–187).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -53,7 +54,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: Common instantiation requires <=2 arguments with zero infrastructure tuning knobs, caller sites have zero workaround loops for internal storage representation, and the module interface stays concise.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -63,7 +64,7 @@ AI agents reflexively generate 'configurable' options objects and pass edge case
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#modules-should-be-deep
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#general-purpose-modules
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/philosophy-design#pull-complexity-downwards

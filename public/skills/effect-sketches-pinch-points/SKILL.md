@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Working Effectively with Legacy Code (Michael C. Feathers)"
-  source_chapters: "Ch. 11: I Need to Make a Change. What Methods Should I Test? (pp. 151–172); Ch. 12: I Need to Make Many Changes in One Area (pp. 173–184)"
+  source_type: "book"
+  source_work: "Working Effectively with Legacy Code (Michael C. Feathers)"
+  source_sections: "Ch. 11: I Need to Make a Change. What Methods Should I Test? (pp. 151–172); Ch. 12: I Need to Make Many Changes in One Area (pp. 173–184)"
   domain: "legacy-evolution"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/effect-sketches-pinch-points"
   raw_url: "https://software-engineering-brain.vercel.app/skills/effect-sketches-pinch-points/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Effect Sketches, Propagation Analysis & Pinch Point Targeting
 
-> Source: **Working Effectively with Legacy Code** — Ch. 11: I Need to Make a Change. What Methods Should I Test? (pp. 151–172); Ch. 12: I Need to Make Many Changes in One Area (pp. 173–184).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Working Effectively with Legacy Code (Michael C. Feathers)** — Ch. 11: I Need to Make a Change. What Methods Should I Test? (pp. 151–172); Ch. 12: I Need to Make Many Changes in One Area (pp. 173–184).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -51,7 +52,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: A deliberate 1-line perturbation at each change point causes at least one interception/pinch-point test to fail, and all three propagation channels are explicitly checked.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -61,7 +62,7 @@ Ask an AI agent to output an explicit 3-channel Effect Sketch (returns, paramete
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#reasoning-about-effects
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#many-changes-pinch-points
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/legacy-code.md

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ROOT, loadBrain } from './src/synthesis.js';
 import { generateAllLLMFiles } from './src/render-llm.js';
 import {
+  layout,
   renderBookPage,
   renderConceptsPage,
   renderHomePage,
@@ -13,6 +14,10 @@ import {
   renderSkillsHubPage,
   renderWorkbenchPage,
 } from './src/render-pages.js';
+import {
+  renderArticleDetailPage,
+  renderArticlesHubPage,
+} from './src/render-articles.js';
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 fs.mkdirSync(PUBLIC_DIR, { recursive: true });
@@ -38,12 +43,20 @@ for (const lang of ['en', 'pt']) {
   const prefix = lang === 'pt' ? 'pt/' : '';
 
   writeHtml(`${prefix}index.html`, renderHomePage(brain, lang));
+  writeHtml(`${prefix}articles/index.html`, renderArticlesHubPage(brain, lang, layout));
   writeHtml(`${prefix}concepts/index.html`, renderConceptsPage(brain, lang));
   writeHtml(`${prefix}skills/index.html`, renderSkillsHubPage(brain, lang));
   writeHtml(`${prefix}workbench/index.html`, renderWorkbenchPage(brain, lang));
 
   for (const entry of brain.books) {
     writeHtml(`${prefix}books/${entry.book.id}/index.html`, renderBookPage(brain, entry, lang));
+  }
+
+  for (const entry of brain.articles || []) {
+    writeHtml(
+      `${prefix}articles/${entry.article.id}/index.html`,
+      renderArticleDetailPage(brain, entry, lang, layout)
+    );
   }
 
   for (const sk of brain.allSkills) {
@@ -54,7 +67,7 @@ for (const lang of ['en', 'pt']) {
   }
 }
 
-// Clean Vercel static configuration (matches tecnicas-visuais-jogos pattern)
+// Clean Vercel static configuration
 fs.writeFileSync(
   path.join(ROOT, 'vercel.json'),
   JSON.stringify(
@@ -84,8 +97,8 @@ fs.writeFileSync(
 
 console.log(
   `Built Software Engineering Brain (EN + PT-BR): ` +
-  `${brain.stats.books} books, ${brain.stats.chapters} chapters, ${brain.stats.sections} sections, ` +
-  `${brain.stats.diagrams} inspected PDF diagrams, ${brain.stats.examples} examples, ` +
-  `${brain.stats.tables} comparison tables, ${brain.stats.principles} core principles, ` +
+  `${brain.stats.books} books (${brain.stats.chapters} ch.), ` +
+  `${brain.stats.articles}/${brain.stats.articlesPlanned} 2026 articles (${brain.stats.articleSections} sec.), ` +
+  `${brain.stats.diagrams + brain.stats.articleDiagrams} inspected diagrams, ` +
   `${brain.stats.skills} Agent Skills, ${searchCount} search index entries.`
 );

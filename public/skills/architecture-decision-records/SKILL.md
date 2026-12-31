@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
-  source_chapters: "Ch. 1: Introduction (pp. 15–35); Ch. 21: Architecture Decisions (pp. 641–666); Ch. 27: The Laws of Software Architecture, Revisited (pp. 801–816)"
+  source_type: "book"
+  source_work: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
+  source_sections: "Ch. 1: Introduction (pp. 15–35); Ch. 21: Architecture Decisions (pp. 641–666); Ch. 27: The Laws of Software Architecture, Revisited (pp. 801–816)"
   domain: "architecture-foundations"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/architecture-decision-records"
   raw_url: "https://software-engineering-brain.vercel.app/skills/architecture-decision-records/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Architecture Decision Records (ADRs) & Decision Governance
 
-> Source: **Fundamentals of Software Architecture** — Ch. 1: Introduction (pp. 15–35); Ch. 21: Architecture Decisions (pp. 641–666); Ch. 27: The Laws of Software Architecture, Revisited (pp. 801–816).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Fundamentals of Software Architecture (Mark Richards, Neal Ford)** — Ch. 1: Introduction (pp. 15–35); Ch. 21: Architecture Decisions (pp. 641–666); Ch. 27: The Laws of Software Architecture, Revisited (pp. 801–816).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -53,7 +54,7 @@ ADR-NNN: Short Unambiguous Decision Title
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: ADR fits cleanly in 1–2 pages, states Decision in affirmative commanding voice, captures both technical and business rationale, lists >=2 honest downsides in Consequences, and defines a verifiable Compliance check.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -63,7 +64,7 @@ Use LLMs to red-team your draft ADR and surface missed trade-offs for Consequenc
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#introduction
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#architecture-decisions
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#laws-of-software-architecture-revisited

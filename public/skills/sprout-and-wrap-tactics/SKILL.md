@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Working Effectively with Legacy Code (Michael C. Feathers)"
-  source_chapters: "Ch. 6: I Don't Have Much Time and I Have to Change It (pp. 57–76); Ch. 20: This Class Is Too Big and I Don't Want It to Get Any Bigger (pp. 245–268)"
+  source_type: "book"
+  source_work: "Working Effectively with Legacy Code (Michael C. Feathers)"
+  source_sections: "Ch. 6: I Don't Have Much Time and I Have to Change It (pp. 57–76); Ch. 20: This Class Is Too Big and I Don't Want It to Get Any Bigger (pp. 245–268)"
   domain: "legacy-evolution"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/sprout-and-wrap-tactics"
   raw_url: "https://software-engineering-brain.vercel.app/skills/sprout-and-wrap-tactics/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Sprout & Wrap Tactics for Deadline-Constrained Legacy Edits
 
-> Source: **Working Effectively with Legacy Code** — Ch. 6: I Don't Have Much Time and I Have to Change It (pp. 57–76); Ch. 20: This Class Is Too Big and I Don't Want It to Get Any Bigger (pp. 245–268).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Working Effectively with Legacy Code (Michael C. Feathers)** — Ch. 6: I Don't Have Much Time and I Have to Change It (pp. 57–76); Ch. 20: This Class Is Too Big and I Don't Want It to Get Any Bigger (pp. 245–268).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -50,7 +51,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: 100% of newly introduced logic lives inside the sprouted/wrapped unit with passing unit tests, and the git diff inside the uncovered legacy method is strictly <=3 lines.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -60,7 +61,7 @@ When given a deadline hotfix in a 500-line legacy function, explicitly instruct 
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#not-much-time-sprout-wrap
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/legacy-code#big-class-responsibilities
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/legacy-code.md

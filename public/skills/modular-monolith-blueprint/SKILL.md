@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
-  source_chapters: "Ch. 11: Modular Monolith Architecture Style (pp. 268–287); Ch. 19: Choosing the Appropriate Architecture Style (pp. 597–616)"
+  source_type: "book"
+  source_work: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
+  source_sections: "Ch. 11: Modular Monolith Architecture Style (pp. 268–287); Ch. 19: Choosing the Appropriate Architecture Style (pp. 597–616)"
   domain: "architecture-foundations"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/modular-monolith-blueprint"
   raw_url: "https://software-engineering-brain.vercel.app/skills/modular-monolith-blueprint/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Modular Monolith Design & Automated Boundary Blueprint
 
-> Source: **Fundamentals of Software Architecture** — Ch. 11: Modular Monolith Architecture Style (pp. 268–287); Ch. 19: Choosing the Appropriate Architecture Style (pp. 597–616).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Fundamentals of Software Architecture (Mark Richards, Neal Ford)** — Ch. 11: Modular Monolith Architecture Style (pp. 268–287); Ch. 19: Choosing the Appropriate Architecture Style (pp. 597–616).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -55,7 +56,7 @@ Progress:
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: CI passes all three boundary fitness checks (approved namespaces, cross-module dependency cap, forbidden-pair blocks), and a feature change inside one domain touches only that module.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -65,7 +66,7 @@ Modular Monoliths are ideal for AI coding agents because the entire domain conte
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#modular-monolith-architecture
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#choosing-the-appropriate-architecture-style
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/fundamentos-arq.md

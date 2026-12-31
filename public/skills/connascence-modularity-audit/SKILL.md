@@ -5,8 +5,9 @@ license: MIT
 metadata:
   author: software-engineering-brain
   version: "1.0.0"
-  source_book: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
-  source_chapters: "Ch. 3: Modularity (pp. 72–97); Ch. 8: Component-Based Thinking (pp. 182–215)"
+  source_type: "book"
+  source_work: "Fundamentals of Software Architecture (Mark Richards, Neal Ford)"
+  source_sections: "Ch. 3: Modularity (pp. 72–97); Ch. 8: Component-Based Thinking (pp. 182–215)"
   domain: "architecture-foundations"
   canonical_url: "https://software-engineering-brain.vercel.app/skills/connascence-modularity-audit"
   raw_url: "https://software-engineering-brain.vercel.app/skills/connascence-modularity-audit/SKILL.md"
@@ -14,8 +15,8 @@ metadata:
 
 # Connascence, Cohesion & Coupling Modularity Audit
 
-> Source: **Fundamentals of Software Architecture** — Ch. 3: Modularity (pp. 72–97); Ch. 8: Component-Based Thinking (pp. 182–215).
-> Load [references/chapter.md](references/chapter.md) only when you need the full chapter section map, inspected diagrams, worked examples, or comparison matrices.
+> Source: **Fundamentals of Software Architecture (Mark Richards, Neal Ford)** — Ch. 3: Modularity (pp. 72–97); Ch. 8: Component-Based Thinking (pp. 182–215).
+> Load [references/chapter.md](references/chapter.md) only when you need the full section extraction, diagrams, worked examples, or provenance details.
 
 ## Default recommendation
 
@@ -52,7 +53,7 @@ Connascence Refactoring Ladder (Weirich Rules):
 
 ## Validation loop & acceptance gate
 
-1. Apply the pattern behind an explicit module or service boundary.
+1. Apply the pattern behind an explicit module, container, or harness boundary.
 2. Run verification: All public cross-module interfaces rely solely on Connascence of Name and Type (typed named parameters/DTOs, zero magic codes or call-order traps), with Zone-of-Pain outliers documented or refactored.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
@@ -62,7 +63,7 @@ Naming exact connascence types in PR prompts ('Refactor Connascence of Position 
 
 ## References
 
-- Detailed chapter reference: [references/chapter.md](references/chapter.md)
+- Detailed reference: [references/chapter.md](references/chapter.md)
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#modularity
 - Interactive chapter: https://software-engineering-brain.vercel.app/books/fundamentos-arq#component-based-thinking
 - Full book Markdown mirror: https://software-engineering-brain.vercel.app/books/fundamentos-arq.md

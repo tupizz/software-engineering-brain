@@ -57,3 +57,14 @@ Each explainer is an editable HyperFrames HTML/GSAP timeline composition (`1280�
 4. `architecture-styles` (*Fundamentals of Software Architecture 2e*): Animates the partitioning shift from Technical Layers to Modular Monolith → Event-Driven → Microservices with live Architecture Characteristics radar gauges & Fitness Functions.
 5. `legacy-seams` (*Working Effectively with Legacy Code*): Animates the 5-step Legacy Code Change Algorithm — locating a Seam, inserting a Fake via Enabling Point, locking behavior with Characterization Tests, then safely refactoring.
 6. `pragmatic-pipelines` (*The Pragmatic Programmer*): Animates Tracer Bullets cutting end-to-end through all layers vs. throwaway Prototypes, plus a Transforming Programming data pipeline eliminating mutable shared state.
+
+## 5. 2026 Field Reports (`/articles` Hub & `/articles/<slug>` Reader)
+
+Grounded in live **Refero MCP** research (Cohere Research Blog `2155a8a7-355f-4faa-a913-6fc13fa22520`, Factory Technical Article `454fe1f9-6fde-4bc7-a0d1-da61ad7553fe`) and aligned strictly with the locked Next.js + Firecrawl ruled workbench tokens above:
+
+| Decision | Source | Source Rule / Role | Why |
+|---|---|---|---|
+| `/articles` Hub: ruled 5-track filter bar + structured table/index rows with status badges (`Verified 10/10` / `Queued`) | Cohere Blog (`2155a8a7`) + Atlassian/Stripe KB (Refcat) | Light `#f8f9fa` canvas, `1px` `#e2e5e9` rules, Cobalt `#0052cc` links/active filter, Rust `#d9480f` stance warnings | Lets engineers scan all 50 primary 2026 field reports by track, org, or problem symptom without card soup |
+| `/articles/<slug>` Reader: 3-column workbench (`240px` section TOC + `≤760px` central reading sheet + `260px` right rail for Provenance, Verification Score, Book Bridges & Skills) | Factory Article (`454fe1f9`) + Twilio KB (Refcat) | Preserve Factory's top `"Copy .md"` + `"Download .md"` actions next to H1 and `#0f172a` dark stages for ASCII/SVG diagrams and code | Keeps reading progression from short plain idea -> full theory -> provenance separation -> worked example -> trade-offs effortless |
+| Explicit Provenance Band (`Author Says` / `Inferred` / `Created Example`) | User Step 3 requirement + ruled workbench spec | Subtle `1px` hairline split columns using neutral/cobalt/amber badges (zero decorative left stripes) | Makes it impossible to confuse primary-source numbers with inferred guidance or synthesized examples |
+| Book Page `"2026 Field Evidence & Updates"` strip | User Step 6 requirement | Rendered visibly apart from original book prose with primary link, date, and stance badge (`Confirms` / `Updates` / `Contradicts`) | Keeps classic books timeless while surfacing dated 2026 evidence directly where readers need it |
