@@ -16,6 +16,10 @@ export const BOOK_ORDER = [
   'legacy-code',
 ];
 
+export const MODULAR_BOOK_ORDER = [
+  'deep-learning-python-3e',
+];
+
 export const PILLARS = {
   architecture: { en: 'Architecture & Distributed Systems', pt: 'Arquitetura e Sistemas Distribuídos' },
   'ai-engineering': { en: 'AI Engineering & Foundation Models', pt: 'Engenharia de IA e Modelos de Fundação' },
@@ -118,9 +122,33 @@ export const EXPLAINERS = [
     video: '/media/explainers/legacy-seams.mp4',
     poster: '/media/explainers/legacy-seams.png',
   },
+  {
+    slug: 'manifold-generalization',
+    bookId: 'deep-learning-python-3e',
+    code: 'DLWP3',
+    title: { en: 'The Manifold Hypothesis & Optimization vs. Generalization', pt: 'Hipótese do Manifold e Otimização vs. Generalização' },
+    desc: {
+      en: 'Watch a neural network uncrumple a data manifold for local interpolation and navigate the underfit → robust fit → overfit crossover curve.',
+      pt: 'Veja uma rede neural desamassar um manifold de dados para interpolação local e navegar a curva underfit → ajuste robusto → overfit.',
+    },
+    video: '/media/explainers/manifold-generalization.mp4',
+    poster: '/media/explainers/manifold-generalization.png',
+  },
 ];
 
 export const PROBLEM_TRACKS = [
+  {
+    id: 'overfitting-and-generalization',
+    pillar: 'ai-engineering',
+    title: { en: 'Model fits training data well, but fails on unseen data?', pt: 'Modelo vai bem no treino, mas falha em dados novos?' },
+    summary: {
+      en: 'Audit split leakage and common-sense baselines, run Chollet’s beat-baseline → overfit first → regularize loop, strip noisy channels, and apply EarlyStopping, AdamW, and Dropout.',
+      pt: 'Audite vazamentos de split e baselines de senso comum, siga o ciclo bater baseline → overfit primeiro → regularizar de Chollet, remova canais ruidosos e aplique EarlyStopping, AdamW e Dropout.',
+    },
+    books: ['deep-learning-python-3e', 'ai-engineering'],
+    directHref: '/books/deep-learning-python-3e/ch05-fundamentals-of-ml',
+    keywords: ['overfitting', 'generalization', 'validation', 'k-fold', 'dropout', 'regularization', 'manifold'],
+  },
   {
     id: 'monolith-decomposition',
     pillar: 'architecture',
@@ -227,6 +255,49 @@ export function loadBrain() {
     bookMap[slug] = raw;
   }
 
+  // Load modular ledger-tracked books (Schema v1.1, e.g. deep-learning-python-3e)
+  const modularBooks = [];
+  const modularBookMap = {};
+  for (const slug of MODULAR_BOOK_ORDER) {
+    const dir = path.join(booksDir, slug);
+    const metaPath = path.join(dir, 'meta.json');
+    const ledgerPath = path.join(dir, 'ledger.json');
+    if (!fs.existsSync(metaPath) || !fs.existsSync(ledgerPath)) continue;
+    const metaDoc = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+    const skillsPath = path.join(dir, 'skills.json');
+    const skillsDoc = fs.existsSync(skillsPath) ? JSON.parse(fs.readFileSync(skillsPath, 'utf8')) : { skills: [] };
+    const updatesPath = path.join(dir, 'updates-2025-2026.json');
+    const updatesDoc = fs.existsSync(updatesPath) ? JSON.parse(fs.readFileSync(updatesPath, 'utf8')) : { updates: [] };
+    const chDir = path.join(dir, 'chapters');
+    const extractedChapters = [];
+    if (fs.existsSync(chDir)) {
+      for (const cf of fs.readdirSync(chDir).filter(f => f.endsWith('.json')).sort()) {
+        const chDoc = JSON.parse(fs.readFileSync(path.join(chDir, cf), 'utf8'));
+        chDoc.slug = cf.replace(/\.json$/, '');
+        extractedChapters.push(chDoc);
+      }
+      extractedChapters.sort((a, b) => (a.chapter?.num || 0) - (b.chapter?.num || 0));
+    }
+    const entry = {
+      book: metaDoc.book || metaDoc,
+      ledger,
+      extractedChapters,
+      skills: skillsDoc.skills || [],
+      skillBenchmarks: skillsDoc.skillBenchmarks || null,
+      updates2025: updatesDoc,
+      explainer: EXPLAINERS.find(e => e.bookId === slug) || null,
+    };
+    modularBooks.push(entry);
+    modularBookMap[slug] = entry;
+  }
+
+  // Load unified cross-book concept map (Step 5)
+  const crossBookMapPath = path.join(ROOT, 'knowledge', 'cross-book-map.json');
+  const crossBookMap = fs.existsSync(crossBookMapPath)
+    ? JSON.parse(fs.readFileSync(crossBookMapPath, 'utf8'))
+    : { clusters: [] };
+
   // Aggregate skills with book metadata
   const allSkills = [];
   const skillsByChapter = {};
@@ -237,6 +308,23 @@ export function loadBrain() {
       const enriched = {
         ...sk,
         sourceType: 'book',
+        bookId: bId,
+        bookCode: entry.book.code,
+        bookTitle: entry.book.title,
+        referenceFile: 'chapter.md',
+      };
+      allSkills.push(enriched);
+      for (const cid of sk.chapterIds || []) {
+        (skillsByChapter[`${bId}:${cid}`] ||= []).push(enriched);
+      }
+    }
+  }
+  for (const entry of modularBooks) {
+    const bId = entry.book.id;
+    for (const sk of entry.skills || []) {
+      const enriched = {
+        ...sk,
+        sourceType: 'modular-book',
         bookId: bId,
         bookCode: entry.book.code,
         bookTitle: entry.book.title,
@@ -310,7 +398,7 @@ export function loadBrain() {
     }
   }
 
-  // Aggregate enduring concepts & core principles across all 6 books
+  // Aggregate enduring concepts & core principles across all books (6 complete + modular books)
   const allConcepts = [];
   for (const entry of books) {
     const b = entry.book;
@@ -325,6 +413,23 @@ export function loadBrain() {
         name: cp.name,
         statement: cp.statement,
         chapterIds: cp.chapterIds || [],
+      });
+    }
+  }
+  for (const entry of modularBooks) {
+    const b = entry.book;
+    for (const cp of b.corePrinciples || []) {
+      allConcepts.push({
+        id: `${b.id}-${cp.id}`,
+        shortId: cp.id,
+        bookId: b.id,
+        bookCode: b.code,
+        bookTitle: b.title,
+        pillar: b.pillar,
+        name: cp.name,
+        statement: cp.statement,
+        chapterIds: cp.chapterIds || [],
+        isModularBook: true,
       });
     }
   }
@@ -411,6 +516,9 @@ export function loadBrain() {
   return {
     books,
     bookMap,
+    modularBooks,
+    modularBookMap,
+    crossBookMap,
     articles,
     articleMap,
     articleManifest,
