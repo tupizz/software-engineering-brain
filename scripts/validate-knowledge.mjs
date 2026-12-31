@@ -29,7 +29,17 @@ const VALID_DOMAINS = new Set([
   'engineering-practice',
 ]);
 const VALID_LEDGER_STATUSES = new Set(['extracted', 'merged', 'skipped']);
+const VALID_BOOK_LEDGER_KINDS = new Set([
+  'section',
+  'subsection',
+  'subheading',
+  'figure',
+  'table',
+  'code-listing',
+  'concept',
+]);
 const VALID_STANCES = new Set(['confirms', 'updates', 'contradicts']);
+const EU_PT_PATTERN = /\b(?:caraterísticas?|ficheiros?|(?:a|da|na|pela|uma)\s+equipa|equipas|arquitectos?|arquitectónicas?)\b/i;
 
 const expectedMinChapters = {
   'arch-hard-parts': 15,
@@ -40,11 +50,7 @@ const expectedMinChapters = {
   'legacy-code': 25,
 };
 
-const targetSlug = process.argv[2];
-const bookFiles = fs
-  .readdirSync(BOOKS_DIR)
-  .filter(f => f.endsWith('.json') && (!targetSlug || f === `${targetSlug}.json`))
-  .sort();
+const isCliEntry = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
 
 let totalErrors = 0;
 let totalWarnings = 0;
@@ -86,6 +92,15 @@ function checkBiArray(file, obj, label, minItems = 1) {
     warn(file, `${label} length mismatch en=${obj.en.length} vs pt=${obj.pt.length}`);
   }
 }
+
+function runCli() {
+  totalErrors = 0;
+  totalWarnings = 0;
+  const targetSlug = process.argv[2];
+  const bookFiles = fs
+    .readdirSync(BOOKS_DIR)
+    .filter(f => f.endsWith('.json') && (!targetSlug || f === `${targetSlug}.json`))
+    .sort();
 
 const globalSkillNames = new Set();
 const allBookChapters = {};
@@ -480,5 +495,260 @@ if (fs.existsSync(ARTICLES_DIR)) {
   }
 }
 
-console.log(`\nValidation summary: ${totalErrors} error(s), ${totalWarnings} warning(s).`);
-if (totalErrors > 0) process.exit(1);
+// 3. Validate Modular Ledger-Tracked Books (Schema v1.1 — Strict Step 4 Ledger Completeness Gate)
+  const modularBookDirs = fs
+    .readdirSync(BOOKS_DIR, { withFileTypes: true })
+    .filter(d => d.isDirectory() && (!targetSlug || d.name === targetSlug))
+    .map(d => d.name)
+    .sort();
+
+for (const slug of modularBookDirs) {
+  const dir = path.join(BOOKS_DIR, slug);
+  const ledgerPath = path.join(dir, 'ledger.json');
+  if (!fs.existsSync(ledgerPath)) continue;
+
+  const label = `books/${slug}/ledger.json`;
+  let ledger;
+  try {
+    ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+  } catch (e) {
+    err(label, `Invalid JSON: ${e.message}`);
+    continue;
+  }
+
+  if (ledger.bookId !== slug) err(label, `ledger.bookId "${ledger.bookId}" !== folder slug "${slug}"`);
+
+  // Discover extracted chapter files under chapters/
+  const chaptersDir = path.join(dir, 'chapters');
+  const extractedChapterNums = new Set();
+  const chapterFiles = fs.existsSync(chaptersDir)
+    ? fs.readdirSync(chaptersDir).filter(f => f.endsWith('.json')).sort()
+    : [];
+
+  for (const cf of chapterFiles) {
+    const chLabel = `books/${slug}/chapters/${cf}`;
+    let chDoc;
+    try {
+      chDoc = JSON.parse(fs.readFileSync(path.join(chaptersDir, cf), 'utf8'));
+    } catch (e) {
+      err(chLabel, `Invalid JSON: ${e.message}`);
+      continue;
+    }
+
+    const ch = chDoc.chapter || {};
+    if (typeof ch.num === 'number') extractedChapterNums.add(ch.num);
+    else err(chLabel, 'chapter.num missing or not numeric');
+
+    checkBi(chLabel, ch.title, 'chapter.title', 3);
+    checkBi(chLabel, ch.focus, 'chapter.focus', 4);
+    checkBi(chLabel, ch.coreIdea, 'chapter.coreIdea', 30);
+
+    const sections = chDoc.sections || [];
+    if (sections.length < 2) err(chLabel, `Expected >=2 extracted sections, found ${sections.length}`);
+    const secIds = new Set();
+    for (const sec of sections) {
+      if (!sec.id || !/^[a-z0-9-]+$/.test(sec.id)) err(chLabel, `Invalid section id "${sec.id}"`);
+      if (secIds.has(sec.id)) err(chLabel, `Duplicate section id "${sec.id}"`);
+      secIds.add(sec.id);
+
+      checkBi(chLabel, sec.title, `sec[${sec.id}].title`, 4);
+      checkBi(chLabel, sec.plainIdea, `sec[${sec.id}].plainIdea`, 30);
+      checkBiArray(chLabel, sec.fullTheory, `sec[${sec.id}].fullTheory`, 2);
+      checkBi(chLabel, sec.principle?.name, `sec[${sec.id}].principle.name`, 4);
+      checkBi(chLabel, sec.principle?.rule, `sec[${sec.id}].principle.rule`, 15);
+      checkBi(chLabel, sec.principle?.rationale, `sec[${sec.id}].principle.rationale`, 15);
+      checkBiArray(chLabel, sec.provenance?.authorSays, `sec[${sec.id}].provenance.authorSays`, 1);
+      checkBiArray(chLabel, sec.provenance?.inferred, `sec[${sec.id}].provenance.inferred`, 1);
+      checkBi(chLabel, sec.provenance?.createdExamplesNote, `sec[${sec.id}].provenance.createdExamplesNote`, 15);
+
+      if (sec.workedExample) {
+        checkBi(chLabel, sec.workedExample.title, `sec[${sec.id}].workedExample.title`, 4);
+        checkBi(chLabel, sec.workedExample.scenario, `sec[${sec.id}].workedExample.scenario`, 20);
+        checkBi(chLabel, sec.workedExample.implementation, `sec[${sec.id}].workedExample.implementation`, 20);
+        checkBi(chLabel, sec.workedExample.outcome, `sec[${sec.id}].workedExample.outcome`, 15);
+      } else {
+        err(chLabel, `sec[${sec.id}] missing workedExample`);
+      }
+
+      checkBiArray(chLabel, sec.howToApply?.steps, `sec[${sec.id}].howToApply.steps`, 3);
+      checkBi(chLabel, sec.howToApply?.whereToUse, `sec[${sec.id}].howToApply.whereToUse`, 15);
+      checkBi(chLabel, sec.howToApply?.whenToAvoid, `sec[${sec.id}].howToApply.whenToAvoid`, 15);
+      checkBi(chLabel, sec.howToApply?.verificationCheck, `sec[${sec.id}].howToApply.verificationCheck`, 15);
+
+      if (!Array.isArray(sec.tradeOffs) || sec.tradeOffs.length < 1) {
+        err(chLabel, `sec[${sec.id}].tradeOffs must have >=1 trade-off`);
+      }
+      checkBiArray(chLabel, sec.antiPatterns, `sec[${sec.id}].antiPatterns`, 2);
+      if (!Array.isArray(sec.links) || sec.links.length < 1) {
+        err(chLabel, `sec[${sec.id}].links must have >=1 link`);
+      } else {
+        for (const lk of sec.links) {
+          checkBi(chLabel, lk.explanation, `sec[${sec.id}].links.explanation`, 20);
+        }
+      }
+      if (typeof sec.searchTerms !== 'string' || sec.searchTerms.trim().length < 15) {
+        err(chLabel, `sec[${sec.id}].searchTerms missing or too short`);
+      }
+      if (!sec.source?.book || !sec.source?.edition || !sec.source?.printedPages) {
+        err(chLabel, `sec[${sec.id}].source missing book/edition/printedPages`);
+      }
+    }
+
+    for (const d of chDoc.diagramsAndVisuals || []) {
+      checkBi(chLabel, d.title, `diagram[${d.id}].title`, 4);
+      checkBi(chLabel, d.whatItShows, `diagram[${d.id}].whatItShows`, 20);
+      checkBi(chLabel, d.howToRead, `diagram[${d.id}].howToRead`, 20);
+      checkBi(chLabel, d.keyInsight, `diagram[${d.id}].keyInsight`, 15);
+      if (!d.asciiDiagram || d.asciiDiagram.trim().length < 20) {
+        err(chLabel, `diagram[${d.id}] missing asciiDiagram`);
+      }
+      if (d.svgRedraw) {
+        const svgFull = path.join(ROOT, d.svgRedraw);
+        if (!fs.existsSync(svgFull)) {
+          err(chLabel, `diagram[${d.id}] svgRedraw file not found: ${d.svgRedraw}`);
+        } else {
+          const svgRaw = fs.readFileSync(svgFull, 'utf8');
+          if (!svgRaw.includes('<svg') || !svgRaw.includes('</svg>')) {
+            err(chLabel, `diagram[${d.id}] svgRedraw is not valid SVG: ${d.svgRedraw}`);
+          }
+        }
+      }
+    }
+
+    const ptSlip = JSON.stringify(chDoc).match(EU_PT_PATTERN);
+    if (ptSlip) err(chLabel, `European Portuguese slip "${ptSlip[0]}" detected`);
+  }
+
+  // Validate modular book meta.json if present
+  const metaPath = path.join(dir, 'meta.json');
+  if (fs.existsSync(metaPath)) {
+    const mLabel = `books/${slug}/meta.json`;
+    try {
+      const mDoc = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      const mb = mDoc.book || mDoc;
+      if (mb.id !== slug) err(mLabel, `book.id "${mb.id}" !== folder slug "${slug}"`);
+      if (!VALID_PILLARS.has(mb.pillar)) err(mLabel, `Invalid book.pillar "${mb.pillar}"`);
+      checkBi(mLabel, mb.title, 'book.title', 3);
+      checkBi(mLabel, mb.subtitle, 'book.subtitle', 10);
+      checkBi(mLabel, mb.thesis, 'book.thesis', 60);
+      checkBi(mLabel, mb.structureOverview, 'book.structureOverview', 40);
+      checkBi(mLabel, mb.understanding?.problemSolved, 'book.understanding.problemSolved', 40);
+      checkBi(mLabel, mb.understanding?.targetAudience, 'book.understanding.targetAudience', 30);
+      checkBi(mLabel, mb.understanding?.centralArgument, 'book.understanding.centralArgument', 60);
+      checkBi(mLabel, mb.understanding?.chapterProgression, 'book.understanding.chapterProgression', 60);
+      if (!Array.isArray(mb.understanding?.learningOrder) || mb.understanding.learningOrder.length < 2) {
+        err(mLabel, 'book.understanding.learningOrder must have >=2 ordered stages');
+      }
+      checkBi(mLabel, mb.howToExplain?.forHumans, 'book.howToExplain.forHumans', 40);
+      checkBi(mLabel, mb.howToExplain?.forLLMs, 'book.howToExplain.forLLMs', 40);
+      const ptSlip = JSON.stringify(mDoc).match(EU_PT_PATTERN);
+      if (ptSlip) err(mLabel, `European Portuguese slip "${ptSlip[0]}" detected`);
+    } catch (e) {
+      err(mLabel, `Invalid JSON: ${e.message}`);
+    }
+  }
+
+  const stats = validateBookLedgerObject(ledger, label, extractedChapterNums);
+  console.log(
+    `✓ [LEDGER-BOOK] ${slug}: ${ledger.chapters?.length || 0} chapters | ${stats.total} ledger items | active ch [${stats.validatedChapters.join(', ')}]: ${stats.extracted} extracted, ${stats.merged} merged, ${stats.skipped} skipped (${stats.activeTotal}/${stats.activeTotal} accounted)`
+  );
+}
+
+  console.log(`\nValidation summary: ${totalErrors} error(s), ${totalWarnings} warning(s).`);
+  if (totalErrors > 0) process.exit(1);
+}
+
+export function validateBookLedgerObject(ledger, label, extractedChapterNums = new Set(), onErr = err) {
+  const items = Array.isArray(ledger?.items) ? ledger.items : [];
+  if (!items.length) {
+    onErr(label, 'Ledger has 0 items');
+    return { total: 0, activeTotal: 0, extracted: 0, merged: 0, skipped: 0, validatedChapters: [] };
+  }
+
+  const allItemIds = new Set();
+  for (const it of items) {
+    if (!it.id || typeof it.id !== 'string') {
+      onErr(label, 'Ledger item missing string id');
+      continue;
+    }
+    if (allItemIds.has(it.id)) onErr(label, `Duplicate ledger item id "${it.id}"`);
+    allItemIds.add(it.id);
+    if (!VALID_BOOK_LEDGER_KINDS.has(it.kind)) {
+      onErr(label, `Ledger item "${it.id}" has invalid kind "${it.kind}"`);
+    }
+    if (typeof it.chapterNum !== 'number' || it.chapterNum < 1) {
+      onErr(label, `Ledger item "${it.id}" missing valid chapterNum`);
+    }
+    if (typeof it.printedPage !== 'number' || typeof it.pdfPage !== 'number') {
+      onErr(label, `Ledger item "${it.id}" missing numeric printedPage/pdfPage`);
+    }
+  }
+
+  const validatedChapters = new Set([
+    ...(Array.isArray(ledger.activeChapters) ? ledger.activeChapters : []),
+    ...(Array.isArray(ledger.completedChapters) ? ledger.completedChapters : []),
+    ...extractedChapterNums,
+  ]);
+
+  let activeTotal = 0;
+  let cExt = 0;
+  let cMer = 0;
+  let cSkip = 0;
+
+  for (const chNum of validatedChapters) {
+    const chItems = items.filter(it => it.chapterNum === chNum);
+    if (!chItems.length) {
+      onErr(label, `Active/completed chapter ${chNum} has 0 ledger items`);
+    }
+  }
+
+  for (const it of items) {
+    if (!validatedChapters.has(it.chapterNum)) continue;
+    activeTotal++;
+
+    const rawStatus = typeof it.status === 'string' ? it.status.trim() : '';
+    const mergedPrefixMatch = rawStatus.match(/^merged\s+into\s+(.+)$/i);
+    const normalizedStatus = mergedPrefixMatch ? 'merged' : rawStatus;
+    const mergedTarget = mergedPrefixMatch ? mergedPrefixMatch[1].trim() : (it.mergedInto || '').trim();
+
+    if (!VALID_LEDGER_STATUSES.has(normalizedStatus)) {
+      onErr(
+        label,
+        `Active chapter ${it.chapterNum} ledger item "${it.id}" missing/invalid status "${it.status}" (must be extracted, merged, or skipped)`
+      );
+      continue;
+    }
+
+    if (normalizedStatus === 'extracted') {
+      cExt++;
+      if (!it.targetPath || !String(it.targetPath).trim()) {
+        onErr(label, `Ledger item "${it.id}" is extracted but missing non-empty targetPath`);
+      }
+    } else if (normalizedStatus === 'merged') {
+      cMer++;
+      if (!mergedTarget) {
+        onErr(label, `Ledger item "${it.id}" is merged but missing mergedInto target item id`);
+      } else if (!allItemIds.has(mergedTarget)) {
+        onErr(label, `Ledger item "${it.id}" mergedInto unknown ledger item id "${mergedTarget}"`);
+      } else if (mergedTarget === it.id) {
+        onErr(label, `Ledger item "${it.id}" cannot merge into itself`);
+      }
+    } else if (normalizedStatus === 'skipped') {
+      cSkip++;
+      if (!it.skipReason || String(it.skipReason).trim().length < 10) {
+        onErr(label, `Ledger item "${it.id}" is skipped but missing non-empty skipReason (>=10 chars)`);
+      }
+    }
+  }
+
+  return {
+    total: items.length,
+    activeTotal,
+    extracted: cExt,
+    merged: cMer,
+    skipped: cSkip,
+    validatedChapters: [...validatedChapters].sort((a, b) => a - b),
+  };
+}
+
+if (isCliEntry) runCli();
