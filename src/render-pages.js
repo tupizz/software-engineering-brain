@@ -324,7 +324,7 @@ export function renderHomePage(brain, lang) {
         }).join('')}
         ${(brain.modularBooks || []).map(entry => {
           const b = entry.book;
-          const pilot = entry.extractedChapters[0];
+          const pilot = entry.extractedChapters.find(c => c.chapter.num === 5) || entry.extractedChapters[0];
           const figCount = entry.extractedChapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
           const mdHref = isPt ? `/pt/books/${b.id}.md` : `/books/${b.id}.md`;
           return `<article class="book-cell">
@@ -332,21 +332,21 @@ export function renderHomePage(brain, lang) {
             <div class="book-body">
               <div class="book-meta">
                 <span class="tag tag-accent">${b.code}</span>
-                <span class="tag tag-ok">${tr('Pilot Ch. 5 · 10/10', 'Cap. 5 Piloto · 10/10')}</span>
+                <span class="tag tag-ok">${entry.extractedChapters.length}/${(entry.ledger?.chapters || []).length} ${tr('ch. · Ch. 5 10/10', 'caps. · Cap. 5 10/10')}</span>
                 <span class="tag">${b.year}</span>
               </div>
               <h3><a href="${locPath(lang, `/books/${b.id}`)}">${esc(t(b.title))}</a></h3>
               <p class="book-authors">${esc((b.authors || []).join(', '))} · ${esc(t(b.edition))}</p>
               <p class="book-thesis">${esc(t(b.thesis))}</p>
               <div class="book-stats">
-                <span>${(entry.ledger?.chapters || []).length} ${tr('ledger ch.', 'caps. ledger')}</span>
+                <span>${entry.extractedChapters.length}/${(entry.ledger?.chapters || []).length} ${tr('ch. ready', 'caps. prontos')}</span>
                 <span>${figCount} ${tr('SVG figs', 'SVGs')}</span>
                 <span>${(entry.updates2025?.updates || []).length} ${tr('2025–26 updates', 'updates 25–26')}</span>
                 <span>${entry.skills.length} skills</span>
               </div>
               <div class="book-links">
-                ${pilot ? `<a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}/${pilot.slug}`)}">${tr('Open Pilot Ch. 5', 'Abrir Cap. 5 Piloto')}</a>` : ''}
-                <a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${b.id}`)}">${tr('Book & Ledger', 'Livro e Ledger')}</a>
+                <a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}`)}">${tr('Book & 4 Chapters', 'Livro e 4 Capítulos')}</a>
+                ${pilot ? `<a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${b.id}/${pilot.slug}`)}">${tr('Pilot Ch. 5', 'Cap. 5 Piloto')}</a>` : ''}
                 <a class="btn btn-ghost btn-sm" href="${mdHref}">.md</a>
               </div>
             </div>
@@ -917,7 +917,7 @@ export function renderConceptsPage(brain, lang) {
             <div class="track-links">
               ${c.isModularBook ? (() => {
                 const mod = brain.modularBookMap?.[c.bookId];
-                const pilot = mod?.extractedChapters?.[0];
+                const pilot = mod?.extractedChapters?.find(x => x.chapter.num === 5) || mod?.extractedChapters?.[0];
                 return `<a class="quick-chip" href="${locPath(lang, pilot ? `/books/${c.bookId}/${pilot.slug}` : `/books/${c.bookId}`)}">${c.bookCode} · ${pilot ? `${tr('Ch.', 'Cap.')} ${pilot.chapter.num} · ${esc(t(pilot.chapter.title))}` : tr('Overview', 'Visão Geral')}</a>`;
               })() : (c.chapterIds || []).map(cid => {
                 const bk = brain.bookMap[c.bookId];
