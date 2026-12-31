@@ -4,7 +4,7 @@
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 332–353 (PDF 337–358)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch09-modern-convnet-patterns
-- **Ledger Coverage:** 20 extracted, 4 merged, 0 skipped (24/24 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2026-12-31) · Ledger 20/24 extracted
 
 > **Plain-language summary:** Good vision architectures shrink gradient descent's search space using the Modularity-Hierarchy-Reuse (MHR) formula and three core patterns—residual connections (defeating vanishing gradients), batch normalization (stabilizing deep gradients; keep frozen in fine-tuning), and depthwise separable convolutions (~8x fewer params after an RGB Conv2D stem)—lifting Dogs vs. Cats scratch accuracy to 90.8% with half the weights, while convnets remain preferable to Vision Transformers below ImageNet scale.
 
@@ -81,7 +81,7 @@ The Telephone Game & Vanishing Gradients (pp. 336–337, Fig. 9.3): In a deep se
 
 Shape Matching via `padding='same'` and Linear `1×1 Conv2D` Projections (pp. 338–339, Listings 9.2–9.3): Element-wise `layers.add([x, residual])` requires identical shapes. When a block changes filter depth (e.g. `32 -> 64`, Listing 9.2), use `padding='same'` inside the block's `Conv2D` so spatial size doesn't shrink, and linearly project the shortcut with `residual = layers.Conv2D(64, 1)(residual)` (note: NO activation—keep the highway linear!). When the block also halves spatial resolution with `MaxPooling2D(2, padding='same')` (Listing 9.3), match the spatial halving on the shortcut via `residual = layers.Conv2D(64, 1, strides=2)(residual)`!
 
-Full Reusable `residual_block` Architecture (pp. 340–342): Chollet wraps this into `residual_block(x, filters, pooling=False)` (two `3×3` `padding='same'` convs + optional `MaxPooling2D(2, padding='same')` + automatic `1×1` projection whenever `pooling` is True or `filters != residual.shape[-1]`), stacking `32 (pool) -> 64 (pool) -> 128 (no pool) -> GlobalAveragePooling2D -> Dense(1, sigmoid)` (`Total params: 297,697`, `1.14 MB`). With residual connections, you can train networks of arbitrary depth without vanishing gradients.
+Full Reusable `residual_block` Architecture (pp. 340–342): Chollet wraps this into `residual_block(x, filters, pooling=False)` (two `3×3` `padding='same'` convs + optional `MaxPooling2D(2, padding='same')` + automatic `1×1` projection whenever `pooling` is True or `filters != residual.shape[-1]`), stacking `32 (pool) -> 64 (pool) -> 128 (pooling=False) -> GlobalAveragePooling2D -> Dense(1, sigmoid)`—explicitly setting `pooling=False` on the final 128-filter block because it doesn't need a max pooling layer when `GlobalAveragePooling2D` is applied immediately after it (callout #6, p. 340) (`Total params: 297,697`, `1.14 MB`). With residual connections, you can train networks of arbitrary depth without vanishing gradients.
 
 ### Principle: Keep the Gradient Highway Linear and Shape-Matched
 - **Rule:** Wrap every multi-layer conv block in a residual `layers.add([x, residual])` connection using `padding='same'` inside the block and a linear (no-activation) `1×1 Conv2D` projection—with `strides=2` whenever pooling downsamples the block.

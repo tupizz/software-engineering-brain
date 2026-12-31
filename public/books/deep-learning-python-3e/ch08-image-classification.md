@@ -4,7 +4,7 @@
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 282–331 (PDF 287–336)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch08-image-classification
-- **Ledger Coverage:** 60 extracted, 11 merged, 0 skipped (71/71 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2026-12-31) · Ledger 60/71 extracted
 
 > **Plain-language summary:** Convnets achieve dramatic data efficiency on visual tasks because local shared kernels exploit translation invariance and spatial hierarchies; on realistic small datasets (2,000 images), you progress from a scratch baseline (78.6%) through CPU-parallel data augmentation + Dropout (83.9%) to pretrained ImageNet feature extraction (98.1%–98.4%) and low-LR fine-tuning (98.6%) while keeping BatchNormalization layers frozen.
 
@@ -162,7 +162,7 @@ model.compile(loss="binary_crossentropy", optimizer="adam", metrics=["accuracy"]
 
 Sec. 8.4 — Automated Disk-to-Tensor Pipeline (pp. 302–303, Listing 8.9): Getting JPEGs into a convnet requires 5 steps: read files -> decode JPEG to RGB grids -> convert to floating-point tensors -> resize to shared size (`180×180`) -> pack into batches. `keras.utils.image_dataset_from_directory(dir, image_size=(180, 180), batch_size=batch_size)` automates all five by inferring class labels alphabetically from subdirectory names (`cat/`, `dog/`) and returning a ready-to-fit `tf.data.Dataset`.
 
-Sec. 8.4.1 — Backend-Agnostic `tf.data.Dataset` Pipelines (pp. 303–305, Listings 8.10–8.14): Crucially, `tf.data.Dataset` works identically as a data loader across ALL Keras 3 backends—TensorFlow, PyTorch, and JAX! It provides multi-core CPU parallelization and asynchronous GPU prefetching via a functional API: `tf.data.Dataset.from_tensor_slices(array)` (Listing 8.10), iteration (Listing 8.11), `.batch(32)` (Listing 8.12), `.shuffle(buffer_size)`, `.prefetch(buffer_size)`, and `.map(fn, num_parallel_calls=8)` (Listing 8.13).
+Sec. 8.4.1 — Backend-Agnostic `tf.data.Dataset` Pipelines (pp. 303–305, Listings 8.10–8.14): Crucially, `tf.data.Dataset` works identically as a data loader across ALL Keras 3 backends—TensorFlow, PyTorch, and JAX! It provides multi-core CPU parallelization and asynchronous GPU prefetching via a functional API: `tf.data.Dataset.from_tensor_slices(array)` (Listing 8.10), iteration (Listing 8.11), `.batch(32)` (Listing 8.12), `.shuffle(buffer_size)` (shuffles elements within a fixed-size memory buffer of `buffer_size` elements rather than loading and shuffling the entire dataset in RAM at once, p. 304), `.prefetch(buffer_size)` (prefetches a buffer of elements into GPU memory for higher device utilization), and `.map(fn, num_parallel_calls=8)` (applies a transformation callable to each element) (Listing 8.13).
 
 Fitting the Baseline & Diagnosing Overfitting (pp. 305–308, Listings 8.15–8.17, Fig. 8.9): Training the 5-stage scratch convnet for 50 epochs with `ModelCheckpoint(filepath='convnet_from_scratch.keras', save_best_only=True, monitor='val_loss')` shows textbook small-data overfitting (Fig. 8.9): training accuracy climbs linearly to `~100%` (loss `-> 0.003`), while validation accuracy plateaus around `80%–82%` and validation loss bottoms out (`~0.50` around epochs 10–22) before spiking up to `1.28`. Reloading the saved best checkpoint (`keras.models.load_model('convnet_from_scratch.keras')`, Listing 8.17) achieves `78.6%` test accuracy (±1 pt across random seeds) without having to manually retrain for fewer epochs.
 

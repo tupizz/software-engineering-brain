@@ -4,7 +4,7 @@
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 128–164 (PDF 133–169)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch04-classification-regression
-- **Cobertura do Ledger:** 64 extracted, 11 merged, 0 skipped (75/75 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2026-12-31) · Ledger 64/75 extracted
 
 > **Resumo direto:** Três modelos canônicos sobre dados vetoriais cobrem a maioria dos fluxos supervisionados de ML: classificação binária (`Dense(1, sigmoid)` + `binary_crossentropy`), classificação multiclasse de rótulo único (`Dense(N, softmax)` + `categorical_crossentropy`/`sparse_categorical_crossentropy`, sem gargalos ocultos `< N`) e regressão escalar (normalização só no treino, alvos escalados, `Dense(1)` linear irrestrito + `mean_squared_error` / MAE + K-fold em dados pequenos).
 

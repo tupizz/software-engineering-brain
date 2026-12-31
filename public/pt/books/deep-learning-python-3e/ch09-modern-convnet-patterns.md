@@ -4,7 +4,7 @@
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 332–353 (PDF 337–358)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch09-modern-convnet-patterns
-- **Cobertura do Ledger:** 20 extracted, 4 merged, 0 skipped (24/24 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2026-12-31) · Ledger 20/24 extracted
 
 > **Resumo direto:** Boas arquiteturas visuais encolhem o espaço de busca da descida de gradiente usando a fórmula Modularidade-Hierarquia-Reúso (MHR) e três padrões centrais — conexões residuais (vencendo gradientes evanescentes), batch normalization (estabilizando redes profundas; manter congelada no fine-tuning) e convoluções separáveis (~8x menos parâmetros após entrada Conv2D RGB) — levando Dogs vs. Cats do zero a 90,8% com metade dos pesos, enquanto convnets seguem superiores a Vision Transformers abaixo da escala ImageNet.
 
@@ -81,7 +81,7 @@ Telefone sem Fio e Gradientes Evanescentes (pp. 336–337, Fig. 9.3): Numa cadei
 
 Alinhamento de Formas com `padding='same'` e Projeção Linear `1×1 Conv2D` (pp. 338–339, Listings 9.2–9.3): A soma elemento a elemento `layers.add([x, residual])` exige formas idênticas. Quando o bloco muda o número de filtros (ex.: `32 -> 64`, Listing 9.2), use `padding='same'` nas convoluções do bloco e projete o atalho linearmente com `residual = layers.Conv2D(64, 1)(residual)` (SEM ativação — mantenha o atalho linear!). Quando o bloco também reduz o espaço pela metade com `MaxPooling2D(2, padding='same')` (Listing 9.3), acompanhe a redução no atalho com `residual = layers.Conv2D(64, 1, strides=2)(residual)`!
 
-Arquitetura Completa com `residual_block` Reutilizável (pp. 340–342): Chollet encapsula tudo em `residual_block(x, filters, pooling=False)` (duas convs `3×3` `padding='same'` + `MaxPooling2D(2, padding='same')` opcional + projeção `1×1` automática quando há pooling ou mudança de canais), empilhando `32 (pool) -> 64 (pool) -> 128 (sem pool) -> GlobalAveragePooling2D -> Dense(1, sigmoid)` (`Total params: 297.697`, `1,14 MB`). Com conexões residuais, você treina redes de profundidade arbitrária sem gradientes evanescentes.
+Arquitetura Completa com `residual_block` Reutilizável (pp. 340–342): Chollet encapsula tudo em `residual_block(x, filters, pooling=False)` (duas convs `3×3` `padding='same'` + `MaxPooling2D(2, padding='same')` opcional + projeção `1×1` automática quando há pooling ou mudança de canais), empilhando `32 (pool) -> 64 (pool) -> 128 (pooling=False) -> GlobalAveragePooling2D -> Dense(1, sigmoid)` — definindo explicitamente `pooling=False` no último bloco de 128 filtros porque ele não precisa de uma camada de max pooling já que `GlobalAveragePooling2D` é aplicada logo em seguida (nota #6, p. 340) (`Total params: 297.697`, `1,14 MB`). Com conexões residuais, você treina redes de profundidade arbitrária sem gradientes evanescentes.
 
 ### Princípio: Mantenha a Rodovia de Gradiente Linear e com Formas Alinhadas
 - **Regra:** Envolva todo bloco convolucional multicamada em uma conexão residual `layers.add([x, residual])` usando `padding='same'` dentro do bloco e uma projeção linear (sem ativação) `1×1 Conv2D` — com `strides=2` sempre que o pooling reduzir o espaço.

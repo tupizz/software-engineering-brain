@@ -2745,7 +2745,7 @@ DECODER: Input -> MHA (+res) -> LN -> Cross-MHA (+res) -> LN -> Dense->Dense (+r
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 128–164 (PDF 133–169)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch04-classification-regression
-- **Ledger Coverage:** 64 extracted, 11 merged, 0 skipped (75/75 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2026-12-31) · Ledger 64/75 extracted
 
 > **Plain-language summary:** Three canonical vector-data templates cover the majority of supervised ML workflows: binary classification (`Dense(1, sigmoid)` + `binary_crossentropy`), single-label multiclass classification (`Dense(N, softmax)` + `categorical_crossentropy`/`sparse_categorical_crossentropy`, avoiding hidden bottlenecks `< N`), and scalar regression (train-only normalization, scaled targets, unconstrained linear `Dense(1)` + `mean_squared_error` / MAE + K-fold CV on small data).
 
@@ -4925,7 +4925,7 @@ Full 1948 Voters: [Phone Owners (wealthier/Dewey)] --poll--> 'DEWEY DEFEATS TRUM
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 229–281 (PDF 234–286)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch07-keras-deep-dive
-- **Ledger Coverage:** 48 extracted, 17 merged, 0 skipped (65/65 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2026-12-31) · Ledger 48/65 extracted
 
 > **Plain-language summary:** Keras delivers progressive disclosure of complexity across one interoperable foundation: use the Functional API + custom `Layer`s for most models, extend `fit()` via custom `Metric`s, `Callback`s, and TensorBoard before abandoning it, and when you need custom gradient math across TensorFlow, PyTorch, or JAX, override `Model.train_step()` with `self.compute_loss()` and `self.metrics` so you keep `fit()`'s batching, callbacks, and automatic JIT compilation.
 
@@ -5188,7 +5188,7 @@ Standard Workflow Baseline (Sec. 7.3, p. 248, Listing 7.17): Chollet establishes
 
 Sec. 7.3.1 — Custom Metrics (`keras.metrics.Metric`, pp. 249–250, Listing 7.18): Unlike a stateless loss function, a metric accumulates running statistics across batches over an entire epoch (so batch averages don't drift when the final batch is smaller). Subclass `keras.metrics.Metric` and implement four methods: `__init__()` (allocate state variables via `self.add_weight(..., initializer='zeros')`, e.g., `mse_sum` and `total_samples`), `update_state(y_true, y_pred, sample_weight=None)` (update state via `.assign_add()` using backend-agnostic `keras.ops`—e.g., `ops.one_hot`, `ops.sum`, `ops.square`), `result()` (return `ops.sqrt(self.mse_sum / self.total_samples)`), and `reset_state()` (zero both variables via `.assign(0.0)` between epochs).
 
-Sec. 7.3.2–7.3.3 — Built-in & Custom Callbacks (pp. 250–255, Listings 7.19–7.20, Fig. 7.5): Without callbacks, launching `model.fit()` is like throwing a paper airplane—you cannot steer it once airborne. Even the familiar **`fit()` progress bar is itself implemented as a callback** (p. 251)! Callbacks turn training into an autonomous drone that inspects its own state and acts dynamically: `EarlyStopping(monitor=..., patience=...)`, `ModelCheckpoint(filepath='...keras', monitor='val_loss', save_best_only=True)` (you can also save manually after training via `model.save("my_checkpoint_path.keras")` and reload via `keras.models.load_model("checkpoint_path.keras")`, p. 252), `LearningRateScheduler`, `ReduceLROnPlateau`, and `CSVLogger`. To build your own callback, subclass `keras.callbacks.Callback` and implement any of six lifecycle hooks: `on_train_begin(logs)`, `on_train_end(logs)`, `on_epoch_begin(epoch, logs)`, `on_epoch_end(epoch, logs)`, `on_batch_begin(batch, logs)`, and `on_batch_end(batch, logs)`, where `logs` is a dictionary containing information about the previous batch, epoch, or training run—such as training and validation metrics—and `on_epoch_*`/`on_batch_*` also receive the integer epoch or batch index as first argument (p. 253)—as in `LossHistory` (Listing 7.20, Fig. 7.5), which records per-batch losses across all `1,563` batches of MNIST epoch 0 and saves `plot_at_epoch_{epoch}.png` (`dpi=300`) at epoch end.
+Sec. 7.3.2–7.3.3 — Built-in & Custom Callbacks (pp. 250–255, Listings 7.19–7.20, Fig. 7.5): Without callbacks, launching `model.fit()` is like throwing a paper airplane—you cannot steer it once airborne. Even the familiar **`fit()` progress bar is itself implemented as a callback** (p. 251)! Callbacks turn training into an autonomous drone that inspects its own state and acts dynamically: `EarlyStopping(monitor=..., patience=...)`, `ModelCheckpoint(filepath='...keras', monitor='val_loss', save_best_only=True)` (crucial prerequisite, Listing 7.19 callout #8, p. 252: any metric monitored by callbacks such as `'accuracy'` or `'val_accuracy'` **must be included in `model.compile(metrics=[...])`** and `validation_data` must be passed to `fit()` when monitoring validation metrics—otherwise Keras cannot track the metric and raises an error) (you can also save manually after training via `model.save("my_checkpoint_path.keras")` and reload via `keras.models.load_model("checkpoint_path.keras")`, p. 252), `LearningRateScheduler`, `ReduceLROnPlateau`, and `CSVLogger`. To build your own callback, subclass `keras.callbacks.Callback` and implement any of six lifecycle hooks: `on_train_begin(logs)`, `on_train_end(logs)`, `on_epoch_begin(epoch, logs)`, `on_epoch_end(epoch, logs)`, `on_batch_begin(batch, logs)`, and `on_batch_end(batch, logs)`, where `logs` is a dictionary containing information about the previous batch, epoch, or training run—such as training and validation metrics—and `on_epoch_*`/`on_batch_*` also receive the integer epoch or batch index as first argument (p. 253)—as in `LossHistory` (Listing 7.20, Fig. 7.5), which records per-batch losses across all `1,563` batches of MNIST epoch 0 and saves `plot_at_epoch_{epoch}.png` (`dpi=300`) at epoch end.
 
 Sec. 7.3.4 — Monitoring with TensorBoard & The Loop of Progress (pp. 255–258, Figs. 7.6–7.7): Good research and engineering depend on shortening the Loop of Progress (Fig. 7.6): `Idea` --(Keras)--> `Experiment` --(GPUs/TPUs)--> `Results` --(TensorBoard)--> `Idea`. Attach `keras.callbacks.TensorBoard(log_dir='/full_path_to_your_log_dir')`, launch `tensorboard --logdir /full_path_to_your_log_dir` (or `%load_ext tensorboard` + `%tensorboard --logdir ...` in Colab), and inspect live smoothed/raw curves (Fig. 7.7 shows MNIST `epoch_accuracy` reaching `train 0.9815` vs. `validation 0.9808` at step 9 with `smoothing=0.6`), providing four core capabilities (p. 256): (1) visually monitoring metrics during training, (2) visualizing model architecture, (3) visualizing **histograms of activations and gradients**, and (4) **exploring embeddings in 3D**.
 
@@ -5588,7 +5588,7 @@ epoch_accuracy (smoothing 0.6)
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 282–331 (PDF 287–336)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch08-image-classification
-- **Ledger Coverage:** 60 extracted, 11 merged, 0 skipped (71/71 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2026-12-31) · Ledger 60/71 extracted
 
 > **Plain-language summary:** Convnets achieve dramatic data efficiency on visual tasks because local shared kernels exploit translation invariance and spatial hierarchies; on realistic small datasets (2,000 images), you progress from a scratch baseline (78.6%) through CPU-parallel data augmentation + Dropout (83.9%) to pretrained ImageNet feature extraction (98.1%–98.4%) and low-LR fine-tuning (98.6%) while keeping BatchNormalization layers frozen.
 
@@ -5746,7 +5746,7 @@ model.compile(loss="binary_crossentropy", optimizer="adam", metrics=["accuracy"]
 
 Sec. 8.4 — Automated Disk-to-Tensor Pipeline (pp. 302–303, Listing 8.9): Getting JPEGs into a convnet requires 5 steps: read files -> decode JPEG to RGB grids -> convert to floating-point tensors -> resize to shared size (`180×180`) -> pack into batches. `keras.utils.image_dataset_from_directory(dir, image_size=(180, 180), batch_size=batch_size)` automates all five by inferring class labels alphabetically from subdirectory names (`cat/`, `dog/`) and returning a ready-to-fit `tf.data.Dataset`.
 
-Sec. 8.4.1 — Backend-Agnostic `tf.data.Dataset` Pipelines (pp. 303–305, Listings 8.10–8.14): Crucially, `tf.data.Dataset` works identically as a data loader across ALL Keras 3 backends—TensorFlow, PyTorch, and JAX! It provides multi-core CPU parallelization and asynchronous GPU prefetching via a functional API: `tf.data.Dataset.from_tensor_slices(array)` (Listing 8.10), iteration (Listing 8.11), `.batch(32)` (Listing 8.12), `.shuffle(buffer_size)`, `.prefetch(buffer_size)`, and `.map(fn, num_parallel_calls=8)` (Listing 8.13).
+Sec. 8.4.1 — Backend-Agnostic `tf.data.Dataset` Pipelines (pp. 303–305, Listings 8.10–8.14): Crucially, `tf.data.Dataset` works identically as a data loader across ALL Keras 3 backends—TensorFlow, PyTorch, and JAX! It provides multi-core CPU parallelization and asynchronous GPU prefetching via a functional API: `tf.data.Dataset.from_tensor_slices(array)` (Listing 8.10), iteration (Listing 8.11), `.batch(32)` (Listing 8.12), `.shuffle(buffer_size)` (shuffles elements within a fixed-size memory buffer of `buffer_size` elements rather than loading and shuffling the entire dataset in RAM at once, p. 304), `.prefetch(buffer_size)` (prefetches a buffer of elements into GPU memory for higher device utilization), and `.map(fn, num_parallel_calls=8)` (applies a transformation callable to each element) (Listing 8.13).
 
 Fitting the Baseline & Diagnosing Overfitting (pp. 305–308, Listings 8.15–8.17, Fig. 8.9): Training the 5-stage scratch convnet for 50 epochs with `ModelCheckpoint(filepath='convnet_from_scratch.keras', save_best_only=True, monitor='val_loss')` shows textbook small-data overfitting (Fig. 8.9): training accuracy climbs linearly to `~100%` (loss `-> 0.003`), while validation accuracy plateaus around `80%–82%` and validation loss bottoms out (`~0.50` around epochs 10–22) before spiking up to `1.28`. Reloading the saved best checkpoint (`keras.models.load_model('convnet_from_scratch.keras')`, Listing 8.17) achieves `78.6%` test accuracy (±1 pt across random seeds) without having to manually retrain for fewer epochs.
 
@@ -6214,7 +6214,7 @@ Acc: val 0.982 -> 0.987 (test 98.6%) | Loss: smooth val decline 0.052 -> 0.043
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 332–353 (PDF 337–358)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch09-modern-convnet-patterns
-- **Ledger Coverage:** 20 extracted, 4 merged, 0 skipped (24/24 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2026-12-31) · Ledger 20/24 extracted
 
 > **Plain-language summary:** Good vision architectures shrink gradient descent's search space using the Modularity-Hierarchy-Reuse (MHR) formula and three core patterns—residual connections (defeating vanishing gradients), batch normalization (stabilizing deep gradients; keep frozen in fine-tuning), and depthwise separable convolutions (~8x fewer params after an RGB Conv2D stem)—lifting Dogs vs. Cats scratch accuracy to 90.8% with half the weights, while convnets remain preferable to Vision Transformers below ImageNet scale.
 
@@ -6291,7 +6291,7 @@ The Telephone Game & Vanishing Gradients (pp. 336–337, Fig. 9.3): In a deep se
 
 Shape Matching via `padding='same'` and Linear `1×1 Conv2D` Projections (pp. 338–339, Listings 9.2–9.3): Element-wise `layers.add([x, residual])` requires identical shapes. When a block changes filter depth (e.g. `32 -> 64`, Listing 9.2), use `padding='same'` inside the block's `Conv2D` so spatial size doesn't shrink, and linearly project the shortcut with `residual = layers.Conv2D(64, 1)(residual)` (note: NO activation—keep the highway linear!). When the block also halves spatial resolution with `MaxPooling2D(2, padding='same')` (Listing 9.3), match the spatial halving on the shortcut via `residual = layers.Conv2D(64, 1, strides=2)(residual)`!
 
-Full Reusable `residual_block` Architecture (pp. 340–342): Chollet wraps this into `residual_block(x, filters, pooling=False)` (two `3×3` `padding='same'` convs + optional `MaxPooling2D(2, padding='same')` + automatic `1×1` projection whenever `pooling` is True or `filters != residual.shape[-1]`), stacking `32 (pool) -> 64 (pool) -> 128 (no pool) -> GlobalAveragePooling2D -> Dense(1, sigmoid)` (`Total params: 297,697`, `1.14 MB`). With residual connections, you can train networks of arbitrary depth without vanishing gradients.
+Full Reusable `residual_block` Architecture (pp. 340–342): Chollet wraps this into `residual_block(x, filters, pooling=False)` (two `3×3` `padding='same'` convs + optional `MaxPooling2D(2, padding='same')` + automatic `1×1` projection whenever `pooling` is True or `filters != residual.shape[-1]`), stacking `32 (pool) -> 64 (pool) -> 128 (pooling=False) -> GlobalAveragePooling2D -> Dense(1, sigmoid)`—explicitly setting `pooling=False` on the final 128-filter block because it doesn't need a max pooling layer when `GlobalAveragePooling2D` is applied immediately after it (callout #6, p. 340) (`Total params: 297,697`, `1.14 MB`). With residual connections, you can train networks of arbitrary depth without vanishing gradients.
 
 ### Principle: Keep the Gradient Highway Linear and Shape-Matched
 - **Rule:** Wrap every multi-layer conv block in a residual `layers.add([x, residual])` connection using `padding='same'` inside the block and a linear (no-activation) `1×1 Conv2D` projection—with `strides=2` whenever pooling downsamples the block.
@@ -6638,7 +6638,7 @@ Acc: train -> 0.97, val flat ep 1-13 then -> ~0.89 (test 90.8%) | Loss: val dips
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 354–386 (PDF 359–391)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch10-interpreting-convnets
-- **Ledger Coverage:** 42 extracted, 2 merged, 0 skipped (44/44 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2026-12-31) · Ledger 42/44 extracted
 
 > **Plain-language summary:** Convnets are visually transparent, not black boxes: intermediate activation grids reveal an information-distillation pipeline with rising sparsity; input-space gradient ascent across TF, PyTorch, and JAX exposes a Fourier-like filter bank from edges to natural motifs; and Grad-CAM weights the final conv feature maps by top-class gradients to answer both why a prediction fired and where the object sits.
 
@@ -6648,7 +6648,7 @@ Acc: train -> 0.97, val flat ep 1-13 then -> ~0.89 (test 90.8%) | Loss: val dips
 
 Why Interpretability Matters & Three Core Techniques (pp. 354–355): Knowing *why* a classifier called a truck a 'fridge' is essential in debugging and high-stakes human-in-the-loop domains like medical imaging. Convnets expose three accessible visualization tools: (1) Intermediate activations (how layers decompose a given input), (2) Filter visualization via input-space gradient ascent (what pattern each filter looks for), and (3) Class Activation Heatmaps / Grad-CAM (which spatial regions drove a specific class prediction).
 
-Multi-Output Activation Extractor on an Unseen Cat Image (pp. 355–361, Listings 10.1–10.6, Figs. 10.1–10.3): Load Ch. 8's `convnet_from_scratch_with_augmentation.keras`, load an unseen test cat photo (`load_img(..., target_size=(180, 180))` -> `img_to_array` -> `np.expand_dims(..., axis=0)` giving `(1, 180, 180, 3)`, Listings 10.1–10.2), and build a multi-output Functional model `activation_model = keras.Model(inputs=model.input, outputs=layer_outputs)` returning all 9 `Conv2D` and `MaxPooling2D` tensors at once (Listings 10.3–10.4). Plotting a single channel (`first_layer_activation[0, :, :, 5]`, 6th channel of `(1, 178, 178, 32)`, Listing 10.5, Fig. 10.2) reveals a diagonal edge detector (note: exact channel indices are non-deterministic across training runs!). Plotting every channel of all 9 layers in a standardized grid (`images_per_row=16`, zero channels kept zero, Listing 10.6, Fig. 10.3) reveals three universal laws:
+Multi-Output Activation Extractor on an Unseen Cat Image (pp. 355–361, Listings 10.1–10.6, Figs. 10.1–10.3): Load Ch. 8's `convnet_from_scratch_with_augmentation.keras`, load an unseen test cat photo (`load_img(..., target_size=(180, 180))` -> `img_to_array` -> `np.expand_dims(..., axis=0)` giving `(1, 180, 180, 3)`, Listings 10.1–10.2), and build a multi-output Functional model `activation_model = keras.Model(inputs=model.input, outputs=layer_outputs)` returning all 9 `Conv2D` and `MaxPooling2D` tensors at once (Listings 10.3–10.4). Because each intermediate 3D feature map has width, height, and depth (channels) where **each channel encodes relatively independent features**, the proper way to visualize these feature maps is by **independently plotting the contents of every channel as a 2D image** (p. 355). Plotting a single channel (`first_layer_activation[0, :, :, 5]`, 6th channel of `(1, 178, 178, 32)`, Listing 10.5, Fig. 10.2) reveals a diagonal edge detector (note: exact channel indices are non-deterministic across training runs!). Plotting every channel of all 9 layers in a standardized grid (`images_per_row=16`, zero channels kept zero, Listing 10.6, Fig. 10.3) reveals three universal laws:
 
 Three Universal Properties & The Bicycle-from-Memory Analogy (pp. 361–363, Fig. 10.4): (1) Layer 1 acts as a bank of edge detectors retaining almost all original visual detail; (2) Deeper layers become progressively more abstract and less visually recognizable—dropping appearance details while magnifying class-relevant concepts ('cat ear', 'cat eye'); and (3) Sparsity increases sharply with depth—almost all Layer-1 filters fire, while many deep channels stay completely blank (meaning that specific learned pattern is absent from this input). Thus a convnet is an information distillation pipeline analogous to human perception—which is why humans can identify a bicycle instantly yet struggle to draw one accurately from memory (Fig. 10.4).
 
@@ -8004,6 +8004,1257 @@ LSTM(32, r_drop=0.25)+Drop(0.5): Val MAE 2.36 -> 2.27 (ep16-26, -7%!) | Test MAE
 
 ```text
 Input [a,b,c,d,e] -> {Forward RNN(a..e), Backward RNN(e..a)} -> Merge(concat/add) -> Output
+```
+
+---
+
+# DLWP3 Chapter 14: Basic deep learning for text
+
+- **Book:** Deep Learning with Python, 3rd Edition (François Chollet, Matthew Watson)
+- **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
+- **Pages:** pp. 471–517 (PDF 476–522)
+- **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch14-basic-dl-for-text
+- **Ledger Coverage:** 57 extracted, 4 merged, 0 skipped (61/61 accounted; pending Step 4 blind exam)
+
+> **Plain-language summary:** Deep learning models do not 'understand' language like humans—they map raw text strings into statistical patterns over integer tokens. Before jumping to complex sequence models, engineer the tokenization pipeline (Standardization -> Splitting -> Indexing, with subword Byte-Pair Encoding eliminating out-of-vocabulary `[UNK]` tokens while keeping sequences compact) and establish fast bag-of-words baselines: on 20,000 IMDb reviews, a tiny 30,001-parameter bigram logistic regression reaches 90.12% test accuracy in under a minute on CPU, beating both a 15.4M-parameter one-hot Bidirectional LSTM (84.81%) and a 2.0M-parameter Embedding + Bi-LSTM trained from scratch (84.44%). Dense `Embedding` layers with `mask_zero=True` replace sparse 18-million-float inputs with compact learned geometry, and unsupervised CBOW pretraining on unlabeled reviews breaks small-data sequence overfitting—lifting the Bi-LSTM to 89.14% and setting the stage for contextual Transformers.
+
+## §14.1–14.2 · From Rule-Based NLP to Modern Tokenization: Standardization, Splitting, Indexing & From-Scratch BPE (pp. 471–487)
+
+> **Plain idea:** Natural languages evolved organically before anyone wrote grammar rules for them, which is why hand-coded linguistic rules failed for decades and statistical pattern recognition took over. Every deep learning text system begins by turning strings into integer IDs through three stages—**Standardization**, **Splitting (Tokenization)**, and **Vocabulary Indexing**—and modern LLMs overwhelmingly choose **subword Byte-Pair Encoding (BPE)** because it combines short sequences with zero out-of-vocabulary `[UNK]` tokens.
+
+Sec. 14.1 — Natural vs. Machine Languages & The Arc of NLP (pp. 471–473): Unlike programming languages (where rules precede usage), natural languages evolved through chaotic human usage first, with grammar rules attempted only retroactively. Early 1950s NLP tried hardcoding linguistic rules: the famous **1954 Georgetown-IBM Russian-to-English demonstration** used just **6 grammar rules** and a **~200-word lookup table** to translate **60 handpicked sentences**, prompting headlines that machine translation would be solved within 5 years—until reality hit and a US government report sharply cut funding. By the late 1980s, statistical ML replaced hand-crafted rules (decision trees -> logistic regression); speech pioneer **Frederick Jelinek** famously quipped, *'Every time I fire a linguist, the performance of the speech recognizer goes up.'* In the 2010s, recurrent neural networks (**LSTMs**) enabled end-to-end sequence modeling, but struggled with long-range dependencies and inherently sequential (hard-to-parallelize) computation. Google's **Transformer** architecture solved parallelization and scaling, unlocking ChatGPT-era LLMs. Crucial reality check (p. 473): modern deep learning NLP does **not** literally 'understand' text in a human sense; it extracts and recombines statistical structure from text data.
+
+Sec. 14.2 — The Three-Stage Text Preprocessing Pipeline (pp. 474–477, Fig. 14.1): Neural networks only accept numeric tensors, never raw strings. Converting raw text into numeric token tensors follows three stages: (1) **Standardization**—erasing encoding noise you do not want the model to waste capacity re-learning (lowercasing, removing punctuation, normalizing Unicode/diacritics). Historically, NLP also used **stemming** (`'running' -> 'run'`) or **lemmatization** (`'better' -> 'good'`), but **modern large-scale LLMs keep standardization very light** (often near-zero!) because capitalization, punctuation, tense, and plurality carry real semantic signal. (2) **Splitting (Tokenization)**—breaking text into units (characters, words, N-grams, or subwords). (3) **Indexing**—mapping each unique token in a finite **vocabulary** to an integer ID (`0` reserved for `[PAD]` padding, `1` often reserved for `[UNK]` unknown/out-of-vocabulary tokens).
+
+Sec. 14.2.1 — Character vs. Word Tokenization on *Moby Dick* (pp. 477–481, Listings 14.1–14.4): Chollet builds both tokenizers from scratch in plain Python and benchmarks them on Melville's *Moby Dick* (test sentence: `'Call me Ishmael. Some years ago--never mind how long precisely.'`): (a) **Character tokenizer (`CharTokenizer`, Listings 14.1–14.2):** splits into single lowercase characters; tiny vocabulary of **64 tokens** covering the whole book with **zero `[UNK]`**, but turns that short opening sentence into **63 tokens**—forcing models to learn spelling from scratch over very long sequences. (b) **Word tokenizer (`WordTokenizer`, Listings 14.3–14.4):** uses regex splitting (separating punctuation as tokens); encodes the same line into just **13 tokens**, far shorter and semantically richer, **but** *Moby Dick* contains **~17,000 unique words**—capping `max_size=2,000` turns rare domain words like `'Ishmael'` or `'precisely'` into **`[UNK]`**, destroying meaning!
+
+Sec. 14.2.2 — Subword Tokenization via Byte-Pair Encoding (BPE) & How to Choose (pp. 481–487, Listings 14.5–14.8): Originally invented as a **data compression algorithm by Phillip Gage in 1994** (and later adopted by GPT/ChatGPT), **Byte-Pair Encoding (BPE)** bridges character and word tokenization. Algorithm (`Listings 14.5–14.8`): (1) initialize the vocabulary with every base character (or byte) plus a special word-boundary marker (e.g., space/underscore prefix) so word boundaries survive decoding; (2) split every word in the corpus into its current symbol sequence and count frequencies of every adjacent token pair across the corpus; (3) **greedily merge the most frequent adjacent pair** into a single new subword token, add it to the vocabulary, and rewrite corpus words with that merge; (4) repeat until reaching `max_size` (`2,000` in Listing 14.7, taking ~1 minute on CPU). Result on *Moby Dick*: common words (`'call'`, `'years'`, `'never'`) become whole tokens while rare words (`'ishmael'`, `'precisely'`) decompose cleanly into known subword pieces—encoding the opening line into **16 tokens** with **ZERO `[UNK]` tokens across the entire novel**! **Practical Tokenizer Rule (p. 487):** (1) If using a **pretrained model**, you MUST use the **exact tokenizer** it was pretrained with (swapping tokenizers scrambles every ID!). (2) If training **from scratch**, **subword tokenization** is usually the default winner—except niche cases where **character-level** fits (e.g. spelling correction) or **word-level** fits (e.g. simple bag-of-words interpretability).
+
+### Principle: Treat Tokenization as Compression + Vocabulary Engineering, Never an Afterthought
+- **Rule:** Always match a pretrained model's exact tokenizer verbatim; when training from scratch, default to subword BPE with minimal destructive standardization so sequences stay short without creating `[UNK]` blind spots.
+- **Rationale:** Tokenization directly sets both the sequence length the model must attend over and which distinctions (case, morphology, rare terms) survive into the input tensor.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet traces NLP history (1954 Georgetown-IBM 6-rule/200-word/60-sentence demo, Frederick Jelinek's linguist quote, 2010s LSTMs, Transformers, ChatGPT pattern-recognition reality check); defines Standardization -> Splitting -> Indexing (Fig. 14.1); explains why modern LLMs avoid heavy stemming/lemmatization; implements `CharTokenizer`, `WordTokenizer`, and Phillip Gage's (1994) BPE `SubWordTokenizer` from scratch on *Moby Dick* (`64` vocab / `63` tokens / `0 UNK` vs. `2,000` vocab / `13` tokens / rare `UNK` vs. `2,000` vocab / `16` tokens / `0 UNK`); and states the pretrained vs. from-scratch tokenizer selection rule (pp. 471–487, Listings 14.1–14.8).
+
+**What we infer:**
+- MEAP V03 erratum caught during visual inspection of Listing 14.5 (printed p. 482, PDF p. 487): the initialization loop writes `for word, count in counts:` instead of `for word, count in counts.items():`—running the verbatim snippet raises `ValueError: too many values to unpack` unless `.items()` is added. Also, production BPE tokenizers (SentencePiece, tiktoken, KerasHub) operate in C++/Rust over UTF-8 bytes so even unseen emojis/scripts never emit `[UNK]`.
+
+*Worked example distills Listings 14.5–14.8 with the `.items()` bug fixed for runnable execution.*
+
+### Worked Example (Created): From-Scratch Byte-Pair Encoding (BPE) Merge Loop on *Moby Dick* (Listings 14.5–14.8)
+- **Scenario:** You need a 2,000-token vocabulary for *Moby Dick* (~17,000 unique words) that keeps sequence lengths close to word-level without turning `'Ishmael'` or `'precisely'` into `[UNK]`.
+- **Implementation:** Count words with a word-boundary marker, split each word into initial characters, iteratively find and merge the single most frequent adjacent pair across all weighted word splits until `len(vocab) == 2000`, then greedily apply learned merges during encoding.
+
+```text
+from collections import Counter
+
+def compute_sub_word_vocabulary(corpus_words, max_size=2000):
+    counts = Counter(corpus_words)
+    vocab = ["[UNK]"] + sorted({ch for w in counts for ch in w})
+    # Note: MEAP V03 Listing 14.5 omits .items(); include .items() to run
+    splits = {word: list(word) for word in counts}
+    merges = []
+    while len(vocab) < max_size:
+        pair_counts = Counter()
+        for word, count in counts.items():
+            toks = splits[word]
+            for i in range(len(toks) - 1):
+                pair_counts[(toks[i], toks[i + 1])] += count
+        if not pair_counts:
+            break
+        best_pair, _ = pair_counts.most_common(1)[0]
+        merged = best_pair[0] + best_pair[1]
+        vocab.append(merged)
+        merges.append(best_pair)
+        # Rewrite every word containing best_pair
+        for word, toks in splits.items():
+            out, i = [], 0
+            while i < len(toks):
+                if i < len(toks) - 1 and (toks[i], toks[i + 1]) == best_pair:
+                    out.append(merged); i += 2
+                else:
+                    out.append(toks[i]); i += 1
+            splits[word] = out
+    return vocab, merges
+```
+
+- **Outcome:** On *Moby Dick*'s opening line: Char (`vocab=64`, `63` tokens, `0 UNK`) vs. Word (`vocab=2,000`, `13` tokens, rare words lost to `[UNK]`) vs. BPE (`vocab=2,000`, `16` tokens, **0 `[UNK]` across the whole novel**).
+
+### How to Apply
+1. First check if you are using a pretrained backbone (RoBERTa, Gemma, Llama)—if yes, load its exact paired tokenizer from KerasHub/Hugging Face and skip custom vocab building.
+2. If training from scratch, inspect text domain artifacts (HTML tags like `<br />`, weird encodings) and strip only true noise—keep case/punctuation if semantic nuance matters.
+3. Choose tokenizer granularity: Subword BPE for general NLP/generation, word-level for fast linear/bag-of-words baselines, character-level for typo/morphology-heavy tasks.
+4. Reserve index `0` for `[PAD]` and reserve `[UNK]` (if non-byte-level), then verify round-trip `decode(encode(sample))` on edge-case inputs.
+- **Where to use:** Every NLP, code, search, or multimodal text pipeline before feeding strings into an embedding or linear layer.
+- **When NOT to use:** Never invent a custom tokenizer for an already-pretrained Transformer, and never run pure-Python BPE training on multi-gigabyte corpora (use SentencePiece/KerasHub C++ implementations instead).
+- **Verification:** Measure the `[UNK]` rate on your validation set (target `0%` for BPE, `<2%` for word models) and inspect decoded round-trip strings to confirm whitespace and punctuation survive cleanly.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Swapping tokenizers on a pretrained model—integer ID `412` means completely different words in two vocabularies, turning pretrained weights into random noise.
+- [Anti-pattern] Applying aggressive stemming/lemmatization before feeding text to a deep sequence model or LLM—erasing tense, negation cues, and subtle register.
+- [Anti-pattern] Forgetting to keep word-boundary markers in BPE so `decode()` cannot tell whether two subwords belong to the same word or separate words.
+
+### Links
+- [undefined] **undefined/undefined**: Chapter 15 applies these exact character, word, and pretrained RoBERTa subword tokenizers to language modeling, translation, and Transformer fine-tuning.
+- [undefined] **undefined/undefined**: Connects directly to Chip Huyen's analysis of tokenizer fertility, context-window billing, and multilingual BPE inefficiencies in production LLMs.
+
+- **Search terms:** NLP history, Georgetown IBM 1954, Frederick Jelinek linguist, text preprocessing pipeline, standardization splitting indexing, stemming lemmatization, CharTokenizer, WordTokenizer, Byte-Pair Encoding BPE, Phillip Gage 1994, SubWordTokenizer, Moby Dick tokenizer benchmark, UNK out of vocabulary, PAD token, história PLN, tokenização subpalavras, padronização texto
+
+---
+
+## §14.3–14.5 · Sets vs. Sequences: Raw IMDb Bag-of-Words Unigram (88.39%) & Bigram (90.12%) Baselines + CPU `tf.data` Pipelines (pp. 487–499)
+
+> **Plain idea:** There are two fundamentally different ways to model text: treat a document as an unordered **set of words (bag-of-words / N-grams)** or as an ordered **sequence**. Always build the fast set baseline first—on raw IMDb movie reviews (`20k` train / `5k` val / `25k` test), a single-layer unigram logistic regression (`20,001` parameters) hits **88.39%** test accuracy in under a minute on CPU, and adding bigrams (`ngrams=2`, `30,001` parameters) pushes it to **90.12%**!
+
+Sec. 14.3 — Two Paradigms: Sets vs. Sequences & Loading Raw IMDb (pp. 487–491, Listings 14.9–14.12): Unlike Chapter 4's pre-tokenized `keras.datasets.imdb`, Chapter 14 downloads Stanford's raw `aclImdb_v1.tar.gz` directory tree (`train/pos`, `train/neg`, `test/pos`, `test/neg`, plus `train/unsup/` unlabeled reviews). For supervised classification, **delete `train/unsup/` first** (Listing 14.9) so `text_dataset_from_directory` does not treat `unsup` as a 3rd class! Move **20%** of `train` (`5,000` files, seeded with `random.Random(1337)`) into `val/` -> **`20,000` train, `5,000` val, `25,000` test** (`batch_size=32`, Listings 14.11–14.12). Notice raw reviews contain HTML artifacts like `<br /><br />`.
+
+Sec. 14.4 & 14.4.1 — Bag-of-Words Unigram Model (pp. 491–496, Fig. 14.2, Listings 14.13–14.16): A **bag-of-words** representation discards word order completely, turning each document into a binary multi-hot vector recording which vocabulary tokens appear at least once. Setup: `TextVectorization(max_tokens=20_000, split='whitespace', output_mode='multi_hot')` adapted ONLY on `train_ds.map(lambda x, y: x)` (zero validation leakage!). Mapping `train_ds`, `val_ds`, and `test_ds` through `text_vectorization` yields `(batch, 20000)` multi-hot vectors. Model (Listing 14.14): literally **logistic regression** — `Input((20000,)) -> Dense(1, activation='sigmoid')`, just **`20,001` parameters (`78.13 KB`)**, compiled with `optimizer='adam'`, `loss='binary_crossentropy'`, `metrics=['accuracy']`, trained with `EarlyStopping(monitor='val_loss', restore_best_weights=True, patience=2)`. Result (Fig. 14.2, Listing 14.16): stops around epoch 9 (~50% val->train gap, val plateaus smoothly ~`0.89` without catastrophic overfitting because a linear model has low capacity!), achieving **`88.39%` (`0.88388`) test accuracy** in under 1 minute on CPU!
+
+Sidebar — *Preprocessing Text Efficiently* (p. 496): Why apply `TextVectorization` inside `dataset.map(..., num_parallel_calls=8)` BEFORE `model.fit()` instead of placing it as the first layer inside the model? Because string tokenization **must execute on CPU**, never GPU/TPU! Running it asynchronously in a multi-threaded `tf.data` input pipeline keeps the CPU feeding batches fast enough so the GPU remains the bottleneck (100% utilized) instead of stalling on string ops. Important multi-backend note (p. 496): **`tf.data` works seamlessly with ANY Keras 3 backend** — Chollet explicitly notes that the chapter's own training outputs were generated running Keras on the **JAX backend**! (When deploying for single-string inference, you can later wrap the same adapted `TextVectorization` layer around the trained model.)
+
+Sec. 14.5 — Bigrams & The Exponential N-Gram Limit (pp. 496–499, Listings 14.17–14.19): Pure unigrams lose local word order (`'not good'` vs. `'good'`, `'United States'` vs. `'United'` + `'States'`). **N-grams** preserve tiny windows of local order while staying a bag-of-words set! Simply changing `TextVectorization(max_tokens=30_000, ngrams=2, output_mode='multi_hot')` (keeping both unigrams and 2-word pairs) and fitting the same 1-layer logistic regression (`30,001` parameters, `117.19 KB`) lifts IMDb test accuracy from `88.39%` to **`90.12%` (`0.90116`)**—beating all scratch recurrent models in the chapter! Why not push to 4-grams or 5-grams? **Combinatorial explosion**: the number of possible N-grams grows exponentially as `|V|^N`, creating massive sparse vocabularies where almost every higher-order N-gram appears once or never. Note also: Chollet observes that the simple binary `'multi_hot'` mode + `Dense(1)` is a fast linear benchmark; for multi-class or nuanced frequency tasks, TF-IDF (`output_mode='tf_idf'`) can also weight rare informative terms.
+
+### Principle: Always Benchmark a Bag-of-Words Bigram Linear Model Before Building Sequence Models
+- **Rule:** On any text classification task, adapt `TextVectorization(ngrams=2, output_mode='multi_hot')` strictly on training text, preprocess asynchronously on CPU via `tf.data.map()`, and train a 1-layer linear baseline first.
+- **Rationale:** For topic/sentiment classification on modest datasets (~20k samples), local lexical presence carries most of the signal; a 30k-parameter linear bigram model trains in seconds, resists overfitting, and often beats complex from-scratch RNNs.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet contrasts set vs. sequence modeling; loads raw `aclImdb` (`20k` train / `5k` val / `25k` test after deleting `train/unsup`); trains unigram `TextVectorization(max_tokens=20_000, split='whitespace', output_mode='multi_hot')` + `Dense(1, sigmoid)` (`20,001` params, `78.13 KB`, `88.39%` test acc, Fig. 14.2); explains CPU-bound tokenization and multi-backend `tf.data` (explicitly noting JAX backend outputs); and upgrades to `max_tokens=30_000, ngrams=2` (`30,001` params, `90.12%` test acc) while explaining why 4-grams explode combinatorially (pp. 487–499, Listings 14.9–14.19).
+
+**What we infer:**
+- Notice `EarlyStopping(monitor='val_loss', restore_best_weights=True, patience=2)` is used across all IMDb experiments in Ch. 14—paired with `optimizer='adam'` (another 3rd-edition update over 2nd edition's `rmsprop` + `ModelCheckpoint`). Also note that because `Dense(1)` on 20k/30k binary features has convex logistic loss, it converges reliably without hyperparameter tuning, making it an ideal diagnostic baseline (Chapter 6's universal workflow).
+
+*Worked example reproduces Listings 14.14, 14.17, and 14.18 directly from PDF pp. 498–503.*
+
+### Worked Example (Created): 30,001-Parameter IMDb Bigram Logistic Regression (`90.12%` Test Accuracy, Listings 14.14, 14.17–14.19)
+- **Scenario:** Establish a fast, leak-free, GPU-friendly text classification benchmark on 20,000 raw IMDb movie reviews before investing compute in recurrent or Transformer architectures.
+- **Implementation:** Adapt a bigram `TextVectorization` layer on `train_ds` text only, vectorize train/val/test asynchronously via `tf.data.map(..., num_parallel_calls=8)`, and train a 1-unit sigmoid linear layer with Adam and `EarlyStopping`.
+
+```text
+import keras
+from keras import layers
+
+max_tokens = 30_000
+text_vectorization = layers.TextVectorization(
+    max_tokens=max_tokens,
+    split="whitespace",
+    ngrams=2,
+    output_mode="multi_hot",
+)
+train_ds_no_labels = train_ds.map(lambda x, y: x)
+text_vectorization.adapt(train_ds_no_labels)
+
+bigram_train_ds = train_ds.map(lambda x, y: (text_vectorization(x), y), num_parallel_calls=8)
+bigram_val_ds   = val_ds.map(lambda x, y: (text_vectorization(x), y), num_parallel_calls=8)
+bigram_test_ds  = test_ds.map(lambda x, y: (text_vectorization(x), y), num_parallel_calls=8)
+
+inputs = keras.Input(shape=(max_tokens,))
+outputs = layers.Dense(1, activation="sigmoid")(inputs)
+model = keras.Model(inputs, outputs)
+model.compile(optimizer="adam", loss="binary_crossentropy", metrics=["accuracy"])
+
+model.fit(
+    bigram_train_ds,
+    validation_data=bigram_val_ds,
+    epochs=20,
+    callbacks=[keras.callbacks.EarlyStopping(monitor="val_loss", restore_best_weights=True, patience=2)],
+)
+# Test accuracy: 0.90116 (90.12%) with only 30,001 params (117.19 KB)!
+```
+
+- **Outcome:** Unigram (`max_tokens=20_000`) reaches `88.39%` test accuracy (`20,001` params); Bigram (`max_tokens=30_000`, `ngrams=2`) reaches **`90.12%`** test accuracy (`30,001` params) in <1 minute on CPU.
+
+### How to Apply
+1. Remove any unlabeled/auxiliary subdirectories (like `train/unsup/`) before calling `text_dataset_from_directory()`.
+2. Split validation deterministically from train BEFORE calling `text_vectorization.adapt(train_text_only)`.
+3. Apply `text_vectorization` inside `tf.data.Dataset.map(..., num_parallel_calls=8)` so CPU string ops overlap with GPU/TPU training.
+4. Run unigram (`ngrams=None`) then bigram (`ngrams=2`) with `Dense(1, sigmoid)` + `EarlyStopping(restore_best_weights=True)` to lock in a rock-solid baseline.
+- **Where to use:** Text classification, spam/toxicity filtering, ticket routing, and baseline benchmarking—especially when labeled datasets are small-to-medium (1k–50k examples).
+- **When NOT to use:** Tasks where exact syntax, long-range word order, or generative output is the core signal (translation, QA, code generation, summarization, subtle sarcasm across clauses).
+- **Verification:** Verify `len(train_ds.class_names) == 2` (`['neg', 'pos']`), verify GPU utilization stays high (not starved by CPU tokenization), and check that bigram beats unigram on validation before moving to sequence models.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Leaving `train/unsup/` in place when calling `text_dataset_from_directory()`—silently creating a broken 3-class problem with binary loss.
+- [Anti-pattern] Adapting `TextVectorization` on `train + val + test` combined—leaking test vocabulary frequencies into preprocessing.
+- [Anti-pattern] Placing `TextVectorization` inside the GPU training loop during multi-epoch training, stalling expensive accelerators on synchronous CPU string ops.
+
+### Links
+- [undefined] **undefined/undefined**: Reinforces Chapter 5's rule of fitting preprocessing strictly on training data and comparing against simple low-capacity baselines to diagnose overfitting.
+- [undefined] **undefined/undefined**: Implements Chapter 6's universal ML workflow: verify data directory cleanliness, establish a fast linear baseline, and only scale complexity when justified.
+
+- **Search terms:** sets vs sequences, bag of words, multi_hot, TextVectorization, aclImdb, train unsup delete, unigram 88.39, bigram ngrams=2 90.12, combinatorial explosion 4-grams, preprocessing text efficiently, CPU tokenization, tf.data JAX backend, conjuntos vs sequências, regressão logística texto
+
+---
+
+## §14.6 · Sequence Models, One-Hot Blowup vs. Dense Word Embeddings, `mask_zero=True` & Why Text Augmentation Is Hard (pp. 499–510)
+
+> **Plain idea:** Feeding a 600-token sequence of 30,000-D one-hot vectors into a Bidirectional LSTM creates **18 million floats per review** and **15.4 million parameters**, training painfully slowly and scoring only **84.81%**. Swapping one-hot vectors for a learned dense **`Embedding(30_000, 64, mask_zero=True)`** cuts model size and compute by nearly **10×** (`1.99M` params) and teaches the LSTM to ignore trailing `[PAD]` zeros—yet training embeddings from scratch on just 20,000 reviews still overfits (`84.44%`), and naive word-swap text augmentation easily corrupts meaning.
+
+Sec. 14.6 & 14.6.1 — Sequence Padding & One-Hot Bidirectional LSTM Bottleneck (pp. 499–503, Listings 14.20–14.24): To preserve word order, configure `TextVectorization(max_tokens=30_000, output_mode='int', output_sequence_length=600)` (Listing 14.20). Why `600`? Because the **average IMDb review is `233` words** and only **`5%` exceed `600` words**—truncating long tails while right-padding shorter reviews with **`0` (`[PAD]`)**. First naive attempt: write a custom `OneHotEncoding(depth=30_000)` layer using `keras.ops.one_hot(x, num_classes=self.depth)` (Listing 14.21) feeding into `Bidirectional(LSTM(64)) -> Dropout(0.5) -> Dense(1, sigmoid)` (Listing 14.22). Cost catastrophe: each single review becomes `(600, 30000)` = **18,000,000 floating-point values** (99.997% zeros!), the Bi-LSTM explodes to **`15,393,409` parameters (`58.72 MB`)**, training crawls even on GPU, and test accuracy is only **`84.81%` (`0.84811`)**—worse than the 1-layer unigram baseline (`88.39%`)!
+
+Sec. 14.6.2 — Understanding Dense Word Embeddings & Semantic Geometry (pp. 503–506, Figs. 14.3–14.4): One-hot vectors are **binary, sparse, high-dimensional (`30,000-D`), hardcoded, and mutually orthogonal** (`'movie'` is mathematically just as unrelated to `'film'` as to `'tractor'`). **Word embeddings** are **dense, floating-point, low-dimensional (`64` to `1,024-D`), and learned from data** (Fig. 14.3). In a well-structured embedding space, **geometric distance** (cosine or L2) reflects semantic similarity AND **geometric directions** encode consistent relational transformations (Fig. 14.4): adding the same `'pet -> wild'` vector maps `Dog -> Wolf` and `Cat -> Tiger`, while `'canine -> feline'` maps `Dog -> Cat` and `Wolf -> Tiger`. Real-world analogies discovered in pretrained embeddings include `'king' + female_vector ≈ 'queen'` and `'king' + plural_vector ≈ 'kings'`. Crucial insight (p. 506): there is **no single universal 'best' word-embedding space**—a space ideal for movie sentiment differs from one ideal for legal contracts or French-to-English translation, so task-specific learning (or fine-tuning) matters.
+
+Sec. 14.6.3 — The Keras `Embedding` Layer & `mask_zero=True` (pp. 506–509, Fig. 14.5, Listings 14.25–14.26): Conceptually, `layers.Embedding(input_dim=30_000, output_dim=64, mask_zero=True)` is a **differentiable lookup dictionary** backed by a `(input_dim, output_dim)` weight matrix (Fig. 14.5): it maps integer tensor `(batch, seq_len)` -> float tensor `(batch, seq_len, 64)` and updates rows via standard backpropagation. Total model size drops nearly **10×** from `15.39M` to **`1,986,177` parameters (`7.58 MB`)**, training vastly faster. Why is **`mask_zero=True`** essential? A short 4-word review (`'This movie was awful'`) gets padded with **596 trailing zeros (`[PAD]`)**! Without masking, the LSTM spends 596 timesteps churning through pad vectors, washing away its internal memory of `'awful'` before outputting the final hidden state! Setting `mask_zero=True` causes `Embedding` to emit a boolean mask `NotEqual(input, 0)` that Keras automatically propagates to downstream mask-aware layers (`Bidirectional(LSTM)`), instructing the RNN to **skip masked timesteps** and output the last real token's hidden state. Yet on 20k IMDb reviews trained from scratch, this model reaches only **`84.44%` (`0.84436`)** test accuracy—hitting **>99% training accuracy in ~5 epochs**! Why? **Data starvation / overfitting**: `20,000` reviews is simply too small to learn a rich 30,000-word 64-D embedding space AND recurrent sequence dynamics from scratch.
+
+Sidebar — *Augmenting Text Data* (pp. 509–510): In computer vision (Chapter 8), random flips, crops, and rotations reliably fight small-data overfitting because they preserve class semantics. Why doesn't naive text augmentation (randomly swapping, deleting, inserting words, or replacing with thesaurus synonyms) work nearly as well? Because **natural language is discrete and brittle**—changing or deleting a single word (`'not'` or a subtle modifier) can completely flip sentiment or break grammar! Chollet notes that **using generative LLMs to synthesize realistic paraphrased or synthetic training examples** is the emerging, genuinely effective path for text augmentation.
+
+### Principle: Replace Sparse One-Hot Inputs with Masked Dense Embeddings—and Watch for Small-Data Overfitting
+- **Rule:** Always map integer token sequences through `Embedding(input_dim, output_dim, mask_zero=True)` rather than one-hot encoding, and whenever training accuracy races past 99% while validation stalls behind a bag-of-words baseline, reach for unsupervised pretraining rather than a bigger scratch RNN.
+- **Rationale:** Embeddings compress 30,000-D orthogonal indicators into dense learnable coordinates (~10× fewer params) while `mask_zero=True` prevents trailing padding from erasing RNN hidden state—but learning semantics from scratch still demands far more text than 20k labeled samples provide.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet sets `output_sequence_length=600` (noting average IMDb length `233` words, only `5%` > `600`, `[PAD]` at index `0`); builds custom `OneHotEncoding(30_000)` + `Bidirectional(LSTM(64))` + `Dropout(0.5)` (`15,393,409` params, `58.72 MB`, `18M` floats/review, `84.81%` test acc); contrasts sparse hardcoded one-hot vectors vs. dense learned word embeddings (Fig. 14.3) and 2D semantic vector arithmetic (`Dog/Wolf/Cat/Tiger`, `king->queen`, Fig. 14.4); explains `Embedding` as a lookup table (Fig. 14.5) and `mask_zero=True` (`NotEqual(0)` mask forwarding, `1,986,177` params, `7.58 MB`, `84.44%` test acc, overfitting >99% train); and explains why naive word-swap text augmentation breaks meaning while LLM synthetic augmentation is emerging (pp. 499–510, Listings 14.20–14.26).
+
+**What we infer:**
+- Two MEAP V03 editorial quirks caught via visual inspection: (1) On printed pp. 504–506 (PDF pp. 509–511), the prose text references Figures `14.2`, `14.3`, and `14.4` off-by-one when referring to actual captions Figures `14.3`, `14.4`, and `14.5`. (2) On printed p. 508 (PDF p. 513), the `model.summary()` printout shows `Connected to` references (`input_layer_6`, `bidirectional_2`, `dropout_2`) that do not match the listed layer names (`input_layer_3`, `bidirectional_1`, `dropout_1`) due to notebook re-execution counters. Also note: in Keras 3, `mask_zero=True` works automatically with RNNs and `GlobalAveragePooling1D`, but custom layers must declare `self.supports_masking = True` or handle the `mask` argument in `call()`.
+
+*Worked example reproduces Listings 14.20 and 14.25–14.26 directly from PDF pp. 505, 512–514.*
+
+### Worked Example (Created): Padded Sequence Bi-LSTM with `Embedding(30_000, 64, mask_zero=True)` (Listings 14.20, 14.25–14.26)
+- **Scenario:** Replace the 15.4M-parameter one-hot Bi-LSTM with a dense learned embedding that skips trailing `[PAD]` zeros cleanly.
+- **Implementation:** Encode reviews to fixed length 600 (`output_mode='int'`), feed integer IDs into `Embedding(max_tokens, 64, mask_zero=True)` -> `Bidirectional(LSTM(64))` -> `Dropout(0.5)` -> `Dense(1, sigmoid)`.
+
+```text
+max_length = 600
+max_tokens = 30_000
+text_vectorization = layers.TextVectorization(
+    max_tokens=max_tokens,
+    split="whitespace",
+    output_mode="int",
+    output_sequence_length=max_length,
+)
+text_vectorization.adapt(train_ds.map(lambda x, y: x))
+
+inputs = keras.Input(shape=(max_length,), dtype="int32")
+x = layers.Embedding(input_dim=max_tokens, output_dim=64, mask_zero=True)(inputs)
+x = layers.Bidirectional(layers.LSTM(64))(x)
+x = layers.Dropout(0.5)(x)
+outputs = layers.Dense(1, activation="sigmoid")(x)
+model = keras.Model(inputs, outputs)
+model.compile(optimizer="adam", loss="binary_crossentropy", metrics=["accuracy"])
+# Total params: 1,986,177 (7.58 MB) — ~10x smaller than one-hot Bi-LSTM!
+# Scratch test accuracy: 84.44% (overfits >99% train acc in 5 epochs).
+```
+
+- **Outcome:** Shrinks model from `15,393,409` params (`58.72 MB`) to `1,986,177` params (`7.58 MB`) and speeds up training dramatically, exposing the real bottleneck: 20k labeled reviews are too few to learn word embeddings from scratch (`84.44%` vs. `90.12%` bigram).
+
+### How to Apply
+1. Profile sequence length percentiles (mean, p95) before choosing `output_sequence_length` (IMDb: mean `233`, p95 `~600`).
+2. Verify index `0` is strictly reserved for `[PAD]` in your tokenizer/TextVectorization layer.
+3. Pass `mask_zero=True` on `layers.Embedding` whenever sequences contain right-padding fed into RNNs or pooling layers.
+4. Compare scratch sequence val accuracy against your bigram baseline—if train acc spikes to >99% while val lags, switch to pretrained embeddings or pretrained Transformers.
+- **Where to use:** Any neural sequence model ingesting discrete token IDs (text, categorical event streams, code tokens, recommender item IDs).
+- **When NOT to use:** Never use `OneHotEncoding` on large vocabularies (`>1,000`) inside sequence models, and avoid training large scratch embedding matrices on tiny labeled corpora without pretraining.
+- **Verification:** Inspect `model.summary()` to confirm parameter count equals `vocab * embed_dim + rnn_params` (not `vocab * 4 * units * 2` from one-hot), and test that appending extra `0` pads to a short input produces the exact same LSTM output when `mask_zero=True`.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Forgetting `mask_zero=True` on padded RNN inputs—forcing the recurrent cell to step through hundreds of `[PAD]` tokens and erase the real sentence representation.
+- [Anti-pattern] Using one-hot encoding for a 30,000-word sequence vocabulary (`(600, 30000)` = 18M floats per sample!), exhausting GPU memory and throughput.
+- [Anti-pattern] Copying image-style random perturbations (random word drops/synonym swaps) blindly onto sentiment or legal text where a single word flips ground truth.
+
+### Links
+- [undefined] **undefined/undefined**: Applies Chapter 13's Bidirectional LSTM architecture to text, where both past and future sentence context carry genuine signal (unlike Jena weather forecasting).
+- [undefined] **undefined/undefined**: Contrasts Chapter 8's label-preserving geometric image augmentations with discrete natural language, where tiny edits easily invert semantics.
+
+- **Search terms:** sequence models text, output_sequence_length 600, average 233 words IMDb, OneHotEncoding 18 million floats, 15393409 params, Bidirectional LSTM 64, word embeddings, semantic vector arithmetic Dog Wolf Cat Tiger king queen, Keras Embedding layer, mask_zero True, NotEqual 0 mask, 1986177 params, augmenting text data synthetic LLM, embeddings densos, máscara padding
+
+---
+
+## §14.7–14.9 · Unsupervised Pretraining with CBOW Word2Vec (Mikolov et al. 2013) & Transfer to Bi-LSTM (84.44% -> 89.14%) (pp. 510–517)
+
+> **Plain idea:** When labeled text is scarce, you can learn rich word geometry from **unlabeled text** via **self-supervised / unsupervised pretraining**. Chollet builds **Continuous Bag of Words (CBOW / Word2Vec)** from scratch on IMDb's labeled + unlabeled reviews (`train/pos`, `train/neg`, and `train/unsup/`), training a shallow network to predict each center word from its 8 surrounding context words (`context_size=4`, `window_size=9`). Copying those pretrained embedding weights into the Bi-LSTM (`lstm_embedding.embeddings.assign(cbow_embedding.embeddings)`) jumps test accuracy from **84.44% to 89.14%** (+4.7 points, beating the unigram baseline!)—introducing the core pretraining paradigm behind all modern NLP.
+
+Sec. 14.7 — Unsupervised Representation Learning & CBOW Word2Vec (pp. 510–514, Fig. 14.6, Listings 14.27–14.30): Why did our scratch `Embedding + Bi-LSTM` stall at `84.44%`? Because `20,000` labeled reviews cannot teach the model the meaning of `30,000` words. Solution: **pretrain the embedding layer on an unsupervised pretext task** using **Word2Vec's Continuous Bag of Words (CBOW)** (Tomas Mikolov et al., 2013; Fig. 14.6). Core intuition (*distributional hypothesis*): words appearing in similar contexts share similar meanings, so predicting a missing center word from an unordered window of surrounding words forces the embedding matrix to place synonyms and semantically related words near each other! Data setup (Listing 14.27–14.28): re-load IMDb **WITH `train/unsup/` kept** (Chollet states `25,000` unlabeled + `25,000` labeled = **`50,000` total training reviews**), remove sequence padding (`output_sequence_length=None` so we never predict `[PAD]` tokens!), unbatch reviews, and slide a `tf.data` window of size **`window_size = 9`** (`context_size = 4` words left + `1` center target + `4` words right, `shift=1`, `drop_remainder=True`). Split each 9-token window into `(8 context tokens, 1 center target token)`, then **`batch(1024).cache()`**—caching the preprocessed sliding windows in RAM makes epochs 2–4 **>3× faster**! Architecture (Listing 14.29): `Input((8,)) -> Embedding(30_000, 64) -> GlobalAveragePooling1D() -> Dense(30_000)` (**`3,870,000` parameters, `14.76 MB`**), compiled with `optimizer='adam'`, `loss='sparse_categorical_crossentropy'`, trained for **4 epochs** (~`12%` accuracy over 30,000 possible words—strong signal given `0.003%` random chance!).
+
+Sec. 14.8 — Priming the Bi-LSTM with Pretrained CBOW Embeddings (pp. 514–516, Listings 14.31–14.34): Instantiate a fresh `Embedding(30_000, 64, mask_zero=True) -> Bidirectional(LSTM(64)) -> Dropout(0.5) -> Dense(1, sigmoid)` classifier (`Listing 14.31`), copy the learned embedding table directly via **`lstm_embedding.embeddings.assign(cbow_embedding.embeddings)`** (`Listing 14.32`) while keeping it trainable so fine-tuning adapts the space to IMDb sentiment, and train with Adam + `EarlyStopping(patience=2)` (`Listing 14.33`). Result (`Listing 14.34`): test accuracy jumps from **`84.44%` -> `89.14%` (`0.89139`)**—a **+4.70 percentage point** leap that surpasses the bag-of-words unigram baseline (`88.39%`) and closes in on bigrams (`90.12%`)!
+
+Sec. 14.9 — Limitations of Static Word Embeddings & Bridge to Chapter 15 (pp. 516–517): Why does CBOW + Bi-LSTM still trail modern Transformers (and even barely lose to simple bigrams at `90.12%`)? Two structural ceilings: (1) **Static, context-free embeddings**: CBOW assigns ONE fixed vector to `'bank'` regardless of whether the sentence talks about a `'river bank'` or `'bank account'`; (2) **Shallow pretraining**: only the first embedding lookup table was pretrained—the recurrent sequence layers still started random! In Chapter 15, pretraining an entire deep **Transformer** (RoBERTa / language models) produces **contextual representations** where every layer is pretrained, smashing past 90% easily.
+
+### Principle: Unlock Unlabeled Data with Self-Supervised Pretraining Before Scaling Model Depth
+- **Rule:** When labeled text is scarce, pretrain representations on unlabeled domain text (CBOW for static embeddings, or full pretrained language models in Ch. 15), remove padding before windowing, cache sliding-window batches, and transfer weights cleanly via `.embeddings.assign(...)`.
+- **Rationale:** Self-supervised pretext tasks turn raw unlabeled text into millions of free training targets, teaching semantic geometry that prevents downstream sequence models from memorizing tiny labeled sets.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet introduces Mikolov et al.'s (2013) CBOW Word2Vec (Fig. 14.6); keeps `train/unsup/` (`50,000` reviews as described on p. 510), strips sequence padding (`output_sequence_length=None`), builds sliding windows (`context_size=4`, `window_size=9`, `batch(1024).cache()` giving >3× speedup after epoch 1); trains `Embedding(30_000, 64) -> GlobalAveragePooling1D -> Dense(30_000)` (`3,870,000` params, `14.76 MB`, 4 epochs, ~`12%` acc); transfers via `lstm_embedding.embeddings.assign(cbow_embedding.embeddings)` to lift Bi-LSTM test accuracy from `84.44%` to `89.14%`; and summarizes Chapter 14's progression (pp. 510–517, Listings 14.27–14.34).
+
+**What we infer:**
+- Two MEAP V03 errata caught during visual inspection: (1) **Critical bug in Listing 14.29 (printed p. 513, PDF p. 518)**: the CBOW output layer writes `layers.Dense(max_tokens, activation='sigmoid')` paired with `loss='sparse_categorical_crossentropy'`! For 30,000-way mutually exclusive next/center-word classification, the activation MUST be `'softmax'` (or `from_logits=True` without activation)—using `'sigmoid'` with `sparse_categorical_crossentropy` mis-normalizes probabilities (note the book's own prose/Keras convention expects softmax!). (2) **Dataset count quirk (printed p. 510)**: Chollet states `unsup/` adds 25,000 reviews for 50,000 total; in the standard Stanford `aclImdb_v1.tar.gz` archive, `train/unsup/` actually contains 50,000 files (making 75,000 total with `pos`+`neg`). Also note: original Word2Vec papers used negative sampling/hierarchical softmax for speed on huge vocabularies rather than full 30k softmax.
+
+*Worked example reproduces Listings 14.28–14.32 with `activation='softmax'` fixed (noting the MEAP V03 `sigmoid` typo in comments).*
+
+### Worked Example (Created): CBOW Unsupervised Pretraining & Embedding Transfer into Bi-LSTM (`84.44% -> 89.14%`, Listings 14.28–14.34)
+- **Scenario:** Leverage unlabeled IMDb movie reviews (`train/unsup/`) to learn a 64-D semantic word embedding table before supervised sentiment fine-tuning.
+- **Implementation:** Create 9-token sliding windows (`context_size=4`), split into 8 context words predicting the center word, cache batches of 1024, train CBOW for 4 epochs, then assign `cbow_embedding.embeddings` into the Bi-LSTM's `Embedding` layer.
+
+```text
+context_size = 4
+window_size = 2 * context_size + 1  # 9 tokens -> 8 context + 1 center target
+
+def window_data(token_ids):
+    num_windows = tf.maximum(tf.size(token_ids) - window_size + 1, 0)
+    windows = tf.range(window_size)[None, :] + tf.range(num_windows)[:, None]
+    return tf.gather(token_ids, windows)
+
+def split_label(window):
+    left, label, right = tf.split(window, (context_size, 1, context_size))
+    return tf.concat((left, right), axis=0), tf.squeeze(label)
+
+cbow_ds = (
+    unlabeled_int_ds.unbatch()
+    .flat_map(lambda x: tf.data.Dataset.from_tensor_slices(window_data(x)))
+    .map(split_label, num_parallel_calls=8)
+    .batch(1024)
+    .cache()  # >3x faster on epochs 2-4!
+)
+
+inputs = keras.Input(shape=(2 * context_size,))
+cbow_embedding = layers.Embedding(input_dim=30_000, output_dim=64)
+x = layers.GlobalAveragePooling1D()(cbow_embedding(inputs))
+# Note: MEAP V03 Listing 14.29 prints activation="sigmoid"; use "softmax" for 30k-way CE!
+outputs = layers.Dense(30_000, activation="softmax")(x)
+cbow_model = keras.Model(inputs, outputs)
+cbow_model.compile(optimizer="adam", loss="sparse_categorical_crossentropy", metrics=["sparse_categorical_accuracy"])
+cbow_model.fit(cbow_ds, epochs=4)
+
+# Transfer learned embeddings into the Bi-LSTM classifier (Listing 14.32):
+lstm_embedding.embeddings.assign(cbow_embedding.embeddings)
+# Fine-tuning Bi-LSTM now reaches 89.14% test accuracy (up from 84.44% scratch!)
+```
+
+- **Outcome:** CBOW trains in 4 epochs (~12% 30k-way accuracy) with >3× cached speedup; transferring its embedding weights lifts Bi-LSTM test accuracy from `84.44%` to **`89.14%`** (+4.70%), beating unigrams (`88.39%`).
+
+### How to Apply
+1. Disable fixed sequence padding (`output_sequence_length=None`) before building sliding CBOW context windows so `[PAD]` tokens never pollute training targets.
+2. Use `tf.data` windowing + large batch size (`1024`) + `.cache()` (when RAM allows) to keep GPU utilization high across epochs.
+3. Ensure the vocabulary (`TextVectorization` mapping) used for CBOW pretraining is IDENTICAL to the downstream classifier's vocabulary.
+4. Copy weights via `target_embedding.embeddings.assign(pretrained_embedding.embeddings)` and fine-tune downstream—or better yet, adopt a full pretrained Transformer (Chapter 15) when available.
+- **Where to use:** Teaching unsupervised representation learning, lightweight CPU/edge NLP models with domain-specific corpora, or item/entity embedding pretraining (e.g. clickstream/product2vec).
+- **When NOT to use:** Modern general-domain English/multilingual NLP where a pretrained Transformer (RoBERTa, DeBERTa, Gemma—Ch. 15–16) provides far stronger contextual representations out of the box.
+- **Verification:** Verify `cbow_embedding.embeddings.shape == lstm_embedding.embeddings.shape`, confirm nearest neighbors of sample words (e.g. `'great'`, `'terrible'`) are semantically coherent before transfer, and confirm downstream test accuracy beats the scratch embedding model.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Leaving `output_sequence_length=600` enabled during CBOW windowing—wasting compute training the model to predict `[PAD]` from `[PAD]`.
+- [Anti-pattern] Using `activation='sigmoid'` with `sparse_categorical_crossentropy` (the MEAP V03 Listing 14.29 typo) instead of `'softmax'` or `from_logits=True`.
+- [Anti-pattern] Re-adapting a new `TextVectorization` layer for the downstream task instead of reusing the exact CBOW vocabulary—scrambling every pretrained row index!
+
+### Links
+- [undefined] **undefined/undefined**: Directly motivates Chapter 15's pretrained RoBERTa Transformer, which overcomes CBOW's static single-vector limitation with full-depth contextual pretraining.
+- [undefined] **undefined/undefined**: Connects to Chip Huyen's foundational framing of self-supervised pretraining as the engine that converts abundant unlabeled web text into transferable representations.
+
+- **Search terms:** CBOW, Continuous Bag of Words, Word2Vec, Mikolov 2013, unsupervised pretraining, self-supervised word embeddings, context_size 4 window_size 9, tf.data cache speedup, embeddings.assign, 89.14 percent IMDb, static vs contextual embeddings, pré-treino não supervisionado, transferência de embeddings
+
+---
+
+## All 6 Inspected Figures (Original Redraws)
+
+### Figure 14.1 (p. 477, PDF 482) — The Three-Stage Text Preprocessing Pipeline & Tokenization Granularities
+- **What it shows:** Raw string (`'The cat sat on the mat.'`) flowing through Standardization (`'the cat sat on the mat'`), Splitting (`'the', 'cat', ...`), and Vocabulary Indexing (`3, 26, 65, 9, 3, 133`), alongside the *Moby Dick* comparison of Character (64 vocab / 63 tokens), Word (2,000 vocab / 13 tokens + `[UNK]`), and Subword BPE (2,000 vocab / 16 tokens / 0 `[UNK]`).
+- **How to read:** Follow the left column top-to-bottom for the three mandatory preprocessing stages, then compare the three granularity cards on the right to see why BPE wins the sequence-length vs. `[UNK]` trade-off.
+- **Key insight:** Modern LLMs keep standardization minimal and rely on subword BPE to achieve short sequences with zero out-of-vocabulary blind spots.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-14-01.svg
+
+```text
+Raw Text -> Standardization -> Splitting -> Token IDs
+'The cat sat.' -> 'the cat sat' -> ['the','cat','sat'] -> [3, 26, 65]
+Granularities (Moby Dick): Char (63 toks, 0 UNK) | Word (13 toks, UNK!) | BPE (16 toks, 0 UNK)
+```
+
+### Figure 14.2 (p. 495, PDF 500) — IMDb Bag-of-Words Linear Classifier: Training vs. Validation Accuracy
+- **What it shows:** 9-epoch learning curves for the 20,001-parameter unigram logistic regression (`EarlyStopping(patience=2)`), showing training accuracy rising smoothly to ~97.6% while validation accuracy plateaus cleanly around ~89.2% (`88.39%` test accuracy; `90.12%` with bigrams).
+- **How to read:** Compare the dashed red training curve against the flat blue validation plateau—notice validation stops improving cleanly without crashing downward.
+- **Key insight:** A simple linear model over multi-hot unigrams/bigrams has too little capacity to overfit catastrophically and already sets a formidable ~90% baseline on IMDb.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-14-02.svg
+
+```text
+Acc | 0.98                    --- Train (~97.6%)
+    | 0.92          -------/
+    | 0.88 ======================== Val plateau (~89.2% | Test: 88.39% / Bigram 90.12%)
+    +---------------------------------> Epochs (1..9)
+```
+
+### Figure 14.3 (p. 504, PDF 509) — One-Hot Word Vectors vs. Learned Dense Word Embeddings
+- **What it shows:** Side-by-side structural contrast between sparse, binary, 30,000-D orthogonal one-hot columns (`15.39M` Bi-LSTM params, `18M` floats/review) and compact, dense, 64–1,024-D learned floating-point embeddings (`1.99M` params, ~10× smaller and faster).
+- **How to read:** Compare the single red spike inside each tall empty bar on the left against the fully colored dense float grid on the right.
+- **Key insight:** Dense embeddings pack far more semantic information into ~500× fewer dimensions per token than one-hot encoding.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-14-03.svg
+
+```text
+One-Hot (30,000-D, 99.997% zeros, hardcoded): [0,0,...,1,...,0] -> 15.39M params
+Embedding (64-D, dense floats, learned):      [-0.21, 0.84, 0.12, ...] -> 1.99M params (~10x smaller)
+```
+
+### Figure 14.4 (p. 505, PDF 510) — Toy 2D Word-Embedding Space & Semantic Vector Arithmetic
+- **What it shows:** Four animal embeddings (`Dog`, `Cat`, `Wolf`, `Tiger`) arranged as a parallelogram in 2D space where parallel vectors encode `+wild` (`Dog -> Wolf`, `Cat -> Tiger`) and `+feline` (`Dog -> Cat`, `Wolf -> Tiger`), alongside real-world analogies (`king -> queen`, `king -> kings`).
+- **How to read:** Follow the green vertical arrows (`+wild`) and amber horizontal arrows (`+feline`) to see how consistent vector offsets express grammatical and conceptual relationships.
+- **Key insight:** In a good embedding space, both distances (similarity) and directions (relational transformations) carry structured meaning—and the optimal geometry is task-dependent.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-14-04.svg
+
+```text
+  Wolf ----(+feline)----> Tiger
+   ^                        ^
+(+wild)                  (+wild)
+   |                        |
+  Dog  ----(+feline)---->  Cat
+```
+
+### Figure 14.5 (p. 506, PDF 511) — Keras `Embedding` Layer: Differentiable Dictionary Lookup & `mask_zero=True`
+- **What it shows:** Words (`'who'`, `'rabbit'`, `'arrow'`, `'lodge'`) mapped by the tokenizer to integer row indices (highlighting `'arrow'` -> row `3` -> `[-0.21, 0.84, 0.12, …]`) inside the `(input_dim, output_dim)` weight matrix, plus a callout showing how `mask_zero=True` skips row `0 [PAD]` in downstream LSTMs.
+- **How to read:** Trace `'arrow'` through the Tokenizer into highlighted row 3 of the matrix, then read the right-hand green box explaining how `NotEqual(0)` masking protects short reviews from 596 trailing `[PAD]` zeros.
+- **Key insight:** An `Embedding` layer is simply a trainable lookup table indexed by integers; enabling `mask_zero=True` is mandatory whenever padded sequences feed recurrent layers.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-14-05.svg
+
+```text
+"arrow" -> Tokenizer -> ID 3 -> Matrix[3] = [-0.21, 0.84, 0.12, ...]
+ID 0 ([PAD]) -> mask_zero=True -> NotEqual(0) mask -> LSTM skips trailing pads!
+```
+
+### Figure 14.6 (p. 511, PDF 516) — Continuous Bag of Words (CBOW) Unsupervised Pretraining & IMDb Transfer
+- **What it shows:** A sliding window (`'the quick [?] fox jumped'`) embedding 4 left + 4 right context words, averaging them via `GlobalAveragePooling1D`, and predicting the center word (`'brown'`) via `Dense(30,000)`, paired with the IMDb transfer results (`84.44% -> 89.14%`).
+- **How to read:** Read top-to-bottom on the left for the shallow CBOW forward pass, then read the right-hand card for the exact IMDb hyperparameters (`context_size=4`, `batch=1024 + .cache()`, `3.87M` params, 4 epochs) and `+4.7%` transfer lift.
+- **Key insight:** Predicting missing words from unlabeled context turns abundant raw text into a powerful pretrained embedding table that breaks small-dataset sequence overfitting.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-14-06.svg
+
+```text
+["the", "quick", ..., "fox", "jumped"] (8 context tokens)
+   -> Embedding(30k, 64) -> GlobalAveragePooling1D -> Dense(30k) -> Target: "brown"
+Transfer via embeddings.assign() -> Bi-LSTM IMDb test acc: 84.44% -> 89.14%!
+```
+
+---
+
+# DLWP3 Chapter 15: Language models and the Transformer
+
+- **Book:** Deep Learning with Python, 3rd Edition (François Chollet, Matthew Watson)
+- **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
+- **Pages:** pp. 518–572 (PDF 523–577)
+- **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch15-language-models-transformer
+- **Ledger Coverage:** 49 extracted, 4 merged, 0 skipped (53/53 accounted; pending Step 4 blind exam)
+
+> **Plain-language summary:** Direct classification over all possible output sentences is combinatorially impossible (`20,000^4 = 160 quadrillion` 4-word sequences), so language models factor generation into next-token prediction `p(token|past tokens)` executed autoregressively at inference. Encoder-decoder RNNs break down on long sequences because they force the entire source sentence through one fixed state vector and loop sequentially across timesteps. Vaswani et al.'s Transformer replaces recurrence entirely with Multi-Head Scaled Dot-Product Attention (`sum(softmax(Q·K^T / sqrt(d)) * V)`), two-layer ReLU feed-forward networks, `LayerNormalization`, residual connections, causal masking, and learned `PositionalEmbedding`—training 3× faster in parallel with half the parameters while beating the GRU on translation (67% vs. 65%) and scaling to pretrained 124M-parameter RoBERTa (`93.66%` on IMDb in a single epoch). Conceptually, a Transformer is a deep, continuous, interpolative database of nonlinear vector programs—explaining both its remarkable generalization and its tendency to hallucinate.
+
+## §15.1 · Autoregressive Language Modeling `p(token|past)`: Training & Inference Surgery on Shakespeare Character GRU (pp. 518–527)
+
+> **Plain idea:** You cannot classify over all possible output sentences (`20,000^4 = 160 quadrillion` 4-word combinations; fewer atoms in the universe than 20-word sentences!). Instead, a **language model** predicts a probability distribution over just the next single token given all past tokens, `p(token | past tokens)`. Trained on 100-character offset chunks of Shakespeare (`67` characters, `4.02M`-param GRU, ~70% next-char accuracy), it generates new plays via an **autoregressive feedback loop** that explicitly threads the GRU's internal state across steps.
+
+Sec. 15.1 — Why Language Models Predict One Token at a Time (pp. 518–519): Classification outputs 1 or N numbers, but translation, QA, and text generation must emit variable-length text strings. Because detokenizing reverses integer IDs back into strings, generation reduces to predicting an integer sequence. Predicting the whole sequence as a single class is impossible (`20,000^4 = 160 quadrillion` 4-word combinations; fewer atoms in the observable universe than 20-word sequences). Factoring the problem into `p(token | past tokens)` shrinks output size to `|V|` (e.g. `20,000` or `67`) while enabling arbitrary-length generation by looping.
+
+Sec. 15.1.1 — Training a Character-Level Shakespeare GRU (pp. 519–523, Listings 15.1–15.5): Download `shakespeare.txt`, slice into fixed `sequence_length = 100` chunks where `features = shakespeare[:-1]` and `labels = shakespeare[1:]` (exact 1-character future shift! Listing 15.2). Configure `TextVectorization(standardize=None, split='character', output_sequence_length=100)` to preserve case, newlines, and punctuation (`vocabulary_size = 67` characters, Listing 15.3). Pipeline: `dataset.shuffle(10_000).batch(64).cache()`. Model (Listing 15.4): `Input((100,), dtype='int') -> Embedding(67, 256) -> GRU(1024, return_sequences=True) -> Dropout(0.1) -> Dense(67, activation='softmax')`, totaling **`4,024,131` parameters (`15.35 MB`)** (`Embedding`: `17,152`; `GRU`: `3,938,304`; `Dense`: `68,675`). Each batch of `64 × 100` makes **`6,400` individual token classification predictions**; Keras averages `sparse_categorical_crossentropy` and `sparse_categorical_accuracy` first across the sequence, then across the batch. Compiled with `optimizer='adam'`, trained **20 epochs** -> reaches **~70%** next-character prediction accuracy!
+
+Sec. 15.1.2 — Autoregressive Inference Surgery & Why Bidirectionality Cheats (pp. 524–527, Listings 15.6–15.8): During training, `model` consumes 100 tokens at once and hides GRU state internally; during generation, we must feed **1 token at a time** while explicitly passing `state` from step `t` to `t+1`. Solution (**model surgery**, Listing 15.6): build `generation_model` with inputs `(token_ids: shape=(1,), state: shape=(1024,))` and `GRU(1024, return_state=True)(x, initial_state=input_state)`, outputting `(predictions, output_state)`, then copy weights directly via **`generation_model.set_weights(model.get_weights())`**! Generation protocol (Listings 15.7–15.8): (1) **Prime state** starting from `zeros((1, 1024))` by looping over every character of `prompt = '\nKING RICHARD III:\n'` character-by-character so the final state matches what training saw; (2) **Autoregressive decode loop** (`max_length = 250`): take `argmax(predictions)` (greedy), append to `generated_ids`, feed it back with updated `state`, then detokenize. **Critical causality law (p. 527):** replacing `GRU` with `Bidirectional(GRU)` makes training accuracy zoom **above 99% immediately** while **completely breaking generation**—because the model sees the future token it is trying to predict as an input feature! Also note the unique architectural property of language models: inference requires a **non-trivial external generation loop** that does NOT exist during `model.fit()`, where teacher forcing feeds ground-truth tokens rather than the model's own predictions.
+
+### Principle: Enforce Strict Left-to-Right Causality in Training & Thread State Explicitly at Inference
+- **Rule:** Train autoregressive language models strictly causally (never bidirectional!) on +1 shifted token sequences, then wire an explicit state-passing (or KV-cached) inference graph with `set_weights()` to decode token by token.
+- **Rationale:** Any backward information flow leaks the exact label `x[t+1]` into step `t`, yielding fake >99% training accuracy and total collapse during open-ended generation.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet shows sequence classification intractability (`20,000^4 = 160 quadrillion` 4-word sequences; fewer atoms in the universe than 20-word sequences); defines `p(token|past tokens)`; trains a 67-char `Embedding(67,256) -> GRU(1024) -> Dropout(0.1) -> Dense(67, softmax)` (`4,024,131` params, 6,400 labels/batch, ~70% acc in 20 epochs); performs inference surgery (`return_state=True`, `set_weights()`); primes on `'KING RICHARD III:'` and decodes 250 chars autoregressively; and explains why `Bidirectional(GRU)` cheats (>99% train acc, broken generation) (pp. 518–527, Listings 15.1–15.8).
+
+**What we infer:**
+- Notice Listing 15.6 drops the `Dropout(0.1)` layer when building `generation_model`, which still lets `set_weights()` succeed cleanly because `Dropout` holds 0 weights! Also note that greedy `argmax` decoding here works for a short 250-char demo, whereas Chapter 16 introduces temperature, Top-K, and Top-P sampling to eliminate repetitive loops in larger LLMs.
+
+*Worked example reproduces Listings 15.4, 15.6, and 15.7–15.8 directly from PDF pp. 527–531.*
+
+### Worked Example (Created): Shakespeare Character GRU: Training Graph vs. Stateful Autoregressive Decoding Surgery (Listings 15.4, 15.6–15.8)
+- **Scenario:** Train a 4.02M-parameter character language model on `shakespeare.txt` (100-char windows) and convert it into a single-step stateful generator primed with `'KING RICHARD III:'`.
+- **Implementation:** Train on 100-char offset pairs (`x=s[:-1], y=s[1:]`), create a matching 1-step `generation_model` exposing `initial_state` and `output_state`, copy weights with `set_weights()`, prime on prompt chars, then loop `argmax` for 250 steps.
+
+```text
+# Inference surgery: 1-token input + explicit GRU state (Listing 15.6)
+inputs = keras.Input(shape=(1,), dtype="int", name="token_ids")
+input_state = keras.Input(shape=(hidden_dim,), name="state")
+x = layers.Embedding(vocabulary_size, embedding_dim)(inputs)
+x, output_state = layers.GRU(hidden_dim, return_state=True)(x, initial_state=input_state)
+outputs = layers.Dense(vocabulary_size, activation="softmax")(x)
+generation_model = keras.Model(inputs=(inputs, input_state), outputs=(outputs, output_state))
+generation_model.set_weights(model.get_weights())  # Dropout has 0 weights!
+
+# Prime state on prompt, then decode 250 chars autoregressively (Listings 15.7-15.8)
+state = keras.ops.zeros(shape=(1, hidden_dim))
+for token_id in [char_to_id[c] for c in "\nKING RICHARD III:\n"]:
+    predictions, state = generation_model((keras.ops.expand_dims([token_id], axis=0), state))
+
+generated_ids = []
+for _ in range(250):
+    next_char = int(np.array(keras.ops.argmax(predictions, axis=-1)[0]))
+    generated_ids.append(next_char)
+    predictions, state = generation_model((keras.ops.expand_dims([next_char], axis=0), state))
+```
+
+- **Outcome:** After 20 epochs (~2 min), reaches ~70% next-char accuracy and generates fluent pseudo-Shakespeare dialogue (`Stay, men! hear me speak. FRIAR LAURENCE: ...`).
+
+### How to Apply
+1. Format training data as `(tokens[:-1], tokens[1:])` so every sequence position predicts the immediately following token.
+2. Verify zero lookahead leakage: use strictly unidirectional RNNs or causal attention masks (`use_causal_mask=True`).
+3. Compile with `sparse_categorical_crossentropy` and `sparse_categorical_accuracy` over the full vocabulary.
+4. At inference, separate prompt priming from token-by-token generation and cache recurrent state (or KV cache for Transformers) to avoid recomputing the entire prefix every step.
+- **Where to use:** Any autoregressive text, code, music, or event-stream generator.
+- **When NOT to use:** Pure classification or retrieval tasks where bidirectional encoders (like RoBERTa) read the entire input at once without generating output tokens.
+- **Verification:** Sanity-check that training accuracy does NOT leap instantaneously to >99% on epoch 1 (a red flag for future-token leakage!), and inspect generated text from multiple prompts.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Wrapping a language-model RNN in `Bidirectional(...)`—leaking the target token `t+1` into step `t` for fake >99% accuracy and useless generation.
+- [Anti-pattern] Stripping case or newlines (`standardize='lower_and_strip_punctuation'`) in a generative character LM, destroying dialogue structure and formatting.
+- [Anti-pattern] Re-running the whole prefix from scratch every decoding step without passing RNN state (or KV cache), turning O(N) decoding into O(N²).
+
+### Links
+- [undefined] **undefined/undefined**: Chapter 16 scales this exact `p(token|past)` autoregressive paradigm from a 4M-param Shakespeare GRU to C4 mini-GPT, KV caching, sampling strategies, and Gemma LLMs.
+- [undefined] **undefined/undefined**: Connects directly to Chip Huyen's foundational explanation of autoregressive next-token language modeling and why inference is sequential/memory-bound compared to parallel training.
+
+- **Search terms:** language model, p(token|past tokens), 160 quadrillion 20000^4, Shakespeare GRU, sequence_length 100, vocabulary_size 67, 4024131 params, autoregressive inference surgery, return_state True, set_weights, prompt priming, Bidirectional GRU cheating 99 percent, modelo de linguagem autoregressivo, cirurgia inferência
+
+---
+
+## §15.2 · Sequence-to-Sequence Translation (English -> Spanish) & Why Encoder-Decoder RNNs Hit a Bottleneck (pp. 527–537)
+
+> **Plain idea:** Translation cannot map word `N` to word `N` in lockstep (`'I will bring the bag to you'` -> `'Te traeré la bolsa'`, where the FIRST Spanish word `'Te'` comes from the LAST English word `'you'`!). Standard **seq2seq** uses an **Encoder** to read the entire source sentence first and a causal **Decoder** to generate the target sentence from `[start]` to `[end]`. A `34.87M`-param Bidirectional GRU Encoder + GRU Decoder reaches **65%** validation next-token accuracy—yet hits two fatal walls: cramming the entire source sentence into ONE 1024-D bottleneck vector and forgetting long sequences past ~100 tokens.
+
+Sec. 15.2 & 15.2.1 — Seq2Seq Paradigm & Preparing `spa-eng.zip` (pp. 527–531, Fig. 15.1, Listings 15.9–15.10): Wrap every Spanish target with sentinel tokens `'[start] ' + spanish + ' [end]'`, shuffle, and split **`70%` train / `15%` val / `15%` test**. Two separate `TextVectorization` layers (`vocab_size=15_000`, English `sequence_length=20`, Spanish `sequence_length + 1 = 21` so slicing `spa[:, :-1]` for decoder input and `spa[:, 1:]` for labels yields length `20`!). Crucial customization (Listing 15.9): preserve `[` and `]` in `custom_standardization` so `'[start]'` stays distinct from the word `'start'`, and strip Spanish `'¿'` along with ASCII punctuation (noting production translators keep punctuation as tokens!). **Masked loss via `sample_weights` (Listing 15.10):** return `(features={'english': eng, 'spanish': spa[:, :-1]}, labels=spa[:, 1:], sample_weights=(labels != 0))` with `weighted_metrics=['accuracy']` so padded zero positions do NOT count toward loss or accuracy!
+
+Sec. 15.2.2 — Why Naive 1-to-1 RNNs Fail & Building the Seq2Seq GRU (pp. 531–537, Fig. 15.2, Listings 15.11–15.13): A single `LSTM(return_sequences=True)` fails whenever languages reorder words (`'I will bring the bag to you'` -> `'Te traeré la bolsa'`). Proper Seq2Seq RNN (Listings 15.11–15.12): **Encoder** = `Embedding(15_000, 256, mask_zero=True) -> Bidirectional(GRU(1024), merge_mode='sum')` (bidirectional is GREAT in the encoder because we never predict source tokens and want full sentence context; `merge_mode='sum'` keeps output dim `1024` matching the decoder!). **Decoder** = `Embedding(15_000, 256, mask_zero=True) -> GRU(1024, return_sequences=True)(x, initial_state=encoder_output) -> Dropout(0.5) -> Dense(15_000, activation='softmax')` (unidirectional to prevent future leakage!). Total: **`34,869,912` parameters (`133.02 MB`)** (`Dense(15_000)` alone is `15.375M`!). Trained 15 epochs with Adam -> **`65%` validation next-token accuracy**.
+
+Evaluation Caveat & Fundamental RNN Limits (pp. 535–537): Why is teacher-forced next-token accuracy (`65%`) a crude metric for translation? Because it assumes tokens `0..N` are 100% ground-truth correct when predicting `N+1`, whereas real inference feeds its own predictions back in (Listing 15.13)! Real MT uses corpus metrics like **BLEU** that tolerate minor alignment differences against human references. Also note Listing 15.13 is deliberately simple but inefficient (re-encoding the full source & target prefix on every word). Historically, **Google Translate circa 2017** used a 7-layer stacked LSTM similar to this—yet RNN seq2seq has **two fundamental limitations**: (1) **Encoder bottleneck**: the ENTIRE source sentence must be compressed into one fixed-size state vector; (2) **Progressive forgetting**: by ~100 tokens, little information remains from the beginning of the sequence.
+
+### Principle: Read the Full Source Bidirectionally, Decode Causally, and Mask Padding in Both Loss and Attention
+- **Rule:** Use a bidirectional encoder to read the entire source sequence before generating token 1, keep the decoder strictly causal, pass `sample_weights = (labels != 0)` with `weighted_metrics`, and never rely on teacher-forced accuracy alone for generation quality.
+- **Rationale:** Word-order divergences require full-source visibility, while unmasked padding inflates accuracy artificially by rewarding easy zero predictions.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet presents the encoder-decoder seq2seq template (Fig. 15.1); builds the `spa-eng` `70/15/15` split (`vocab_size=15_000`, `sequence_length=20`, custom standardization preserving `[`/`]` and stripping `¿`, `sample_weights = labels != 0`); uses `'I will bring the bag to you'` -> `'Te traeré la bolsa'` to explain why 1-to-1 RNNs fail; implements Bidirectional GRU(1024, `merge_mode='sum'`) + causal GRU(1024) decoder (`34,869,912` params, 65% val acc, Fig. 15.2); warns that next-token accuracy assumes teacher forcing vs. BLEU; notes Google Translate circa 2017 used 7 stacked LSTMs; and diagnoses the single-vector bottleneck and ~100-token forgetting wall (pp. 527–537, Listings 15.9–15.13).
+
+**What we infer:**
+- Notice a subtle difference between Listing 15.13 (RNN decoding) and Listing 15.19 (Transformer decoding): in Listing 15.13, `spanish_tokenizer` outputs length `sequence_length + 1 = 21` and feeds all 21 tokens directly (which works because `target` has `shape=(None,)`), whereas Listing 15.19 slices `tokenized_target_sentence[:, :-1]` to length `20` because `PositionalEmbedding` has a fixed `sequence_length=20` position table!
+
+*Worked example reproduces Listings 15.10–15.12 directly from PDF pp. 536–538.*
+
+### Worked Example (Created): Masked Seq2Seq Dataset & Bidirectional-Encoder / Causal-Decoder GRU (Listings 15.10–15.12)
+- **Scenario:** Translate English sentences into Spanish while properly handling reordered syntax (`'you'` -> `'Te'`) and excluding padded zero targets from loss and metrics.
+- **Implementation:** Return `(features, labels, sample_weights = labels != 0)` from `tf.data`, encode source with `Bidirectional(GRU(1024), merge_mode='sum')`, and pass `encoder_output` as `initial_state` to the causal decoder GRU.
+
+```text
+# Dataset with pad-excluding sample_weights (Listing 15.10)
+def format_dataset(eng, spa):
+    eng = english_tokenizer(eng)
+    spa = spanish_tokenizer(spa)  # length = sequence_length + 1 = 21
+    features = {"english": eng, "spanish": spa[:, :-1]}
+    labels = spa[:, 1:]
+    sample_weights = labels != 0  # ignore [PAD] zeros in loss & weighted_metrics!
+    return features, labels, sample_weights
+
+# Seq2Seq RNN (Listings 15.11-15.12): 34,869,912 params -> 65% val accuracy
+source = keras.Input(shape=(None,), dtype="int32", name="english")
+x = layers.Embedding(15_000, 256, mask_zero=True)(source)
+encoder_output = layers.Bidirectional(layers.GRU(1024), merge_mode="sum")(x)
+
+target = keras.Input(shape=(None,), dtype="int32", name="spanish")
+x = layers.Embedding(15_000, 256, mask_zero=True)(target)
+x = layers.GRU(1024, return_sequences=True)(x, initial_state=encoder_output)
+x = layers.Dropout(0.5)(x)
+target_predictions = layers.Dense(15_000, activation="softmax")(x)
+seq2seq_rnn = keras.Model([source, target], target_predictions)
+seq2seq_rnn.compile(optimizer="adam", loss="sparse_categorical_crossentropy", weighted_metrics=["accuracy"])
+```
+
+- **Outcome:** Reaches `65%` next-token validation accuracy in 15 epochs, producing decent short translations (`'I think they're happy.' -> 'yo creo que son felices'`) while breaking down on longer/complex sentences due to the 1-vector bottleneck.
+
+### How to Apply
+1. Wrap target sequences in explicit `[start]` and `[end]` tokens and protect brackets in custom standardization.
+2. Set target tokenizer length to `sequence_length + 1` so `spa[:, :-1]` and `spa[:, 1:]` align cleanly.
+3. Pass `sample_weights = labels != 0` and compile with `weighted_metrics=['accuracy']`.
+4. Evaluate end-to-end generated translations with BLEU/human inspection, and upgrade from RNN seq2seq to Attention/Transformers for any sentence beyond toy length.
+- **Where to use:** Understanding the historical motivation for attention and benchmarking small encoder-decoder baselines.
+- **When NOT to use:** Production machine translation, summarization, or long-document seq2seq—always use Attention/Transformers instead of fixed-vector RNN bottlenecks.
+- **Verification:** Confirm `sample_weights.dtype == bool` and `weighted_metrics` is used (otherwise unweighted accuracy inflates wildly on short padded sentences!), and test translations that require word-order flips.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Forgetting to protect `[` and `]` in `TextVectorization` punctuation stripping—turning `'[start]'` into the ordinary English/Spanish word `'start'`.
+- [Anti-pattern] Computing unweighted `metrics=['accuracy']` on padded target sequences—making a broken model look 80% accurate just by predicting `0`.
+- [Anti-pattern] Making the decoder `Bidirectional`—allowing the decoder to peek at target token `t+1`.
+
+### Links
+- [undefined] **undefined/undefined**: Combines Chapter 13's Bidirectional GRU (for source encoding) and causal GRU (for target decoding) into an encoder-decoder translation model.
+- [undefined] **undefined/undefined**: Connects directly to Chip Huyen's discussion of why reference-based metrics like BLEU and teacher-forced perplexity diverge from real user-perceived generation quality.
+
+- **Search terms:** sequence-to-sequence, seq2seq, English Spanish translation spa-eng, start end tokens, custom_standardization, sample_weights weighted_metrics, Bidirectional GRU merge_mode sum, 34869912 params, BLEU score, teacher forcing vs inference, Google Translate 2017 7 LSTM, single vector bottleneck, tradução encoder decoder
+
+---
+
+## §15.3–15.8 · Attention, Einsum, Multi-Head Q/K/V, Transformer Encoder/Decoder & Learned `PositionalEmbedding` (pp. 538–559)
+
+> **Plain idea:** Instead of forcing an RNN to memorize an entire 100,000-word book closed-book from memory, **Attention** lets every token look directly back at any other token, score relevance via scaled dot-products (`softmax(Q·K^T / sqrt(head_dim))`), and retrieve a weighted sum of Value vectors across multiple parallel **heads**. Wrapping Multi-Head Attention + a 2-layer ReLU Feed-Forward network with **residual connections** and **`LayerNormalization`** yields `TransformerEncoder` (bidirectional + padding mask) and `TransformerDecoder` (+ causal mask + cross-attention). One crucial catch: pure attention treats tokens as an unordered **set** (only **58%** translation accuracy!)—adding learned **`PositionalEmbedding`** jumps accuracy to **67%** with **half the parameters (`14.43M` vs. `34.87M`)** and **3× faster epochs**!
+
+Sec. 15.3 & Sidebar — Attention Intuition & Einsum Notation (pp. 538–540, Fig. 15.3): Vaswani et al.'s *Attention Is All You Need* (2017) proved attention alone—without ANY RNNs—builds superior sequence models. Human analogy: building a weather model with this 100,000+ word book open on your desk (selectively consulting Ch. 13!) vs. an RNN closing the book and coding from memory. **Einsum (`np.einsum` / `keras.ops.einsum` / `layers.EinsumDense`, pp. 539–540):** label every axis with a letter (`input1,input2->output`); repeated letters multiply along matching axes; input letters omitted from output are summed over (`ij->ji` transpose, `ij,jk->ik` matmul, `hij,jk->hik` batched matmul, `i,i->` dot product, `ijk,ijk->ijk` element-wise multiply, `ijk,ijk->` multiply & sum all).
+
+Sec. 15.4 — Scaled Dot-Product & Multi-Head Query/Key/Value Attention (pp. 540–546, Figs. 15.4–15.7): Given target and source sequences, compute all pairwise relevance scores at once via `scores = einsum('btd,bsd->bts', target, source)` -> `softmax(scores, axis=-1)` -> weighted sum `einsum('bts,bsd->btd', scores, source)` (Figs. 15.4–15.5). Adding learnable `Dense` projections (`W_Q, W_K, W_V, W_O`) adopts search-engine terminology (Fig. 15.6): **Query** (search term `'dogs on the beach'`), **Keys** (indexed photo tags `Beach/Dog/Tree`), **Values** (photos ranked by match score). Two Vaswani et al. breakthroughs: (1) **Scaling by `1 / sqrt(head_dim)`** before softmax prevents large dot-products on long vectors from saturating softmax gradients; (2) **Multi-Head Attention** (Fig. 15.7) runs `num_heads` independent projections in parallel (so one head attends to verb/subject while another attends to object/punctuation without washing features out in a single average), concatenating head outputs and projecting through `output_dense`. In Keras: `layers.MultiHeadAttention(num_heads=num_heads, key_dim=key_dim)`.
+
+Sec. 15.5 & 15.6 — `TransformerEncoder`, `TransformerDecoder`, `LayerNormalization` & Causal Masking (pp. 546–552, Fig. 15.8, Listings 15.14–15.15): **Self-attention** (`query=key=value=x`) contextualizes every word using its neighbors (disambiguating `'station'` via `'train'`). Why can't we stack pure attention layers? Because attention is just a weighted linear recombination—for length 1, 100 stacked attention layers collapse into ONE matrix multiply! Adding a **2-layer Feed-Forward network** (`Dense(intermediate_dim=2048, activation='relu') -> Dense(hidden_dim=256)`) restores per-token nonlinearity: **attention passes information across the sequence; FFN updates individual token representations**. Wrap EVERY sub-block in **Residual (`x + residual`) + `LayerNormalization()`** (Ch. 9 lessons!). Why `LayerNormalization` instead of `BatchNormalization` (p. 549)? `BatchNormalization` pools across `(0, 1, 2)` mixing samples in a batch, which fails on variable-length/statistical sequence data; `LayerNormalization` normalizes strictly over `axis=-1` independently per token/sequence! **Padding mask** (`source_mask = source != 0`, upranked to `source_mask[:, None, :]` -> `(batch, 1, src_len)` broadcast to `(batch, tgt_len, src_len)`) zeros out attention to `[PAD]` tokens. **`TransformerDecoder` (Listing 15.15)** adds a **3rd sub-block**: (1) **Masked Self-Attention** with **`use_causal_mask=True`** (a lower-triangular boolean matrix `[[1,0,0],[1,1,0],[1,1,1]]` so token `i` can ONLY attend to `<= i`, preventing future cheating!); (2) **Cross-Attention** (`query=x, key=source, value=source, attention_mask=source_mask[:, None, :]`); (3) **Feed-Forward**.
+
+Sec. 15.7 & 15.8 — The 58% -> 67% Set-vs-Sequence Reveal & Learned `PositionalEmbedding` (pp. 552–559, Listings 15.16–15.19): Assembling the Transformer (`hidden_dim=256`, `intermediate_dim=2048`, `num_heads=8`) yields **`14,428,824` params (`55.04 MB`)**—less than HALF the GRU's `34.87M`! Yet training without positions hits only **`58%`** validation accuracy (7 points WORSE than GRU's 65%!). Why? **Attention is order-invariant (a set operation)**—shuffling every word in the English sentence produces identical pairwise dot-products! Concatenating raw integers `[0, 1, 2...]` disrupts float ranges; Vaswani et al. used cyclic cosine/sine encodings in `[-1, 1]`, while Chollet implements the simpler, often stronger **learned `PositionalEmbedding`** (Listing 15.17): compute `positions = ops.cumsum(ops.ones_like(inputs), axis=-1) - 1` (`[0, 1, 2, ...]`), look up `position_embeddings(positions)`, and **add** (`embedded_tokens + embedded_positions`). Retraining for 30 epochs (Listing 15.18): jumps from `58%` to **`67%`** val accuracy (beating the GRU with HALF the parameters!) AND **each epoch runs ~3× faster** because attention has ZERO sequential time-loops on GPUs/TPUs! Plus notice scaling hunger: RNN plateaued around epoch 5, while Transformer kept improving all the way through epoch 30.
+
+### Principle: Pair Parallel Multi-Head Attention with Feed-Forward Nonlinearity, LayerNorm, Residuals & Positional Embeddings
+- **Rule:** Always inject positional information into Transformer inputs, pair every attention sub-block with a 2-layer FFN + Residual + `LayerNormalization`, pass padding masks to encoder/cross-attention, and enforce `use_causal_mask=True` in decoder self-attention.
+- **Rationale:** Without positional embeddings, attention is blind to order (58% vs. 67%); without FFN, stacked attention is linear; without `use_causal_mask`, decoding cheats; and without removing RNN loops, GPUs cannot parallelize across sequence length.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet explains Vaswani et al. (2017) attention via the open-book vs. closed-book analogy (Fig. 15.3) and Einsum notation (`keras.ops.einsum`, `EinsumDense`); derives dot-product attention (`btd,bsd->bts`, Figs. 15.4–15.5), Query/Key/Value retrieval analogy (Fig. 15.6), `1/sqrt(head_dim)` scaling, and Multi-Head Attention (Fig. 15.7); builds `TransformerEncoder` & `TransformerDecoder` (Listings 15.14–15.15, Fig. 15.8) contrasting `LayerNormalization` (`axis=-1`) vs. `BatchNormalization` (`axis=(0,1,2)`) and explaining lower-triangular causal masking (`use_causal_mask=True`); demonstrates the order-blind 58% drop (`14,428,824` params, Listing 15.16); implements learned `PositionalEmbedding` (`ops.cumsum(ops.ones_like(inputs), axis=-1) - 1`, Listing 15.17); and reaches 67% in 30 epochs at 1/3 the epoch time of the GRU (Listings 15.18–15.19, pp. 538–559).
+
+**What we infer:**
+- Five minor MEAP V03 pseudocode/text quirks caught during visual inspection (all safe to know when coding!): (1) pp. 544–545 pseudocode projects `query/key/value` but still passes `target, source` into `np.einsum` (and `for i in range(num_heads)` omits `:`); (2) p. 546 snippet writes `MultiHeadAttention(num_heads=..., head_dim=...)` whereas the real Keras 3 kwarg is `key_dim` (used correctly in Listings 15.14–15.15!); (3) p. 549 `layer_normalization` / `batch_normalization` pseudocode divides by `variance` rather than `np.sqrt(variance + eps)`; (4) p. 551 prose misspells `use_casual_mask` (code Listing 15.15 correctly writes `use_causal_mask=True`); (5) Listing 15.18 p. 557 sets `intermediate_dim = 2056` instead of `2048` (still runs fine). Also note modern frontier LLMs (Llama, Gemma—Ch. 16) evolved from Post-Norm + learned absolute positions to Pre-Norm (`RMSNorm`) + Rotary Positional Embeddings (`RoPE`) + `SwiGLU`.
+
+*Worked example reproduces Listings 15.14, 15.15, and 15.17 directly from PDF pp. 553, 555, 561.*
+
+### Worked Example (Created): Complete Keras 3 `TransformerDecoder` & Learned `PositionalEmbedding` (Listings 15.15 & 15.17)
+- **Scenario:** Replace the 34.87M-param GRU decoder with a parallel, causally masked Transformer decoder + learned position embeddings (`14.43M` total params, 3× faster epochs, 67% val accuracy).
+- **Implementation:** Sum learned token and position embeddings, run causal self-attention (`use_causal_mask=True`), run cross-attention over `encoder_output` with padding mask `source_mask[:, None, :]`, and finish with a 2-layer ReLU FFN.
+
+```text
+from keras import layers, ops
+
+class PositionalEmbedding(keras.Layer):
+    def __init__(self, sequence_length, input_dim, output_dim):
+        super().__init__()
+        self.token_embeddings = layers.Embedding(input_dim, output_dim)
+        self.position_embeddings = layers.Embedding(sequence_length, output_dim)
+    def call(self, inputs):
+        positions = ops.cumsum(ops.ones_like(inputs), axis=-1) - 1
+        return self.token_embeddings(inputs) + self.position_embeddings(positions)
+
+class TransformerDecoder(keras.Layer):
+    def __init__(self, hidden_dim, intermediate_dim, num_heads):
+        super().__init__()
+        key_dim = hidden_dim // num_heads
+        self.self_attention = layers.MultiHeadAttention(num_heads, key_dim)
+        self.self_attention_layernorm = layers.LayerNormalization()
+        self.cross_attention = layers.MultiHeadAttention(num_heads, key_dim)
+        self.cross_attention_layernorm = layers.LayerNormalization()
+        self.feed_forward_1 = layers.Dense(intermediate_dim, activation="relu")
+        self.feed_forward_2 = layers.Dense(hidden_dim)
+        self.feed_forward_layernorm = layers.LayerNormalization()
+    def call(self, target, source, source_mask):
+        residual = x = target
+        x = self.self_attention(query=x, key=x, value=x, use_causal_mask=True)
+        x = self.self_attention_layernorm(x + residual)
+        residual = x
+        x = self.cross_attention(query=x, key=source, value=source, attention_mask=source_mask[:, None, :])
+        x = self.cross_attention_layernorm(x + residual)
+        residual = x
+        x = self.feed_forward_2(self.feed_forward_1(x))
+        return self.feed_forward_layernorm(x + residual)
+```
+
+- **Outcome:** Without `PositionalEmbedding`: `58%` val acc; with `PositionalEmbedding`: **`67%`** val acc in 30 epochs at **1/3 the time per epoch** and **<50% the parameters** of the GRU.
+
+### How to Apply
+1. Set `key_dim = hidden_dim // num_heads` so concatenating heads matches `hidden_dim`, and scale FFN `intermediate_dim` to `4×–8× hidden_dim` (`2048` for `256`).
+2. Always add `PositionalEmbedding` (or RoPE) before the first attention block.
+3. Pass boolean padding mask `source_mask[:, None, :]` (shape `(batch, 1, src_len)`) into `MultiHeadAttention(attention_mask=...)`.
+4. Enable `use_causal_mask=True` on EVERY autoregressive decoder self-attention layer, and train longer than RNNs—Transformers keep scaling well past epoch 5!
+- **Where to use:** Sequence-to-sequence translation, language modeling, classification, multimodal fusion, and any long-range sequence problem with GPU/TPU hardware.
+- **When NOT to use:** Ultra-long sequences (`>100k` tokens) where naive O(N²) full self-attention exhausts memory without FlashAttention, sliding windows, or linear-complexity alternatives (Ch. 15 p. 559 notes active research replacing O(N²) attention!).
+- **Verification:** Verify permutation sensitivity (shuffling input words MUST change Transformer output once `PositionalEmbedding` is added!), verify `use_causal_mask=True` by perturbing future target token `t+1` and asserting output at step `t` is bitwise identical.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Omitting positional embeddings—turning a Transformer into a fancy bag-of-words set model (`58%` vs. `67%`).
+- [Anti-pattern] Using `BatchNormalization` instead of `LayerNormalization` inside Transformer blocks—corrupting statistics across variable-length padded sequences.
+- [Anti-pattern] Forgetting `use_causal_mask=True` on decoder self-attention—letting token `t` attend to `t+1` during training.
+
+### Links
+- [undefined] **undefined/undefined**: Directly transfers Chapter 9's core deep-architecture building blocks—residual connections and normalization—into every Transformer sub-block.
+- [undefined] **undefined/undefined**: Connects to Chip Huyen's explanation of why O(N²) self-attention drives context-length limits and KV-cache memory costs in production LLM serving.
+
+- **Search terms:** Vaswani Attention Is All You Need 2017, einsum notation, keras.ops.einsum, EinsumDense, dot-product attention, Query Key Value QKV, scaled dot product sqrt(head_dim), MultiHeadAttention key_dim, self-attention, cross-attention, TransformerEncoder, TransformerDecoder, LayerNormalization vs BatchNormalization, use_causal_mask, PositionalEmbedding ops.cumsum, 58 percent to 67 percent, 14428824 params, 3x faster epochs, Transformer arquitetura, atenção multi-cabeças
+
+---
+
+## §15.9–15.12 · Pretrained RoBERTa via KerasHub (`93.66%` IMDb in 1 Epoch!) & Why Transformers Work: Interpolative Vector-Program Databases (pp. 559–572)
+
+> **Plain idea:** Because Transformers parallelize and love massive scale, pretraining a bidirectional encoder via **Masked Language Modeling** (`p(token | surrounding tokens)`, masking ~15% of tokens as `[MASK]`) revolutionized NLP. Loading Meta's 124M-parameter **RoBERTa Base** (`12` encoder layers, pretrained on `160 GB` of web text for ~1 day on `1,024 GPUs`) via `keras_hub`, packing IMDb reviews with `StartEndPacker` (`<s> ... </s> <pad>`), pooling the first token `x[:, 0, :]`, and fine-tuning for **just ONE epoch** with `Adam(5e-5)` smashes Chapter 14's 90.12% ceiling—hitting **`93.66%`** test accuracy! Conceptually (Sec. 15.11), Transformers extend Word2Vec's Hebbian proximity principle into a **continuous, interpolative database of nonlinear vector programs**—explaining both surprising generalization and hallucinations.
+
+Sec. 15.9.1 & 15.9.2 — BERT, Masked Language Modeling, RoBERTa & KerasHub Backbones (pp. 560–563, Listing 15.20): **BERT** (*Bidirectional Encoder Representations from Transformers*, 100M–300M params, 16 GB Wikipedia + 7,000 self-published books) stacks bidirectional `TransformerEncoder` blocks pretrained via **Masked Language Modeling (MLM)**: replace ~**15%** of tokens with `[MASK]` and predict **`p(token | surrounding tokens)`** (unsupervised!). **RoBERTa** (*Robustly Optimized BERT*) kept the same core architecture but trained on **10× more data (`160 GB` web text**, ~1 day on **1,024 GPUs**, hundreds of thousands of dollars). Three requirements to reuse ANY pretrained model: (1) **exact matching tokenizer** (50,000-token Unicode subword BPE—word-level would blow up the embedding matrix; char-level would make sequences too long), (2) **exact matching architecture**, (3) **pretrained weights**. `keras_hub` provides all three in two lines: `Tokenizer.from_preset('roberta_base_en')` and `Backbone.from_preset('roberta_base_en')`! A **Backbone** (like a screwdriver handle accepting task-specific heads) maps token IDs to contextual `(batch, seq_len, 768)` vectors: **`124,052,736` params (`473.22 MB`)**, `TokenAndPositionEmbedding` (`38.997M`) + **12 stacked `TransformerEncoder` layers** (`7,087,872` params each).
+
+Sec. 15.9.3 & Sidebar (*Where Does Pretraining Data Come From?*) (pp. 563–567, Listing 15.21): Reload raw IMDb (`batch_size=16` because RoBERTa is large!). Match RoBERTa's exact pretraining packing (`<s> tokens... </s> <pad>`) using **`keras_hub.layers.StartEndPacker(sequence_length=512, start_value=tokenizer.start_token_id, end_value=tokenizer.end_token_id, pad_value=tokenizer.pad_token_id, return_padding_mask=True)`**, returning `({'token_ids': token_ids, 'padding_mask': padding_mask}, label)`. **Pretraining Data Evolution (pp. 566–567):** Original Transformer (`4M` En-De pairs) -> BERT (Wikipedia + `7,000` self-published books) -> GPT-2 (scraped outgoing Reddit links) -> Meta's Llama (**15 trillion tokens** from vague 'publicly available sources'—data mixtures have become closely guarded commercial secrets that directly shape model bias and capability!).
+
+Sec. 15.10 — Fine-Tuning RoBERTa on IMDb: `93.66%` in ONE Epoch! (pp. 567–568, Listings 15.22–15.23): To collapse RoBERTa's `(batch, 512, 768)` output sequence to one vector per review, instead of coarse mean/max pooling, slice the **first token `x = x[:, 0, :]`** (`<s>`)! Why does that work better? Because bidirectional self-attention in the final layer lets position 0 **contextually pool** relevant information from every other token in the review! Attach `Dropout(0.1) -> Dense(768, activation='relu') -> Dropout(0.1) -> Dense(1, activation='sigmoid')` (Listing 15.22), compile with tiny fine-tuning LR **`Adam(5e-5)`** (`binary_crossentropy`), and train for **just 1 epoch** (Listing 15.23)! Result: **`93.66%` (`0.93664`, loss `0.1681`) test accuracy**—shattering Chapter 14's 90.12% bigram ceiling (and Chollet notes 300M RoBERTa Large surpasses **95%**!).
+
+Sec. 15.11 — *What Makes the Transformer Effective?* (pp. 568–571, Chollet's Core Theoretical Synthesis): Connects Mikolov et al.'s 2013 Word2Vec (`V(king) - V(man) + V(woman) = V(queen)`) directly to modern multi-billion-parameter Transformers! Both embed tokens into ~1,000–10,000-D vector spaces using cosine proximity so co-occurring tokens land close together—mirroring **Hebbian learning** in biological brains (*'neurons that fire together, wire together'*). Attention repeatedly builds refined embedding spaces by linearly recombining vectors that already have high dot-product similarity, conferring **two crucial properties**: (1) **Semantically continuous** (small vector moves -> small meaning changes); (2) **Semantically interpolative** (points between two embeddings express intermediate meaning). Unlike shallow 1-layer Word2Vec (which only stores linear offsets like `plural(cat) -> cats`), deep stacked Transformers store **millions of highly nonlinear 'vector programs'** (e.g. `write_this_in_style_of_shakespeare(...)`). **Two ways a Transformer differs from an ordinary database (p. 570):** (1) it is a **continuous, interpolative curve**—you can retrieve far more than you stored, which drives **both generalization AND hallucinations**; (2) it stores not just facts/data, but **primarily vector programs**. **Chollet's concluding limit (p. 571):** wandering an interpolative embedding space produces dazzling, unexpected generalizations, **not** genuine human-level synthesis of fundamentally new ideas.
+
+### Principle: Fine-Tune Pretrained Backbones with Exact Token Packing & Small Learning Rates—and Treat Outputs as Interpolative
+- **Rule:** Load matching tokenizer + backbone via `keras_hub.models.*.from_preset()`, replicate pretraining `StartEndPacker` framing, pool via `x[:, 0, :]`, fine-tune with small LR (`5e-5`) for 1–3 epochs, and design guardrails assuming interpolative hallucinations are intrinsic to continuous embedding spaces.
+- **Rationale:** Matching pretraining tokenization and small LRs preserves 124M+ pretrained parameters (unlocking 93.66% in 1 epoch!), while recognizing Transformers as continuous interpolative vector-program databases clarifies why hallucination cannot be wished away.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet explains BERT MLM (`~15%` `[MASK]`, `p(token|surrounding tokens)`, 16 GB Wikipedia + 7k books) vs. RoBERTa (`160 GB` web text, ~1 day on 1,024 GPUs); loads `roberta_base_en` via `keras_hub` (`124,052,736` params, 12 encoder layers, 50k subword vocab); uses `StartEndPacker(sequence_length=512, return_padding_mask=True)` (`batch_size=16`); traces pretraining corpora from 4M pairs to Llama's 15 trillion tokens; pools via `x[:, 0, :]` and fine-tunes with `Adam(5e-5)` for 1 epoch -> **`93.66%`** (`0.93664`, >95% with 300M Large); and presents his Section 15.11 theory linking Word2Vec, Hebbian learning, semantic continuity/interpolation, nonlinear vector programs, hallucinations, and the limits of interpolative generalization (pp. 559–572, Listings 15.20–15.23).
+
+**What we infer:**
+- In Listing 15.21 (p. 565), `StartEndPacker` is instantiated inside `preprocess(text, label)` (which `tf.data.map` traces once as a graph function), though instantiating `packer` outside `preprocess` is cleaner style. Also note why Chollet's `Adam(5e-5)` fine-tuning succeeds in just 1 epoch without freezing the backbone first: the learning rate is 20× lower than Adam's default `1e-3`, preventing catastrophic forgetting of the 12 pretrained encoder layers while adapting all 124M weights smoothly!
+
+*Worked example reproduces Listings 15.20–15.23 directly from PDF pp. 566, 570–573.*
+
+### Worked Example (Created): Fine-Tuning Pretrained `roberta_base_en` with KerasHub on IMDb (`93.66%` in 1 Epoch, Listings 15.20–15.23)
+- **Scenario:** Break Chapter 14's 90.12% IMDb ceiling by fine-tuning a 124M-parameter pretrained RoBERTa encoder with exact `<s>...</s>` token packing.
+- **Implementation:** Load `Tokenizer` and `Backbone` via `from_preset('roberta_base_en')`, pack tokens to length 512 with `StartEndPacker(return_padding_mask=True)`, slice `x[:, 0, :]`, add a 768-unit ReLU + 1-unit sigmoid head, and train 1 epoch with `Adam(5e-5)`.
+
+```text
+import keras, keras_hub
+from keras import layers
+
+tokenizer = keras_hub.models.Tokenizer.from_preset("roberta_base_en")
+backbone  = keras_hub.models.Backbone.from_preset("roberta_base_en")  # 124,052,736 params
+
+packer = keras_hub.layers.StartEndPacker(
+    sequence_length=512,
+    start_value=tokenizer.start_token_id,
+    end_value=tokenizer.end_token_id,
+    pad_value=tokenizer.pad_token_id,
+    return_padding_mask=True,
+)
+def preprocess(text, label):
+    token_ids, padding_mask = packer(tokenizer(text))
+    return {"token_ids": token_ids, "padding_mask": padding_mask}, label
+
+inputs = backbone.input
+x = backbone(inputs)[:, 0, :]  # contextual pooling via first <s> token!
+x = layers.Dropout(0.1)(x)
+x = layers.Dense(768, activation="relu")(x)
+x = layers.Dropout(0.1)(x)
+outputs = layers.Dense(1, activation="sigmoid")(x)
+classifier = keras.Model(inputs, outputs)
+
+classifier.compile(optimizer=keras.optimizers.Adam(5e-5), loss="binary_crossentropy", metrics=["accuracy"])
+classifier.fit(train_ds.map(preprocess), validation_data=val_ds.map(preprocess), epochs=1)
+# Test accuracy: 93.66% (0.93664, loss 0.1681) in ONE epoch!
+```
+
+- **Outcome:** Smashes Ch. 14's 90.12% bigram ceiling with **`93.66%`** test accuracy in **1 epoch** (and >95% with 300M RoBERTa Large), trading 4,000× more parameters (`124M` vs. `30k`) for deep contextual understanding.
+
+### How to Apply
+1. Use `keras_hub.models.Tokenizer.from_preset()` and `Backbone.from_preset()` from the exact same preset string.
+2. Match pretraining framing (`StartEndPacker` with `start_token_id`, `end_token_id`, `pad_token_id`, `return_padding_mask=True`) and reduce `batch_size` (`16`) to fit GPU VRAM.
+3. Pool sequence outputs using `x[:, 0, :]` (the `<s>`/`[CLS]` contextual summary token) and compile with a small learning rate (`2e-5` to `5e-5`).
+4. Weigh latency/cost vs. accuracy: if a 30k-param bigram gives 90.1% at 0.1 ms on CPU and RoBERTa gives 93.7% on GPU, verify the extra 3.5% justifies inference cost!
+- **Where to use:** High-accuracy text classification, NER, sentiment, reranking, and semantic extraction where contextual nuance matters and moderate GPU inference latency is acceptable.
+- **When NOT to use:** Open-ended text generation (RoBERTa is a bidirectional encoder, NOT a causal decoder—use Chapter 16's GPT/Gemma instead!) or ultra-low-latency CPU endpoints where a linear bigram/distilled model suffices.
+- **Verification:** Check `next(iter(preprocessed_train_ds))` to confirm `token_ids` starts with `start_token_id` (`0` for RoBERTa `<s>`), ends with `2` (`</s>`), pads with `1` (`<pad>`), and `padding_mask` is `False` on all pad positions.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Fine-tuning a 124M pretrained Transformer with Adam's default `1e-3` learning rate—destroying pretrained weights on batch 1.
+- [Anti-pattern] Skipping `StartEndPacker` or omitting `padding_mask`, leaving RoBERTa attending over `<pad>` tokens without its expected `<s>` boundary.
+- [Anti-pattern] Treating a Transformer as an infallible symbolic reasoning engine rather than a continuous interpolative database of vector programs prone to hallucinations.
+
+### Links
+- [undefined] **undefined/undefined**: Directly connects Section 15.11's 'continuous interpolative database' theory back to Chapter 5's manifold hypothesis and local interpolation limits of deep learning.
+- [undefined] **undefined/undefined**: Aligns closely with Chip Huyen's *AI Engineering* on foundation-model pretraining data opacity, fine-tuning vs. lightweight baselines, and why hallucinations stem from probabilistic interpolation.
+
+- **Search terms:** BERT, RoBERTa, Masked Language Modeling MLM 15 percent MASK, 160GB web text 1024 GPUs, keras_hub from_preset roberta_base_en, 124052736 params 12 encoder layers, Backbone vs head, StartEndPacker 512 padding_mask, x[:, 0, :] pooling, Adam 5e-5, 93.66 percent IMDb 1 epoch, Llama 15 trillion tokens, why Transformers work, Hebbian learning, semantic continuity interpolation, vector programs, hallucinations, fine-tuning RoBERTa
+
+---
+
+## All 8 Inspected Figures (Original Redraws)
+
+### Figure 15.1 (p. 528, PDF 533) — Sequence-to-Sequence Learning: Training vs. Autoregressive Inference
+- **What it shows:** Side-by-side comparison of the Seq2Seq training phase (teacher forcing predicting the +1 offset Spanish sequence in parallel) and inference phase (seeding `[start]` and feeding each predicted token back until `[end]`).
+- **How to read:** Compare the top blue training panel (entire target shifted +1) with the bottom green inference panel (dashed amber feedback loop feeding predicted `'qué'` back into the Decoder).
+- **Key insight:** Training runs teacher-forced with ground-truth target inputs, whereas inference must decode autoregressively one token at a time from its own predictions.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-15-01.svg
+
+```text
+TRAINING:  Source -> [Encoder] -> [Decoder + [start],qué,tiempo...] -> qué,tiempo,...,[end]
+INFERENCE: Source -> [Encoder] -> [Decoder + [start]] -> 'qué' --(loop back)--> Decoder until [end]
+```
+
+### Figure 15.2 (p. 532, PDF 537) — Sequence-to-Sequence RNN Bottleneck Architecture
+- **What it shows:** A `Bidirectional(GRU(1024))` encoder compressing the entire source sentence into ONE 1024-D bottleneck vector handed as `initial_state` to the causal `GRU(1024)` decoder.
+- **How to read:** Follow the red path from the Encoder's final state into the Decoder's `initial_state`—all source information must squeeze through this single fixed-size vector.
+- **Key insight:** Forcing an entire source sentence through one fixed state vector creates an information bottleneck that degrades rapidly on long or complex sentences.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-15-02.svg
+
+```text
+[Source] -> [Encoder Bi-GRU(1024)] ==(SINGLE 1024-D VECTOR)==> [Decoder Causal GRU(1024)] -> [Target]
+```
+
+### Figure 15.3 (p. 539, PDF 544) — The General Concept of Attention in Deep Learning
+- **What it shows:** An input representation flowing through an Attention Mechanism to compute contextual attention scores (`0..1` spotlight), which modulate the input into a focused New Representation.
+- **How to read:** Trace the left vertical column (Original -> Attention Mechanism -> Attention Scores) and see both streams merge into the focused right-hand panel.
+- **Key insight:** Attention lets a network amplify contextually relevant parts of an input and mute irrelevant parts directly, instead of cramming everything through sequential memory.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-15-03.svg
+
+```text
+[Original Features] ----(blue)----> [New Focused Representation]
+        |                                       ^
+        v                                       |
+[Attention Mech] -> [Scores 0..1] ---(amber)----+
+```
+
+### Figure 15.4 (p. 541, PDF 546) — Dot-Product Relevance Scores from Target Word to Source Tokens
+- **What it shows:** Target Spanish verb `'traeré'` casting softmax-normalized attention weights across `'I will bring the bag to you'`, with heavy arrows on `'I'`, `'will'`, and `'bring'` and faint arrows elsewhere.
+- **How to read:** Arrow thickness and opacity represent softmax attention weights summing to 1.0 across all 7 source tokens.
+- **Key insight:** Taking a softmax-weighted sum of all source vectors establishes a direct O(1) shortcut to any relevant source word regardless of distance.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-15-04.svg
+
+```text
+Target: "traeré"  ===> strong weights on ["I", "will", "bring"] | faint on ["the", "bag", "to", "you"]
+```
+
+### Figure 15.5 (p. 542, PDF 547) — Full Sequence-to-Sequence 2D Attention Score Matrix
+- **What it shows:** A `(target_len, source_len)` heatmap matrix for `'Te traeré la bolsa [end]'` vs. `'I will bring the bag to you'`, highlighting `'Te' -> 'you'` (`0.98`), `'traeré' -> 'I/will/bring'`, `'la' -> 'the'`, and `'bolsa' -> 'bag'`.
+- **How to read:** Read each horizontal row for one Spanish target token; brighter blue cells show which English source columns receive the largest weight in that row's softmax.
+- **Key insight:** Computing `einsum('btd,bsd->bts', target, source)` aligns non-monotonic word-order flips (`'Te' <-> 'you'`) simultaneously across the entire sequence on GPU.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-15-05.svg
+
+```text
+Rows(target) x Cols(source): 'Te'->'you'(0.98), 'traeré'->'I/will/bring', 'la'->'the', 'bolsa'->'bag'
+```
+
+### Figure 15.6 (p. 543, PDF 548) — Attention as Differentiable Database Retrieval (Query, Key, Value)
+- **What it shows:** Search Query `'dogs on the beach'` matched against three photo tag Key sets (`[Beach, Tree, Boat] -> 0.5`, `[Beach, Dog, Tree] -> 1.0`, `[Dog] -> 0.5`) to weight retrieved photo Values.
+- **How to read:** Read left-to-right: Query matches Keys to produce weights, which then combine the corresponding Values (`sum(score(Q, K) * V)`).
+- **Key insight:** Separate learned projections `W_Q`, `W_K`, and `W_V` let the network learn an optimal matching space (Q/K) independently from the retrieved representation space (V).
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-15-06.svg
+
+```text
+Query('dogs on the beach') -> score vs Keys([Beach,Dog,Tree]=1.0) -> weighted sum of Values(Photos)
+```
+
+### Figure 15.7 (p. 545, PDF 550) — Multi-Head Attention: Parallel Subspace Specialization
+- **What it shows:** Two distinct attention heads from `'traeré'`: Head 1 (gold) focusing on the verbal action (`'I'`, `'will'`, `'bring'`) while Head 2 (crimson) simultaneously attends to the object phrase (`'the'`, `'bag'`, `'to'`).
+- **How to read:** Trace the gold and crimson dots under `'traeré'` to see how separate heads extract complementary syntactic/semantic signals into separate output partitions.
+- **Key insight:** Multi-head attention avoids washing out distinct features inside a single softmax sum by letting independent heads specialize in parallel.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-15-07.svg
+
+```text
+'traeré' -> Head 1 (gold): ['I','will','bring'] | Head 2 (red): ['the','bag','to'] -> concat -> output_dense
+```
+
+### Figure 15.8 (p. 552, PDF 557) — `TransformerEncoder` & `TransformerDecoder` Architecture Blocks
+- **What it shows:** Complete wiring of `TransformerEncoder` (Bidirectional Self-Attention + Add & LayerNorm -> 2-layer FFN + Add & LayerNorm) passing K/V to `TransformerDecoder` (Masked Causal Self-Attention -> Cross-Attention -> 2-layer FFN, each with Residual + Add & LayerNorm).
+- **How to read:** Read each tower bottom-to-top, follow green bypass arrows for residual connections, and follow the amber bridge feeding Encoder outputs as Keys & Values into Decoder Cross-Attention.
+- **Key insight:** Alternating Attention (sequence-wide mixing) with Feed-Forward layers (per-token nonlinearity), stabilized by Residuals + `LayerNormalization`, forms the universal Transformer block.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-15-08.svg
+
+```text
+ENCODER (Nx): Input -> [Self-Attn -> Add&LN] -> [FFN -> Add&LN] --(K,V)--+
+DECODER (Nx): Target -> [Causal Self-Attn -> Add&LN] -> [Cross-Attn <-+] -> [FFN -> Add&LN] -> Softmax
+```
+
+---
+
+# DLWP3 Chapter 16: Generative large language models
+
+- **Book:** Deep Learning with Python, 3rd Edition (François Chollet, Matthew Watson)
+- **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
+- **Pages:** pp. 573–620 (PDF 578–625)
+- **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch16-generative-llms
+- **Ledger Coverage:** 44 extracted, 5 merged, 1 skipped (50/50 accounted; pending Step 4 blind exam)
+
+> **Plain-language summary:** Every frontier LLM follows the exact same core recipe: stack causal decoder-only Transformer blocks with tied embeddings and warmup scheduling, pretrain on massive unlabeled text (trillions of tokens) using next-token cross-entropy, decode fast via compilation + Key/Value (KV) caching, and control repetition vs. coherence with temperature and Top-K sampling. Because pretraining costs millions of dollars and megawatt-hours (1.3M kWh for Llama 2), practitioners adapt pretrained models like Gemma 2B (`2.5B` params) via instruction fine-tuning (Dolly-15k) made feasible on a single 40 GB GPU by Low-Rank Adaptation (**LoRA**—shrinking trainable parameters from `2.5B` to `542,720` and Adam state from `~30 GB` to tens of megabytes), aligned further with 3-step RLHF (SFT -> Reward Model -> PPO), extended to vision via unified sequence tokenization (**PaliGemma**), and grounded on fresh/private data via **RAG**—while fundamental limits remain: hallucinations, extreme prompt sensitivity, poor sample efficiency, and the approaching wall of public human-written text.
+
+## §16.1–16.3 · Generative AI History (1997 LSTM -> GPT-1/2/3) & Pretraining a 41M-Param Decoder-Only Mini-GPT on ~1B C4 Tokens (pp. 573–586)
+
+> **Plain idea:** Generative AI is best understood as **augmented intelligence**—a brush that samples from learned statistical latent spaces while humans supply intent and meaning (Iannis Xenakis, 1963). From 1997 LSTMs and Alex Graves' 2013 dreaming remark to OpenAI's relentless scaling of **GPT-1 (117M / 1B tokens) -> GPT-2 (1.5B / 10B+, few-shot) -> GPT-3 (175B / 300B, zero-shot -> ChatGPT)**, the core architecture actually got **simpler**: drop the Transformer Encoder entirely and stack causal **decoder-only** blocks! Chollet pretrains a `41M`-param 8-layer mini-GPT from scratch on ~1B tokens of C4 using SentencePiece, **tied input/output embeddings** (`reverse=True`), linear **LR warmup** (`0 -> 1e-4` over `1,000` steps), and **`from_logits=True`**.
+
+Sec. 16.1 & 16.2 — Augmented Creativity & Sequence Generation Lineage (pp. 574–578, Fig. 16.1): Cultural inflection points (Jason Allen's 2022 Midjourney digital-art win; Rie Kudan's 2024 Japanese literary award; Fig. 16.1 red letter `'K'` sci-fi landscape) show AI factoring art apart from craft—echoing electronic composer **Iannis Xenakis (1963)** describing the artist as a pilot navigating sonic constellations. **Lineage (pp. 576–578):** 1997 **LSTM** -> 2002 **Douglas Eck** LSTM music (later founder of Google Brain's **Magenta**, 2016) -> 2013 **Alex Graves** handwriting generation (*'Generating sequential data is the closest computers get to dreaming'*, which inspired Chollet to create Keras!) -> 2018 OpenAI **GPT-1** (`117M` params, `1B` tokens, BooksCorpus — note p. 576 bullet prints 2017, paper published 2018) -> 2019 **GPT-2** (`1.5B` params, `>10B` tokens; **few-shot prompting** emerged!) -> 2020 **GPT-3** (`175B` params, `300B` tokens; **zero-shot prompting** emerged -> basis for **ChatGPT** in 2022!). Persistent unsolved flaws of GPT-3/LLMs (p. 577): frequent confident **hallucinations**, extreme **prompt-wording sensitivity**, and inability to adapt to genuinely novel out-of-distribution problems.
+
+Sec. 16.3 — C4 Data & C++ SentencePiece Pipeline (pp. 578–580, Listings 16.1–16.3): BooksCorpus was taken down over copyright/permission issues; we use <1% of Google's 2020 **750 GB Colossal Clean Crawled Corpus (`C4`)** (`mini-c4`, 5 shards, ~4 GB). Use `keras_hub.tokenizers.SentencePieceTokenizer` (C++ BPE, `32,000`-token vocab, fast bidirectional `tokenize`/`detokenize`). Document boundaries are marked with `<|endoftext|>` and streams are packed continuously with `ds.rebatch(256 + 1, drop_remainder=True)` -> `(x[:-1], x[1:])`, `batch_size=128`, `.cache()`. Total: **`29,373` batches** (`× 128 × 256 ≈ 962M`, just under **1 billion tokens**); split `500` batches for `val_ds` and `.skip(500).repeat()` for `train_ds`.
+
+Sec. 16.3.1 — Decoder-Only Bet & Weight-Tied Reversible Embeddings (pp. 581–584, Listings 16.4–16.6): GPT drops the Encoder completely—everything (questions, answers, documents) is one left-to-right causal sequence. Trade-off: sacrifices bidirectional prompt encoding (`'Where'` cannot attend to `'France'`) for **massive pretraining simplicity** (no paired datasets needed—train on ANY internet text!). `TransformerDecoder` (Listing 16.4) removes cross-attention and adds `dropout=0.1` inside attention and after both sub-blocks (critical when stacking 8 layers). **Weight-Tying Trick (`PositionalEmbedding(reverse=True)`, Listing 16.5):** input `token_embeddings` `(vocab_size, hidden_dim)` and output projection `(hidden_dim, vocab_size)` are the biggest matrices in a Transformer—multiplying hidden states by `ops.transpose(token_embeddings)` reuses the EXACT same matrix as a 'reverse embedding', saving huge GPU VRAM and improving quality! Architecture (Listing 16.6): `hidden_dim=512`, `intermediate_dim=2056`, `num_heads=8`, `num_layers=8`, `LayerNormalization()` after embedding -> **`41 million` parameters**.
+
+Sec. 16.3.2 & Sidebar (*What Is a Logit?*) (pp. 584–586, Fig. 16.2, Listings 16.7–16.8): Deep stacked Transformers suffer early **exploding gradients**. Custom **`WarmupSchedule`** linearly ramps LR from `0` to peak `1e-4` over **`1,000` warmup steps** (`scale = ops.minimum(step / 1000., 1.0)`, Fig. 16.2). Because `embedding(x, reverse=True)` outputs raw **logits** (unnormalized log probabilities, without a trailing softmax—easier to scale by temperature during decoding!), compile with **`SparseCategoricalCrossentropy(from_logits=True)`**. Training for **2 passes** over ~1B tokens across **16 epochs** takes **~2 hours on an NVIDIA A100** (most expensive run in the book, yet still `3×` fewer params and `50×` fewer steps than GPT-1!) -> reaches **~35%** validation next-token accuracy (clearly undertrained, loss still ticking down).
+
+### Principle: Simplify Pretraining to Causal Decoder-Only Sequences, Tie Embeddings & Always Warm Up Learning Rate
+- **Rule:** Pack unlabeled documents continuously with `<|endoftext|>` separators, tie input/output token embeddings via transposed matmul (`from_logits=True`), and linearly warm up the learning rate over the first ~1,000 steps to stabilize deep Transformer gradients.
+- **Rationale:** Decoder-only pretraining scales seamlessly to arbitrary web text, weight tying cuts vocabulary VRAM in half, and warmup prevents early gradient explosions from derailing stacked residual attention blocks.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet frames generative AI as augmented intelligence (Midjourney/Jason Allen 2022, Rie Kudan 2024, Xenakis 1963, Fig. 16.1); traces sequence generation from 1997 LSTM -> Douglas Eck 2002/Magenta -> Alex Graves 2013 -> GPT-1 (117M/1B) -> GPT-2 (1.5B/10B+, few-shot) -> GPT-3 (175B/300B, zero-shot -> ChatGPT 2022); pretrains a 41M-param 8-layer decoder-only mini-GPT on `mini-c4` (`29,373` batches ≈ 1B tokens, `32k` SentencePiece, `<|endoftext|>`) with weight-tied `PositionalEmbedding(reverse=True)`, `WarmupSchedule` (`0 -> 1e-4` over `1,000` steps, Fig. 16.2), and `SparseCategoricalCrossentropy(from_logits=True)` (~2 hours on A100, ~35% val next-token acc, pp. 573–586, Listings 16.1–16.8).
+
+**What we infer:**
+- Two tiny MEAP V03 inconsistencies caught visually: (1) p. 576 bullet says GPT-1 was 'Released in 2017' whereas the paragraph right above and citation [2] correctly state 2018 (Radford & Narasimhan, June 2018); (2) Listing 16.3 comment numbers `#1..#4` are shifted by one line relative to the `#1..#6` annotations below the box (`ds.rebatch` has no inline `#4` tag, while `#1` sits on `TextLineDataset`). Also note: in full LLM pretraining, linear warmup is typically followed by cosine decay down to ~10% of peak LR rather than staying flat.
+
+*Worked example reproduces Listings 16.5–16.7 directly from PDF pp. 588–590.*
+
+### Worked Example (Created): Weight-Tied `PositionalEmbedding`, 8-Layer Mini-GPT & Linear `WarmupSchedule` (Listings 16.5–16.7)
+- **Scenario:** Assemble a 41M-parameter causal decoder-only GPT model that avoids duplicating the massive `(32000, 512)` embedding matrix and warms up smoothly without exploding gradients.
+- **Implementation:** Add `reverse=True` transposed matmul to `PositionalEmbedding`, stack 8 cross-attention-free `TransformerDecoder` layers, define `WarmupSchedule(1e-4, 1_000)`, and compile with `SparseCategoricalCrossentropy(from_logits=True)`.
+
+```text
+class PositionalEmbedding(keras.Layer):
+    def __init__(self, sequence_length, input_dim, output_dim):
+        super().__init__()
+        self.token_embeddings = layers.Embedding(input_dim, output_dim)
+        self.position_embeddings = layers.Embedding(sequence_length, output_dim)
+    def call(self, inputs, reverse=False):
+        if reverse:
+            return ops.matmul(inputs, ops.transpose(self.token_embeddings.embeddings))
+        positions = ops.cumsum(ops.ones_like(inputs), axis=-1) - 1
+        return self.token_embeddings(inputs) + self.position_embeddings(positions)
+
+class WarmupSchedule(keras.optimizers.schedules.LearningRateSchedule):
+    def __init__(self, rate=1e-4, warmup_steps=1_000.0):
+        self.rate, self.warmup_steps = rate, warmup_steps
+    def __call__(self, step):
+        return self.rate * ops.minimum(ops.cast(step, "float32") / self.warmup_steps, 1.0)
+
+inputs = keras.Input(shape=(None,), dtype="int32", name="inputs")
+embedding = PositionalEmbedding(256, tokenizer.vocabulary_size(), 512)
+x = layers.LayerNormalization()(embedding(inputs))
+for _ in range(8):
+    x = TransformerDecoder(512, 2056, num_heads=8)(x)
+outputs = embedding(x, reverse=True)  # raw logits!
+mini_gpt = keras.Model(inputs, outputs)
+mini_gpt.compile(optimizer=keras.optimizers.Adam(WarmupSchedule()), loss=keras.losses.SparseCategoricalCrossentropy(from_logits=True), metrics=["accuracy"])
+```
+
+- **Outcome:** Trains stably for 2 passes (~1B C4 tokens, 16 epochs, ~2h on A100) to ~35% validation next-token accuracy, using the exact same blueprint as trillion-token frontier LLMs.
+
+### How to Apply
+1. Use C++ subword tokenization (`SentencePieceTokenizer`) and append `<|endoftext|>` between packed documents before `rebatch(seq_len + 1)`.
+2. Tie input and output token embeddings (`reverse=True`) to cut vocabulary parameter memory in half.
+3. Always output raw logits and train with `SparseCategoricalCrossentropy(from_logits=True)`.
+4. Start every multi-layer Transformer pretraining run with linear LR warmup (`500–2,000` steps) before peak LR.
+- **Where to use:** Pretraining domain-specific small causal LMs from scratch or understanding the exact internals of GPT/Gemma/Llama.
+- **When NOT to use:** Never pretrain a general-purpose English LLM from scratch for a product—reaching modern GPT scale needs 100× more parameters and 1,000× more steps; start from a pretrained model (Sec. 16.6) instead!
+- **Verification:** Plot `WarmupSchedule(step)` across steps 0..5,000 before launching training, verify logits are NOT passed through softmax twice, and verify `val_loss` decreases monotonically across epochs.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Passing softmax probabilities into `SparseCategoricalCrossentropy(from_logits=True)`—double-applying softmax and ruining gradients.
+- [Anti-pattern] Skipping LR warmup on deep stacked Transformers—causing NaN losses or divergence in the first 100 steps.
+- [Anti-pattern] Duplicating a separate 32k–256k output `Dense` matrix instead of weight-tying with the input embedding matrix when VRAM is tight.
+
+### Links
+- [undefined] **undefined/undefined**: Strips cross-attention out of Chapter 15's `TransformerDecoder` and adds weight-tying + warmup to turn translation into open-ended GPT pretraining.
+- [undefined] **undefined/undefined**: Matches Chip Huyen's *AI Engineering* narrative on why decoder-only pretraining won out over encoder-decoder models via universal unlabeled web-scale data.
+
+- **Search terms:** generative modeling, augmented intelligence, Iannis Xenakis 1963, Jason Allen Midjourney, Rie Kudan, Douglas Eck Magenta 2002, Alex Graves dreaming 2013, GPT-1 GPT-2 GPT-3 few-shot zero-shot, C4 Colossal Clean Crawled Corpus, SentencePieceTokenizer 32000, endoftext, decoder-only Transformer, weight tying reverse embedding, 41 million params, WarmupSchedule 1000 steps 1e-4, from_logits True, mini-GPT pré-treino
+
+---
+
+## §16.4–16.5 · Fast Generative Decoding (Fixed-Shape Compilation + 1,000× KV Caching) & Sampling Strategies (Greedy, Temperature, Top-K, Beam) (pp. 587–593)
+
+> **Plain idea:** Calling `mini_gpt(...)` directly in a Python loop takes **minutes** for 64 tokens because JAX/TensorFlow run uncompiled eager ops—and even `predict()` recompiles every step if the sequence length grows! Padding inputs to fixed `max_length` slashes latency from **minutes to `0.487 s`**, and **KV Caching** (caching every layer's immutable past Key and Value tensors so each step processes ONE token instead of the full sequence) unlocks **~1,000× speedups** on multi-thousand-token generations. Meanwhile, **greedy search** loops endlessly (`'get a sense of what you are doing'`), raw **random sampling** drifts into gibberish—combining **Temperature scaling (`preds / T`)** with **Top-K truncation** zeroes out the noisy tail while breaking repetitive loops!
+
+Sec. 16.4 — Eager Slowness, Fixed-Shape Compilation & The KV Cache (pp. 587–589, Listings 16.9–16.10, Sidebar *Cached Generation*): Direct eager `mini_gpt(np.array([tokens]))` runs unoptimized per-step ops in Python (minutes for 64 tokens vs. `200,000 tok/s` during compiled training!). Calling `mini_gpt.predict()` triggers XLA/TF graph compilation, **BUT** compilers optimize for a **static input shape**—passing growing sequences (`len 5, 6, 7...`) triggers costly recompilation on EVERY step! Fix (Listing 16.10): right-pad `tokens` once to `max_length = 64` and read `prediction[0, i - 1]` -> drops generation time from **minutes to `0.487 seconds`**! **Why KV Caching Is Essential (pp. 588–589):** Even compiled fixed-shape generation wastes work recomputing the entire sequence just to keep 1 token. In a causal Transformer, **attention is the ONLY layer that passes information across positions** (FFN acts independently per token), and because of the causal mask, **past Key and Value vectors NEVER change** once computed! Caching all layers' past `(K, V)` vectors is the **exact Transformer equivalent of an RNN's hidden state**, shrinking each decode step from `max_length` tokens to **1 token**—a **~1,000× speedup** on thousands-of-tokens sequences!
+
+Sec. 16.5 — Decoding / Sampling Strategies & Temperature Math (pp. 589–593, Fig. 16.3): Why does **Greedy Search (`ops.argmax(preds)`)** repeat phrases like `'get a sense of what you are doing'`? Because next-token cross-entropy rewards common, high-probability clichés whenever continuation is uncertain (very early in training it just repeats `'the'`!). Three core sampling controls (Fig. 16.3): (1) **Random sampling (`keras.random.categorical(preds / T)`):** explores all 32,000 tokens -> breaks loops, but at `T=1.0` wanders incoherently; (2) **Temperature (`T`):** dividing logits by `T` before softmax reshapes sharpness: **low `T` (`0.2`)** magnifies logit gaps -> sharp, greedy-like, repetitive; **high `T` (`2.0`)** shrinks logit gaps -> flat, random non-English garbage; **moderate `T` (`0.8`)** balances coherence & variety; (3) **Top-K sampling (`ops.top_k(preds / T, k=k, sorted=False)`):** crucial distinction from temperature! Low temperature shrinks tail probabilities **without ruling any token out**, whereas **Top-K strictly zeroes out all tokens outside the top `K`** (e.g. `k=3` in Fig. 16.3; `k=5, T=0.5` combines both cleanly!). Also notes **Beam Search** (heuristically tracking a fixed number of parallel token-sequence 'beams' across steps).
+
+### Principle: Eliminate Recompilation with Fixed Shapes + KV Caching, and Pair Temperature with Top-K Cutoff
+- **Rule:** Never run uncompiled dynamic-shape LLM decoding loops in production: pad/compile or use a KV-cached `generate()` engine, and sample with `Top-K` (or nucleus Top-P) + moderate temperature rather than pure greedy or unconstrained random sampling.
+- **Rationale:** Causal masking makes past K/V tensors immutable across steps (giving 1,000× speedups via caching), while hard tail truncation (Top-K) removes low-probability hallucinations that temperature alone never zeroes out.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet diagnoses uncompiled eager generation (`minutes` vs. `200,000 tok/s` training); shows static-shape padded `compiled_generate()` via `predict()` (`0.487 s` for 64 tokens, Listings 16.9–16.10); explains KV caching as the Transformer equivalent of RNN state (up to `1,000×` speedup on long sequences, pp. 588–589); compares Greedy (`argmax`), Random (`categorical`), Temperature (`0.2 / 0.8 / 2.0`), Top-K (`ops.top_k`, `k=5 / 20`, combined `k=5, T=0.5`, Fig. 16.3), and Beam Search; and clarifies that scale—not recipe—separates mini-GPT from ChatGPT (`100×` params, `1,000×` steps, pp. 587–593).
+
+**What we infer:**
+- Two tiny notes: (1) p. 590 prose misspells `keras.random.catagorical()` (code immediately below correctly writes `keras.random.categorical(...)`); (2) Chapter 16 covers Greedy, Random, Temperature, Top-K, and Beam Search explicitly (KerasHub also includes Top-P / nucleus sampling, which truncates by cumulative probability mass `p` instead of fixed count `K` so confident steps sample fewer tokens and uncertain steps sample more).
+
+*Worked example combines Listing 16.10 with the `top_k` sampling function on PDF pp. 593–597.*
+
+### Worked Example (Created): Compiled Fixed-Shape Generation with Combined Top-K & Temperature Sampling (Listing 16.10 + Sec. 16.5)
+- **Scenario:** Generate coherent, non-repetitive completions in <0.5 seconds without triggering JAX/TF graph recompilations.
+- **Implementation:** Pad prompt tokens once to fixed `max_length=64`, invoke `mini_gpt.predict()`, divide logits by `temperature`, keep only the top `k` logits via `ops.top_k`, and sample via `keras.random.categorical`.
+
+```text
+def top_k(preds, k=5, temperature=0.5):
+    preds = preds / temperature
+    top_preds, top_indices = ops.top_k(preds, k=k, sorted=False)
+    choice = keras.random.categorical(top_preds[None, :], num_samples=1)[0]
+    return ops.take_along_axis(top_indices, choice, axis=-1)
+
+def compiled_generate(prompt, sample_fn, max_length=64):
+    tokens = list(tokenizer(prompt))
+    prompt_length = len(tokens)
+    tokens = tokens + [0] * (max_length - prompt_length)  # static shape -> no recompile!
+    for i in range(prompt_length, max_length):
+        prediction = mini_gpt.predict(np.array([tokens]), verbose=0)[0, i - 1]
+        tokens[i] = np.array(sample_fn(prediction)).item()
+    return tokenizer.detokenize(tokens)
+```
+
+- **Outcome:** Drops latency from minutes to `0.487 s` (10-run average) and eliminates greedy repetition without drifting into `T=2.0` gibberish.
+
+### How to Apply
+1. Always use KerasHub's built-in `model.compile(sampler=...)` + `model.generate(...)` for pretrained LLMs—it includes both XLA compilation and KV caching automatically.
+2. If writing a custom decoding loop, pad to a static shape and cache K/V tensors across steps.
+3. Use greedy (`T=0`) for deterministic code/extraction/math verification; use Top-K + moderate temperature (`T=0.5–0.8`) for creative/conversational generation.
+4. Inspect logits before/after temperature scaling if outputs look weirdly repetitive or garbled.
+- **Where to use:** Every autoregressive LLM serving, benchmarking, or text-generation pipeline.
+- **When NOT to use:** Never hand-roll uncompiled `for` loops over raw `model(x)` calls in production inference.
+- **Verification:** Benchmark 10 runs via `timeit` (ignoring warmup run 1) to confirm compilation did NOT re-trigger inside the decode loop, and verify diversity vs. coherence across `T in {0.2, 0.8, 2.0}`.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Calling `model.predict()` with a variable-length token list inside a generation loop—triggering full XLA recompilation on every generated word!
+- [Anti-pattern] Assuming low temperature (`T=0.2`) forbids rare junk tokens—it only shrinks their probability; pair with Top-K/Top-P for hard truncation.
+- [Anti-pattern] Decoding thousands of tokens without KV caching—paying quadratic O(N²) forward-pass cost instead of linear cached updates.
+
+### Links
+- [undefined] **undefined/undefined**: Directly connects to Chip Huyen's chapters on sampling parameters (temperature, top-k, top-p) and KV-cache inference optimization in production LLM serving.
+
+- **Search terms:** generative decoding, compiled_generate, 0.487s static shape compilation, XLA recompilation, KV caching cached generation 1000x speedup, greedy search repetition, random_sample keras.random.categorical, temperature 0.2 0.8 2.0, Top-K sampling ops.top_k, beam search, decodificação generativa, amostragem temperatura
+
+---
+
+## §16.6–16.9 · Pretrained Gemma 2B, Modern Transformer Updates (Pre-Norm/MQA/Gated FFN/RoPE), Instruction Tuning with LoRA & Three-Step RLHF (pp. 594–609)
+
+> **Plain idea:** Because training an LLM consumes huge energy (**Llama 2** took `~1.3 million kWh`, the daily power of `~45,000` US homes!), practitioners start from pretrained checkpoints like Google's **Gemma 2B** (`2.5B` params, `3 trillion` tokens, `256,000` vocab) via `keras_hub.models.CausalLM.from_preset('gemma_2b_en')`. A base LLM is just a powerful autocomplete (`'How can I make brownies?'` replies with MORE forum questions, and `'61st president'` hallucinates Barack Obama!). **Instruction fine-tuning** on Databricks' **Dolly-15k** turns it into a helpful responder—but full fine-tuning OOMs a **40 GB A100** (`10 GB` weights + `30 GB` Adam grads/momentum/velocity!). **LoRA (`enable_lora(rank=8)`)** freezes all `2.5B` weights and trains only **`542,720` low-rank adapter weights (`2.07 MB`)**, shrinking Adam memory **~1,000×**! To surpass human-written SFT ceilings, **RLHF** adds a human-ranked **Reward Model** and **PPO** policy optimization.
+
+Sec. 16.6 & Sidebars (*Accessing Gemma Weights* & *How Is Gemma Different Than the Original Transformer?*) (pp. 594–599, Listing 16.11): Environmental/cost reality: Meta's Llama 2 required **1.3M kWh** (~45,000 US homes/day). Load Google's 2024 **Gemma 2B** via `kagglehub.login()` (after accepting Kaggle Gemma Terms of Use prohibiting spam/hate speech) and `keras_hub.models.CausalLM.from_preset('gemma_2b_en')` (**`2,506,172,416` params / `9.34 GB`**, `256,000` vocab, `524.29M` ReversibleEmbedding params, trained on `~3T` tokens). Base Gemma is a raw autocomplete: prompting `'How can I make brownies?'` generates forum questions, while priming with `'The following brownie recipe... You can start by'` elicits a recipe, and `'61st president'` confidently hallucinates `<strong>Barack Obama</strong>` (44th president!). Prompting tricks (system role, `'think step by step'` chain-of-thought) help but remain brittle. **Four Modern Transformer Updates in Gemma vs. 2017 Vaswani (pp. 598–599):** (1) **Pre-Norm** (normalize BEFORE attention & FFN instead of after); (2) **Single-Head Keys & Values (Multi-Query Attention)** (1 K/V head duplicated across query heads -> saves memory/params without hurting quality); (3) **Gated FFN Activation** (multiply activated Dense projection × unactivated Dense projection as a trainable feature gate); (4) **Rotary Position Encoding (`RoPE`)** (injects relative position into Q & K inside every attention layer so dot-products depend ONLY on relative token distance, not arbitrary absolute window index!). Yet the single biggest leap over mini-GPT is still **sheer training data volume**.
+
+Sec. 16.7 & 16.8 — Instruction Fine-Tuning on Dolly-15k & LoRA Memory Math (pp. 599–608, Figs. 16.4–16.5, Listings 16.12–16.14): **Instruction fine-tuning** trains with the exact same next-token loss on formatted prompt/response pairs (`databricks-dolly-15k`, discarding examples with extra `'context'`, wrapped in `[instruction] ... [end] [response] ... [end]`; `sequence_length=512`, `batch=8`, `100` val batches). **Why Full Fine-Tuning OOMs a 40 GB A100 (pp. 601–602, Fig. 16.5):** `2.5B × 4 bytes (fp32) = 10 GB` weights + **3 extra floats/param** in Adam (gradients + momentum + velocity = `30 GB`) = **`40 GB`** BEFORE even counting forward-pass activations -> instant crash! **LoRA (*Low-Rank Adaptation*, Hu et al., Microsoft 2021, Fig. 16.4):** freeze the `2048×2048` (`4,194,304`-param) kernel and add a low-rank bottleneck `Alpha (2048, 8) @ Beta (8, 2048)` (**`32,768` params**—**128× smaller** per matrix!). In KerasHub: ONE line **`gemma_lm.backbone.enable_lora(rank=8)`** (Listing 16.13, applying LoRA to attention `query_dense` & `key_dense`; customizable per-layer via `layer.attention.query_dense.enable_lora(rank=8)`, pp. 604–605). Result: Total params `2,508,900,352 (9.35 GB)`, **Trainable params plummet to `542,720 (2.07 MB)`**, slashing optimizer/gradient RAM from **~30 GB to tens of MB (~1,000× reduction!)**. Fine-tuning 1 epoch (`Adam(5e-5)`, `from_logits=True`, Listing 16.14) hits **~60%** next-token accuracy (vs. 35% mini-GPT): now `'How can I make brownies?'` outputs a clean 8-step recipe and `'44th president'` answers `'Barack Obama'`—yet `'61st president'` STILL hallucinates (`'Donald Trump'`)! Abstention pairs (`'I don't know'`) mitigate but never fully eliminate hallucinations.
+
+Sec. 16.9 — Three-Stage Reinforcement Learning with Human Feedback (RLHF) (pp. 608–609, Fig. 16.6): Supervised Fine-Tuning (SFT) is slow/expensive to write by hand and **capped by the human-writer ceiling**. **RLHF (Ouyang et al., OpenAI 2022, Fig. 16.6)** optimizes directly for human preference in 3 iterative stages: (1) **SFT** on human demonstrations to get a baseline policy; (2) **Reward Model (RM)**: sample multiple candidate outputs (`A, B, C, D`) per prompt, have humans **rank** them (`D > C > A = B`—much faster than writing from scratch!), and train a smaller Transformer taking `(prompt, response)` -> scalar reward float `r`; (3) **PPO (Proximal Policy Optimization)**: generate replies with the policy, score with the RM, and update policy weights while **constraining drift** from the SFT starting point. Running this loop iteratively turned base **GPT-3** into the original **ChatGPT**. *(Note on Sec. 16.9.1: printed p. 609 / PDF p. 614 contains the bare subsection heading '16.9.1 Reinforcement Learning with Chain of Thought Reasoning' with no body text written yet in MEAP V03.)*
+
+### Principle: Adapt Pretrained LLMs with LoRA to Break the Optimizer-State Memory Wall, Then Align Preferences via RLHF
+- **Rule:** When fine-tuning billion-parameter LLMs on limited VRAM, freeze the backbone and apply `enable_lora(rank=8)` to attention projections so Adam state drops ~1,000×; use SFT to teach format/tone, abstention examples to reduce unsafe guesses, and RLHF/preference optimization when human ranking beats writing demonstrations.
+- **Rationale:** Adam stores 3 extra float32 tensors per trainable weight (3× weight VRAM), making full fine-tuning impossible on single GPUs, whereas downstream behavioral adaptation lives in a low-rank subspace.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet cites Llama 2's 1.3M kWh energy footprint (~45k US homes/day); loads `gemma_2b_en` (`2,506,172,416` params, `9.34 GB`, `256k` vocab, `3T` tokens); details Gemma's 4 updates over Vaswani 2017 (Pre-Norm, single-head K/V MQA, gated FFN, RoPE); demonstrates base autocomplete vs. hallucinating Barack Obama as 61st president; loads `databricks-dolly-15k`; calculates full-fine-tuning OOM (`10 GB` weights + `30 GB` Adam grads/momentum/velocity = `40 GB` on A100); derives LoRA (`2048×2048 = 4,194,304` vs. `rank=8 = 32,768` params, Figs. 16.4–16.5) and enables `gemma_lm.backbone.enable_lora(rank=8)` (`542,720` trainable params / `2.07 MB`, ~60% next-token acc in 1 epoch, still hallucinating Donald Trump as 61st president); and explains OpenAI's 3-step RLHF (SFT -> Reward Model -> PPO, Fig. 16.6, pp. 594–609, Listings 16.11–16.14).
+
+**What we infer:**
+- Three MEAP V03 findings verified visually: (1) Listing 16.12 (printed p. 600, PDF p. 605) contains two literal typos: `TEMPLATE = """"[instruction]` (4 opening double quotes -> invalid/extra quote!) AND `[reponse]` (missing `'s'`), while the inference test on p. 607 prompts with `[response]`! Always keep the exact same marker string across training and inference! (2) Printed p. 609 (PDF p. 614) has the empty heading `16.9.1 Reinforcement Learning with Chain of Thought Reasoning` with zero paragraphs yet written in MEAP V03 (marked honestly as `skipped` in `ledger.json`). (3) LoRA matrices `Alpha @ Beta` can be mathematically merged back into the frozen kernel (`W_merged = W + Alpha @ Beta`) after training for ZERO extra inference latency!
+
+*Worked example reproduces Listings 16.11–16.14 with the `TEMPLATE` quote and `[response]` spelling fixed.*
+
+### Worked Example (Created): LoRA Instruction Fine-Tuning of Gemma 2B on Dolly-15k on a Single GPU (Listings 16.11–16.14)
+- **Scenario:** Turn raw-autocomplete `gemma_2b_en` (2.5B params) into an instruction-following assistant without hitting the 40 GB A100 OOM wall.
+- **Implementation:** Load `CausalLM.from_preset('gemma_2b_en')`, set `preprocessor.sequence_length = 512`, call `backbone.enable_lora(rank=8)` (shrinking trainable params from 2.5B -> 542,720), and train 1 epoch on formatted Dolly-15k pairs with `Adam(5e-5)`.
+
+```text
+import keras, keras_hub
+
+gemma_lm = keras_hub.models.CausalLM.from_preset("gemma_2b_en")  # 2.5B params (9.34 GB)
+gemma_lm.preprocessor.sequence_length = 512
+
+# Enable rank-8 LoRA on attention Query & Key projections (Listing 16.13)
+gemma_lm.backbone.enable_lora(rank=8)
+# Trainable params drop from 2,506,172,416 -> 542,720 (2.07 MB)!
+
+gemma_lm.compile(
+    loss=keras.losses.SparseCategoricalCrossentropy(from_logits=True),
+    optimizer=keras.optimizers.Adam(5e-5),
+    weighted_metrics=[keras.metrics.SparseCategoricalAccuracy()],
+)
+gemma_lm.fit(train_ds, validation_data=val_ds, epochs=1)
+
+# Prompt with exact training template (note: keep [response] spelling consistent!)
+gemma_lm.generate("[instruction]\nHow can I make brownies?[end]\n[response]\n", max_length=512)
+```
+
+- **Outcome:** Fits easily on a 40 GB A100 (saving ~30 GB of Adam state), reaches ~60% next-token accuracy in 1 epoch, and answers instructions cleanly—though factual hallucinations (`61st president`) still require grounding (RAG).
+
+### How to Apply
+1. Calculate VRAM budget BEFORE running `fit()`: `4 bytes × params` for fp32 weights + `12 bytes × trainable_params` for Adam (grads + m + v) + activations.
+2. Call `model.backbone.enable_lora(rank=8)` (or target specific layers via `layer.attention.query_dense.enable_lora(rank=8)`) and verify trainable params drop ~1,000× in `model.summary()`.
+3. Verify exact template marker consistency (`[instruction]`, `[response]`, `[end]`) between training data and inference prompts.
+4. Include abstention (`'I don't know'`) examples in SFT and add RLHF/DPO or RAG when factual reliability or preference alignment matters.
+- **Where to use:** Domain/style adaptation, structured instruction following, and single-GPU fine-tuning of 2B–70B open-weight LLMs.
+- **When NOT to use:** Do not use LoRA fine-tuning to inject rapidly changing facts or private real-time documents—use RAG (Sec. 16.10.2) instead!
+- **Verification:** Confirm `Trainable params` in `summary()` is <0.1% of total (`542,720` on Gemma 2B), and test BOTH in-knowledge questions (`44th president`) and unanswerable traps (`61st president`) to measure hallucination rate.
+
+### Trade-Offs & Common Mistakes
+- **** 
+- **** 
+- [Anti-pattern] Attempting full fp32 Adam fine-tuning of a 2.5B+ model on a 40 GB GPU without LoRA or mixed precision—guaranteed immediate OOM.
+- [Anti-pattern] Mismatched prompt markers between SFT training (`[reponse]`) and inference (`[response]`)—degrading instruction adherence.
+- [Anti-pattern] Assuming instruction tuning or RLHF eliminates factual hallucinations without external grounding (RAG).
+
+### Links
+- [undefined] **undefined/undefined**: Directly mirrors Chip Huyen's *AI Engineering* chapters on PEFT/LoRA memory math, SFT vs. RLHF post-training, and why prompting + fine-tuning serve complementary roles.
+- [undefined] **undefined/undefined**: LoRA is a direct structural regularization constraint (low-rank subspace bottleneck) preventing small instruction datasets like Dolly-15k from overfitting 2.5B pretrained weights.
+
+- **Search terms:** Gemma 2B gemma_2b_en, 2.5 billion params 3 trillion tokens, Llama 2 1.3 million kWh 45000 homes, Pre-Norm, single-head KV MQA, gated FFN, RoPE Rotary Position Encoding, Databricks Dolly-15k, 40GB A100 OOM, LoRA Low-Rank Adaptation Hu 2021, enable_lora rank=8, 542720 trainable params 2.07MB, 30GB optimizer state, RLHF Ouyang 2022, Reward Model PPO, hallucination 61st president, LoRA memória GPU
+
+---
+
+## §16.10–16.12 · Multimodal PaliGemma (Images & Boxes as Tokens), Retrieval Augmented Generation (RAG), Foundation Models & The Scaling Data Wall (pp. 609–620)
+
+> **Plain idea:** A Transformer is not a text-only model—it is a universal **sequence model**. **PaliGemma 3B** (`2.92B` params) adds a `400M`-param image encoder that turns any image into **256 vectors (`(256, 2048)`)** prepended directly ahead of text tokens, enabling image captioning, VQA, AND object detection as pure next-token text (`<loc0280><loc0371><loc0380><loc0685> glasses`)! To fix LLMs' two fatal search flaws—**hallucinations** and **knowledge cutoffs**—**Retrieval Augmented Generation (RAG)** queries a vector database (`Query -> Keys -> Values`, mirroring attention!) and injects fresh or private context straight into the prompt. Looking ahead (Fig. 16.9, 2018–2025), compute-optimal scaling shifted from ever-larger models (GPT-3 was undertrained!) to **compact models trained on surging trillions of tokens**—approaching a hard **wall of public human-written text** where models risk 'eating their own tail' on synthetic AI output.
+
+Sec. 16.10.1 — Multimodal PaliGemma: Images & Bounding Boxes as Token Sequences (pp. 610–615, Figs. 16.7–16.8, Listing 16.15): **PaliGemma** (`keras_hub.models.CausalLM.from_preset('pali_gemma_3b_mix_448')`, **`2,923,335,408` params / `10.89 GB`**, vocab `257,152`) attaches a **400M-parameter vision encoder** to Gemma 2B that slices an image into **256 patches** embedded to `(256, 2048)`—matching Gemma's `hidden_dim=2048` so image vectors prepend directly onto text embeddings as 256 special prefix tokens! Fine-tuned on `(image, prompt, response)` triplets with next-token loss computed **ONLY on response tokens** (`response_mask`): (1) `'cap en\n'` -> `'a painting of a snake wearing glasses sitting on a chair with books in a library.'` (Fig. 16.7); (2) `'answer en where is the snake doing?\n'` -> `'reading'`; (3) **`'detect glasses\n'`** -> **`'<loc0280><loc0371><loc0380><loc0685> glasses'`**! Those 4 special `<locXXXX>` tokens quantize bounding-box `(y1, x1, y2, x2)` on a `0..1024` grid; multiplying by `scale = image.shape[0] / 1024.` draws the exact red box over the snake's glasses (Fig. 16.8)—illustrating the universal multimodal trick of **reframing continuous numeric inputs/outputs as discrete vocabulary tokens**!
+
+Sec. 16.10.2 & 16.10.3 — Retrieval Augmented Generation (RAG) & Foundation Models (pp. 616–617): Naive LLMs fail as search engines for **two fatal reasons**: (1) **hallucinated interpolated 'facts'**; (2) **frozen pretraining cutoff date** (continuous retraining is prohibitively expensive). **RAG** treats the LLM as a **conversational interface over external search**: embed documents into a **vector database** (text = value, embedding = key), embed the user query, retrieve nearest context chunks (explicitly paralleling Attention's Query/Key/Value lookup!), and inject them directly into the prompt (`Use the following pieces of context...`). **Three wins of RAG:** (1) bypasses the knowledge cutoff; (2) unlocks **private/proprietary enterprise data** safely without retraining; (3) **grounds generation**, sharply reducing hallucinations (though still no silver bullet!). **Foundation Models (Stanford HAI, Bommasani et al. 2021, p. 617):** *'any model trained on broad data (generally using self-supervision at scale) that can be adapted to a wide range of downstream tasks'*—unifying LLMs, vision-language models, and Chapter 17's **diffusion models** under two hallmarks: **self-supervised reconstruction objective** + **multi-task adaptability**.
+
+Sec. 16.11 & 16.12 — Compute-Optimal Scaling, Deployment Economics & The Data Wall (pp. 617–620, Fig. 16.9): Given a fixed FLOP budget (e.g. $1M), you trade off **model size (parameters)** vs. **training data (tokens)**. Research revealed **GPT-3 (`175B` params / `300B` tokens) was severely undertrained**—a smaller model trained on far more tokens outperforms it AND costs vastly less to deploy! Thus **Fig. 16.9 (2018–2025)** shows **parameter counts flattening/varying widely** (`Gemma 7B`, `Gemma 2 27B`, `Llama 2 70B`, `Llama 3 405B`) while **pretraining tokens climb relentlessly exponentially** (from `1B–30B` -> `300B` -> `1.4T–15T+`, with no next-token-prediction asymptote yet observed). **The Core Future Bottleneck (p. 618):** LLMs are **orders of magnitude less sample-efficient than humans**—ingesting vastly more words than a person reads in a lifetime yet struggling at novel reasoning/planning. Throwing more compute hits a hard physical wall: **tech companies are running out of high-quality public human-written text**, and models training on LLM-generated output risk **'eating their own tail'** (model collapse!). Future progress therefore demands fundamental breakthroughs in **learning quickly from limited data**—not scaling alone.
+
+### Principle: Tokenize Any Modality Into Sequences, Ground Factual Queries with RAG & Optimize for Data/Deployment Efficiency
+- **Rule:** Extend Transformers to images/boxes/audio by projecting patches or quantized numbers into the shared `hidden_dim` token stream; use RAG over a vector database whenever answers need fresh or private facts; and prefer smaller, well-trained models over oversized undertrained ones for real-world deployment.
+- **Rationale:** Unified sequence interfaces unlock multimodal generality without bespoke heads, RAG eliminates the cutoff/private-data barrier at a fraction of retraining cost, and inference cost often dominates real-world ROI.
+
+### Provenance (Author Says vs. Inferred vs. Created Example)
+**Author says (MEAP V03):**
+- Chollet presents PaliGemma (`pali_gemma_3b_mix_448`, `2,923,335,408` params, `400M` vision encoder -> `256` `(2048-D)` image tokens, response-only loss, caption/VQA/detection `<loc0280><loc0371><loc0380><loc0685> glasses`, `scale = image.shape[0] / 1024.`, Figs. 16.7–16.8, Listing 16.15); defines RAG via vector databases (connecting Q/K/V to attention) solving cutoff date, private data, and hallucination grounding; cites Stanford HAI's (Bommasani et al. 2021) Foundation Model definition; and analyzes 2018–2025 scaling (GPT-3 undertrained, flat/varied params vs. surging tokens in Fig. 16.9, deployment cost trade-off, sample-efficiency gap, exhaustion of human text, and models 'eating their own tail', pp. 609–620).
+
+**What we infer:**
+- Two MEAP V03 details caught during visual inspection of pp. 611–614 (PDF pp. 616–619): (1) Listing 16.15 prints preset `'pali_gemma_3b_mix_448'` while `pali_gemma_lm.summary()` on p. 612 shows `images (None, 224, 224, 3)` and p. 613 states `256` image patches (matching `224/14 = 16 -> 16×16 = 256` patches from `pali_gemma_3b_mix_224`; a `448` preset produces `32×32 = 1,024` patches!); (2) p. 614 scales both `y` and `x` by `image.shape[0] / 1024.`—which works cleanly only because the test image is square (`H == W`); for rectangular images, scale `y1, y2` by `H / 1024.` and `x1, x2` by `W / 1024.`! Also note Chollet's undertrained-GPT-3 discussion directly echoes DeepMind's Chinchilla scaling laws (Hoffmann et al., 2022) and the 'eating their own tail' warning echoes Shumailov et al.'s model-collapse research.
+
+*Worked example reproduces Listing 16.15 and PaliGemma's `<loc>` box parser (pp. 611–614), generalized cleanly for arbitrary `(H, W)` aspect ratios.*
+
+### Worked Example (Created): Multimodal Captioning, VQA & `<loc>` Object Detection with PaliGemma 3B (Listing 16.15 & pp. 613–614)
+- **Scenario:** Run one unified 2.92B-parameter KerasHub multimodal LLM to caption an image, answer a question about it, and parse quantized bounding-box coordinates for `'glasses'`.
+- **Implementation:** Load `pali_gemma_3b_mix_448`, pass `{'images': image, 'prompts': ...}` to `.generate()`, extract the 4 integers from `<loc0280><loc0371><loc0380><loc0685>`, and rescale `(y1, x1, y2, x2)` from `[0, 1024]` to image pixel coordinates.
+
+```text
+import re, keras_hub
+
+pali_gemma_lm = keras_hub.models.CausalLM.from_preset("pali_gemma_3b_mix_448")
+
+# 1. Captioning, VQA, and Zero-Head Object Detection via one unified sequence model!
+print(pali_gemma_lm.generate({"images": image, "prompts": "cap en\n"}))
+print(pali_gemma_lm.generate({"images": image, "prompts": "answer en what is the snake doing?\n"}))
+resp = pali_gemma_lm.generate({"images": image, "prompts": "detect glasses\n"})
+# Output: "<loc0280><loc0371><loc0380><loc0685> glasses"
+
+# 2. Decode normalized 0..1024 (y1, x1, y2, x2) tokens to pixel box (handles non-square too!)
+y1, x1, y2, x2 = [int(d) for d in re.findall(r"\d+", resp)[:4]]
+H, W = image.shape[:2]
+y1, y2 = y1 * H / 1024.0, y2 * H / 1024.0
+x1, x2 = x1 * W / 1024.0, x2 * W / 1024.0
+```
+
+- **Outcome:** One multimodal model captions the snake-in-library image, answers `'reading'`, and pinpoints `'glasses'` cleanly without any specialized detection head.
+
+### How to Apply
+1. Use RAG (vector database retrieval -> prompt context injection) as the FIRST choice whenever an app needs up-to-date, verifiable, or private knowledge.
+2. Use multimodal foundation models (like PaliGemma) when you want flexible captioning/VQA/open-vocabulary detection without maintaining separate vision models.
+3. Match model size to deployment latency & budget: a well-trained 7B–27B model often beats an oversized model on total production value.
+4. Audit training mixtures for synthetic AI-generated data loops ('eating their own tail') when building domain corpora.
+- **Where to use:** Enterprise knowledge assistants (RAG), multimodal document/image analysis (PaliGemma), and architecture sizing for LLM products.
+- **When NOT to use:** Do not replace deterministic real-time object detectors (Ch. 12 RetinaNet/YOLO at 60 FPS on edge devices) with a 3B-parameter VLM when strict latency/cost budgets apply, and do not assume RAG makes hallucinations 0%.
+- **Verification:** For PaliGemma detection, overlay the decoded box on non-square images to verify `(H, W)` scaling; for RAG, evaluate both retrieval recall@K AND grounded faithfulness separately!
+
+### Trade-Offs & Common Mistakes
+- **** 
+- [Anti-pattern] Fine-tuning an LLM repeatedly to teach it daily news or private customer records instead of building a RAG retrieval pipeline.
+- [Anti-pattern] Scaling rectangular PaliGemma bounding boxes with `image.shape[0] / 1024.` on BOTH x and y axes—shifting boxes horizontally.
+- [Anti-pattern] Assuming infinite web-scale pretraining will magically yield human-level reasoning once models get big enough, ignoring the approaching human-text data wall.
+
+### Links
+- [undefined] **undefined/undefined**: Directly bridges into Chip Huyen's deep production coverage of RAG architectures, vector-database retrieval, fine-tuning vs. RAG trade-offs, and multimodal foundation models.
+- [undefined] **undefined/undefined**: Contrasts Chapter 12's dedicated RetinaNet anchor-box / Focal Loss object detector with PaliGemma's unified next-token `<loc>` multimodal formulation.
+
+- **Search terms:** PaliGemma 3B pali_gemma_3b_mix_448, 2.92B params, 400M image encoder 256 patches 2048, cap en answer en detect glasses, loc0280 bounding box tokens 1024, Retrieval Augmented Generation RAG, vector database QKV, knowledge cutoff private data grounding, Stanford HAI foundation model Bommasani 2021, GPT-3 undertrained, scaling shift parameters vs tokens 2018-2025, data wall eating their own tail, modelo multimodal, banco vetorial
+
+---
+
+## All 9 Inspected Figures (Original Redraws)
+
+### Figure 16.1 (p. 574, PDF 579) — Generative Latent-Space Sampling as Augmented Intelligence
+- **What it shows:** Conceptual schematic of Chollet's Midjourney example (`'red letter K sci-fi landscape'`): human prompt intent steers mathematical sampling from a learned statistical latent space, while human interpretation supplies meaning (Xenakis's artist-as-pilot).
+- **How to read:** Read left-to-right across the three stages to distinguish mechanical latent-space sampling (center) from human creative direction and interpretation (ends).
+- **Key insight:** Generative AI separates artistic intent from technical craft—operating as augmented intelligence rather than a replacement for human creators.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-16-01.svg
+
+```text
+[1. Human Prompt/Intent] -> [2. Sample Learned Latent Space] -> [3. Human Interpretation / Meaning]
+```
+
+### Figure 16.2 (p. 585, PDF 590) — Linear Learning-Rate Warmup Schedule (`0 -> 1e-4` over 1,000 Steps)
+- **What it shows:** Plot of `WarmupSchedule` ramping linearly from `0.00000` at step 0 to peak `0.00010` (`1e-4`) at step `1,000`, then staying flat through step `5,000`, paired with the 41M mini-GPT training specs (`~1B` C4 tokens, 2 passes, ~2h on A100, ~35% val acc).
+- **How to read:** Observe the dashed amber vertical marker at step `1,000` separating the gentle startup ramp from peak learning rate.
+- **Key insight:** Small initial parameter updates prevent exploding gradients across 8+ stacked Transformer layers during fragile early training.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-16-02.svg
+
+```text
+LR | 1e-4       +======================== (flat)
+   |           /
+   | 0.0   ---/---> 1000 steps (warmup)   5000 steps
+```
+
+### Figure 16.3 (p. 592, PDF 597) — Greedy, Top-K & Random Sampling Across Temperature Scales (`0.5 / 1.0 / 2.0`)
+- **What it shows:** Grouped bar chart of next-token probabilities for `['that', 'to', 'is', 'and', 'on', 'for']` at `Temp=0.5` (sharp), `Temp=1.0` (base), and `Temp=2.0` (flat), annotated below with `Greedy` (`that`), `Top-K (k=3)` (`that, to, is`), and `Random` (all 32,000 tokens).
+- **How to read:** Compare the three shades of blue per token to see temperature reshaping, then compare the red/amber/green brackets underneath to see how Top-K zeroes out the tail.
+- **Key insight:** Temperature rescales probabilities smoothly without forbidding any token, whereas Top-K hard-truncates the noisy long tail.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-16-03.svg
+
+```text
+P | [that: 0.83/0.56/0.35] [to: 0.11/0.21/0.22] [is] [and] [on] [for]
+  | |--Greedy--|----------Top-K (k=3)----------|-------Random (32k)----->
+```
+
+### Figure 16.4 (p. 604, PDF 609) — Low-Rank Adaptation (LoRA) Kernel Decomposition
+- **What it shows:** Parallel frozen `Pretrained Weights (2048×2048 = 4,194,304 params)` beside trainable low-rank bottleneck `Alpha (2048×8) -> Beta (8×2048)` (`32,768` params, **128× fewer**), summing to `Outputs = frozen + update`, shrinking Gemma 2B trainable weights from `2.5B` to `542,720 (2.07 MB)`.
+- **How to read:** Trace Inputs splitting left into the massive frozen blue block and right through the narrow rank-8 hourglass (`Alpha -> Beta`) before recombining.
+- **Key insight:** Downstream LLM adaptation does not require full-rank expressivity; freezing the base matrix and learning a tiny rank-8 update preserves pretraining while slashing parameter count >100×.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-16-04.svg
+
+```text
+Inputs -> [Frozen W (2048x2048, 4.19M)]  +  [Alpha(2048x8) -> Beta(8x2048), 32.8k] -> Outputs
+```
+
+### Figure 16.5 (p. 606, PDF 611) — Accelerator Memory Breakdown: Full Fine-Tuning vs. LoRA
+- **What it shows:** Block-by-block VRAM breakdown (`Total = parameters + gradients + Adam state (2× params) + forward activations`): Normal training saturates and OOMs a 40 GB A100 (`~10 GB + 30 GB + activations`), whereas LoRA collapses gradients + Adam state from `~30 GB` to tens of MB.
+- **How to read:** Compare the amber (gradients) and red (Adam momentum/velocity) blocks between the Normal top bar and LoRA bottom bar—notice the blue parameters stay 10 GB while amber/red shrink ~1,000×.
+- **Key insight:** Accelerator VRAM—not compute throughput—is the primary LLM fine-tuning bottleneck, and frozen weights consume zero gradient or optimizer memory.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-16-05.svg
+
+```text
+Normal: [Params 10G][Grads 10G][Adam m+v 20G][Act] -> >40GB OOM!
+LoRA:   [Params 10G][g][a][Act]  (massive free VRAM headroom!)
+```
+
+### Figure 16.6 (p. 609, PDF 614) — Three-Stage Reinforcement Learning with Human Feedback (RLHF)
+- **What it shows:** OpenAI's 3-column RLHF workflow (Ouyang et al., 2022): Step 1 SFT on human demonstrations -> Step 2 human ranking of candidate replies (`D > C > A = B`) to train a scalar Reward Model -> Step 3 iterative constrained PPO policy updates.
+- **How to read:** Read left-to-right across the three cards (blue SFT -> amber RM -> green PPO loop) to see how non-differentiable human preferences become gradient updates.
+- **Key insight:** Ranking candidate outputs is much cheaper than writing them from scratch and trains a proxy Reward Model that lets PPO push performance iteratively beyond the SFT human ceiling.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-16-06.svg
+
+```text
+Step 1: Human demos -> SFT | Step 2: Rank D>C>A=B -> Reward Model(r) | Step 3: Policy -> RM(r) -> Constrained PPO loop
+```
+
+### Figure 16.7 (p. 611, PDF 616) — PaliGemma Multimodal Architecture: Casting Images as 256 Token Vectors
+- **What it shows:** A `400M`-parameter vision encoder projecting the test image (snake wearing glasses in a library) into `(256, 2048)` vectors concatenated ahead of tokenized text prompts inside the `2.92B`-parameter PaliGemma Transformer for captioning, VQA, and detection.
+- **How to read:** Follow both top (image -> 400M encoder -> 256 vectors) and bottom (text -> 257k tokenizer -> L vectors) paths merging into one unified `[256 img | L text]` sequence.
+- **Key insight:** Because Transformers process arbitrary sequences, projecting image patches into `hidden_dim` turns a text LLM into a general vision-language model.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-16-07.svg
+
+```text
+Image -> [400M Vision Enc -> (256,2048)] --+
+                                           +-> [PaliGemma 3B Transformer] -> Caption / VQA / <loc> Box
+Text  -> [Tokenizer 257k  -> (L,  2048)] --+
+```
+
+### Figure 16.8 (p. 615, PDF 620) — Reframing Numeric Bounding Boxes as Special `<loc>` Text Tokens
+- **What it shows:** How PaliGemma answers `'detect glasses\n'` with `<loc0280><loc0371><loc0380><loc0685> glasses`—four quantized `0..1024` coordinates `(y1, x1, y2, x2)` rescaled via `image.shape[0] / 1024.` to draw the red box around the glasses.
+- **How to read:** Map each `<locXXXX>` token on the right to the corresponding edge `(top y1, left x1, bottom y2, right x2)` of the red box inside the 1024×1024 grid on the left.
+- **Key insight:** Discretizing continuous coordinates into vocabulary tokens allows a pure next-token LLM to perform spatial localization without any bespoke regression head.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-16-08.svg
+
+```text
+"detect glasses\n" -> "<loc0280><loc0371><loc0380><loc0685> glasses" -> (y1,x1,y2,x2) * (H,W)/1024 -> Red Box!
+```
+
+### Figure 16.9 (p. 618, PDF 623) — LLM Scaling Shift (2018–2025): Flat/Varied Parameters vs. Surging Pretraining Tokens
+- **What it shows:** Dual log-scale scatter plots (`2018–2025`) of major open-spec LLMs (`GPT-1`, `BERT`, `RoBERTa`, `GPT-2`, `Turing-NLG`, `GPT-3`, `Gopher`, `BLOOM`, `Llama`, `Llama 2`, `Gemma`, `Gemma 2`, `Llama 3`): parameter counts spread widely since GPT-3 (left) while pretraining token counts climb exponentially toward `15T+` (right).
+- **How to read:** Contrast the scattered post-2020 cloud on the left (deployment-sized models like Gemma 7B/27B) with the tight upward diagonal trend on the right (token counts exploding 1,000×+).
+- **Key insight:** GPT-3 was undertrained for its 175B size; modern scaling prioritizes training smaller, deployable models on trillions more tokens—pushing the industry toward the human-text data wall.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-16-09.svg
+
+```text
+Left (Params 2018-2025): 0.1B -> 175B (GPT-3) -> varied 7B..405B (Gemma/Llama)
+Right (Tokens 2018-2025): 1B -> 300B (GPT-3) -> 1.4T -> 6T -> 15T+ (exponential climb!)
 ```
 
 ---

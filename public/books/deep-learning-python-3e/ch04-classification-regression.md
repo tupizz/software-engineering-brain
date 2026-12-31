@@ -4,7 +4,7 @@
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 128–164 (PDF 133–169)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch04-classification-regression
-- **Ledger Coverage:** 64 extracted, 11 merged, 0 skipped (75/75 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2026-12-31) · Ledger 64/75 extracted
 
 > **Plain-language summary:** Three canonical vector-data templates cover the majority of supervised ML workflows: binary classification (`Dense(1, sigmoid)` + `binary_crossentropy`), single-label multiclass classification (`Dense(N, softmax)` + `categorical_crossentropy`/`sparse_categorical_crossentropy`, avoiding hidden bottlenecks `< N`), and scalar regression (train-only normalization, scaled targets, unconstrained linear `Dense(1)` + `mean_squared_error` / MAE + K-fold CV on small data).
 
