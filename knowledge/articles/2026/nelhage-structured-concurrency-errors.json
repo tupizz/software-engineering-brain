@@ -1,0 +1,1237 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "nelhage-structured-concurrency-errors",
+    "num": 41,
+    "code": "ART-41",
+    "track": "engineering-practice",
+    "title": {
+      "en": "From error-handling to structured concurrency",
+      "pt": "Do tratamento de erros à concorrência estruturada"
+    },
+    "subtitle": {
+      "en": "How asking a single practical question—where should an unhandled error in a concurrent task go?—inevitably derives task trees, cancellation, and structured concurrency, and why it pays off on Day 0 of development.",
+      "pt": "Como fazer uma única pergunta prática — para onde deve ir um erro não tratado em uma tarefa concorrente? — deriva inevitavelmente árvores de tarefas, cancelamento e concorrência estruturada, e por que isso compensa desde o Dia 0 de desenvolvimento."
+    },
+    "author": "Nelson Elhage",
+    "org": "Nelson Elhage",
+    "publishedDate": "2026-03-23",
+    "sourceUrl": "https://blog.nelhage.com/post/concurrent-error-handling/",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#2e7d32",
+    "understanding": {
+      "problemSolved": {
+        "en": "Single-threaded programs enjoy a universal, battle-tested error model—propagate up the call stack while unwinding frames to clean up resources—whereas concurrent programs lack a single caller or stack. Every naive default fails badly: keeping the process alive (Python/Java threads) leaves half-dead, untested states and exit-code-0 lies; aborting the whole process (Go/Rust/C++) lets a trivial background panic kill a critical daemon; and unawaited futures (`asyncio.Task`) silently swallow exceptions into inexplicable deadlocks.",
+        "pt": "Programas single-threaded contam com um modelo universal e maduro de erros — propagar pilha acima enquanto desenrolam frames para limpar recursos —, mas programas concorrentes não têm um único chamador nem uma única pilha. Todo padrão ingênuo falha feio: manter o processo vivo (threads em Python/Java) deixa estados meio mortos não testados e código de saída 0 enganoso; derrubar o processo inteiro (Go/Rust/C++) deixa um panic trivial em segundo plano matar um daemon crítico; e futures não aguardadas (`asyncio.Task`) engolem exceções em silêncio e geram deadlocks inexplicáveis."
+      },
+      "targetAudience": {
+        "en": "Backend, systems, and platform engineers writing concurrent services or CLI tools in Python, Go, Rust, Java, or C++, as well as engineering leads evaluating why async/multithreaded codebases feel brittle to debug even during early prototyping.",
+        "pt": "Engenheiros de backend, sistemas e plataforma escrevendo serviços concorrentes ou CLIs em Python, Go, Rust, Java ou C++, além de líderes técnicos investigando por que bases assíncronas ou multithreaded parecem frágeis para depurar até mesmo em protótipos iniciais."
+      },
+      "centralArgument": {
+        "en": "Structured concurrency is not an abstract academic elegance—it is the logical, minimal solution to concurrent error-handling. Once you require every spawned task to have a lexical parent that awaits its errors, you immediately hit deadlocks and sibling resource leaks unless you add reciprocal cancellation across the task tree. That exact triad—scoped parent-child task lifetimes, automatic sibling/parent cancellation on error, and guaranteed cleanup wait before re-raising—is structured concurrency (`asyncio.TaskGroup`, Trio nurseries, Go `errgroup`), and its biggest immediate payoff is turning silent hangs into fast, debuggable stack traces during everyday development.",
+        "pt": "Concorrência estruturada não é elegância acadêmica abstrata — é a solução lógica e mínima para o tratamento de erros concorrentes. Assim que você exige que toda tarefa criada tenha um pai léxico que aguarde seus erros, surgem imediatamente deadlocks e vazamentos de recursos em tarefas irmãs, a menos que você adicione cancelamento recíproco na árvore de tarefas. Essa tríade exata — tempos de vida pai-filho delimitados por escopo, cancelamento automático de irmãos e pai em caso de erro e espera garantida de limpeza antes de relançar o erro — é a concorrência estruturada (`asyncio.TaskGroup`, nurseries do Trio, `errgroup` em Go), e seu maior ganho imediato é transformar travamentos silenciosos em stack traces rápidos e depuráveis no dia a dia de desenvolvimento."
+      },
+      "progression": {
+        "en": "Elhage opens with the single-threaded stack-unwinding consensus, demonstrates why both mainstream concurrent crash defaults fail (via a Python 3.11 threading demo and a production Go monitoring goroutine incident), inspects Python `asyncio`'s waitable `Task` handles and their silent-swallowing flaw, derives a scoped `TaskLauncher` context manager, exposes the twin problems of deadlocks (a 4-job `asyncio.Event` hang) and sibling resource leaks, accepts the hard necessity of cancellation to build a 4-step cancelling task tree, reveals this exact structure as Structured Concurrency (2016, Trio/njs, Python 3.11 `TaskGroup`, Go `errgroup`), and closes by reframing error-handling as a Day-0 developer-experience multiplier.",
+        "pt": "Elhage parte do consenso single-threaded de desenrolamento de pilha, demonstra por que os dois padrões dominantes de falha concorrente falham (com uma demo de threading no Python 3.11 e um incidente real de goroutine de monitoramento em Go), examina os handles `Task` aguardáveis do `asyncio` e sua falha de engolir erros em silêncio, deriva um context manager `TaskLauncher` com escopo, expõe os dois problemas gêmeos de deadlocks (um travamento em 4 jobs com `asyncio.Event`) e vazamentos de recursos irmãos, aceita a dura necessidade de cancelamento para montar uma árvore de 4 passos com cancelamento, revela que essa estrutura é a Concorrência Estruturada (2016, Trio/njs, `TaskGroup` do Python 3.11, `errgroup` em Go) e encerra reenquadrando o tratamento de erros como multiplicador de experiência de desenvolvimento desde o Dia 0."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of single-threaded error propagation and cleanup idioms (exceptions/`finally`, RAII, `Result`/`drop`, or `err`/`defer`).",
+          "Basic familiarity with threads, coroutines, or async tasks (e.g., Python `threading` and `asyncio`, or Go goroutines and `context`).",
+          "Experience debugging at least one concurrent hang, leaked worker, or unhandled background exception."
+        ],
+        "pt": [
+          "Conhecimento prático de propagação de erros e limpeza em código single-threaded (exceções/`finally`, RAII, `Result`/`drop` ou `err`/`defer`).",
+          "Familiaridade básica com threads, corrotinas ou tarefas assíncronas (ex.: `threading` e `asyncio` em Python, ou goroutines e `context` em Go).",
+          "Experiência depurando ao menos um travamento concorrente, worker vazado ou exceção não tratada em segundo plano."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of single-threaded error handling like a chain of command: when someone drops a crate, the boss immediately hears about it and every station on the way up cleans its workbench. Unstructured threads break that chain—either the worker quietly vanishes while the shift finishes and reports 'success', or one tripped intern evacuates the entire factory. Structured concurrency restores the chain of command for concurrent teams: every task belongs to a supervisor block, and if anyone fails, the supervisor immediately whistles for every sibling to stop, clean up, and report out before escalating the error upstairs.",
+        "pt": "Pense no tratamento de erros single-threaded como uma cadeia de comando: quando alguém derruba uma caixa, o supervisor fica sabendo na hora e cada estação no caminho limpa sua bancada. Threads sem estrutura quebram essa cadeia — ou o funcionário some em silêncio enquanto o turno termina dizendo 'tudo certo', ou um tropeço no almoxarifado evacua a fábrica inteira. A concorrência estruturada restaura a cadeia de comando para times concorrentes: toda tarefa pertence a um bloco supervisor e, se qualquer uma falhar, o supervisor apita imediatamente para todos os irmãos pararem, limparem o que estavam fazendo e saírem antes de escalar o erro para cima."
+      },
+      "forLLMs": {
+        "en": "Operationalize this article whenever authoring, reviewing, or debugging concurrent code: forbid fire-and-forget background task spawning (`threading.Thread(...).start()`, unawaited `asyncio.create_task`, bare `go func()`) without an enclosing lifetime scope; enforce structured concurrency primitives (`asyncio.TaskGroup` in Python 3.11+, Trio nurseries, Go `errgroup.WithContext`) so that any error in a child or parent cancels all sibling tasks, allows normal cleanup (`finally`/`defer`/context managers) via cancellation propagation, waits for all children to exit before leaving the scope, and re-raises errors to the enclosing caller; never buffer concurrent errors until whole-job completion when fast failure visibility matters.",
+        "pt": "Operacionalize este artigo sempre que escrever, revisar ou depurar código concorrente: proíba disparar tarefas em segundo plano sem dono (`threading.Thread(...).start()`, `asyncio.create_task` não aguardado, `go func()` solto) sem um escopo de vida envolvente; imponha primitivas de concorrência estruturada (`asyncio.TaskGroup` no Python 3.11+, nurseries do Trio, `errgroup.WithContext` em Go) para que qualquer erro em um filho ou no pai cancele todos os irmãos, permita limpeza normal (`finally`/`defer`/context managers) via propagação de cancelamento, aguarde a saída de todos os filhos antes de sair do escopo e relance os erros ao chamador; nunca acumule erros concorrentes até o fim de todo o job quando visibilidade rápida de falhas importar."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Python Thread Failure Demo", "pt": "Demo de Falha em Thread Python" },
+        "value": { "en": "5.124s wait · exit code 0", "pt": "espera de 5,124s · exit code 0" },
+        "context": {
+          "en": "In `exception_thread.py` on Python 3.11.0, `background_thread` raises `ValueError(\"oops\")` immediately, yet `main()` sleeps 5s (`0.03s user`, `0.02s system`, `0% cpu`, `5.124 total`), prints `All done, exiting!`, and exits with `$? = 0`.",
+          "pt": "Em `exception_thread.py` no Python 3.11.0, `background_thread` lança `ValueError(\"oops\")` na hora, mas `main()` dorme 5s (`0.03s user`, `0.02s system`, `0% cpu`, `5.124 total`), imprime `All done, exiting!` e encerra com `$? = 0`."
+        }
+      },
+      {
+        "label": { "en": "Deadlock Fan-Out Toy Case", "pt": "Caso de Deadlock em Fan-Out" },
+        "value": { "en": "4 tasks · job 1 fails -> eternal hang", "pt": "4 tarefas · job 1 falha -> travamento eterno" },
+        "context": {
+          "en": "With wait-on-exit `TaskLauncher` and no cancellation, `job_id == 1` crashes before `done_event.set()`, freezing `main()` forever on `await ev.wait()` before it ever exits the block.",
+          "pt": "Com `TaskLauncher` que só aguarda na saída e sem cancelamento, `job_id == 1` quebra antes de `done_event.set()`, congelando `main()` para sempre em `await ev.wait()` antes de sair do bloco."
+        }
+      },
+      {
+        "label": { "en": "Structured Concurrency Lineage", "pt": "Linhagem da Concorrência Estruturada" },
+        "value": { "en": "Named 2016 · Python 3.11 TaskGroup", "pt": "Nomeada em 2016 · TaskGroup no Python 3.11" },
+        "context": {
+          "en": "First named around 2016 and popularized by Trio (`nursery`) and njs's essay; shipped in Python 3.11 (`asyncio.TaskGroup`) and mirrored in Go (`errgroup` + `context`).",
+          "pt": "Nomeada por volta de 2016 e popularizada pelo Trio (`nursery`) e pelo ensaio de njs; incorporada no Python 3.11 (`asyncio.TaskGroup`) e espelhada em Go (`errgroup` + `context`)."
+        }
+      },
+      {
+        "label": { "en": "Core Cancellation Protocol", "pt": "Protocolo Central de Cancelamento" },
+        "value": { "en": "4-step scoped tree invariant", "pt": "invariante em árvore de 4 passos" },
+        "context": {
+          "en": "(1) Any child or parent error cancels all peers & parent, (2) tasks clean up via normal error paths, (3) scope waits for all children to exit, (4) child error re-raises into parent.",
+          "pt": "(1) Qualquer erro em filho ou pai cancela todos os pares e o pai, (2) tarefas limpam via caminhos normais de erro, (3) escopo aguarda todos os filhos saírem, (4) erro de filho é relançado no pai."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "every-task-needs-a-lexical-parent",
+        "name": { "en": "Every Concurrent Task Must Belong to a Lexical Parent", "pt": "Toda Tarefa Concorrente Deve Pertencer a um Pai Léxico" },
+        "statement": {
+          "en": "Enforce the invariant that whoever spawns a concurrent task is responsible for awaiting its completion and receiving its escaped errors within a bounded lexical scope.",
+          "pt": "Imponha a invariante de que quem cria uma tarefa concorrente é responsável por aguardar sua conclusão e receber seus erros escapados dentro de um escopo léxico delimitado."
+        }
+      },
+      {
+        "id": "wait-without-cancellation-deadlocks",
+        "name": { "en": "Waiting Without Cancellation Trades Leaks for Deadlocks", "pt": "Aguardar Sem Cancelamento Troca Vazamentos por Deadlocks" },
+        "statement": {
+          "en": "Merely awaiting child tasks on scope exit fails whenever the parent blocks on work from a dead child or waits unboundedly for siblings; prompt error response and resource cleanup both require reciprocal cancellation.",
+          "pt": "Apenas aguardar tarefas filhas na saída do escopo falha sempre que o pai bloqueia esperando trabalho de um filho morto ou espera indefinidamente por irmãos; resposta rápida a erros e limpeza de recursos exigem cancelamento recíproco."
+        }
+      },
+      {
+        "id": "reuse-single-threaded-cleanup-for-cancellation",
+        "name": { "en": "Route Cancellation Through Standard Cleanup Mechanics", "pt": "Roteie o Cancelamento pelos Mecanismos Padrão de Limpeza" },
+        "statement": {
+          "en": "Make cancellation surface at well-defined cooperative or checked points (e.g., `await` with `CancelledError`, Go `Context`) so existing `finally`, context manager, `drop`, or `defer` cleanup idioms work automatically.",
+          "pt": "Faça o cancelamento emergir em pontos cooperativos ou verificados bem definidos (ex.: `await` com `CancelledError`, `Context` em Go) para que os idiomas existentes de limpeza (`finally`, context managers, `drop` ou `defer`) funcionem automaticamente."
+        }
+      },
+      {
+        "id": "error-handling-is-day-zero-dx",
+        "name": { "en": "Structured Error-Handling Is a Day-0 Dev-Loop Tool, Not Just Production Hardening", "pt": "Tratamento Estruturado de Erros É Ferramenta do Dia 0, Não Só Robustez de Produção" },
+        "statement": {
+          "en": "Adopting structured concurrency immediately accelerates early prototyping by turning typos and logic bugs into fast, visible stack traces instead of silent hangs or delayed end-of-pipeline error dumps.",
+          "pt": "Adotar concorrência estruturada acelera imediatamente a prototipação inicial ao transformar erros bobos de digitação e lógica em stack traces rápidos e visíveis, em vez de travamentos silenciosos ou despejos tardios no fim do pipeline."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "single-threaded-unwinding-to-unhandled-concurrent-errors",
+      "num": "1",
+      "sourceHeading": "Introduction & Unhandled errors",
+      "title": {
+        "en": "From Single-Threaded Stack Unwinding to the Two Broken Defaults of Concurrent Crashes",
+        "pt": "Do Desenrolamento de Pilha Single-Threaded aos Dois Padrões Quebrados de Falhas Concorrentes"
+      },
+      "plainIdea": {
+        "en": "Single-threaded languages converged on one clean rule: bubble an error up the call stack while unwinding each frame to clean up resources. Once a program runs multiple concurrent tasks with no shared call stack, both obvious defaults fail: letting the process keep running hides bugs behind silent exit-0 lies and deadlocks, while crashing the whole process lets one trivial monitoring bug take down a critical daemon.",
+        "pt": "Linguagens single-threaded convergiram para uma regra limpa: subir o erro pela pilha de chamadas enquanto desenrolam cada frame para limpar recursos. Quando o programa roda múltiplas tarefas concorrentes sem uma pilha compartilhada, os dois padrões óbvios falham: deixar o processo continuar esconde bugs atrás de saídas enganosas com código 0 e deadlocks, enquanto derrubar o processo inteiro deixa um bug trivial de monitoramento derrubar um daemon crítico."
+      },
+      "fullTheory": {
+        "en": [
+          "In single-threaded programming, the industry has converged on a single unifying error-handling pattern despite wildly different surface syntaxes: when an error occurs, propagate it up the call stack until a frame handles it, unwinding intermediate stack frames in order so every frame can release resources. This describes explicit exceptions with RAII, `finally` blocks, and Python context managers (C++, Python, Java), explicit return values in Rust (`Result`, the `?` operator, and `drop` on unwind), Go's `if err != nil { return err }` paired with `defer`, and even modern C's `goto error` idiom seen throughout the Linux kernel. That convergence was not inevitable—older or mostly-abandoned models included Lisp's restarts, C's `longjmp` (a much lower-level primitive that can be used to help implement exceptions and unwinding, but by itself admits a wide variety of alternate patterns), UNIX signals/traps, and Visual Basic's `on error` clause—and stack unwinding itself only became possible after the structured call stack was invented and popularized.",
+          "Elhage frames the core problem around logical concurrency rather than hardware parallelism, defining a 'task' as a separate linear sequence of execution that may be interleaved in time with any number of other such sequences (using Python examples because Python supports both OS threading and cooperative asynchrony). When an unhandled error escapes a task in a concurrent program, there is no single call stack to unwind to an entrypoint. Language runtimes broadly split into two default behaviors: (1) print the error, terminate only that thread, and keep running until the main or non-daemon threads finish (Java, Python); or (2) print the error and immediately terminate the entire process (Go, Rust, C++).",
+          "A minimal Python 3.11.0 script (`exception_thread.py`) exposes the failure of option (1): `main()` starts `threading.Thread(target=background_thread).start()`, sleeps 5 seconds (`time.sleep(5)`), and prints `All done, exiting!`, while `background_thread()` immediately raises `ValueError(\"oops\")`. Even though the traceback prints right away, the program sits for the full 5-second sleep (`0.03s user`, `0.02s system`, `0% cpu`, `5.124 total`), prints `All done, exiting!`, and exits with status `$? = 0`. Continuing after a dead task places the process in an almost certainly untested, unanticipated state where sibling tasks waiting on the dead thread risk deadlocking—and during local development, trivial developer mistakes (typos, simple logic errors, and other local messups) keep the process running, forcing manual restarts while other tasks bury the traceback in terminal scrollback.",
+          "Option (2)—killing the entire program—is equally unsatisfactory as a blunt hammer. Elhage recounts personally responding to high-severity production incidents where the proximate cause was an unhandled panic in a background monitoring goroutine crashing a critical daemon, when the operators would much rather have kept the core work running uninterrupted. Neither 'ignore the dead task and carry on' nor 'nuke the entire process globally' respects the actual blast-radius boundary of concurrent work."
+        ],
+        "pt": [
+          "Na programação single-threaded, a indústria convergiu para um único padrão unificador de tratamento de erros apesar de sintaxes muito distintas: quando ocorre um erro, ele sobe pela pilha de chamadas até encontrar um frame preparado para tratá-lo, desenrolando os frames intermediários em ordem para que cada um limpe seus recursos. Isso descreve exceções explícitas com RAII, blocos `finally` e context managers em Python (C++, Python, Java), retornos explícitos em Rust (`Result`, operador `?` e `drop` no unwind), o `if err != nil { return err }` combinado com `defer` em Go, e até o padrão `goto error` em C moderno amplamente usado no kernel Linux. Essa convergência não era óbvia — abordagens anteriores ou majoritariamente abandonadas incluíam restarts em Lisp, `longjmp` em C (uma primitiva bem mais de baixo nível que pode ser usada para ajudar a implementar exceções e unwinding, mas por si só admite uma grande variedade de outros padrões), traps como sinais UNIX e a famigerada cláusula `on error` do Visual Basic — e o próprio unwinding pressupõe a invenção e popularização da pilha de chamadas estruturada.",
+          "Elhage delimita o problema na concorrência lógica, e não no paralelismo de hardware, definindo 'tarefa' (`task`) como uma sequência linear separada de execução que pode ser intercalada no tempo com qualquer número de outras sequências semelhantes (usando Python nos exemplos porque a linguagem suporta tanto threads quanto assincronia cooperativa). Quando um erro não tratado escapa de uma tarefa em um programa concorrente, não há uma pilha única até o ponto de entrada. Os runtimes das linguagens se dividem basicamente em dois padrões: (1) imprimir o erro, encerrar apenas aquela thread e continuar até o fim da thread principal ou das threads não-daemon (Java, Python); ou (2) imprimir o erro e derrubar imediatamente o processo inteiro (Go, Rust, C++).",
+          "Um script mínimo em Python 3.11.0 (`exception_thread.py`) expõe a falha da opção (1): `main()` inicia `threading.Thread(target=background_thread).start()`, dorme 5 segundos (`time.sleep(5)`) e imprime `All done, exiting!`, enquanto `background_thread()` lança `ValueError(\"oops\")` imediatamente. Embora o traceback apareça na hora, o programa continua rodando pelos 5 segundos completos (`0.03s user`, `0.02s system`, `0% cpu`, `5.124 total`), imprime `All done, exiting!` e termina com código de saída `$? = 0`. Seguir executando após a morte de uma tarefa coloca o sistema em um estado quase certamente nunca testado nem previsto, com alto risco de deadlock caso outras tarefas dependam daquele trabalho — e, no desenvolvimento local, erros triviais de programação (erros de digitação, erros simples de lógica e outros deslizes locais) mantêm o processo vivo, exigindo reinício manual enquanto o output de outras tarefas enterra a exceção no scrollback.",
+          "A opção (2) — derrubar o processo inteiro — é igualmente insatisfatória por ser uma marreta pesada demais. Elhage relata ter participado da resposta a incidentes graves de produção cuja causa imediata foi um panic não tratado em uma goroutine de monitoramento em segundo plano derrubando um daemon crítico, cenário em que o time preferiria muito mais manter o trabalho principal operando sem interrupção. Nem 'ignorar a tarefa morta e tocar o barco' nem 'explodir o processo inteiro globalmente' respeita a fronteira real de escopo do trabalho concorrente."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Reject Both Silent Continuation and Unscoped Global Process Aborts", "pt": "Rejeite Tanto a Continuação Silenciosa Quanto o Aborte Global Sem Escopo" },
+        "rule": {
+          "en": "Never rely on raw thread/goroutine crash defaults for concurrent error policy; route task failures to an explicit owning boundary that decides whether to isolate, recover, or escalate.",
+          "pt": "Nunca dependa do comportamento padrão de falha de threads ou goroutines cruas como política de erros; roteie falhas de tarefas para uma fronteira proprietária explícita que decida entre isolar, recuperar ou escalar."
+        },
+        "rationale": {
+          "en": "Silent continuation creates untested zombie processes and false zero exit codes, whereas unscoped process crashes turn non-critical helper panics into total service outages.",
+          "pt": "A continuação silenciosa cria processos zumbis não testados e falsos códigos de saída zero, enquanto crashes globais sem escopo transformam panics de tarefas auxiliares em quedas totais de serviço."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Single-threaded unwinding spans C++/Python/Java (exceptions + RAII/`finally`/context managers), Rust (`Result`, `?`, `drop`), Go (`if err != nil { return err }`, `defer`), and modern C (`goto error`, e.g., Linux kernel).",
+            "Mostly-abandoned alternatives cited: Lisp restarts, C `longjmp` (fn1: lower-level primitive usable to help implement exceptions and unwinding, but by itself admitting a wide variety of alternate patterns), UNIX signals ('trap' mechanisms), and Visual Basic's `on error` clause; unwinding also required inventing the structured call stack.",
+            "Focus is logical concurrency, not hardware parallelism; 'task' means a separate linear sequence of execution that may be interleaved in time with any number of other such sequences (fn2); Python is used for concreteness because it supports both threading and cooperative asynchrony (fn3).",
+            "Two mainstream unhandled-error defaults: terminate thread & continue (Java, Python) vs. terminate entire program immediately (Go, Rust, C++).",
+            "In `exception_thread.py` (Python 3.11.0), `background_thread` raises `ValueError(\"oops\")`, `main()` sleeps 5s (`0.03s user`, `0.02s system`, `0% cpu`, `5.124 total`), prints `All done, exiting!`, and exits with `$? = 0`.",
+            "Elhage personally responded to high-severity incidents where an unhandled panic in a background monitoring goroutine crashed a critical daemon when keeping the real work alive would have been far preferable.",
+            "Letting the program continue leaves it in an almost certainly untested state (risking deadlocks) and hurts development (typos and simple logic errors keep the program running, requiring manual restarts while exceptions get buried in scrollback)."
+          ],
+          "pt": [
+            "O unwinding single-threaded abrange C++/Python/Java (exceções + RAII/`finally`/context managers), Rust (`Result`, `?`, `drop`), Go (`if err != nil { return err }`, `defer`) e C moderno (`goto error`, ex.: kernel Linux).",
+            "Alternativas majoritariamente abandonadas citadas: restarts em Lisp, `longjmp` em C (nota 1: primitiva de baixo nível que pode ajudar a implementar exceções e unwinding, mas por si só admite uma grande variedade de padrões alternativos), sinais UNIX (mecanismos de trap) e a cláusula `on error` do Visual Basic; o unwinding também dependeu da invenção da pilha estruturada.",
+            "O foco é concorrência lógica, não paralelismo de hardware; 'task' designa uma sequência linear separada de execução que pode ser intercalada no tempo com qualquer número de outras sequências semelhantes (nota 2); Python é usado por suportar tanto threads quanto assincronia cooperativa (nota 3).",
+            "Dois padrões dominantes para erro não tratado: encerrar a thread e continuar (Java, Python) vs. encerrar imediatamente o programa inteiro (Go, Rust, C++).",
+            "Em `exception_thread.py` (Python 3.11.0), `background_thread` lança `ValueError(\"oops\")`, `main()` dorme 5s (`0.03s user`, `0.02s system`, `0% cpu`, `5.124 total`), imprime `All done, exiting!` e encerra com `$? = 0`.",
+            "Elhage respondeu pessoalmente a incidentes graves causados por um panic não tratado em uma goroutine de monitoramento em segundo plano derrubando um daemon crítico, quando manter o trabalho principal ativo teria sido muito melhor.",
+            "Deixar o programa continuar coloca-o em estado quase certamente nunca testado (arriscando deadlocks) e atrapalha o desenvolvimento (erros de digitação e erros simples de lógica mantêm o programa rodando, exigindo reinício manual enquanto a exceção se perde no scrollback)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The Go monitoring-goroutine incident illustrates that error propagation and fault isolation are complementary: you need a structured supervisor boundary both to propagate critical failures upward AND to explicitly catch/contain non-critical telemetry failures before they reach the process root.",
+            "Returning exit code `0` after a background thread exception is especially hazardous in CI pipelines and batch scripts, which silently mark failed jobs green and promote corrupted outputs."
+          ],
+          "pt": [
+            "O incidente da goroutine de monitoramento em Go mostra que propagação de erros e isolamento de falhas são complementares: é preciso uma fronteira supervisora estruturada tanto para propagar falhas críticas para cima quanto para capturar e conter explicitamente falhas de telemetria antes que cheguem à raiz do processo.",
+            "Retornar código de saída `0` após uma exceção em thread de fundo é especialmente perigoso em pipelines de CI e scripts batch, que marcam jobs quebrados como verdes e promovem saídas corrompidas em silêncio."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Go daemon/monitoring containment example below is an original creation contrasting an unscoped panic crash with an explicit fault-containment boundary.",
+          "pt": "O exemplo abaixo de contenção de monitoramento em Go é uma criação original contrastando um crash global por panic sem escopo com uma fronteira explícita de contenção de falhas."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Explicit Fault Boundary for a Non-Critical Background Monitor vs. Critical Daemon",
+          "pt": "Fronteira Explícita de Falha entre Monitor em Segundo Plano e Daemon Crítico"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A Go network daemon launches a background metrics exporter goroutine. A nil-pointer bug in metrics formatting triggers a panic during a traffic spike.",
+          "pt": "Um daemon de rede em Go inicia uma goroutine de exportação de métricas em segundo plano. Um bug de ponteiro nulo na formatação de métricas dispara um panic durante um pico de tráfego."
+        },
+        "implementation": {
+          "en": "Instead of letting a bare `go exportMetrics()` crash the entire process (or silently vanishing in Python), run the monitor under a supervised wrapper that converts panics into structured errors reported to the supervisor boundary—which explicitly decides to log, increment a health metric, and restart with backoff without killing the serving loop.",
+          "pt": "Em vez de deixar um `go exportMetrics()` cru derrubar o processo inteiro (ou sumir em silêncio em Python), execute o monitor sob um wrapper supervisionado que converte panics em erros estruturados reportados à fronteira supervisora — que decide explicitamente logar, incrementar métrica de saúde e reiniciar com backoff sem matar o loop principal."
+        },
+        "codeOrBlueprint": "// Unscoped Go default: one bug in monitoring kills the whole daemon\n// go exportMetrics(ctx) // <- unhandled panic crashes entire process!\n\n// Explicit boundary: convert panic -> error & contain non-critical subsystem\nfunc runIsolatedMonitor(ctx context.Context, onFailure func(error)) {\n    defer func() {\n        if r := recover(); r != nil {\n            onFailure(fmt.Errorf(\"monitor panic (contained): %v\", r))\n        }\n    }()\n    if err := exportMetrics(ctx); err != nil && ctx.Err() == nil {\n        onFailure(err)\n    }\n}",
+        "outcome": {
+          "en": "Critical request serving stays online during telemetry bugs while the error is surfaced loudly through an explicit supervisory policy rather than silently swallowed.",
+          "pt": "O atendimento crítico de requisições permanece online durante bugs de telemetria enquanto o erro é exposto de forma explícita pela política supervisora em vez de ser engolido em silêncio."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit existing code for bare background spawns (`threading.Thread(...).start()`, raw `go func()`, detached Java `Thread`) that rely on language-default crash semantics.",
+            "Classify each concurrent task's blast radius: should its failure abort the enclosing operation, or is it an explicitly isolated auxiliary subsystem (like optional telemetry)?",
+            "Verify CLI tools and batch jobs propagate any critical background task failure into a non-zero process exit code.",
+            "In Go/Rust/C++, wrap auxiliary non-critical tasks in an explicit panic-to-error boundary so they report errors to a supervisor instead of crashing critical daemons."
+          ],
+          "pt": [
+            "Audite o código atual buscando spawns crus em segundo plano (`threading.Thread(...).start()`, `go func()` solto, `Thread` destacada em Java) que dependam da semântica padrão da linguagem.",
+            "Classifique o raio de impacto de cada tarefa concorrente: a falha dela deve abortar a operação envolvente ou trata-se de um subsistema auxiliar explicitamente isolado (como telemetria opcional)?",
+            "Verifique se CLIs e jobs batch propagam qualquer falha de tarefa crítica em segundo plano para um código de saída diferente de zero.",
+            "Em Go/Rust/C++, envolva tarefas auxiliares não críticas em uma fronteira explícita de panic-para-erro para que reportem ao supervisor em vez de derrubar daemons críticos."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any multithreaded or multi-goroutine application, CLI, daemon, or batch worker where background tasks run alongside primary business logic.",
+          "pt": "Qualquer aplicação multithreaded ou multi-goroutine, CLI, daemon ou worker batch onde tarefas em segundo plano rodam ao lado da lógica principal."
+        },
+        "whenToAvoid": {
+          "en": "Purely single-threaded scripts with no concurrent tasks, where standard call-stack unwinding already enforces propagation and cleanup.",
+          "pt": "Scripts puramente single-threaded sem tarefas concorrentes, onde o unwinding padrão da pilha já garante propagação e limpeza."
+        },
+        "verificationCheck": {
+          "en": "Inject a synthetic exception/panic in a background task during an integration test and verify that the expected owning boundary catches or escalates it immediately—never exiting with code `0` on a critical failure and never crashing an unrelated critical daemon on an isolated monitor failure.",
+          "pt": "Injete uma exceção ou panic sintético em uma tarefa de segundo plano num teste de integração e confirme que a fronteira proprietária esperada captura ou escala a falha imediatamente — nunca saindo com código `0` em falha crítica nem derrubando um daemon crítico por falha em monitor isolado."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Continue process on thread crash (Java/Python) vs. crash entire process (Go/Rust/C++)?", "pt": "Continuar o processo na queda de uma thread (Java/Python) vs. derrubar o processo inteiro (Go/Rust/C++)?" },
+          "analysis": {
+            "en": "Continuing preserves unrelated work at the cost of untested zombie states, silent deadlocks, false exit-0 results, and painful dev-loop debugging; crashing guarantees loud failure at the cost of turning minor auxiliary bugs (like a monitoring goroutine panic) into severe outages. Neither replaces explicit scoped ownership.",
+            "pt": "Continuar preserva trabalho não relacionado ao custo de estados zumbis não testados, deadlocks silenciosos, falsos exit-0 e depuração sofrida; derrubar garante falha barulhenta ao custo de transformar bugs auxiliares (como panic em goroutine de monitoramento) em incidentes graves. Nenhum substitui propriedade explícita por escopo."
+          }
+        },
+        {
+          "decision": { "en": "Implicit stack unwinding vs. explicit error-return plumbing?", "pt": "Unwinding implícito de pilha vs. encanamento explícito de retorno de erro?" },
+          "analysis": {
+            "en": "Exceptions (`try`/`finally`), Rust `Result`/`?`, Go `err`/`defer`, and C `goto error` differ ergonomically in single-threaded code, but all rely on the exact same structural premise—a caller-callee call stack—which breaks down identically once concurrency splits execution into independent tasks.",
+            "pt": "Exceções (`try`/`finally`), `Result`/`?` em Rust, `err`/`defer` em Go e `goto error` em C variam em ergonomia no código single-threaded, mas todos dependem da mesma premissa estrutural — uma pilha chamador-chamado — que se rompe igualmente quando a concorrência divide a execução em tarefas independentes."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Spawning fire-and-forget `threading.Thread(...).start()` workers in Python/Java and trusting process exit code `0` as proof that background work succeeded.",
+          "Launching unrecovered auxiliary goroutines (metrics, logging, health checks) inside a critical Go daemon where one nil-pointer dereference kills the entire production service."
+        ],
+        "pt": [
+          "Disparar workers fire-and-forget com `threading.Thread(...).start()` em Python/Java e confiar no código de saída `0` como prova de que o trabalho em segundo plano funcionou.",
+          "Lançar goroutines auxiliares sem recuperação (métricas, logs, health checks) dentro de um daemon crítico em Go onde um ponteiro nulo derruba todo o serviço em produção."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces PRAG's 'Crash Early' principle: letting a program limp forward in an untested, corrupted state after a background failure causes worse harm than surfacing the error cleanly at a defined boundary.",
+            "pt": "Reforça o princípio 'Quebre Cedo' de PRAG: deixar o programa mancar em um estado corrompido e não testado após uma falha em segundo plano causa danos piores do que expor o erro de forma limpa em uma fronteira definida."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends Ousterhout's error-handling design lens into concurrency: before scattering ad-hoc try/catch wrappers everywhere, fix the structural execution model so unhandled task crashes cannot silently vanish.",
+            "pt": "Estende a lente de tratamento de erros de Ousterhout para a concorrência: antes de espalhar try/catch ad-hoc por todo lado, corrija o modelo estrutural de execução para que falhas de tarefas não sumam em silêncio."
+          }
+        }
+      ],
+      "searchTerms": "unhandled thread exception python exit code 0 stack unwinding RAII defer goto error longjmp lisp restarts goroutine panic daemon crash concurrent error handling"
+    },
+    {
+      "id": "task-handles-and-scoped-task-hierarchies",
+      "num": "2",
+      "sourceHeading": "Where do I deliver the error? & What if we always waited on tasks?",
+      "title": {
+        "en": "From Waitable `asyncio.Task` Handles to Enforced Parent-Child Task Scopes",
+        "pt": "De Handles `asyncio.Task` Aguardáveis até Escopos Pai-Filho Obrigatórios"
+      },
+      "plainIdea": {
+        "en": "Python's `asyncio` tries a flexible 'third way': every task is an object you can await to receive its exception. That works only if you remember to await every task—forgetting turns exceptions into silent, mysterious hangs. Turning task spawning into an async context manager (`TaskLauncher`) enforces 'whoever spawns a task must wait on it', restoring a parent-child hierarchy where errors bubble up just like a call stack.",
+        "pt": "O `asyncio` do Python tenta uma 'terceira via' flexível: cada tarefa é um objeto que você pode aguardar para receber a exceção dela. Isso só funciona se você lembrar de aguardar toda tarefa — esquecer transforma exceções em travamentos silenciosos e misteriosos. Transformar a criação de tarefas em um context manager assíncrono (`TaskLauncher`) impõe a regra 'quem cria uma tarefa precisa aguardar por ela', restaurando uma hierarquia pai-filho onde erros sobem como em uma pilha de chamadas."
+      },
+      "fullTheory": {
+        "en": [
+          "In single-threaded code, the destination for an unhandled error is obvious: 'the caller.' In concurrent code, spawned tasks do not return to a caller, creating the routing question: where should an escaped error be delivered? Python's `asyncio` offers an unopinionated 'third way' distinct from both thread-local continuation and whole-process crashes: each concurrent task is represented as a first-class `Task` object that can be awaited like an event, lock, or socket. Waiting on a `Task` blocks until it finishes and redelivers any exception raised inside that task directly to whoever awaits it.",
+          "While that unopinionated design gives developers flexibility to choose who handles errors, it carries a steep default trap. If nobody ever awaits a `Task` and that task raises an exception, the exception is effectively swallowed until program exit, when the runtime finally prints a warning. Worse, if another task is waiting on the dead task indirectly—for example, waiting for items to arrive via a queue—the program never exits and simply hangs forever, silent and inscrutable. Elhage notes that while not literally true, the mental model 'by default, `asyncio` completely swallows exceptions off the main task' accurately reflects many developers' day-to-day experience.",
+          "The `asyncio` model works well whenever you actually await every `Task`—so the next design move is enforcing that invariant structurally via a simple ownership rule: if you spawn a task, you are responsible for waiting on it. Elhage first sketches a hypothetical single-task async context manager (`async with asyncio.create_task(background_task()) as task:`, explicitly noted as not real Python API) that awaits the task and re-raises any exception upon leaving the `async with` block.",
+          "Because real programs regularly launch multiple or dynamically sized sets of tasks, Elhage generalizes the sketch using the idiom of Python's `contextlib.ExitStack`: a multi-task async context manager (`async with TaskLauncher() as tasks:`) where tasks are spawned only via `tasks.create_task(...)` and every spawned task is awaited before exiting the block. Restricting task creation to `TaskLauncher` establishes an explicit parent-child tree: every task belongs to a clear parent responsible for awaiting its escaped exceptions. Any unhandled exception bubbles upward through the parent-child hierarchy until caught or until it bottoms out in the root task and `asyncio.run`, turning concurrent error propagation back into something closely resembling the familiar single-threaded call stack."
+        ],
+        "pt": [
+          "No código single-threaded, o destino de um erro não tratado é óbvio: 'o chamador'. No código concorrente, tarefas disparadas não retornam a um chamador, criando a pergunta de roteamento: para onde entregar um erro que escapou? O `asyncio` do Python oferece uma 'terceira via' sem opinião fixa, distinta tanto de continuar executando quanto de derrubar o processo inteiro: cada tarefa concorrente é representada por um objeto `Task` de primeira classe que pode ser aguardado como um evento, lock ou socket. Aguardar uma `Task` bloqueia até ela terminar e reentrega qualquer exceção lançada dentro dela diretamente a quem a aguarda.",
+          "Embora esse desenho flexível dê ao programador liberdade para escolher quem trata erros, ele carrega uma armadilha pesada por padrão. Se ninguém nunca aguardar uma `Task` e ela lançar uma exceção, o erro fica efetivamente engolido até o encerramento do programa, quando o runtime finalmente imprime um aviso. Pior ainda: se outra tarefa estiver esperando indiretamente pela tarefa morta — por exemplo, aguardando itens chegarem em uma fila — o programa nunca encerra e simplesmente trava para sempre, silencioso e indecifrável. Elhage observa que, embora não seja literalmente verdade, o modelo mental 'por padrão, o `asyncio` engole completamente exceções fora da tarefa principal' descreve com precisão a experiência real de muitos desenvolvedores.",
+          "O modelo do `asyncio` funciona bem sempre que você realmente aguarda toda `Task` — logo, o passo seguinte de design é impor essa invariante estruturalmente por meio de uma regra simples de propriedade: se você cria uma tarefa, você é responsável por aguardar por ela. Elhage esboça primeiro um context manager assíncrono hipotético de tarefa única (`async with asyncio.create_task(background_task()) as task:`, anotado explicitamente como não sendo uma API real do Python) que aguarda a tarefa e relança qualquer exceção ao sair do bloco `async with`.",
+          "Como programas reais frequentemente disparam várias tarefas ou uma quantidade decidida dinamicamente, Elhage generaliza o esboço pegando emprestado o idioma de `contextlib.ExitStack`: um context manager assíncrono multitarefa (`async with TaskLauncher() as tasks:`) no qual tarefas só nascem via `tasks.create_task(...)` e todas são aguardadas antes de sair do bloco. Restringir a criação de tarefas ao `TaskLauncher` estabelece uma árvore explícita pai-filho: cada tarefa pertence a um pai claro responsável por aguardar suas exceções escapadas. Qualquer exceção não tratada sobe pela hierarquia pai-filho até ser capturada ou atingir a tarefa raiz e o `asyncio.run`, reaproximando a propagação de erros concorrentes da familiar pilha single-threaded."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Bind Task Lifetime to Lexical Scope Ownership", "pt": "Vincule o Tempo de Vida da Tarefa à Propriedade do Escopo Léxico" },
+        "rule": {
+          "en": "Replace unowned fire-and-forget task creation with a scoped launcher (inspired by `ExitStack`) so every spawned task has an explicit parent guaranteed to await its outcome.",
+          "pt": "Substitua a criação de tarefas soltas sem dono por um lançador delimitado por escopo (inspirado em `ExitStack`) para que toda tarefa criada tenha um pai explícito garantido a aguardar seu desfecho."
+        },
+        "rationale": {
+          "en": "Unawaited handles rely on programmer memory and silently swallow errors into hangs, whereas lexical scopes turn task ownership into a structural invariant.",
+          "pt": "Handles não aguardados dependem da memória do programador e engolem erros em travamentos silenciosos, enquanto escopos léxicos transformam a propriedade de tarefas em uma invariante estrutural."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Concurrent tasks have no caller to return errors to; Python `asyncio` takes a 'third way' by representing tasks as waitable `Task` objects (like events, locks, or sockets) that redeliver exceptions to anyone waiting on them.",
+            "Downside: if no one waits on a `Task` that raises an exception, the exception is effectively swallowed until program exit (when a warning prints); if another task waits on it via a queue, the program hangs forever, silent and inscrutable.",
+            "Author's practical mental model: 'by default, `asyncio` completely swallows exceptions off the main task' (not literally true, but accurately captures many developers' experiences).",
+            "Simple invariant: if you spawn a task, you are responsible for waiting on it; sketched first as a non-real single-task `async with asyncio.create_task(background_task()) as task:`, then generalized via `contextlib.ExitStack` idiom into `async with TaskLauncher() as tasks:` with `tasks.create_task(...)`.",
+            "Spawning only via `TaskLauncher` creates a clear parent-child hierarchy where unhandled exceptions bubble upward until caught or bottoming out in the root task and `asyncio.run`."
+          ],
+          "pt": [
+            "Tarefas concorrentes não têm chamador para receber erros; o `asyncio` do Python adota uma 'terceira via' representando tarefas como objetos `Task` aguardáveis (como eventos, locks ou sockets) que reentregam exceções a quem os aguarda.",
+            "Desvantagem: se ninguém aguarda uma `Task` que lança exceção, o erro fica efetivamente engolido até o fim do programa (quando um aviso é impresso); se outra tarefa espera por ela via fila, o programa trava para sempre em silêncio.",
+            "Modelo mental prático do autor: 'por padrão, o `asyncio` engole completamente exceções fora da tarefa principal' (não literalmente verdade, mas descreve bem a experiência de muitos desenvolvedores).",
+            "Invariante simples: quem cria uma tarefa é responsável por aguardá-la; esboçada primeiro como um `async with asyncio.create_task(background_task()) as task:` hipotético (não API real) e depois generalizada pelo idioma de `contextlib.ExitStack` em `async with TaskLauncher() as tasks:` com `tasks.create_task(...)`.",
+            "Criar tarefas apenas via `TaskLauncher` forma uma hierarquia clara pai-filho onde exceções não tratadas sobem até serem tratadas ou chegarem à tarefa raiz e ao `asyncio.run`."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "In addition to swallowing exceptions, unreferenced `asyncio.create_task(...)` objects in CPython can even be garbage-collected mid-flight unless stored in a strong reference set—another structural bug eliminated automatically when tasks live inside a parent scope.",
+            "The `ExitStack` analogy highlights why dynamic fan-out needs a container object passed into the `async with` body rather than one nested `with` block per task."
+          ],
+          "pt": [
+            "Além de engolir exceções, objetos `asyncio.create_task(...)` sem referência mantida no CPython podem até ser coletados pelo garbage collector no meio da execução — outro bug estrutural eliminado automaticamente quando as tarefas vivem dentro de um escopo pai.",
+            "A analogia com `ExitStack` explica por que fan-out dinâmico exige um objeto contêiner passado ao corpo do `async with`, em vez de um bloco `with` aninhado para cada tarefa."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The queue producer-consumer comparison below is an original creation contrasting a raw unawaited `asyncio.create_task` hang against scoped task ownership.",
+          "pt": "A comparação produtor-consumidor com fila abaixo é uma criação original contrastando um travamento por `asyncio.create_task` não aguardado com propriedade delimitada por escopo."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Replacing an Unawaited `asyncio.create_task` Queue Hang with a Scoped Task Owner",
+          "pt": "Substituindo um Travamento de Fila com `asyncio.create_task` Solto por um Escopo Proprietário"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A producer coroutine fetches records and pushes them into an `asyncio.Queue` consumed by `main()`. When the producer hits a malformed payload and raises `KeyError`, the consumer waits on `queue.get()` forever.",
+          "pt": "Uma corrotina produtora busca registros e envia para uma `asyncio.Queue` consumida por `main()`. Quando a produtora encontra um payload malformado e lança `KeyError`, o consumidor fica travado para sempre em `queue.get()`."
+        },
+        "implementation": {
+          "en": "Ban bare `asyncio.create_task(producer(q))` calls and place both producer and consumer inside an enclosing structured scope (`asyncio.TaskGroup` in Python 3.11+) so the producer has a parent that immediately receives its failure.",
+          "pt": "Proíba chamadas soltas de `asyncio.create_task(producer(q))` e coloque produtor e consumidor dentro de um escopo estruturado (`asyncio.TaskGroup` no Python 3.11+) para que o produtor tenha um pai que receba sua falha imediatamente."
+        },
+        "codeOrBlueprint": "# BAD: producer crashes -> exception swallowed -> consumer hangs forever on q.get()\nasync def broken_pipeline():\n    q = asyncio.Queue()\n    asyncio.create_task(producer(q))  # unawaited handle!\n    while (item := await q.get()) is not None:\n        process(item)\n\n# BETTER: scoped parent owns both tasks (with cancellation, see Section 4)\nasync def scoped_pipeline():\n    q = asyncio.Queue()\n    async with asyncio.TaskGroup() as tg:\n        tg.create_task(producer(q))\n        tg.create_task(consumer(q))",
+        "outcome": {
+          "en": "Every background coroutine has an explicit lexical parent; no exception can sit unawaited until process shutdown while consumers hang indefinitely.",
+          "pt": "Toda corrotina em segundo plano tem um pai léxico explícito; nenhuma exceção fica sem ser aguardada até o encerramento do processo enquanto consumidores travam indefinidamente."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Search the codebase for raw `asyncio.create_task`, `loop.create_task`, `Promise` calls without `await`/`.catch`, or detached `Future` spawns.",
+            "Introduce a single scoped task-group / nursery entry point for each logical concurrent operation rather than spawning tasks globally.",
+            "Pass the task-group handle explicitly as a parameter when helper functions need to spawn background subtasks so lifetime ownership stays visible in function signatures.",
+            "Ensure the root entrypoint (`asyncio.run` or top-level supervisor) catches and logs/reports unhandled errors cleanly with a non-zero exit code."
+          ],
+          "pt": [
+            "Busque na base de código por chamadas cruas a `asyncio.create_task`, `loop.create_task`, `Promise` sem `await`/`.catch` ou spawns de `Future` desconectados.",
+            "Introduza um único ponto de entrada de task-group / nursery por operação concorrente lógica em vez de disparar tarefas globalmente.",
+            "Passe o handle do task-group explicitamente como parâmetro quando funções auxiliares precisarem criar subtarefas, mantendo a propriedade de tempo de vida visível na assinatura.",
+            "Garanta que o ponto de entrada raiz (`asyncio.run` ou supervisor de topo) capture e registre erros não tratados de forma limpa, saindo com código diferente de zero."
+          ]
+        },
+        "whereToUse": {
+          "en": "Async Python services, producer-consumer pipelines, request fan-outs, and any concurrent code using waitable task/future handles.",
+          "pt": "Serviços assíncronos em Python, pipelines produtor-consumidor, fan-outs de requisições e qualquer código concorrente baseado em handles aguardáveis de tarefas ou futures."
+        },
+        "whenToAvoid": {
+          "en": "Do not stop at a wait-only `TaskLauncher` without cancellation—as Section 3 proves, awaiting on scope exit without cancellation still deadlocks when the parent awaits child progress.",
+          "pt": "Não pare em um `TaskLauncher` que apenas aguarda sem cancelamento — como a Seção 3 prova, aguardar na saída do escopo sem cancelamento ainda gera deadlock quando o pai espera progresso de um filho."
+        },
+        "verificationCheck": {
+          "en": "Enable strict linting or code-review rules flagging unowned `asyncio.create_task` calls, and confirm that raising a synthetic error inside any spawned task propagates out of the enclosing scope rather than printing `Task exception was never retrieved` at exit.",
+          "pt": "Ative regras de lint ou revisão sinalizando chamadas soltas a `asyncio.create_task` e confirme que lançar um erro sintético dentro de qualquer tarefa criada propaga para fora do escopo envolvente em vez de imprimir `Task exception was never retrieved` na saída."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Unopinionated waitable `Task` handles vs. enforced lexical parent scopes?", "pt": "Handles `Task` flexíveis sem opinião vs. escopos pai léxicos obrigatórios?" },
+          "analysis": {
+            "en": "Unopinionated handles let tasks outlive their creator freely, which suits fire-and-forget hacks but makes dropped exceptions and silent hangs the default failure mode. Enforced lexical scopes restrict lifetimes to a tree, trading away arbitrary task detachment for guaranteed error delivery.",
+            "pt": "Handles sem opinião permitem que tarefas sobrevivam livremente ao criador, o que facilita atalhos fire-and-forget, mas torna exceções perdidas e travamentos silenciosos o modo de falha padrão. Escopos léxicos restringem tempos de vida a uma árvore, trocando desacoplamento arbitrário por entrega garantida de erros."
+          }
+        },
+        {
+          "decision": { "en": "Single-task `async with` vs. `ExitStack`-style multi-task launcher?", "pt": "`async with` de tarefa única vs. lançador multitarefa no estilo `ExitStack`?" },
+          "analysis": {
+            "en": "A single-task context manager handles fixed pairs cleanly but cannot express dynamic fan-out counts; an `ExitStack`-style container handles arbitrary N tasks uniformly at the cost of holding a collection of child tasks inside one lifecycle boundary.",
+            "pt": "Um context manager de tarefa única atende pares fixos de forma limpa, mas não expressa contagens dinâmicas de fan-out; um contêiner no estilo `ExitStack` lida com N tarefas arbitrárias uniformemente ao custo de manter uma coleção de tarefas filhas na mesma fronteira de ciclo de vida."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Calling `asyncio.create_task(coro())` without storing or awaiting the returned `Task` inside a managed scope, hoping it will 'just run in the background.'",
+          "Relying on Python's interpreter-shutdown warning ('Task exception was never retrieved') to notice bugs in long-lived servers that never shut down cleanly."
+        ],
+        "pt": [
+          "Chamar `asyncio.create_task(coro())` sem guardar nem aguardar a `Task` retornada dentro de um escopo gerenciado, torcendo para que 'simplesmente rode em segundo plano'.",
+          "Confiar no aviso de encerramento do interpretador Python ('Task exception was never retrieved') para notar bugs em servidores de longa duração que quase nunca desligam limpos."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "better-together-or-better-apart",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's principle that tightly coupled lifecycle operations (spawning a task and awaiting its error/completion) belong together inside one abstraction rather than separated across call sites.",
+            "pt": "Confirma o princípio de Ousterhout de que operações de ciclo de vida fortemente acopladas (criar uma tarefa e aguardar seu erro/conclusão) pertencem juntas em uma mesma abstração, e não espalhadas entre chamadores."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Matches PRAG's 'Finish What You Start' resource-allocation rule: the same lexical scope that allocates a concurrent execution task should take responsibility for retiring it.",
+            "pt": "Alinha-se à regra 'Termine o Que Começou' de PRAG sobre alocação de recursos: o mesmo escopo léxico que aloca uma tarefa concorrente deve assumir a responsabilidade de encerrá-la."
+          }
+        }
+      ],
+      "searchTerms": "asyncio.Task unawaited exception swallowed silent hang queue contextlib.ExitStack TaskLauncher parent child hierarchy async with create_task exceção engolida"
+    },
+    {
+      "id": "deadlocks-and-resource-leaks-without-cancellation",
+      "num": "3",
+      "sourceHeading": "Two problems (Deadlocks & Resource leaks)",
+      "title": {
+        "en": "Why Wait-on-Exit Scopes Still Fail: Fan-Out Deadlocks and Sibling Resource Leaks",
+        "pt": "Por Que Escopos que Apenas Aguardam na Saída Ainda Falham: Deadlocks de Fan-Out e Vazamentos de Recursos Irmãos"
+      },
+      "plainIdea": {
+        "en": "Simply making a parent scope wait for all child tasks on exit is not enough. If the parent blocks inside the block waiting for a child that already crashed, it deadlocks before ever reaching exit; and if one child fails while siblings keep running, those sibling tasks become leaked resources—yet blindly waiting for them to finish only makes deadlocks far worse.",
+        "pt": "Apenas fazer o escopo pai aguardar todos os filhos na saída não basta. Se o pai bloquear dentro do bloco esperando por um filho que já quebrou, ele entra em deadlock antes de chegar à saída; e se um filho falha enquanto irmãos continuam rodando, essas tarefas irmãs viram recursos vazados — mas esperar cegamente que terminem só piora drasticamente os deadlocks."
+      },
+      "fullTheory": {
+        "en": [
+          "At first glance, `TaskLauncher` appears to solve concurrent error handling by guaranteeing the parent will eventually wait on every child task when exiting the `async with` block. Elhage exposes why that promise breaks down in practice through two serious, tightly linked failure modes: deadlocks and resource leaks.",
+          "First, deadlocks: the parent only waits on its children *if* the parent actually reaches the exit of the context manager. In real concurrent programs—especially fan-out / fan-in patterns—the parent spawns tasks and then waits inside the block for those tasks to produce results or signal completion. Elhage illustrates this with a stylized 4-job script: `main()` opens `async with TaskLauncher() as tasks:`, creates four `asyncio.Event()` objects (`range(4)`), spawns `do_work(i, done)` for each, and then loops `for ev in events: await ev.wait()`. Because `do_work` raises `ValueError(\"Oops, job 1 failed!\")` when `job_id == 1` before calling `done_event.set()`, `events[1]` is never set. `main()` hangs forever on `await ev.wait()`, never exits `TaskLauncher`, and never discovers the exception. As Elhage clarifies in footnote 4, while this specific toy can be patched by deleting the `asyncio.Event`s and calling `asyncio.gather` on the `Task` objects directly, that ad-hoc fix breaks down whenever there is no clean 1:1 mapping between 'units of work' and 'child tasks.' In practice, developers stumble into this exact deadlock constantly when building concurrent systems.",
+          "Second, resource leaks: in single-threaded programs, error recovery is not just unwinding control flow—it means undoing or cleaning up in-flight state associated with the failed operation (freeing memory, closing file handles, restoring data structures to a consistent state). In a concurrent program, the in-flight resources tied to a failed operation include *other active tasks of execution*. If one task inside `TaskLauncher` fails, its sibling tasks must be stopped or given an opportunity to clean up abandoned work rather than running orphaned in the background.",
+          "Crucially, the two problems form a vise: the simplest naive fix for resource leaks—having `TaskLauncher` block on exit until every sibling task finishes naturally—dramatically *worsens* the deadlock problem. If sibling tasks are waiting on queues, barriers, or channels fed by the dead task (or simply executing long-running loops), waiting for them to exit peacefully either hangs forever or delays error response for an unbounded duration."
+        ],
+        "pt": [
+          "À primeira vista, o `TaskLauncher` parece resolver o tratamento de erros concorrentes ao garantir que o pai eventualmente aguardará cada filho ao sair do bloco `async with`. Elhage expõe por que essa promessa quebra na prática por meio de dois modos de falha sérios e profundamente ligados: deadlocks e vazamentos de recursos.",
+          "Primeiro, deadlocks: o pai só aguarda seus filhos *se* realmente chegar ao final do context manager. Em programas concorrentes reais — especialmente em padrões fan-out / fan-in — o pai dispara tarefas e depois aguarda dentro do bloco que essas tarefas produzam resultados ou sinalizem conclusão. Elhage ilustra isso com um script estilizado de 4 jobs: `main()` abre `async with TaskLauncher() as tasks:`, cria quatro `asyncio.Event()` (`range(4)`), dispara `do_work(i, done)` para cada um e então executa `for ev in events: await ev.wait()`. Como `do_work` lança `ValueError(\"Oops, job 1 failed!\")` quando `job_id == 1` antes de chamar `done_event.set()`, `events[1]` nunca é disparado. `main()` trava para sempre em `await ev.wait()`, nunca sai do `TaskLauncher` e nunca descobre a exceção. Como Elhage esclarece na nota 4, embora esse exemplo específico possa ser remendado removendo os `asyncio.Event` e usando `asyncio.gather` direto nos objetos `Task`, esse conserto ad-hoc falha sempre que não existe um mapeamento 1:1 limpo entre 'unidades de trabalho' e 'tarefas filhas'. Na prática, é extraordinariamente fácil cair nesse deadlock ao desenvolver um sistema concorrente.",
+          "Segundo, vazamentos de recursos: em programas single-threaded, recuperar de um erro não é só desenrolar o fluxo de controle — é desfazer ou limpar estado em voo associado à operação falha (liberar memória, fechar descritores de arquivo, restaurar estruturas de dados para um estado consistente). Em um programa concorrente, os recursos em voo ligados à operação falha incluem *outras tarefas ativas de execução*. Se uma tarefa dentro do `TaskLauncher` falha, suas tarefas irmãs precisam ser paradas ou ter oportunidade de limpar o trabalho abandonado, em vez de seguirem órfãs em segundo plano.",
+          "Crucialmente, os dois problemas formam um torno: a correção ingênua mais simples para vazamentos — fazer o `TaskLauncher` bloquear na saída até que toda tarefa irmã termine naturalmente — *piora drasticamente* o problema de deadlock. Se tarefas irmãs estiverem esperando por filas, barreiras ou canais alimentados pela tarefa morta (ou apenas rodando loops longos), esperar que saiam por conta própria trava para sempre ou atrasa a resposta ao erro por tempo ilimitado."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat Active Sibling Tasks as In-Flight Resources That Require Active Teardown", "pt": "Trate Tarefas Irmãs Ativas como Recursos em Voo que Exigem Desmontagem Ativa" },
+        "rule": {
+          "en": "Never assume a parent scope can wait passively for sibling tasks or child-signaled events after a failure; any waiting boundary must actively interrupt blocked peers.",
+          "pt": "Nunca assuma que um escopo pai pode aguardar passivamente por tarefas irmãs ou eventos sinalizados por filhos após uma falha; toda fronteira de espera precisa interromper ativamente os pares bloqueados."
+        },
+        "rationale": {
+          "en": "Passive waiting breaks whenever work-units and tasks lack a 1:1 mapping or when sibling tasks communicate through events, queues, or channels that cease making progress after one task dies.",
+          "pt": "A espera passiva quebra sempre que unidades de trabalho e tarefas não têm mapeamento 1:1 ou quando tarefas irmãs se comunicam por eventos, filas ou canais que param de progredir após a morte de uma tarefa."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Waiting 'eventually' on exit only works if the parent actually exits the context manager; if the parent awaits work from a child that errored, it deadlocks.",
+            "Stylized fan-out / fan-in example: `main()` uses `TaskLauncher` to launch 4 `do_work(i, done)` tasks (`range(4)`) with `asyncio.Event()`; `job_id == 1` raises `ValueError(\"Oops, job 1 failed!\")` before `done_event.set()`, hanging `for ev in events: await ev.wait()` indefinitely.",
+            "Footnote 4: removing `asyncio.Event`s and calling `asyncio.gather` on `Task` objects fixes this toy bug, but fails when there is no 1:1 mapping between 'units of work' and 'child tasks.'",
+            "Author's experience: it is extraordinarily easy to hit these deadlocks, especially when first developing a concurrent system; a general/automatic pattern is needed rather than ad-hoc fixes.",
+            "Resource leaks: concurrent error recovery must stop or allow cleanup of associated tasks alongside memory, file handles, and data-structure invariants.",
+            "Simply making `TaskLauncher` wait for all spawned tasks before exiting makes the deadlock problem drastically worse."
+          ],
+          "pt": [
+            "Esperar 'eventualmente' na saída só funciona se o pai realmente sair do context manager; se o pai aguardar trabalho de um filho que falhou, ocorre deadlock.",
+            "Exemplo estilizado de fan-out / fan-in: `main()` usa `TaskLauncher` para lançar 4 tarefas `do_work(i, done)` (`range(4)`) com `asyncio.Event()`; `job_id == 1` lança `ValueError(\"Oops, job 1 failed!\")` antes de `done_event.set()`, travando `for ev in events: await ev.wait()` indefinidamente.",
+            "Nota 4: remover os `asyncio.Event` e chamar `asyncio.gather` nos objetos `Task` corrige o exemplo simples, mas falha quando não há mapeamento 1:1 entre 'unidades de trabalho' e 'tarefas filhas'.",
+            "Experiência do autor: é extraordinariamente fácil cair nesses deadlocks, especialmente ao desenvolver inicialmente um sistema concorrente; é preciso um padrão geral/automático em vez de remendos ad-hoc.",
+            "Vazamentos de recursos: a recuperação de erro concorrente precisa parar ou permitir limpeza das tarefas associadas junto com memória, file handles e invariantes de estruturas de dados.",
+            "Apenas fazer o `TaskLauncher` aguardar todas as tarefas criadas antes de sair piora drasticamente o problema de deadlock."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The non-1:1 work-to-task caveat applies directly to real worker pools (e.g., 4 worker tasks processing 1,000 queued jobs): `gather` on worker handles cannot notify a parent blocked on per-job `Event`s or `Queue.join()` unless the pool scope cancels the parent or unblocks waiters on worker crash.",
+            "Orphaned sibling tasks don't merely waste CPU/memory—they can continue mutating shared state, holding DB connections, or firing duplicate external HTTP calls for an operation the caller has already aborted."
+          ],
+          "pt": [
+            "A ressalva do mapeamento não 1:1 entre trabalho e tarefa se aplica diretamente a worker pools reais (ex.: 4 workers processando 1.000 jobs numa fila): `gather` nos workers não desbloqueia um pai preso em `Event`s por job ou `Queue.join()`, a menos que o escopo cancele o pai ou libere os waiters quando um worker cai.",
+            "Tarefas irmãs órfãs não desperdiçam apenas CPU e memória — elas podem continuar mutando estado compartilhado, segurando conexões de banco ou disparando chamadas HTTP externas duplicadas para uma operação já abortada pelo chamador."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The worker-pool `Queue.join()` deadlock diagnostic below is an original creation showing Elhage's non-1:1 work-to-task deadlock scenario beyond the 4-job `Event` toy.",
+          "pt": "O diagnóstico de deadlock em worker pool com `Queue.join()` abaixo é uma criação original ilustrando o cenário não 1:1 entre trabalho e tarefa citado por Elhage além do exemplo de 4 `Event`s."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Diagnosing a Non-1:1 Worker-Pool Deadlock (`Queue.join()` + Dead Worker)",
+          "pt": "Diagnosticando um Deadlock de Worker Pool Não 1:1 (`Queue.join()` + Worker Morto)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A batch processor spawns 4 persistent worker tasks pulling 500 items from an `asyncio.Queue` and calls `await queue.join()` inside a wait-only scope. All 4 workers crash on an expired API token before calling `queue.task_done()`.",
+          "pt": "Um processador batch cria 4 workers persistentes consumindo 500 itens de uma `asyncio.Queue` e chama `await queue.join()` dentro de um escopo que apenas aguarda na saída. Os 4 workers quebram por token de API expirado antes de chamar `queue.task_done()`."
+        },
+        "implementation": {
+          "en": "Observe why `asyncio.gather` cannot naively replace `queue.join()` (500 jobs != 4 workers), and verify that only cancelling the parent task when a worker fails breaks the `await queue.join()` freeze.",
+          "pt": "Observe por que `asyncio.gather` não substitui ingenuamente `queue.join()` (500 jobs != 4 workers) e verifique que apenas cancelar a tarefa pai quando um worker falha quebra o congelamento em `await queue.join()`."
+        },
+        "codeOrBlueprint": "# DEADLOCK PATTERN (wait-only launcher without parent cancellation):\n# 1. Parent enqueues 500 jobs & blocks at `await queue.join()`\n# 2. Worker #2 raises AuthExpiredError before `queue.task_done()`\n# 3. `queue.join()` NEVER returns -> parent NEVER exits launcher block\n# 4. Sibling workers keep hammering expired API -> leaked tasks + hang\n#\n# STRUCTURAL FIX (requires Section 4 cancellation):\n# Scope detects Worker #2 error -> cancels Workers #1,#3,#4 AND cancels Parent\n# -> `await queue.join()` immediately wakes with CancelledError\n# -> scope awaits all 4 workers' cleanup -> re-raises AuthExpiredError!",
+        "outcome": {
+          "en": "Clarifies why neither `asyncio.gather` nor wait-on-exit scopes generalize to real fan-out/worker-pool architectures without reciprocal cancellation.",
+          "pt": "Deixa claro por que nem `asyncio.gather` nem escopos que só aguardam na saída generalizam para arquiteturas reais de fan-out e worker pools sem cancelamento recíproco."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every `await event.wait()`, `await queue.get()`, `await queue.join()`, or channel receive inside a parent scope to ask: 'What unblocks this line if a worker dies?'",
+            "Identify every concurrent operation where work items outnumber worker tasks (non-1:1 mapping) so you do not rely on brittle `gather`-only assumptions.",
+            "Inventory in-flight resources owned by sibling tasks (open sockets, DB transactions, temp files, rate-limited upstream calls) that leak if siblings keep running after a peer fails.",
+            "Upgrade any wait-only task wrapper to a cancellation-aware structured scope (`asyncio.TaskGroup`, Trio nursery, Go `errgroup.WithContext`)."
+          ],
+          "pt": [
+            "Audite todo `await event.wait()`, `await queue.get()`, `await queue.join()` ou leitura de canal dentro de um escopo pai perguntando: 'O que desbloqueia esta linha se um worker morrer?'",
+            "Identifique toda operação concorrente em que itens de trabalho superam o número de workers (mapeamento não 1:1) para não depender de premissas frágeis baseadas apenas em `gather`.",
+            "Faça inventário dos recursos em voo mantidos por tarefas irmãs (sockets abertos, transações de banco, arquivos temporários, chamadas externas) que vazam se os irmãos continuarem após a falha de um par.",
+            "Evolua qualquer wrapper de espera passiva para um escopo estruturado com cancelamento (`asyncio.TaskGroup`, nursery do Trio, `errgroup.WithContext` em Go)."
+          ]
+        },
+        "whereToUse": {
+          "en": "Fan-out / fan-in pipelines, worker pools, multi-stage queues, and any parent task coordinating children via events, barriers, or channels.",
+          "pt": "Pipelines fan-out / fan-in, worker pools, filas em múltiplos estágios e qualquer tarefa pai coordenando filhos por eventos, barreiras ou canais."
+        },
+        "whenToAvoid": {
+          "en": "Trivial 1:1 pure-function fan-outs where every unit of work is one self-contained coroutine with no inter-task channels or shared coordination state (though even there, `TaskGroup` is safer than raw `gather`).",
+          "pt": "Fan-outs triviais 1:1 de funções puras onde cada unidade de trabalho é uma corrotina autocontida sem canais entre tarefas nem estado compartilhado de coordenação (embora mesmo nesses casos `TaskGroup` seja mais seguro que `gather` cru)."
+        },
+        "verificationCheck": {
+          "en": "Write a fault-injection test where job 1 of N raises immediately before signaling its completion event/queue, and assert that the parent aborts within milliseconds with zero lingering sibling tasks.",
+          "pt": "Escreva um teste de injeção de falha onde o job 1 de N lança exceção imediatamente antes de sinalizar seu evento/fila de conclusão e valide que o pai aborta em milissegundos sem nenhuma tarefa irmã restante."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Ad-hoc `asyncio.gather` on 1:1 tasks vs. general cancelling scope?", "pt": "`asyncio.gather` ad-hoc em tarefas 1:1 vs. escopo geral com cancelamento?" },
+          "analysis": {
+            "en": "`gather` removes `Event` boilerplate for simple 1:1 lists, but fails to cancel siblings cleanly by default and breaks down on worker pools or streaming queues where tasks and work items do not map 1:1.",
+            "pt": "`gather` elimina boilerplate de `Event` em listas 1:1 simples, mas não cancela irmãos de forma limpa por padrão e quebra em worker pools ou filas contínuas onde tarefas e itens de trabalho não têm relação 1:1."
+          }
+        },
+        {
+          "decision": { "en": "Wait passively for all siblings on error vs. leave siblings detached on error?", "pt": "Esperar passivamente por todos os irmãos em caso de erro vs. deixá-los soltos?" },
+          "analysis": {
+            "en": "Detaching siblings leaks tasks and in-flight resources; waiting passively without cancelling them drastically worsens deadlocks. That impossible trade-off is precisely what proves cancellation is necessary.",
+            "pt": "Soltar os irmãos vaza tarefas e recursos em voo; esperar passivamente sem cancelá-los piora drasticamente os deadlocks. Esse trade-off impossível é exatamente o que prova a necessidade do cancelamento."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Blocking the parent on `await ev.wait()` or `await queue.join()` without wiring child failures to cancel the parent.",
+          "Implementing a homegrown `TaskLauncher` that catches an error and loops `await task` on all remaining siblings without cancelling them first—turning one bug into an infinite hang."
+        ],
+        "pt": [
+          "Bloquear o pai em `await ev.wait()` ou `await queue.join()` sem conectar falhas dos filhos ao cancelamento do pai.",
+          "Implementar um `TaskLauncher` caseiro que captura um erro e faz loop `await task` em todos os irmãos restantes sem cancelá-los primeiro — transformando um bug em travamento infinito."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG's warning that temporal coupling and hidden coordination dependencies (like events and queues across tasks) are primary sources of concurrent deadlocks.",
+            "pt": "Confirma o alerta de PRAG de que acoplamento temporal e dependências ocultas de coordenação (como eventos e filas entre tarefas) são fontes primárias de deadlocks concorrentes."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "managing-distributed-workflows",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Mirrors workflow failure compensation at the in-process concurrency level: when one branch of a coordinated fan-out fails, sibling work must be actively aborted and cleaned up rather than abandoned.",
+            "pt": "Espelha a compensação de falhas em workflows no nível de concorrência em processo: quando um ramo de um fan-out coordenado falha, o trabalho irmão precisa ser abortado e limpo ativamente em vez de abandonado."
+          }
+        }
+      ],
+      "searchTerms": "fan-out fan-in deadlock asyncio.Event wait TaskLauncher resource leaks orphaned sibling tasks asyncio.gather non 1:1 worker pool hang vazamento tarefas irmãs"
+    },
+    {
+      "id": "cancellation-and-structured-concurrency-trees",
+      "num": "4",
+      "sourceHeading": "I hate to cancel, but…, A tree of tasks with cancellation & Structured Concurrency",
+      "title": {
+        "en": "Reciprocal Cancellation, the 4-Step Task Tree, and the Structured Concurrency Reveal",
+        "pt": "Cancelamento Recíproco, a Árvore de Tarefas em 4 Passos e a Revelação da Concorrência Estruturada"
+      },
+      "plainIdea": {
+        "en": "To both wait for complete cleanup AND react immediately to errors, any general composable concurrency paradigm must include cancellation—even though cancellation is notoriously hard. Pairing cancellation with a parent-child task tree yields a 4-step protocol that restores single-threaded error and cleanup semantics, which turns out to be the exact paradigm known since 2016 as Structured Concurrency (`asyncio.TaskGroup`, Trio nurseries, Go `errgroup`).",
+        "pt": "Para aguardar limpeza completa E reagir imediatamente a erros, qualquer paradigma concorrente geral e componível precisa incluir cancelamento — ainda que cancelar seja notoriamente difícil. Combinar cancelamento com uma árvore pai-filho gera um protocolo de 4 passos que restaura a semântica single-threaded de erros e limpeza, revelando exatamente o paradigma conhecido desde 2016 como Concorrência Estruturada (`asyncio.TaskGroup`, nurseries do Trio, `errgroup` em Go)."
+      },
+      "fullTheory": {
+        "en": [
+          "Elhage reaches a reluctantly inevitable conclusion: if we want *both* to wait for all child tasks before returning (capturing additional errors and guaranteeing resource cleanup) *and* to respond promptly to any child error without unbounded waiting, we need a general-purpose cancellation mechanism that requests arbitrary tasks to exit early in response to events in another task. While bespoke concurrent programs can sometimes dodge cancellation via ad-hoc protocols and careful reasoning, no general, composable concurrency paradigm can avoid it.",
+          "Elhage openly acknowledges why cancellation is unpleasant: it injects an additional, asynchronous error path into virtually every piece of code, making reasoning and testing harder. Historical OS and runtime cancellation APIs—C's `pthread_cancel`, Java's `Thread.stop`, and Ruby's `Thread.terminate`—were notoriously subtle and error-prone at best, or fundamentally unusable at worst. Yet modern designs have made cancellation workable in practice for two reasons: concurrent code already deals with asynchronous events, and newer systems constrain where cancellation happens. Cooperative frameworks like Python's `asyncio` (which has a pervasive cancellation mechanism, fn5) restrict cancellation to explicit `await` points, dramatically shrinking the chaos window; Go takes a different set of trade-offs by encoding cancellation into `context.Context` and requiring code to check it explicitly.",
+          "Combining cancellation with the parent-child task tree yields a clean 4-step algorithm for `TaskLauncher`: (1) if *any* task launched by `TaskLauncher` raises an exception—including the **parent task itself** running the context manager body—cancel every other task (all child tasks *and* the parent task itself); (2) let tasks detect cancellation and run normal cleanup by reusing standard error-handling mechanics (e.g., raising `CancelledError`, which tasks can catch and re-raise, or letting `finally` blocks and context managers unwind); (3) on exit from the `TaskLauncher` context, wait for *all* child tasks to exit—whether successfully, with an unhandled exception, or due to cancellation; (4) finally, if any child raised an error, re-raise it into the parent task. With this protocol, concurrent errors propagate, catch, and trigger single-threaded cleanup idioms uniformly, at the explicit structural cost that tasks must nest into a parent/child hierarchy with nested lifetimes.",
+          "Elhage then reveals the punchline: this exact paradigm—a tree of tasks with nested lifetimes and automatic cancellation up and down the tree—is **Structured Concurrency**. Though he had not seen another essay derive it strictly from error-handling, Elhage notes that many of the underlying ideas and components have a long lineage: the concept was first named (as far as he knows) in 2016 (he does not name the 2016 coiner in the text) and best popularized by the **Trio** framework and the classic in-depth essay by **njs** (Trio's creator and lead maintainer). Production implementations already ship in mainstream ecosystems: Python 3.11+ added `asyncio.TaskGroup` (a production-ready version of the `TaskLauncher` sketch), Trio calls the construct a **nursery**, and Go's `errgroup` package provides essentially the same semantics on top of Go's `context` package. Other concurrency challenges certainly remain, but writing programs in this style makes correct, safe concurrent code dramatically easier to achieve."
+        ],
+        "pt": [
+          "Elhage chega a uma conclusão relutante, porém inevitável: se quisermos *ao mesmo tempo* aguardar todas as tarefas filhas antes de retornar (capturando erros adicionais e garantindo limpeza de recursos) *e* responder prontamente ao erro de qualquer filho sem espera ilimitada, precisamos de um mecanismo geral de cancelamento que peça a tarefas arbitrárias para encerrar cedo diante de eventos em outra tarefa. Embora programas específicos consigam às vezes evitar cancelamento com mecanismos ad-hoc e raciocínio cuidadoso, nenhum paradigma concorrente geral e componível funciona sem ele.",
+          "Elhage reconhece abertamente por que o cancelamento é desconfortável: ele injeta um caminho de erro adicional e assíncrono em praticamente todo trecho de código, dificultando raciocínio e testes. Tentativas históricas de cancelamento — `pthread_cancel` em C, `Thread.stop` em Java e `Thread.terminate` em Ruby — foram sutilmente propensas a erro no melhor caso ou fundamentalmente inutilizáveis no pior. Ainda assim, sistemas modernos tornaram o cancelamento viável na prática por dois motivos: código concorrente já lida com eventos assíncronos, e os novos designs restringem onde o cancelamento pode ocorrer. Frameworks cooperativos como o `asyncio` do Python (que possui um mecanismo difuso de cancelamento, nota 5) limitam o cancelamento aos pontos de `await`, reduzindo drasticamente o caos potencial; Go adota outro conjunto de trade-offs codificando o cancelamento no objeto `Context` e exigindo checagem explícita.",
+          "Combinar cancelamento com a árvore pai-filho produz um algoritmo limpo de 4 passos para o `TaskLauncher`: (1) se *qualquer* tarefa lançada pelo `TaskLauncher` lançar exceção — incluindo a **própria tarefa pai** executando o corpo do context manager — cancelar todas as outras tarefas (todos os filhos *e* a própria tarefa pai); (2) oferecer às tarefas um mecanismo para detectar o cancelamento e limpar seus recursos reutilizando o tratamento normal de erros (ex.: lançar `CancelledError`, que pode ser capturada e relançada, ou deixar blocos `finally` e context managers executarem); (3) na saída do contexto `TaskLauncher`, aguardar *todas* as tarefas filhas saírem — com sucesso, com exceção não tratada ou por cancelamento; (4) por fim, se algum filho lançou erro, relançá-lo na tarefa pai. Com isso, erros concorrentes propagam, são capturados e acionam limpeza single-threaded de forma uniforme, exigindo em troca estrutura adicional: aninhar tarefas em uma hierarquia pai/filho com tempos de vida aninhados.",
+          "Elhage então revela a virada: esse exato paradigma — uma árvore de tarefas com tempos de vida aninhados e cancelamento automático subindo e descendo pela árvore — chama-se **Concorrência Estruturada**. Embora ele não tivesse visto outro texto derivando a ideia exatamente a partir do tratamento de erros, Elhage observa que muitas dessas ideias e componentes têm longa linhagem: o termo foi nomeado pela primeira vez (até onde ele sabe) em 2016 (sem citar o autor do termo no texto) e mais amplamente popularizado pelo framework **Trio** e pelo ensaio clássico aprofundado de **njs** (criador e mantenedor principal do Trio). Implementações prontas para produção já existem nos principais ecossistemas: o Python 3.11+ incluiu `asyncio.TaskGroup` (versão de produção do esboço `TaskLauncher`), o Trio chama o construto de **nursery**, e o pacote `errgroup` em Go oferece essencialmente a mesma semântica apoiado no pacote `context`. Outros desafios de concorrência certamente permanecem, mas escrever programas nesse estilo torna muito mais fácil produzir código concorrente correto e seguro."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Enforce the 4-Step Cancelling Task-Tree Invariant", "pt": "Imponha a Invariante de 4 Passos da Árvore de Tarefas com Cancelamento" },
+        "rule": {
+          "en": "Use structured concurrency scopes (`asyncio.TaskGroup`, Trio `nursery`, Go `errgroup.WithContext`) so any child or parent failure triggers reciprocal cancellation, standard resource cleanup, a full exit barrier for all children, and upward error propagation.",
+          "pt": "Use escopos de concorrência estruturada (`asyncio.TaskGroup`, `nursery` do Trio, `errgroup.WithContext` em Go) para que qualquer falha em filho ou pai dispare cancelamento recíproco, limpeza padrão de recursos, barreira completa de saída para todos os filhos e propagação do erro para cima."
+        },
+        "rationale": {
+          "en": "Bounded cancellation points (`await` or explicit `Context`) avoid the memory/invariant corruption of preemptive kills (`Thread.stop`/`pthread_cancel`) while guaranteeing no orphaned tasks or indefinite hangs escape a scope.",
+          "pt": "Pontos delimitados de cancelamento (`await` ou `Context` explícito) evitam a corrupção de invariantes de mortes preemptivas (`Thread.stop`/`pthread_cancel`) ao mesmo tempo que garantem que nenhuma tarefa órfã nem travamento indefinido escape do escopo."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Simultaneously waiting for all child tasks (for errors & cleanup) and responding promptly without unbounded wait requires a general-purpose cancellation mechanism; bespoke code can avoid it ad-hoc, but a general composable paradigm cannot.",
+            "Cancellation is hard because it adds an asynchronous error path virtually everywhere; historical mechanisms—C `pthread_cancel`, Java `Thread.stop`, Ruby `Thread.terminate`—were subtle/error-prone at best or fundamentally unusable at worst.",
+            "Modern cancellation is workable: cooperative systems like Python `asyncio` (which has a pervasive cancellation mechanism, fn5) restrict cancellation to `await` points; Go encodes cancellation into `Context` with explicit checking and different trade-offs.",
+            "4-step cancelling task tree: (1) any error in a child OR the parent cancels every other task (children AND parent); (2) tasks detect cancellation and clean up via normal error idioms (`CancelledError` catch/re-raise, `finally`, context managers); (3) on exit, wait for all children to exit (success, error, or cancellation); (4) re-raise child error(s) into the parent.",
+            "Trade-off: requires nesting tasks into a parent/child hierarchy with appropriately nested lifetimes.",
+            "Named 'Structured concurrency' (many ideas/components have a long lineage; first named in 2016 as far as the author knows, without naming a 2016 coiner in the text), best popularized by Trio and the in-depth essay by `njs` (Trio's creator and lead maintainer).",
+            "Production equivalents: Python 3.11+ `asyncio.TaskGroup`, Trio 'nursery', Go `errgroup` built on Go's `context` package."
+          ],
+          "pt": [
+            "Aguardar todas as tarefas filhas (para erros e limpeza) e responder prontamente sem espera ilimitada exige um mecanismo geral de cancelamento; programas específicos podem contorná-lo de forma ad-hoc, mas um paradigma geral e componível não.",
+            "Cancelamento é difícil por introduzir um caminho de erro assíncrono em quase todo o código; mecanismos históricos — `pthread_cancel` em C, `Thread.stop` em Java, `Thread.terminate` em Ruby — eram sutis/propensos a erro no melhor caso ou fundamentalmente inutilizáveis no pior.",
+            "O cancelamento moderno é viável: sistemas cooperativos como `asyncio` do Python (que tem mecanismo difuso de cancelamento, nota 5) limitam o cancelamento a pontos de `await`; Go codifica cancelamento no `Context` exigindo checagem explícita com outros trade-offs.",
+            "Árvore de tarefas com cancelamento em 4 passos: (1) qualquer erro em filho OU no pai cancela todas as outras tarefas (filhos E pai); (2) tarefas detectam cancelamento e limpam via idiomas normais de erro (`CancelledError` capturada/relançada, `finally`, context managers); (3) na saída, aguarda todos os filhos saírem (sucesso, erro ou cancelamento); (4) relança erro(s) dos filhos no pai.",
+            "Trade-off: exige aninhar tarefas em hierarquia pai/filho com tempos de vida adequadamente aninhados.",
+            "Chamado 'Structured concurrency' (muitas ideias e componentes têm longa linhagem; nomeado pela primeira vez em 2016 até onde o autor sabe, sem citar o nome do autor do termo no texto), mais amplamente popularizado pelo Trio e pelo ensaio aprofundado de `njs` (criador e mantenedor principal do Trio).",
+            "Equivalentes de produção: `asyncio.TaskGroup` no Python 3.11+, 'nursery' no Trio, e pacote `errgroup` em Go apoiado em `context`."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because multiple sibling tasks can fail concurrently during cancellation teardown, Python 3.11+ pairs `TaskGroup` with `ExceptionGroup` / `except*`, whereas Go's `errgroup.Wait()` returns the first non-nil error—a key API difference engineers must account for when porting patterns across languages.",
+            "Catching `CancelledError` in Python (or ignoring `ctx.Done()` in Go) without re-raising or exiting breaks the entire structured-concurrency liveness contract and reintroduces the exact hangs the tree was designed to prevent."
+          ],
+          "pt": [
+            "Como vários irmãos podem falhar simultaneamente durante o teardown de cancelamento, o Python 3.11+ combina `TaskGroup` com `ExceptionGroup` / `except*`, enquanto o `errgroup.Wait()` do Go retorna o primeiro erro não nulo — uma diferença importante de API ao portar o padrão entre linguagens.",
+            "Capturar `CancelledError` em Python (ou ignorar `ctx.Done()` em Go) sem relançar ou encerrar quebra todo o contrato de vivacidade da concorrência estruturada e reintroduz exatamente os travamentos que a árvore deveria impedir."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The side-by-side Python 3.11 `asyncio.TaskGroup` and Go `errgroup.WithContext` implementations below are original creations demonstrating Elhage's 4-step cancelling task tree on the 4-job fan-out problem.",
+          "pt": "As implementações lado a lado em Python 3.11 (`asyncio.TaskGroup`) e Go (`errgroup.WithContext`) abaixo são criações originais demonstrando a árvore de 4 passos de Elhage no problema de fan-out com 4 jobs."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Production Structured Concurrency in Python 3.11 (`TaskGroup`) and Go (`errgroup`)",
+          "pt": "Concorrência Estruturada em Produção no Python 3.11 (`TaskGroup`) e em Go (`errgroup`)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Four concurrent jobs hold network connections and signal completion; job 1 fails immediately while jobs 0, 2, and 3 are still running and must close their connections cleanly without hanging the parent.",
+          "pt": "Quatro jobs concorrentes mantêm conexões de rede e sinalizam conclusão; o job 1 falha imediatamente enquanto os jobs 0, 2 e 3 ainda rodam e precisam fechar suas conexões de forma limpa sem travar o pai."
+        },
+        "implementation": {
+          "en": "Use `asyncio.TaskGroup` in Python (with `async with` / `finally` cleanup on `CancelledError`) or `errgroup.WithContext` in Go (checking `ctx.Done()` and using `defer` cleanup) so sibling cancellation, exit barrier, and error re-raising are automatic.",
+          "pt": "Use `asyncio.TaskGroup` em Python (com limpeza em `async with` / `finally` diante de `CancelledError`) ou `errgroup.WithContext` em Go (checando `ctx.Done()` e limpando via `defer`) para que cancelamento de irmãos, barreira de saída e relançamento de erro sejam automáticos."
+        },
+        "codeOrBlueprint": "# Python 3.11+ (asyncio.TaskGroup)\nasync def do_work(job_id: int) -> None:\n    conn = await open_conn(job_id)\n    try:\n        if job_id == 1:\n            raise ValueError(\"Oops, job 1 failed!\")\n        await process_job(conn, job_id)  # awaits -> cooperative cancel point\n    finally:\n        await conn.close()  # runs on success, error, OR CancelledError\n\nasync def main() -> None:\n    async with asyncio.TaskGroup() as tg:\n        for i in range(4):\n            tg.create_task(do_work(i))\n    # Reaches here ONLY if all 4 succeeded; otherwise cancels siblings,\n    # awaits all finally cleanups, and raises ExceptionGroup!\n\n// Go (golang.org/x/sync/errgroup + context)\ng, ctx := errgroup.WithContext(parentCtx)\nfor i := 0; i < 4; i++ {\n    id := i\n    g.Go(func() error {\n        conn, err := openConn(ctx, id)\n        if err != nil { return err }\n        defer conn.Close() // runs on normal exit, error, or ctx cancellation\n        return processJob(ctx, conn, id)\n    })\n}\nif err := g.Wait(); err != nil { return err }",
+        "outcome": {
+          "en": "Job 1's error cancels jobs 0, 2, and 3 immediately at their next `await` / `ctx.Done()` check, runs every connection `close()` cleanup, waits until all 4 tasks finish unwinding, and surfaces the error cleanly to the caller.",
+          "pt": "O erro do job 1 cancela os jobs 0, 2 e 3 imediatamente no próximo `await` / `ctx.Done()`, executa o `close()` de cada conexão, aguarda todos os 4 terminarem o unwind e entrega o erro de forma limpa ao chamador."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Adopt your runtime's native structured-concurrency primitive (`asyncio.TaskGroup` in Python 3.11+, Trio `open_nursery()`, Go `errgroup.WithContext`).",
+            "Thread cancellation tokens (`ctx context.Context` in Go) or cooperative `await` points through every I/O call and long loop so sibling tasks exit promptly when cancelled.",
+            "Keep resource cleanup in standard unwinding constructs (`finally`, `async with`, `defer`, RAII/`drop`) and NEVER swallow `CancelledError` without re-raising.",
+            "Design task hierarchies with nested lifetimes: pass a parent nursery/`TaskGroup` inward only when a callee's background task is genuinely meant to share that outer lifetime."
+          ],
+          "pt": [
+            "Adote a primitiva nativa de concorrência estruturada do seu runtime (`asyncio.TaskGroup` no Python 3.11+, `open_nursery()` no Trio, `errgroup.WithContext` em Go).",
+            "Propague tokens de cancelamento (`ctx context.Context` em Go) ou pontos cooperativos de `await` em toda chamada de I/O e loop longo para que irmãos saiam rapidamente ao serem cancelados.",
+            "Mantenha a limpeza de recursos nos construtos padrão de unwinding (`finally`, `async with`, `defer`, RAII/`drop`) e NUNCA engula `CancelledError` sem relançar.",
+            "Projete hierarquias de tarefas com tempos de vida aninhados: passe um `TaskGroup`/nursery pai para dentro apenas quando a tarefa de fundo da função chamada realmente compartilhar aquele tempo de vida externo."
+          ]
+        },
+        "whereToUse": {
+          "en": "Every concurrent fan-out, request handler spawning helper tasks, background pipeline, or service lifecycle manager in Python, Go, and other structured-concurrency-capable runtimes.",
+          "pt": "Todo fan-out concorrente, handler de requisição que dispara subtarefas, pipeline de fundo ou gerenciador de ciclo de vida de serviços em Python, Go e outros runtimes com suporte a concorrência estruturada."
+        },
+        "whenToAvoid": {
+          "en": "Do not force truly independent tenant/request lifetimes into one shared cancelling group where one failing client request would cancel every other client's request—each independent request should own its own isolated task tree.",
+          "pt": "Não force tempos de vida verdadeiramente independentes (como requisições de clientes distintos) no mesmo grupo com cancelamento compartilhado onde uma falha derrubaria todas as outras requisições — cada requisição independente deve ter sua própria árvore de tarefas."
+        },
+        "verificationCheck": {
+          "en": "Test both failure directions: (1) a child raises an exception and cancels the parent + siblings, and (2) the parent raises an exception inside the scope body and cancels all children; verify all cleanup hooks execute before the scope exits.",
+          "pt": "Teste as duas direções de falha: (1) um filho lança exceção e cancela o pai e os irmãos, e (2) o pai lança exceção no corpo do escopo e cancela todos os filhos; verifique se todos os hooks de limpeza executam antes da saída do escopo."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Cooperative implicit cancellation (`asyncio` `await` + `CancelledError`) vs. explicit token checking (Go `context.Context`)?", "pt": "Cancelamento cooperativo implícito (`await` + `CancelledError` no `asyncio`) vs. checagem explícita de token (`context.Context` em Go)?" },
+          "analysis": {
+            "en": "Implicit `await`-point cancellation reduces plumbing boilerplate and propagates automatically across nested async libraries, but means almost any `await` can raise `CancelledError` (including inside cleanup code unless shielded carefully). Go's explicit `Context` makes every cancellation point visible and local, at the cost of verbose `ctx` threading and the risk of ignoring `ctx.Done()` in tight loops.",
+            "pt": "O cancelamento implícito em pontos de `await` reduz boilerplate e propaga automaticamente por bibliotecas assíncronas aninhadas, mas implica que quase qualquer `await` pode lançar `CancelledError` (inclusive na limpeza se não protegida com cuidado). O `Context` explícito do Go torna todo ponto de cancelamento visível e local, ao custo de passar `ctx` em toda assinatura e do risco de esquecer `ctx.Done()` em loops fechados."
+          }
+        },
+        {
+          "decision": { "en": "Strict nested task lifetimes vs. freely detached background tasks?", "pt": "Tempos de vida estritamente aninhados vs. tarefas de fundo livremente soltas?" },
+          "analysis": {
+            "en": "Structured concurrency imposes real architectural discipline—a function cannot silently spawn a background task that outlives its return unless the caller explicitly hands it an outer nursery/`TaskGroup`. That constraint prevents invisible leaks and dangling state at the cost of upfront lifetime design.",
+            "pt": "A concorrência estruturada impõe disciplina arquitetural real — uma função não pode disparar silenciosamente uma tarefa que sobreviva ao seu retorno a menos que o chamador passe explicitamente um `TaskGroup`/nursery externo. Essa restrição previne vazamentos invisíveis e estado pendente ao custo de planejar tempos de vida antecipadamente."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Writing a bare `except Exception:` (or worse, `except BaseException:`) in Python async code that accidentally catches and suppresses `CancelledError`, breaking scope teardown.",
+          "Using `errgroup.Group{}` without `errgroup.WithContext` in Go—or passing `context.Background()` instead of the group's derived `ctx` into child I/O calls—so sibling goroutines never notice a peer's failure."
+        ],
+        "pt": [
+          "Escrever `except BaseException:` (ou capturar `CancelledError` sem relançar) em código assíncrono Python, quebrando o desmontamento do escopo.",
+          "Usar `errgroup.Group{}` sem `errgroup.WithContext` em Go — ou passar `context.Background()` em vez do `ctx` derivado do grupo nas chamadas de I/O filhas — fazendo as goroutines irmãs ignorarem a falha de um par."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates PRAG's concurrency chapter with modern structured-concurrency primitives (`asyncio.TaskGroup`, Trio nurseries, Go `errgroup`) that eliminate whole classes of orphaned tasks and shutdown races.",
+            "pt": "Atualiza o capítulo de concorrência de PRAG com primitivas modernas de concorrência estruturada (`asyncio.TaskGroup`, nurseries do Trio, `errgroup` em Go) que eliminam classes inteiras de tarefas órfãs e corridas no desligamento."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "modules-should-be-deep",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "A `TaskGroup` or nursery is a textbook deep module: behind a tiny `async with` interface it hides child registration, reciprocal cancellation, barrier waiting, and error aggregation.",
+            "pt": "Um `TaskGroup` ou nursery é um módulo profundo clássico: atrás de uma interface mínima de `async with`, esconde registro de filhos, cancelamento recíproco, barreira de espera e agregação de erros."
+          }
+        }
+      ],
+      "searchTerms": "structured concurrency cancellation pthread_cancel Thread.stop Thread.terminate CancelledError asyncio.TaskGroup Python 3.11 Trio nursery njs Go errgroup context nested lifetimes"
+    },
+    {
+      "id": "error-handling-as-development-experience",
+      "num": "5",
+      "sourceHeading": "Coda: Why error-handling?",
+      "title": {
+        "en": "Coda: Why Structured Error-Handling Pays Off on Day 0, Even in Throwaway Prototypes",
+        "pt": "Coda: Por Que Tratamento Estruturado de Erros Compensa no Dia 0, Até em Protótipos Descartáveis"
+      },
+      "plainIdea": {
+        "en": "Engineers usually treat error-handling as a 'production robustness' chore you add later for scale or weird network inputs. Elhage flips that framing: structured concurrency pays its biggest immediate dividend in the messy early dev loop—churning through typos and 'dumb bugs' fast—because without it, trivial mistakes become deadlocks, swallowed exceptions, or errors hidden until the entire run finishes.",
+        "pt": "Engenheiros costumam tratar o tratamento de erros como uma tarefa de 'robustez de produção' para adicionar depois, em escala ou diante de entradas estranhas de rede. Elhage inverte essa lente: a concorrência estruturada paga seu maior dividendo imediato no loop inicial bagunçado de desenvolvimento — corrigindo erros bobos rápido — porque, sem ela, erros triviais viram deadlocks, exceções engolidas ou falhas escondidas até o fim da execução inteira."
+      },
+      "fullTheory": {
+        "en": [
+          "Programmers routinely categorize error-handling as a 'serious software' or 'production' discipline—something you invest in for scale, high reliability, multi-environment deployments, or adversarial network inputs. While all of those production concerns are genuinely important, Elhage explains that his entire path to structured concurrency started from the exact opposite end of the software lifecycle: the developer experience (DX) of writing brand-new code from scratch.",
+          "Every new program—concurrent or single-threaded—goes through an intense early phase dominated by 'dumb bugs' (typos, misnamed fields, simple logic slips) where productivity depends on running a tight inner loop: 'run program, see dumb bug, fix dumb bug.' In single-threaded code, standard stack unwinding serves this inner loop effortlessly: a dumb bug immediately prints a crisp stack trace and exits so you can fix it and re-run within seconds.",
+          "Outside a structured concurrency framework, that simple dev loop breaks down painfully. Dumb bugs that should crash immediately with a readable traceback instead morph into mysterious deadlocks, silently swallowed task failures, or hung processes whose errors get scrolled off-screen by noisy sibling tasks. Even worse, seemingly 'natural' ad-hoc error-handling attempts frequently degrade DX further: Elhage cites the common instinct to forward errors down a pipeline so they can be collected and logged in one place at the end of a large concurrent operation. While functional on paper, that pattern means you do not learn about *any* failure until the entire concurrent job finishes—making interactive debugging miserable.",
+          "Consequently, adopting structured concurrency—either through a native library (`TaskGroup`, nursery, `errgroup`) or simply as a guiding mindset and design pattern when no library exists in your environment—pays dividends almost immediately, even on throwaway prototypes. Rather than an 'eventually in production' tax, structured concurrency is a Day-0 speed and debuggability upgrade."
+        ],
+        "pt": [
+          "Programadores rotineiramente classificam o tratamento de erros como uma disciplina de 'software sério' ou 'produção' — algo em que se investe para escala, alta confiabilidade, múltiplos ambientes ou entradas hostis da rede. Embora todas essas preocupações de produção sejam realmente importantes, Elhage explica que todo o seu caminho até a concorrência estruturada começou no extremo oposto do ciclo de vida do software: a experiência de desenvolvimento (DX) ao escrever código novo do zero.",
+          "Todo programa novo — concorrente ou single-threaded — passa por uma fase inicial intensa dominada por 'erros bobos' (erros de digitação, campos trocados, deslizes simples de lógica) em que a produtividade depende de um loop interno rápido: 'rodar o programa, ver o erro bobo, corrigir o erro bobo'. Em código single-threaded, o unwinding padrão de pilha serve esse loop sem esforço: um erro bobo imprime um stack trace limpo e encerra na hora para você corrigir e rodar novamente em segundos.",
+          "Fora de um framework de concorrência estruturada, esse loop básico se quebra de forma frustrante. Erros bobos que deveriam falhar na hora com um traceback legível viram deadlocks misteriosos, falhas engolidas em silêncio ou processos travados cujas mensagens se perdem no scrollback de tarefas irmãs ruidosas. Pior ainda: tentativas ad-hoc aparentemente 'naturais' de tratar erros muitas vezes pioram a DX: Elhage cita o instinto comum de encaminhar erros ao longo de um pipeline para coletar e logar tudo em um só lugar no fim de uma grande operação concorrente. Embora funcione no papel, esse padrão faz você só descobrir *qualquer* erro quando o programa inteiro termina — tornando o desenvolvimento interativo sofrido.",
+          "Por isso, adotar concorrência estruturada — seja via biblioteca nativa (`TaskGroup`, nursery, `errgroup`) ou simplesmente como mentalidade e paradigma de desenho quando não existe biblioteca pronta no ambiente — paga dividendos quase imediatamente, até mesmo em protótipos descartáveis. Em vez de um imposto que só se paga 'um dia em produção', a concorrência estruturada é um ganho de velocidade e depurabilidade no Dia 0."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Optimize Concurrent Error Paths for Immediate Feedback, Not End-of-Run Aggregation", "pt": "Otimize Caminhos de Erro Concorrentes para Feedback Imediato, Não Agregação no Final" },
+        "rule": {
+          "en": "Start every concurrent prototype inside a fail-fast structured scope so trivial bugs abort immediately with a clear stack trace instead of hanging or buffering until job completion.",
+          "pt": "Comece todo protótipo concorrente dentro de um escopo estruturado fail-fast para que bugs triviais abortem imediatamente com um stack trace claro em vez de travar ou acumular até o fim do job."
+        },
+        "rationale": {
+          "en": "Fast feedback loops dominate early development velocity; deferring error reporting to the end of a pipeline hides bugs behind minutes of wasted execution and obscures root causes.",
+          "pt": "Loops curtos de feedback dominam a velocidade inicial de desenvolvimento; adiar o reporte de erros para o fim do pipeline esconde bugs atrás de minutos de execução desperdiçada e obscurece a causa raiz."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Error-handling is usually framed as a 'robustness,' 'production,' 'at scale,' or 'serious software' concern (unexpected network input, varied environments).",
+            "Elhage arrived at this lens from the opposite direction: the developer experience of writing new code from scratch, where an early phase of 'dumb bugs' demands a fast 'run program, see dumb bug, fix dumb bug' dev loop.",
+            "Outside structured concurrency, dumb bugs that would print a clean stack trace and exit in single-threaded code turn into deadlocks, swallowed exceptions, or more perverse failures.",
+            "Ad-hoc error-handling attempts can make DX worse—e.g., forwarding errors through a pipeline to collect and log them at the end of a big concurrent operation delays seeing any error until the entire program finishes.",
+            "Adopting structured concurrency—as a library or even just as a mindset/paradigm when no library is available—makes concurrent code drastically easier to write and debug immediately, even for throwaway prototypes."
+          ],
+          "pt": [
+            "O tratamento de erros costuma ser enquadrado como preocupação de 'robustez', 'produção', 'escala' ou 'software sério' (entradas inesperadas de rede, ambientes diversos).",
+            "Elhage chegou a essa lente pela direção oposta: a experiência de desenvolvimento ao escrever código novo do zero, onde a fase inicial de 'erros bobos' exige um loop rápido de 'rodar programa, ver erro bobo, corrigir erro bobo'.",
+            "Fora da concorrência estruturada, erros bobos que imprimiriam um stack trace limpo e sairiam no código single-threaded viram deadlocks, exceções engolidas ou falhas ainda mais perversas.",
+            "Tentativas ad-hoc de tratar erros podem piorar a DX — ex.: encaminhar erros por um pipeline para coletar e logar todos no fim de uma grande operação concorrente atrasa a descoberta de qualquer erro até o programa inteiro terminar.",
+            "Adotar concorrência estruturada — como biblioteca ou mesmo só como mentalidade/paradigma quando não há biblioteca disponível — torna programas concorrentes drasticamente mais fáceis de escrever e depurar imediatamente, até em protótipos descartáveis."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "In environments lacking native structured-concurrency libraries (e.g., older runtimes or shell/subprocess orchestration), applying the mindset manually means: track child PIDs/handles in one owner, wire first-failure signals (`SIGTERM`/abort channel) to every sibling, wait for all children to exit, and surface the first error immediately.",
+            "For AI coding agents iterating on concurrent code, fail-fast structured concurrency is doubly valuable: an agent running a test against an unstructured hang wastes its entire tool timeout without a stack trace, whereas a structured scope hands back the exact failing line in milliseconds."
+          ],
+          "pt": [
+            "Em ambientes sem bibliotecas nativas de concorrência estruturada (ex.: runtimes antigos ou orquestração de subprocessos em shell), aplicar a mentalidade manualmente significa: registrar PIDs/handles filhos em um único dono, ligar sinais de primeira falha (`SIGTERM`/canal de abort) a todos os irmãos, aguardar todos saírem e expor o primeiro erro na hora.",
+            "Para agentes de código de IA iterando em código concorrente, concorrência estruturada fail-fast vale em dobro: um agente rodando teste contra um travamento sem estrutura queima todo o timeout da ferramenta sem stack trace, enquanto um escopo estruturado devolve a linha exata da falha em milissegundos."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The comparison below between an ad-hoc end-of-pipeline error collector and a fail-fast structured scope is an original creation illustrating Elhage's Coda warning.",
+          "pt": "A comparação abaixo entre um coletor ad-hoc de erros no fim do pipeline e um escopo estruturado fail-fast é uma criação original ilustrando o alerta do Coda de Elhage."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Fail-Fast Dev Loop vs. Delayed End-of-Pipeline Error Collection",
+          "pt": "Loop de Desenvolvimento Fail-Fast vs. Coleta Tardia de Erros no Fim do Pipeline"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You prototype a concurrent scraper processing 500 pages across 10 workers, with a typo in the parser (`row['titel']`) that fails on page #1 while each batch takes 3 minutes.",
+          "pt": "Você prototipa um scraper concorrente processando 500 páginas em 10 workers, com um erro de digitação no parser (`row['titel']`) que falha na página #1 enquanto o lote inteiro leva 3 minutos."
+        },
+        "implementation": {
+          "en": "Compare pushing errors into an `errors` list logged after all 500 pages finish against running workers in an `asyncio.TaskGroup` (with an optional `--collect-all` flag only when explicitly desired for partial-success batch production runs).",
+          "pt": "Compare acumular erros numa lista `errors` logada só depois das 500 páginas contra rodar os workers em um `asyncio.TaskGroup` (deixando um modo opcional `--collect-all` apenas quando sucesso parcial em lote for explicitamente desejado em produção)."
+        },
+        "codeOrBlueprint": "# SLOW DEV LOOP (ad-hoc error forwarding to end of pipeline):\n# errors = []\n# for page in 500_pages: worker catches KeyError('titel') -> errors.append(e)\n# ...wait 3 full minutes... -> prints 500 identical KeyErrors at the end!\n\n# FAST DEV LOOP (structured concurrency default):\nasync def run_prototype(pages: list[str]) -> None:\n    async with asyncio.TaskGroup() as tg:\n        for batch in chunk(pages, 10):\n            tg.create_task(scrape_batch(batch))\n# Page #1 raises KeyError('titel') -> remaining 9 workers cancel in <50ms\n# -> clean traceback printed immediately -> fix typo & re-run in 2 seconds!",
+        "outcome": {
+          "en": "Cuts each 'dumb bug' debug cycle from minutes of silent waiting or noisy scrollback to instant, actionable stack traces from the very first prototype.",
+          "pt": "Reduz cada ciclo de depuração de 'erro bobo' de minutos de espera silenciosa ou scrollback poluído para stack traces instantâneos e acionáveis desde o primeiro protótipo."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Reach for `TaskGroup`, Trio `nursery`, or `errgroup.WithContext` on Day 0 of a prototype—do not defer structured concurrency until 'production hardening.'",
+            "Default to fail-fast cancellation for unexpected programmer errors (typos, type errors, assertion failures) even in batch jobs; only catch and aggregate *expected* domain errors explicitly.",
+            "When working in a language or script without a built-in nursery library, apply the structured-concurrency mindset manually (explicit owner, abort signal on first error, wait-for-all cleanup).",
+            "Time your inner debug loop: if a deliberate typo in a worker takes longer than ~1 second to surface a stack trace and exit, fix the concurrency scope before writing more business logic."
+          ],
+          "pt": [
+            "Adote `TaskGroup`, `nursery` do Trio ou `errgroup.WithContext` no Dia 0 do protótipo — não adie concorrência estruturada para a fase de 'endurecimento de produção'.",
+            "Use cancelamento fail-fast por padrão para erros inesperados de programação (typos, erros de tipo, falhas de asserção) mesmo em jobs batch; capture e agregue apenas erros de domínio *esperados* explicitamente.",
+            "Ao trabalhar em linguagem ou script sem biblioteca pronta de nursery, aplique a mentalidade manualmente (dono explícito, sinal de abort na primeira falha, espera pela limpeza de todos).",
+            "Cronometre seu loop interno de depuração: se um erro proposital em um worker demorar mais de ~1 segundo para exibir um stack trace e sair, corrija o escopo de concorrência antes de escrever mais lógica de negócio."
+          ]
+        },
+        "whereToUse": {
+          "en": "Greenfield concurrent prototypes, data scripts, CLI tools, test harnesses, and production services alike.",
+          "pt": "Protótipos concorrentes do zero, scripts de dados, ferramentas CLI, harnesses de teste e serviços de produção."
+        },
+        "whenToAvoid": {
+          "en": "Only separate partial-failure collection from fail-fast cancellation when a batch job explicitly requires best-effort completion of independent items—and even then, catch only narrow expected per-item exceptions while letting unexpected bugs cancel the group immediately.",
+          "pt": "Separe coleta de falhas parciais do cancelamento fail-fast apenas quando um job batch exigir explicitamente conclusão best-effort de itens independentes — e, mesmo assim, capture somente exceções estreitas esperadas por item, deixando bugs inesperados cancelarem o grupo imediatamente."
+        },
+        "verificationCheck": {
+          "en": "Introduce a deliberate `NameError` or nil dereference inside one worker of a prototype and confirm the entire run aborts immediately with a crisp traceback and non-zero exit code.",
+          "pt": "Introduza um `NameError` ou desreferência nula proposital em um worker do protótipo e confirme que a execução inteira aborta imediatamente com um traceback limpo e código de saída diferente de zero."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Fail-fast structured cancellation vs. collect-all-errors pipeline?", "pt": "Cancelamento estruturado fail-fast vs. pipeline que coleta todos os erros?" },
+          "analysis": {
+            "en": "Collecting all errors can be useful for final validation reports over independent records, but during development or for unexpected code bugs it hides failure until the entire job completes—delaying feedback and wasting compute. Distinguish expected domain rejections (collected) from unexpected bugs (fail-fast cancel).",
+            "pt": "Coletar todos os erros pode ser útil em relatórios finais de validação de registros independentes, mas durante o desenvolvimento ou diante de bugs inesperados esconde a falha até o fim do job — atrasando o feedback e desperdiçando computação. Separe rejeições esperadas de domínio (coletadas) de bugs inesperados (cancelamento fail-fast)."
+          }
+        },
+        {
+          "decision": { "en": "Adding structured concurrency in a throwaway prototype vs. 'quick' raw threads?", "pt": "Usar concorrência estruturada em protótipo descartável vs. threads cruas 'rápidas'?" },
+          "analysis": {
+            "en": "Raw threads save two lines upfront but cost multiples of that time chasing silent hangs, manual Ctrl-C kills, and buried tracebacks during early bug churn. Structured concurrency is actually faster for throwaway scripts.",
+            "pt": "Threads cruas economizam duas linhas no início, mas custam múltiplos desse tempo perseguindo travamentos silenciosos, Ctrl-C manuais e tracebacks enterrados durante os bugs iniciais. A concorrência estruturada é, na prática, mais rápida até para scripts descartáveis."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Wrapping every worker body in a broad `try/except Exception as e: error_queue.put(e)` during prototyping, hiding a line-1 typo until a 10-minute batch finishes.",
+          "Skipping structured concurrency in prototypes under the assumption that error-handling is 'only for production robustness.'"
+        ],
+        "pt": [
+          "Envolver o corpo de todo worker em um `try/except Exception as e: error_queue.put(e)` amplo durante a prototipação, escondendo um erro da linha 1 até o fim de um lote de 10 minutos.",
+          "Pular concorrência estruturada em protótipos assumindo que tratamento de erros é 'coisa só para robustez em produção'."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Directly confirms PRAG's 'Dead Programs Tell No Lies' and 'Crash Early': fast, unmistakable failure accelerates debugging far more than swallowing or deferring errors.",
+            "pt": "Confirma diretamente 'Programas Mortos Não Mentem' e 'Quebre Cedo' de PRAG: falhas rápidas e inequívocas aceleram a depuração muito mais do que engolir ou adiar erros."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "working-with-feedback",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends Feathers' emphasis on tight feedback loops to concurrent codebases: structured concurrency restores fast, deterministic failure feedback where unstructured tasks destroy it.",
+            "pt": "Estende a ênfase de Feathers em loops curtos de feedback para bases concorrentes: a concorrência estruturada restaura o feedback rápido e determinístico de falhas onde tarefas sem estrutura o destroem."
+          }
+        }
+      ],
+      "searchTerms": "developer experience DX dumb bugs dev loop prototype error forwarding pipeline collect errors at end fail fast structured concurrency mindset experiência de desenvolvimento"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-unstructured-failure-modes",
+      "figRef": "Diagnostic Matrix (Original Synthesis)",
+      "sourceContext": "Synthesized from Sections 'Unhandled errors', 'Where do I deliver the error?', and 'Two problems'",
+      "title": {
+        "en": "Four Failure Modes of Unstructured Concurrent Error Handling",
+        "pt": "Os Quatro Modos de Falha do Tratamento de Erros Concorrente Sem Estrutura"
+      },
+      "whatItShows": {
+        "en": "Traces what happens when one background task raises an error across four non-structured approaches: thread-local crash (Python/Java), whole-process crash (Go/Rust/C++), unawaited `asyncio.Task`, and a wait-on-exit `TaskLauncher` lacking cancellation.",
+        "pt": "Mostra o que acontece quando uma tarefa de fundo lança um erro em quatro abordagens não estruturadas: queda apenas da thread (Python/Java), queda do processo inteiro (Go/Rust/C++), `asyncio.Task` não aguardada e `TaskLauncher` que só aguarda na saída sem cancelamento."
+      },
+      "howToRead": {
+        "en": "Read each horizontal lane left-to-right from the background error trigger to the resulting system state—seeing how every lane fails either via silent corruption/hang or via excessive blast radius.",
+        "pt": "Leia cada faixa horizontal da esquerda para a direita, do disparo do erro em segundo plano ao estado resultante do sistema — vendo como todas falham por corrupção/travamento silencioso ou por raio de impacto excessivo."
+      },
+      "keyInsight": {
+        "en": "Every step short of a cancelling task tree merely trades one bad failure mode (zombie exit-0, daemon outage, silent queue hang) for another (fan-out `Event.wait()` deadlock).",
+        "pt": "Todo passo aquém de uma árvore de tarefas com cancelamento apenas troca um modo de falha ruim (zumbi exit-0, queda de daemon, travamento silencioso em fila) por outro (deadlock em `Event.wait()` de fan-out)."
+      },
+      "asciiDiagram": "1) PYTHON / JAVA THREADS (thread dies, process continues)\n   background_thread() --[ValueError]--> [X] thread dead\n   main()              --[sleep(5s)]---> \"All done, exiting!\" -> exit code 0 (!)\n\n2) GO / RUST / C++ (unscoped global abort)\n   monitoring_goroutine() --[panic]----> [X] ENTIRE CRITICAL DAEMON CRASHED (!)\n\n3) RAW ASYNCIO TASK (unawaited handle)\n   producer_task() --[error]-----------> [X] swallowed until exit warning\n   consumer_task() --[await q.get()]---> ...HANGS FOREVER (silent)...\n\n4) WAIT-ONLY TASKLAUNCHER (no cancellation)\n   do_work(job=1)  --[ValueError]------> [X] never calls done_event.set()\n   main()          --[await ev.wait()]--> ...DEADLOCK (never exits block)..."
+    },
+    {
+      "id": "fig-structured-concurrency-tree",
+      "figRef": "Protocol Flow (Original Synthesis)",
+      "sourceContext": "Synthesized from Sections 'A tree of tasks with cancellation' and 'Structured Concurrency'",
+      "title": {
+        "en": "The 4-Step Structured Concurrency Task Tree (`TaskGroup` / Nursery / `errgroup`)",
+        "pt": "A Árvore de Tarefas em 4 Passos da Concorrência Estruturada (`TaskGroup` / Nursery / `errgroup`)"
+      },
+      "whatItShows": {
+        "en": "Visualizes the nested parent-child task tree and the exact four-step lifecycle triggered when either a child task or the parent body raises an exception inside a structured concurrency scope.",
+        "pt": "Visualiza a árvore pai-filho com tempos de vida aninhados e o ciclo exato em quatro passos disparado quando uma tarefa filha ou o corpo do pai lança uma exceção dentro de um escopo de concorrência estruturada."
+      },
+      "howToRead": {
+        "en": "Follow steps [1] to [4] from the fault origin (`Child 1` or `Parent`) outward through reciprocal cancellation, downward into each task's standard cleanup (`finally`/`defer`), across the wait-for-all exit barrier, and finally upward as an error re-raised into the enclosing caller.",
+        "pt": "Siga os passos [1] a [4] a partir da origem da falha (`Filho 1` ou `Pai`) para fora pelo cancelamento recíproco, para baixo na limpeza padrão de cada tarefa (`finally`/`defer`), pela barreira de saída aguardando todos e, por fim, para cima com o erro relançado ao chamador."
+      },
+      "keyInsight": {
+        "en": "Nested lifetimes + reciprocal cancellation turn concurrent errors back into single-threaded stack unwinding: prompt interruption, deterministic resource cleanup, zero leaked siblings, and clean upward propagation.",
+        "pt": "Tempos de vida aninhados + cancelamento recíproco transformam erros concorrentes de volta em unwinding de pilha single-threaded: interrupção imediata, limpeza determinística de recursos, zero irmãos vazados e propagação limpa para cima."
+      },
+      "asciiDiagram": "               +--------------------------------------------+\n               |    ENCLOSING CALLER  (receives error [4])  |\n               +---------------------+----------------------+\n                                     ^  [4] Re-raise child error(s)\n               +---------------------+----------------------+\n               |  STRUCTURED SCOPE (TaskGroup/nursery/errgp)|\n               |  Parent Body   <----[1] cancel parent too  |\n               +----+----------------+----------------+-----+\n                    |                |                |\n         [1] cancel |     [FAULT!]   |     [1] cancel |\n                    v                |                v\n              +----------+     +-----+----+     +----------+\n              | Child 0  |     | Child 1  |     | Child 2  |\n              | [2] clean|     | raises   |     | [2] clean|\n              | finally/ |     | Error!   |     | finally/ |\n              | defer    |     +----------+     | defer    |\n              +----+-----+          |           +----+-----+\n                   |                |                |\n                   +----------------+----------------+\n                                    v\n               [3] EXIT BARRIER: wait until ALL children exit\n                   (normal, error, or CancelledError cleanup)"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Comparison of Concurrent Error-Handling Models",
+      "pt": "Comparação dos Modelos de Tratamento de Erros Concorrentes"
+    },
+    "columns": {
+      "en": ["Model", "Representative Runtimes", "Behavior on Unhandled Task Error", "Primary Failure Mode", "Cleanup & Dev-Loop DX"],
+      "pt": ["Modelo", "Runtimes Representativos", "Comportamento em Erro Não Tratado", "Modo de Falha Principal", "Limpeza e DX no Desenvolvimento"]
+    },
+    "rows": [
+      {
+        "en": ["Single-threaded stack unwinding (baseline)", "C++/Python/Java exceptions, Rust `Result`/`drop`, Go `err`/`defer`, C `goto error`", "Bubbles up call stack to caller or entrypoint", "Does not apply directly across multiple tasks", "Ordered frame cleanup; instant stack trace on dumb bugs"],
+        "pt": ["Unwinding de pilha single-threaded (base)", "Exceções C++/Python/Java, `Result`/`drop` Rust, `err`/`defer` Go, `goto error` C", "Sobe pela pilha até o chamador ou ponto de entrada", "Não se aplica diretamente a múltiplas tarefas", "Limpeza ordenada de frames; stack trace imediato em erros bobos"]
+      },
+      {
+        "en": ["Thread-local crash & continue", "Python `threading`, Java `Thread`", "Logs error, kills only failing thread, keeps process alive", "Untested zombie state, deadlocks, misleading exit code `0`", "Siblings keep running; manual restarts & buried scrollback"],
+        "pt": ["Queda local da thread e continuação", "`threading` em Python, `Thread` em Java", "Loga o erro, mata apenas a thread falha e mantém o processo vivo", "Estado zumbi não testado, deadlocks, código de saída `0` enganoso", "Irmãos continuam rodando; reinício manual e scrollback poluído"]
+      },
+      {
+        "en": ["Whole-process abort", "Go goroutine panic, Rust thread/abort, C++ unhandled exception", "Prints error and terminates entire process immediately", "Blunt hammer: auxiliary monitoring panic crashes critical daemon", "Loud dev feedback, but poor blast-radius isolation in daemons"],
+        "pt": ["Aborte do processo inteiro", "Panic em goroutine Go, Rust, exceção não tratada em C++", "Imprime o erro e encerra o processo inteiro imediatamente", "Marreta grossa: panic auxiliar de monitoramento derruba daemon crítico", "Feedback alto no dev, mas péssimo isolamento de impacto em daemons"]
+      },
+      {
+        "en": ["Unstructured waitable handles", "Raw Python `asyncio.create_task`", "Redelivers exception only if/when someone awaits the `Task`", "Unawaited tasks swallow errors until exit -> silent forever hangs", "Flexible but fragile; `asyncio` appears to swallow background errors"],
+        "pt": ["Handles aguardáveis sem estrutura", "`asyncio.create_task` cru em Python", "Reentrega exceção apenas se/quando alguém aguardar a `Task`", "Tarefas não aguardadas engolem erros até a saída -> travamentos eternos", "Flexível porém frágil; `asyncio` parece engolir erros de segundo plano"]
+      },
+      {
+        "en": ["Structured concurrency (cancelling tree)", "Python 3.11+ `asyncio.TaskGroup`, Trio `nursery`, Go `errgroup` + `context`", "Cancels siblings + parent, awaits all cleanup, re-raises into parent", "Requires nested parent-child lifetime structure & cancellation hygiene", "Reuses `finally`/`defer` cleanup; immediate stack traces even in prototypes"],
+        "pt": ["Concorrência estruturada (árvore com cancelamento)", "`asyncio.TaskGroup` Python 3.11+, `nursery` Trio, `errgroup` + `context` Go", "Cancela irmãos + pai, aguarda limpeza de todos e relança no pai", "Exige estrutura de tempos de vida aninhados e higiene de cancelamento", "Reaproveita limpeza `finally`/`defer`; stack traces imediatos até em protótipos"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "concurrency",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates PRAG's concurrency guidance with 2026 mainstream structured concurrency (`asyncio.TaskGroup` in Python 3.11+, Trio nurseries, Go `errgroup` + `context`), showing how deriving task trees from error-handling systematically prevents deadlocks, leaked sibling tasks, and silent hangs.",
+        "pt": "Atualiza a orientação de concorrência de PRAG com a concorrência estruturada consolidada (`asyncio.TaskGroup` no Python 3.11+, nurseries do Trio, `errgroup` + `context` em Go), mostrando como derivar árvores de tarefas a partir do tratamento de erros evita sistematicamente deadlocks, tarefas irmãs vazadas e travamentos silenciosos."
+      },
+      "evidenceDate": "2026-03-23"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-paranoia",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms 'Crash Early' and 'Finish What You Start' for concurrent systems: letting a dead background thread exit `0` or deferring errors to the end of a pipeline sabotages both production invariants and Day-0 dev speed, while scoped task trees surface failures immediately at the right fault boundary.",
+        "pt": "Confirma 'Quebre Cedo' e 'Termine o Que Começou' em sistemas concorrentes: deixar uma thread morta terminar com código `0` ou adiar erros para o fim do pipeline sabota tanto invariantes de produção quanto a velocidade do Dia 0, enquanto árvores com escopo expõem falhas imediatamente na fronteira correta."
+      },
+      "evidenceDate": "2026-03-23"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "define-errors-out-of-existence",
+      "stance": "updates",
+      "summary": {
+        "en": "Extends Ousterhout's structural error-design principle to concurrent code: rather than bolting ad-hoc error-forwarding queues onto raw tasks, constraining execution to cancelling parent-child scopes eliminates entire classes of unawaited exceptions, orphaned siblings, and fan-out deadlocks by construction.",
+        "pt": "Estende o princípio estrutural de tratamento de erros de Ousterhout para código concorrente: em vez de parafusar filas ad-hoc de encaminhamento de erros em tarefas cruas, restringir a execução a escopos pai-filho com cancelamento elimina por construção classes inteiras de exceções não aguardadas, irmãos órfãos e deadlocks de fan-out."
+      },
+      "evidenceDate": "2026-03-23"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "better-together-or-better-apart",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms that tightly coupled lifecycle responsibilities—spawning concurrent tasks, cancelling peers on failure, awaiting cleanup, and propagating errors—belong together inside one scoped construct (`TaskGroup` / nursery / `errgroup`) rather than split across unrelated call sites.",
+        "pt": "Confirma que responsabilidades fortemente acopladas de ciclo de vida — criar tarefas concorrentes, cancelar pares em falha, aguardar limpeza e propagar erros — pertencem juntas dentro de um único construto delimitado por escopo (`TaskGroup` / nursery / `errgroup`) em vez de espalhadas em pontos desconectados."
+      },
+      "evidenceDate": "2026-03-23"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/41-nelhage-structured-concurrency-errors.ledger.json",
+    "ledgerStats": { "total": 14, "extracted": 13, "merged": 0, "skipped": 1 },
+    "initialScore": 9.5,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [
+      "Q2: Added the exact Python 3.11.0 `time` output breakdown (`0.03s user`, `0.02s system`, `0% cpu`, `5.124 total`) for `exception_thread.py` in both EN and PT across `article.keyMetrics`, `sections[0].fullTheory`, and `sections[0].provenance.authorSays` (and tightened Footnote 1 'exceptions and unwinding', Footnote 2 'any number of other such sequences', and dev-time 'typos, simple logic errors').",
+      "Q9: Clarified in `sections[3].fullTheory` and `sections[3].provenance.authorSays` (EN and PT) that Elhage notes the long lineage of the ideas and says the term was first named in 2016 without naming a specific 2016 coiner in the text, before citing Trio and `njs`'s in-depth essay as its main popularizers (resolving Session C's `missingDetails` note without inventing facts)."
+    ],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Single-threaded error-handling convergence, prerequisite, 4 abandoned alternatives, and Footnote 1 on longjmp",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurately covered stack unwinding across C++/Python/Java, Rust, Go, and C, structured call stack prerequisite, all 4 abandoned alternatives, and Footnote 1 caveat on longjmp."
+      },
+      {
+        "num": 2,
+        "question": "Two language-level background thread error behaviors, exemplars, and exact Python 3.11.0 runtime behavior of exception_thread.py",
+        "passed": true,
+        "note": "Pass 1: 0.5/1 — Covered both language behaviors/exemplars, ValueError('oops'), 5.124s wait, 'All done, exiting!', and exit code 0, but missed `0.03s user, 0.02s system, 0% cpu`. Remediated in EN and PT -> 1/1."
+      },
+      {
+        "num": 3,
+        "question": "Why neither default thread-error strategy is satisfactory, production goroutine incident, and runtime vs. dev-time continuation failures",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurately covered the background monitoring goroutine panic crashing a critical daemon, untested zombie state/deadlock risk, and dev-time manual restarts + buried scrollback."
+      },
+      {
+        "num": 4,
+        "question": "Python asyncio's 'third way', unawaited Task failure mode, and Elhage's caveat on his mental-model summary",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurately covered waitable Task handles redelivering exceptions, silent swallowing until exit warning / forever queue hangs, and the not-literally-true mental-model caveat."
+      },
+      {
+        "num": 5,
+        "question": "Standard-library idiom behind TaskLauncher, why the 4-job do_work example deadlocks, and Footnote 4 on asyncio.gather",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurately covered contextlib.ExitStack, 4 tasks with asyncio.Event hanging when job_id == 1 raises before done_event.set(), and Footnote 4's non-1:1 work-to-task caveat."
+      },
+      {
+        "num": 6,
+        "question": "Concurrent vs. single-threaded resource cleanup and why merely waiting for all spawned tasks in TaskLauncher fails",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurately explained sibling execution tasks as in-flight resources needing teardown and why passive wait-for-all makes the deadlock problem drastically worse."
+      },
+      {
+        "num": 7,
+        "question": "Two requirements forcing cancellation, ad-hoc caveat, 3 historical APIs, and asyncio vs. Go tradeoffs",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurately covered both simultaneous requirements, bespoke ad-hoc caveat, pthread_cancel / Thread.stop / Thread.terminate, cooperative await-point asyncio cancellation, and explicit Go Context checking."
+      },
+      {
+        "num": 8,
+        "question": "Exact 4 steps of the cancelling task tree (including parent exception) and nested-lifetimes structural constraint",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurately covered all 4 steps including parent exception cancelling children and parent, CancelledError/finally cleanup, wait-for-all exit barrier, child error re-raise, and nested parent/child lifetimes."
+      },
+      {
+        "num": 9,
+        "question": "Structured concurrency 2016 naming & Trio/njs popularization, Python 3.11/Trio/Go primitives, and Footnote 2 task definition",
+        "passed": true,
+        "note": "Pass 1: 1/1 (with non-empty missingDetails note) — Accurately captured 2016, Trio/njs, Python 3.11 TaskGroup, Trio nursery, Go errgroup + context, and Footnote 2 task definition; clarified in JSON (EN/PT) that Elhage does not name the 2016 coiner in the text."
+      },
+      {
+        "num": 10,
+        "question": "Coda inversion of error-handling framing, ad-hoc pipeline error-collection anti-pattern, and Day-0 payoff conclusion",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurately covered the inversion from production robustness to early 'dumb bugs' dev loop, the end-of-pipeline error forwarding trap, and immediate payoff even for throwaway prototypes."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "structured-concurrency-error-scoping",
+      "domain": "engineering-practice",
+      "sectionIds": [
+        "task-handles-and-scoped-task-hierarchies",
+        "deadlocks-and-resource-leaks-without-cancellation",
+        "cancellation-and-structured-concurrency-trees",
+        "error-handling-as-development-experience"
+      ],
+      "title": {
+        "en": "Structured Concurrency Error & Cancellation Scoping",
+        "pt": "Escopo de Erros e Cancelamento com Concorrência Estruturada"
+      },
+      "description": "Use when writing, refactoring, or debugging concurrent Python, Go, or async code that spawns background tasks, fan-out workers, or producer-consumer pipelines. Replaces fire-and-forget threads/tasks and hang-prone wait-only wrappers with scoped cancelling task trees (`asyncio.TaskGroup`, Trio nurseries, Go `errgroup.WithContext`) so errors propagate cleanly, siblings clean up resources, and prototypes fail fast.",
+      "descriptionPt": "Use ao escrever, refatorar ou depurar código concorrente em Python, Go ou assíncrono que cria tarefas em segundo plano, workers fan-out ou pipelines produtor-consumidor. Substitui threads/tarefas fire-and-forget e wrappers que só aguardam por árvores de tarefas com cancelamento delimitado (`asyncio.TaskGroup`, nurseries do Trio, `errgroup.WithContext` em Go) para propagar erros limpos, limpar recursos irmãos e falhar rápido em protótipos.",
+      "defaultRule": "Never spawn an unowned background task; bind every concurrent task to a cancelling lexical scope (`TaskGroup`, nursery, `errgroup.WithContext`) that cancels siblings and parent on error, awaits full resource cleanup, and re-raises failures immediately.",
+      "defaultRulePt": "Nunca dispare uma tarefa de fundo sem dono; vincule toda tarefa concorrente a um escopo léxico com cancelamento (`TaskGroup`, nursery, `errgroup.WithContext`) que cancele irmãos e pai em caso de erro, aguarde limpeza completa de recursos e relance falhas imediatamente.",
+      "checklist": {
+        "en": [
+          "Eliminate fire-and-forget task spawns (`threading.Thread(...).start()`, unawaited `asyncio.create_task`, bare `go func()`) and enclose every concurrent operation in a lexical scope (`asyncio.TaskGroup`, Trio `open_nursery()`, or Go `errgroup.WithContext`).",
+          "Separate fault-isolation boundaries deliberately: put cooperating tasks of one operation in the same cancelling tree, while giving independent client requests or non-critical monitors their own explicit boundary (converting panics to contained errors in Go/Rust).",
+          "Wire cooperative cancellation (`await` points in Python; derived `ctx` checked via `ctx.Done()` in Go) through every I/O call, queue wait, event wait, and long loop so sibling tasks terminate promptly when any peer or the parent fails.",
+          "Place all resource teardown (closing sockets, files, DB transactions, temp state) in standard unwinding blocks (`finally`, `async with`, `defer`, RAII/`drop`) so cancellation automatically triggers the same cleanup as normal errors.",
+          "Never swallow `CancelledError` (in Python) or ignore derived `ctx` cancellation (in Go), and avoid buffering unexpected programmer errors into an end-of-pipeline error list that delays failure visibility during development.",
+          "Verify the exit barrier: confirm the enclosing scope waits for every child task to finish unwinding before returning or re-raising to the caller."
+        ],
+        "pt": [
+          "Elimine spawns fire-and-forget (`threading.Thread(...).start()`, `asyncio.create_task` não aguardado, `go func()` solto) e envolva cada operação concorrente em um escopo léxico (`asyncio.TaskGroup`, `open_nursery()` do Trio ou `errgroup.WithContext` em Go).",
+          "Separe fronteiras de isolamento de falhas deliberadamente: coloque tarefas cooperantes da mesma operação na mesma árvore com cancelamento, dando a requisições independentes ou monitores não críticos sua própria fronteira explícita (convertendo panics em erros contidos em Go/Rust).",
+          "Propague cancelamento cooperativo (pontos de `await` em Python; `ctx` derivado checado via `ctx.Done()` em Go) em toda chamada de I/O, espera em fila, espera em evento e loop longo para que irmãos encerrem rápido quando qualquer par ou o pai falhar.",
+          "Coloque toda desmontagem de recursos (fechar sockets, arquivos, transações de banco, estado temporário) em blocos padrão de unwinding (`finally`, `async with`, `defer`, RAII/`drop`) para que o cancelamento acione a mesma limpeza de erros normais.",
+          "Nunca engula `CancelledError` (em Python) nem ignore o cancelamento do `ctx` derivado (em Go), e evite acumular erros inesperados de programação em uma lista no fim do pipeline que atrasa a visibilidade de falhas durante o desenvolvimento.",
+          "Verifique a barreira de saída: confirme que o escopo envolvente aguarda cada tarefa filha concluir seu unwind antes de retornar ou relançar ao chamador."
+        ]
+      },
+      "blueprint": "SCOPE ENTRY (TaskGroup / Trio nursery / errgroup.WithContext)\n  ├── Spawn children ONLY through scope handle (never detached global spawns)\n  ├── Pass derived cancellation context (`ctx`) or cooperative `await`s to every child\n  ├── Standard cleanup in every child (`finally` / `async with` / `defer`)\n  ├── ON ANY ERROR (child OR parent body):\n  │     1. Cancel ALL sibling tasks AND parent body immediately\n  │     2. Allow every task to unwind & clean up resources via normal error path\n  │     3. Wait at scope exit barrier until ALL children have exited\n  │     4. Re-raise error(s) upward to enclosing caller (non-zero exit at root)\n  └── ISOLATION BOUNDARY: non-critical monitors / separate requests own separate scopes",
+      "gotchas": {
+        "en": [
+          "Trusting `asyncio.gather` on 1:1 toy fan-outs and assuming the same pattern works when tasks and work items lack a 1:1 mapping (worker pools, queues, `asyncio.Event` barriers), leading to silent deadlocks.",
+          "Writing a wait-on-exit wrapper without cancellation—when a child crashes before signaling an event or closing a queue, the parent freezes forever before reaching scope exit.",
+          "Accidentally catching `CancelledError` in broad `except BaseException:` blocks (or swallowing errors into an end-of-run list), defeating prompt cancellation and turning trivial typos into long hangs.",
+          "Using Go's `errgroup.Group` without `WithContext`, or accidentally passing `parentCtx` / `context.Background()` instead of the group's derived `ctx`, leaving sibling goroutines running orphaned after a failure.",
+          "Placing unrelated client requests or an optional monitoring goroutine inside the same cancelling scope as a critical daemon, letting one minor failure abort unrelated production work.",
+          "Skipping structured concurrency in 'quick' prototypes and losing hours chasing exit-code-0 background thread failures or buried terminal scrollback."
+        ],
+        "pt": [
+          "Confiar no `asyncio.gather` em fan-outs 1:1 simples e assumir que o padrão funciona quando tarefas e itens de trabalho não têm relação 1:1 (worker pools, filas, barreiras `asyncio.Event`), gerando deadlocks silenciosos.",
+          "Escrever um wrapper que aguarda na saída sem cancelamento — quando um filho quebra antes de sinalizar um evento ou fechar uma fila, o pai congela para sempre antes de chegar à saída do escopo.",
+          "Capturar `CancelledError` acidentalmente em blocos amplos `except BaseException:` (ou engolir erros numa lista de fim de execução), anulando o cancelamento imediato e transformando erros bobos em travamentos longos.",
+          "Usar `errgroup.Group` em Go sem `WithContext`, ou passar `parentCtx` / `context.Background()` por engano no lugar do `ctx` derivado do grupo, deixando goroutines irmãs órfãs após uma falha.",
+          "Colocar requisições de clientes independentes ou uma goroutine opcional de monitoramento no mesmo escopo de cancelamento de um daemon crítico, deixando uma falha menor abortar trabalho não relacionado.",
+          "Pular concorrência estruturada em protótipos 'rápidos' e perder horas caçando falhas em threads de fundo com exit code 0 ou tracebacks enterrados no scrollback."
+        ]
+      },
+      "validation": {
+        "en": "Run two fault-injection tests against every concurrent scope: (1) inject an immediate exception in one child task before it signals its queue/event and assert the scope aborts promptly, executes all sibling cleanup hooks, leaves zero lingering tasks, and propagates the exception; (2) inject an exception in the parent body and assert all children cancel and clean up before exiting.",
+        "pt": "Execute dois testes de injeção de falha em cada escopo concorrente: (1) injete uma exceção imediata em uma tarefa filha antes dela sinalizar sua fila/evento e valide que o escopo aborta rapidamente, executa todos os hooks de limpeza dos irmãos, deixa zero tarefas pendentes e propaga a exceção; (2) injete uma exceção no corpo do pai e valide que todos os filhos cancelam e fazem limpeza antes da saída."
+      },
+      "aiEraTip": {
+        "en": "When instructing AI coding agents to write concurrent Python or Go code, explicitly require `asyncio.TaskGroup` (Python 3.11+) or `errgroup.WithContext` (Go) in the prompt—otherwise models routinely default to fire-and-forget `create_task` or raw `go func()` patterns that stall agent test loops on silent hangs instead of returning immediate stack traces.",
+        "pt": "Ao instruir agentes de código de IA a escrever código concorrente em Python ou Go, exija explicitamente `asyncio.TaskGroup` (Python 3.11+) ou `errgroup.WithContext` (Go) no prompt — caso contrário, modelos frequentemente recorrem a `create_task` solto ou `go func()` cru, travando os próprios loops de teste do agente em hangs silenciosos em vez de devolver stack traces imediatos."
+      }
+    }
+  ]
+}

@@ -1,0 +1,1226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ART-43 · On Rendering Diffs · Software Engineering Brain</title>
+  <meta name="description" content="How Pierre engineered CodeView to render extreme pull requests—up to the 700 MB+ Linux v6...v7 diff—in the browser via Inverse Sticky virtualization, checkpointed layouts, string detachment, DOM pooling, and deferred worker highlighting.">
+  <link rel="canonical" href="https://software-engineering-brain.vercel.app/articles/pierre-on-rendering-diffs">
+  <link rel="alternate" hreflang="en" href="https://software-engineering-brain.vercel.app/articles/pierre-on-rendering-diffs">
+  <link rel="alternate" hreflang="pt-BR" href="https://software-engineering-brain.vercel.app/pt/articles/pierre-on-rendering-diffs">
+  <link rel="alternate" hreflang="x-default" href="https://software-engineering-brain.vercel.app/articles/pierre-on-rendering-diffs">
+  <link rel="alternate" type="text/markdown" href="https://software-engineering-brain.vercel.app/articles/pierre-on-rendering-diffs.md">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M8 9.5h12M8 14h8M8 18.5h12' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='19.5' cy='14' r='2.4' fill='%23fb923c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <div class="reading-rail" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="24" height="24" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <path d="M8 9.5h12M8 14h8M8 18.5h12" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="19.5" cy="14" r="2.2" fill="#fb923c"/>
+  </svg>
+        <span>SE·BRAIN</span>
+        <span class="brand-tag">6 BOOKS · 2026 · LLMs</span>
+      </a>
+      <nav class="main-nav" aria-label="Primary navigation">
+        <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cmd-trigger" type="button" data-open-palette aria-label="Open command search">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+          <span class="cmd-label">Search…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="icon-btn" href="/pt/articles/pierre-on-rendering-diffs" data-lang-switch="pt" aria-label="Mudar para Português">PT</a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Toggle dark mode"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+  </nav>
+
+  <main class="shell">
+    
+    <div class="reader-layout">
+      <aside class="reader-left" aria-label="Article sections">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
+          <span>ART-43</span>
+          <span data-chapter-count>6 / 6</span>
+        </div>
+        <input class="toc-filter" type="search" data-toc-filter placeholder="Filter sections…" aria-label="Filter sections in this article">
+        <nav><div class="toc-part-lbl">ART-43 · Sections</div><a class="toc-link" href="#rendering-processing-memory-triad"><span class="toc-num">01</span><span>Why Large Diffs Break Review Surfaces: The Coupled Rendering, Processing, and Memory Triad</span></a><a class="toc-link" href="#inverse-sticky-virtualization"><span class="toc-num">02</span><span>Beating Async Scroll Blanking with the Inverse Sticky Virtualization Technique</span></a><a class="toc-link" href="#scalable-layouts-and-scroll-anchoring"><span class="toc-num">03</span><span>Analytical Height Estimates, Binary-Searched Line Checkpoints, and Model-Driven Scroll Anchoring</span></a><a class="toc-link" href="#string-detachment-and-dom-pooling"><span class="toc-num">04</span><span>Halving Browser Memory on &gt;700 MB Diffs via Substring Detachment and Shadow DOM Pooling</span></a><a class="toc-link" href="#shared-options-and-deferred-highlighting"><span class="toc-num">05</span><span>O(1) Shared Getter-Backed Options State and Deferred Worker-Pool Syntax Highlighting</span></a><a class="toc-link" href="#remaining-bottlenecks-and-webkit-reality"><span class="toc-num">06</span><span>Remaining Browser Ceilings (CSS Paint, Worker Serialization, Minified Lines) and WebKit/Safari Reality</span></a><a class="toc-link" href="#diagrams"><span class="toc-num">VG</span><span>Diagrams & Visuals</span></a><a class="toc-link" href="#book-bridges"><span class="toc-num">26</span><span>2026 Book Bridges</span></a><a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>Verification Proof</span></a></nav>
+      </aside>
+
+      <div class="reader-main">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Brain</a><span>/</span>
+          <a href="/articles">Articles 2026</a><span>/</span>
+          <span>ART-43</span>
+        </nav>
+
+        <div class="book-header-row">
+          <div>
+            <div class="book-meta" style="margin-bottom:10px">
+              <span class="tag tag-accent">ART-43</span>
+              <span class="tag">Pierre</span>
+              <span class="tag">Engineering Practice</span>
+              <span class="tag">2026-05-29</span>
+              <span class="tag tag-ok">Verified 10/10</span>
+            </div>
+            <h1>On Rendering Diffs</h1>
+            <p style="margin:8px 0 0;font-size:16.5px;color:var(--ink-muted)">How Pierre engineered CodeView to render extreme pull requests—up to the 700 MB+ Linux v6...v7 diff—in the browser via Inverse Sticky virtualization, checkpointed layouts, string detachment, DOM pooling, and deferred worker highlighting.</p>
+            <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-faint)">
+              @amadeus · <a href="https://pierre.computer/writing/on-rendering-diffs" target="_blank" rel="noopener">Read original primary source ↗</a>
+            </p>
+          </div>
+          <div class="copy-bar">
+            <button class="btn btn-secondary btn-sm" type="button" data-copy-url="/articles/pierre-on-rendering-diffs.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg> Copy .md</button>
+            <a class="btn btn-ghost btn-sm" href="/articles/pierre-on-rendering-diffs.md" download="pierre-on-rendering-diffs-en.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/></svg> Download .md</a>
+          </div>
+        </div>
+
+        
+          <div class="metrics-strip" style="border:1px solid var(--rule);border-radius:var(--r-md);margin-bottom:22px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">&gt;700 MB patch (Linux v6...v7)</span>
+                <span class="metric-lbl">Extreme Benchmark Payload</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">2.4 GB → ~1.15 GB</span>
+                <span class="metric-lbl">String Detachment Memory Drop</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">~80% parse time reduction</span>
+                <span class="metric-lbl">Parser Speedup</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">20–30 MB saved (anecdotal)</span>
+                <span class="metric-lbl">Shared Options Memory Win</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">60Hz cap on high-Hz displays</span>
+                <span class="metric-lbl">Safari rAF Refresh Cap</span>
+              </div>
+            
+          </div>
+        
+
+        <!-- Step 2 Understanding & Pedagogy Tabs -->
+        <div class="pedagogy-tabs" data-tabs>
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn" type="button" role="tab" aria-selected="true">Central Argument & Problem</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How to Explain to Humans</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How LLMs Should Use This</button>
+          </div>
+          <div class="tab-panel" role="tabpanel">
+            <p><strong>Problem solved:</strong> Browser-based code review surfaces degrade sharply on large or AI-agent-generated pull requests—falling back to single-file views, manual file loading, sluggish scrolling, virtualization blanking, O(n×m) work, and multi-gigabyte memory pressure—forcing every developer-tool team to fight the same hard browser rendering problems instead of focusing on their core product.</p>
+            <p><strong>Central argument:</strong> Rendering diffs at arbitrary scale in a browser cannot be solved with a naive virtualizer or worker offload alone because rendering, processing, and memory form a single coupled system. Achieving near-instant, zero-blanking native scrolling up to &gt;700 MB patches requires combining Inverse Sticky positioning, cheap analytical layout estimates with binary-searched line checkpoints and model-driven scroll anchoring, detached parsed strings, Shadow DOM wrapper pooling, getter-backed shared options, and deferred worker-pool highlighting—while still respecting hard browser ceilings in CSS layout/paint, worker serialization, long minified lines, and WebKit compositing.</p>
+            <p style="margin-bottom:0"><strong>Audience:</strong> Frontend systems engineers, developer-tools builders (web and Tauri/WebKit apps), UI performance specialists, and staff engineers designing virtualized viewers for diffs, logs, code editors, or multi-hundred-megabyte text surfaces.</p>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>Explain <code>CodeView</code> as a browser-scale optical illusion backed by systems engineering: instead of putting a 700 MB diff into the DOM, you hold a small window of live DOM inside a full-height scroll track and invert CSS <code>sticky</code> so the window's edges catch the viewport if JavaScript ever falls behind—never showing a blank white flash. Then you stop every hidden multiplier: binary-search huge hunks instead of scanning from line 0, copy parsed strings so JS doesn't pin the 700 MB raw patch in RAM, recycle Shadow DOM shells like reusable trays, share one options object via getters, and paint plain text first while workers colorize in the background.</div>
+          <div class="tab-panel" role="tabpanel" hidden>Apply this article when designing or debugging large-scale browser code viewers, diff surfaces, log viewers, or rich virtualized lists: treat rendering, processing, and memory as coupled; use the Inverse Sticky offset <code>(contentHeight - viewportHeight) * -1</code> to retain native scrolling without <code>rAF</code> 60Hz Safari regressions or blanking; pair cheap analytical height estimates with binary-searched position-to-line checkpoints, delta caching, and <code>overflow-anchor: none</code> model-driven scroll anchoring; explicitly detach parsed substrings from multi-hundred-MB inputs; pool heavy Shadow DOM containers; replace per-item cloned config objects with getter-backed shared state; defer syntax highlighting to a Web Worker pool with bounded LRU + <code>prime</code>; and test early on WebKit/Safari while budgeting for CSS layout/paint, worker serialization, and long-line limits.</div>
+        </div>
+
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>browser-diff-virtualization-architecture</code>
+            <a href="/skills/browser-diff-virtualization-architecture">Open Agent Skill →</a>
+            <a href="/skills/browser-diff-virtualization-architecture/SKILL.md">SKILL.md</a>
+            <a href="/skills/browser-diff-virtualization-architecture/references/article.md">article.md</a>
+          </div>
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>js-large-payload-memory-dom-optimization</code>
+            <a href="/skills/js-large-payload-memory-dom-optimization">Open Agent Skill →</a>
+            <a href="/skills/js-large-payload-memory-dom-optimization/SKILL.md">SKILL.md</a>
+            <a href="/skills/js-large-payload-memory-dom-optimization/references/article.md">article.md</a>
+          </div>
+        
+
+        <div class="chapter-sub">Core Principles (5)</div>
+        <div class="principles-list" style="margin-bottom:28px">
+          
+            <div class="principle-row">
+              <div class="principle-name">Treat Rendering, Processing, and Memory as One Coupled System</div>
+              <div class="principle-rule">Fixing DOM size or offloading one worker task in isolation fails at extreme scale because virtualization churn creates GC pauses, huge parsed payloads pin gigabytes in RAM, and per-item state multiplies across tens of thousands of files.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Invert CSS Sticky Bounds to Prevent Blanking Without Giving Up Native Scroll</div>
+              <div class="principle-rule">Using negative <code>top</code> and <code>bottom</code> sticky offsets <code>(contentHeight - viewportHeight) * -1</code> keeps native browser scrolling inside the rendered window while pinning the edge to the viewport whenever JavaScript lags behind fast scroll jumps.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Estimate Cheaply Up Front, Reconcile Incrementally, Anchor From the Model</div>
+              <div class="principle-rule">Use analytical first-pass height formulas, binary-searched position-to-line checkpoints, delta caches, and <code>overflow-anchor: none</code> with model-driven scroll anchoring so huge views stay stable without measuring every line upfront.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Copy Substrings to Free Parent Buffers, Pool Shells to Calm GC</div>
+              <div class="principle-rule">In JavaScript engines, deliberately copying parsed substrings detaches them from giant source patches (halving memory), while pooling Shadow DOM shells and sharing options via getters eliminates allocation storms and uncovers memory leaks.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Render Readable Plain Text First and Map Hard Engine Ceilings Honestly</div>
+              <div class="principle-rule">Never block readability on syntax highlighting—defer it to worker pools with bounded LRU caching—and explicitly recognize when CSS paint, worker serialization, minified lines, or WebKit compositing bugs demand architectural shifts like server streaming.</div>
+            </div>
+          
+        </div>
+
+        
+      <article class="chapter" id="rendering-processing-memory-triad" data-search="1 Why Large Diffs Break Review Surfaces: The Coupled Rendering, Processing, and Memory Triad Por Que Diffs Grandes Quebram Superfícies de Revisão: A Tríade Acoplada de Renderização, Processamento e Memória Diff rendering looks like plain text on small PRs, but AI-generated and multi-file changes expose a coupled Rendering, Processing, and Memory bottleneck where stopgap virtualizers still collapse under O(n×m) work, memory bloat, and blanking. Renderizar diffs parece texto simples em PRs pequenos, mas mudanças grandes ou geradas por agentes de IA expõem um gargalo acoplado de Renderização, Processamento e Memória em que virtualizadores provisórios colapsam sob complexidade O(n×m), explosão de memória e blanking. Pierre CodeView DiffsHub @pierre/diffs File FileDiff large PR AI agent diff O(n*m) rendering processing memory triad DOM inflation comments design system">
+        <div class="marker">
+          <span class="marker-num">[SEC 01 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>Introduction &amp; DIFFS LOOK SIMPLE UNTIL THEY ARE NOT</span>
+        </div>
+        <h2>Why Large Diffs Break Review Surfaces: The Coupled Rendering, Processing, and Memory Triad</h2>
+        <div class="chapter-core">Diff rendering looks like plain text on small PRs, but AI-generated and multi-file changes expose a coupled Rendering, Processing, and Memory bottleneck where stopgap virtualizers still collapse under O(n×m) work, memory bloat, and blanking.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Small and medium pull requests hide how hard browser diff rendering really is. The moment a change grows—such as an AI coding agent generating an implementation along with tests, fixtures, and snapshots, or a branch touching far more files than planned—standard review surfaces degrade: falling back to one file at a time, requiring manual per-file loading, or making basic scrolling and navigation sluggish. Crucially, diff rendering is rarely the host team's actual product; their product is review workflows, automation, agent output, CI integration, and collaboration. Pierre released Diffs (<code>@pierre/diffs</code> on npm) roughly six months earlier so product teams wouldn't have to rebuild diff rendering from scratch.</p><p>Pierre's first release shipped low-level <code>File</code> and <code>FileDiff</code> components. Real-world performance feedback quickly prompted two incremental patches: a simple virtualizer that avoided rendering off-screen code and an API that offloaded syntax highlighting to worker threads. While helpful, those were stopgaps—large diffs still hit <code>O(n×m)</code> complexity, high memory consumption, and virtualization blanking. What was missing was a higher-level orchestration layer managing the entire review surface at scale: <code>CodeView</code>, designed around the deliberately impossible north star 'You should be able to just render any diff' (demonstrated publicly at DiffsHub.com on May 20, 2026, where replacing <code>github</code> with <code>diffshub</code> in a PR URL virtualizes virtually any public GitHub diff nearly instantly).</p><p>At first glance, code appears to be raw text—something browsers were built to render. In practice, a production review surface requires syntax highlighting (which adds CPU time and dramatically inflates DOM node counts), line numbers, annotations, inline comments (introducing layout complexity outside the library's control that must still blend cleanly with the host app's design system), theming, split and unified layouts, line-wrapping modes, and customization hooks. Scaling those per-file features across an entire PR exposes three tightly coupled failure modes: Rendering (exploding DOM complexity overloading scrolling and interaction), Processing (cheap per-file/diff operations multiplied thousands of times), and Memory (transformed rendering data structures pushing against browser RAM caps and triggering frequent garbage collection). <code>CodeView</code> succeeded only by treating Rendering, Processing, and Memory as connected parts of a single system rather than isolated patches.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Own the Whole Surface When Scale Couples Subsystems</div>
+              <div class="principle-rule">When per-item UI components hit scale walls, introduce a higher-level surface coordinator that jointly budgets DOM rendering, CPU processing, and memory structures instead of bolting isolated patches onto leaf components.</div>
+              <div class="principle-why">Leaf components cannot coordinate viewport windowing, shared configuration state, container pooling, or global memory limits; only a surface-level layer can eliminate cross-file O(n×m) multiplication.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Large PRs (including agent-generated implementations, tests, fixtures, and snapshots) cause review tools to degrade into single-file views, manual file loading, or sluggish navigation.</li><li>Pierre released Diffs (~6 months before May 29, 2026) with <code>File</code> and <code>FileDiff</code>, then added a simple virtualizer and worker-thread highlighting API; stopgaps left <code>O(n×m)</code> complexity, high memory usage, and virtualization blanking.</li><li><code>CodeView</code> (in npm package <code>@pierre/diffs</code>, showcased on DiffsHub.com in a May 20, 2026 tweet) is a virtualization-first review surface built around the goal: 'You should be able to just render any diff.'</li><li>Identifies three interconnected scale categories: Rendering (DOM complexity overloading scroll/interaction), Processing (per-file work multiplied thousands of times), and Memory (transformed data structures hitting browser limits and increasing GC frequency).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>AI-assisted development shifts the distribution of PR sizes sharply rightward, turning what used to be rare monster-PR edge cases into everyday review workloads—making virtualization-first review surfaces a baseline infrastructure requirement rather than a niche optimization.</li><li>Any UI library that embeds host-owned extensions (like inline comments styled by the host design system) must isolate layout measurement boundaries because unpredictable third-party DOM heights break fixed-row assumptions.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The surface-level triad diagnostic rubric below is an original creation synthesizing Pierre's Rendering/Processing/Memory framing into an architecture intake checklist.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Auditing a Review Surface Against the Rendering / Processing / Memory Triad</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>An internal developer portal renders AI-generated PRs (300+ files, 40k+ changed lines) using independent <code>&lt;FileDiff&gt;</code> cards wrapped in a basic scroll virtualizer, and reviewers report tab freezes and white flashes.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Replace independent leaf virtualization with a single surface coordinator (<code>CodeView</code>-style) that maps every symptom to one of the three coupled budgets before optimizing any leaf component.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-rendering-processing-memory-triad">Copy</button>
+                </div>
+                <pre id="ex-rendering-processing-memory-triad"><code>SURFACE SCALE AUDIT (300+ FILES / 40K+ LINES)
+1. RENDERING BUDGET
+   - Symptom : White blanking on fast scrollbar jumps; jank on comment expand
+   - Fix     : Inverse Sticky window + model-driven scroll anchoring
+2. PROCESSING BUDGET
+   - Symptom : 500ms stalls when toggling Split/Unified or entering large hunks
+   - Fix     : Shared getter-backed options + binary-searched line checkpoints + worker Shiki
+3. MEMORY BUDGET
+   - Symptom : &gt;1.5 GB tab heap + frequent GC pauses while scrolling
+   - Fix     : Detach parsed substrings + Shadow DOM shell pool + bounded highlight LRU</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Eliminates whack-a-mole frontend optimizations by linking every user-facing symptom to a coordinated surface-level mechanism across all three budgets.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Benchmark your review or document surface not just on 5-file PRs, but on realistic AI-generated multi-hundred-file PRs and at least one extreme stress payload.</li><li>Inventory every feature mounted per item (syntax spans, line numbers, annotations, host-styled comments, split/unified wrappers) and count its DOM, CPU, and heap multiplier across N files.</li><li>Introduce a single surface-level coordinator above leaf components (<code>File</code>/<code>FileDiff</code>) to own viewport state, layout estimates, pooled containers, shared options, and worker queues.</li><li>Measure Rendering (frame drops/blanking), Processing (parse + option toggle + range lookup time), and Memory (JS heap + GC pause time) together on every change.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Code review UIs, PR/diff viewers, AI coding-agent output inspectors, large log/trace viewers, and multi-document browser surfaces.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Small single-snippet code blocks or static documentation pages under a few hundred lines where plain server-rendered HTML already loads instantaneously.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Confirm that opening a 100k+ line multi-file diff keeps DOM node count bounded, avoids single-file pagination fallbacks, and reports stable heap/frame profiles across scrolling and option toggles.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Single-file pagination / manual load-more vs. unified virtualized review surface?</div>
+                <p class="tradeoff-a">Showing one file at a time or forcing manual clicks to load large files is cheap to implement, but breaks reviewer context and forces product teams to build workarounds; unified virtualization demands deeper engineering upfront while making cross-file review seamless.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Adopt a specialized diff surface library (<code>@pierre/diffs</code>) vs. build in-house?</div>
+                <p class="tradeoff-a">Because diff rendering is rarely the differentiating product, maintaining custom virtualization, WebKit workarounds, and parser memory tuning diverts engineering time from core workflows—unless your product itself is a code-review engine.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Bolting a basic off-screen virtualizer onto independent <code>FileDiff</code> components while leaving O(n×m) cross-file lookups, unbounded memory, and scroll blanking unaddressed.</li><li>Treating diff rendering as 'just text' and overlooking how syntax highlighting DOM inflation and host-styled inline comments multiply layout cost.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#modules-should-be-deep">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">CodeView exemplifies Ousterhout's deep module: a simple surface abstraction ('render any diff') hiding massive coupled complexity across virtualization, layout, memory, and workers.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/fundamentos-arq#architecture-characteristics-defined">FSA2 · Fundamentals of Software Architecture</a>
+                  </div>
+                  <p class="tradeoff-a">Shows how responsiveness, memory footprint, and customizability (host design-system comments) interact as coupled architecture characteristics rather than independent checklists.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="inverse-sticky-virtualization" data-search="2 Beating Async Scroll Blanking with the Inverse Sticky Virtualization Technique Vencendo o Blanking de Rolagem Assíncrona com a Técnica de Virtualização Inverse Sticky Because browsers composite scrolling separately from JavaScript, standard native-scroll virtualizers flash blank white space when JS falls behind—while `rAF`-driven containers hitch and get capped at 60Hz in Safari. Pierre's Inverse Sticky technique sets negative `top` and `bottom` sticky offsets `(contentHeight - viewportHeight) * -1` so native scrolling works freely inside the rendered window, yet the rendered region sticks to the viewport edge instead of scrolling away into blank space. Como navegadores compõem a rolagem separadamente da execução JavaScript, virtualizadores nativos comuns exibem espaços em branco quando o JS atrasa — enquanto contêineres guiados por `rAF` engasgam e sofrem teto de 60Hz no Safari. A técnica Inverse Sticky da Pierre define offsets `top` e `bottom` negativos `(contentHeight - viewportHeight) * -1` para que a rolagem nativa funcione livremente dentro da janela renderizada, mas a região renderizada grude na borda do viewport em vez de sumir revelando tela em branco. Inverse Sticky Technique virtualization blanking async scroll compositing requestAnimationFrame 60Hz Safari Tauri WebKit negative top bottom offset contentHeight viewportHeight">
+        <div class="marker">
+          <span class="marker-num">[SEC 02 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>VIRTUALIZATION, Common Virtualization Techniques &amp; The Inverse Sticky Technique</span>
+        </div>
+        <h2>Beating Async Scroll Blanking with the Inverse Sticky Virtualization Technique</h2>
+        <div class="chapter-core">Because browsers composite scrolling separately from JavaScript, standard native-scroll virtualizers flash blank white space when JS falls behind—while <code>rAF</code>-driven containers hitch and get capped at 60Hz in Safari. Pierre's Inverse Sticky technique sets negative <code>top</code> and <code>bottom</code> sticky offsets <code>(contentHeight - viewportHeight) * -1</code> so native scrolling works freely inside the rendered window, yet the rendered region sticks to the viewport edge instead of scrolling away into blank space.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Virtualization (windowing) solves DOM explosion by rendering only content near the viewport—cutting memory, layout, paint, and browser element management—at the cost of estimating heights and dynamically coordinating mounts/unmounts. The core browser subtlety is that scroll compositing runs asynchronously from JavaScript execution. While asynchronous compositing keeps scrolling responsive, it means fast wheel flicks or large scrollbar jumps move the visual scroll position ahead of JS updates, exposing blank regions before the virtualizer can mount the new range.</p><p>Three mainstream virtualization patterns each carry painful compromises. (1) Full-height native scrollable region with positioned visible items preserves native scrollbars, momentum, input handling, and accessibility, but blanks whenever JS lags; enlarging the off-screen overscan buffer mitigates blanking only by giving back DOM, layout, and memory savings. (2) A sticky or fixed visible container updated via <code>requestAnimationFrame</code> (<code>rAF</code>) makes blanking impossible because the container never leaves the viewport, yet puts JS directly on the scroll render path—causing hitches/stutters under load—and suffers on Safari, which currently caps <code>requestAnimationFrame</code> at 60Hz even on higher refresh-rate displays. (3) Fully emulated scrolling (custom viewport, fake scrollbar, <code>rAF</code> state) escapes browser max scroll-height limits, but shifts the enormous burden of native scroll feel, accessibility, and cross-OS/cross-browser correctness onto your team.</p><p>For <code>CodeView</code>, native browser scrolling was mandatory, blanking was unacceptable, and WebKit environments had to feel first-class because Tauri is a major target for developer tools. Pierre invented a hybrid called the <strong>Inverse Sticky Technique</strong>. Normal CSS sticky (<code>position: sticky; top: 0</code>) pins a small header's top edge to the viewport top as content scrolls under it. Inverse Sticky flips this for a rendered content block taller than the viewport: when scrolling down past the rendered range, its <strong>bottom edge</strong> sticks to the bottom of the viewport; when scrolling back up past it, its <strong>top edge</strong> sticks to the top of the viewport. Both negative <code>top</code> and <code>bottom</code> sticky offsets use the exact same formula: <code>(contentHeight - viewportHeight) * -1</code>.</p><p>This achieves all three goals simultaneously: while the viewport stays inside the rendered buffer, scrolling is 100% native browser compositing; render updates no longer need to be frame-perfect to keep scrolling smooth; and even huge scrollbar jumps cannot scroll past the rendered block into empty space—the block holds on screen until JS swaps in the target range. Pierre adds one candid caveat: although they aimed for 'impossible to blank', Safari still found a way to break their hearts—under sufficiently aggressive scrolling, WebKit's compositing layer can get backed up and still expose blank space, though it takes deliberate effort to trigger.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Decouple Smooth Scrolling From Frame-Perfect JS Updates</div>
+              <div class="principle-rule">Prefer native browser scroll compositing bounded by negative Inverse Sticky offsets <code>(contentHeight - viewportHeight) * -1</code> over <code>rAF</code>-driven scroll emulation whenever native feel, high-Hz displays, and anti-blanking are required together.</div>
+              <div class="principle-why">Keeping normal scrolling inside a native compositor window preserves 120Hz+ smoothness and accessibility without blocking on JS frames, while inverted sticky edges act as a CSS safety net when JS temporarily falls behind.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Browsers manage scroll compositing separately from JavaScript execution, so JS lags behind fast scrolls and scrollbar jumps, exposing blank space in traditional native-scroll virtualizers.</li><li>Compares three common techniques: full-height native scroll + positioned items (blanking vs. overscan memory cost), sticky/fixed + <code>requestAnimationFrame</code> (impossible to blank, but JS hitching and Safari 60Hz <code>rAF</code> cap), and fully emulated scroll (avoids scroll-size limits, huge cross-OS/accessibility cost).</li><li>Motivation for Inverse Sticky: native scrolling mattered, WebKit/Tauri dev tools needed to feel good, and blanking was not an option.</li><li>Exact Inverse Sticky formula for both negative <code>top</code> and <code>bottom</code> sticky offsets: <code>(contentHeight - viewportHeight) * -1</code>.</li><li>Explicit Safari caveat: under sufficiently aggressive scrolling, Safari can back up at the compositing layer and still expose blank space.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>For Inverse Sticky to engage cleanly, <code>contentHeight</code> must be strictly greater than or equal to <code>viewportHeight</code> (so the offset is <code>&lt;= 0</code>); if the rendered content is shorter than the viewport, the offset should clamp to <code>0</code> so the block never pulls off-screen.</li><li>Because full-height native scroll tracks still obey browser maximum CSS element height limits (~16M–33M px depending on engine), extreme multi-million-line files may eventually need virtual scroll scaling or chunked navigation if they exceed engine coordinate limits.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The CSS/TypeScript snippet below is an original implementation illustrating Pierre's exact Inverse Sticky formula <code>(contentHeight - viewportHeight) * -1</code> with pre-content spacer and short-content clamping.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Implementing the Inverse Sticky Viewport Wrapper</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>You have a 500,000 px tall virtualized diff container inside an 800 px viewport and render a 2,400 px slice of visible files/lines; dragging the scrollbar thumb rapidly currently flashes white blank space.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Render a full-height scroll track containing a pre-content buffer spacer plus a <code>position: sticky</code> rendered-content wrapper whose <code>top</code> and <code>bottom</code> are updated to <code>Math.min(0, (contentHeight - viewportHeight) * -1)</code> whenever content or viewport height changes.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-inverse-sticky-virtualization">Copy</button>
+                </div>
+                <pre id="ex-inverse-sticky-virtualization"><code>// Update inverse sticky bounds whenever rendered slice or viewport resizes
+function applyInverseSticky(windowEl: HTMLElement, contentHeight: number, viewportHeight: number) {
+  // Pierre's formula: (contentHeight - viewportHeight) * -1
+  // Clamped to &lt;= 0 so short slices behave like normal sticky top: 0
+  const offset = Math.min(0, (contentHeight - viewportHeight) * -1);
+  windowEl.style.position = 'sticky';
+  windowEl.style.top = `${offset}px`;
+  windowEl.style.bottom = `${offset}px`;
+}
+
+/* DOM structure inside scroll container (overflow-y: auto; height: 800px) */
+/* &lt;div class="full-height-track" style="height: 500000px"&gt;               */
+/*   &lt;div class="pre-content-buffer" style="height: 120000px"&gt;&lt;/div&gt;      */
+/*   &lt;div class="rendered-window" style="position:sticky; top:-1600px; bottom:-1600px"&gt; */
+/*     &lt;!-- 2400px of mounted files/lines --&gt;                             */
+/*   &lt;/div&gt;                                                               */
+/* &lt;/div&gt;                                                                 */</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Normal scrolling stays on the browser's native compositor at full display refresh rate (120Hz+ on ProMotion), while aggressive scrollbar jumps hit the <code>-1600px</code> sticky clamp and keep live code visible until JS updates the slice.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Keep a real native scroll container sized to the full estimated document height so scrollbars, touch momentum, keyboard nav, and screen readers stay native.</li><li>Place a pre-content buffer element above your rendered window slice to position it at the current virtual offset.</li><li>Set <code>position: sticky</code> on the rendered window and compute both <code>top</code> and <code>bottom</code> as <code>Math.min(0, (contentHeight - viewportHeight) * -1)</code> whenever rendered height or viewport height changes.</li><li>Ensure no ancestor between the scroll container and sticky window sets <code>overflow: hidden</code> or breaks sticky containment, and test aggressive thumb drags across Chrome, Firefox, and Safari/WebKit.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>High-density scrollable surfaces (code diffs, editors, log streams, large tables) targeting web browsers and WebKit/Tauri desktop apps where native feel and zero blanking both matter.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Multi-million-row datasets whose raw pixel height exceeds browser CSS max-height limits (~16M–33M px) without coordinate scaling, or simple short lists that don't need virtualization at all.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Grab the native scrollbar thumb and drag rapidly from top to bottom on a 120Hz display across Chrome, Firefox, and Safari—confirming zero blank white frames in Chrome/Firefox, full native refresh rate, and minimal/contained fallback behavior in Safari.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Inverse Sticky hybrid vs. <code>rAF</code>-driven sticky/fixed viewport?</div>
+                <p class="tradeoff-a"><code>rAF</code> sticky eliminates blanking completely even in Safari, but forces JS onto the scroll critical path (causing hitches) and caps smoothness at 60Hz in Safari; Inverse Sticky preserves native high-Hz compositing with near-zero blanking, accepting rare Safari compositor backup under extreme drag.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Inverse Sticky vs. enlarging overscan buffer on a classic native virtualizer?</div>
+                <p class="tradeoff-a">Increasing overscan reduces minor fast-scroll blanking but directly inflates DOM nodes, layout cost, and memory—and still fails on full scrollbar jumps; Inverse Sticky blocks scrollbar-jump blanking while keeping the mounted slice small.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Adopting a <code>requestAnimationFrame</code>-driven scroll container without testing on macOS/Safari 120Hz displays or Tauri WebViews where <code>rAF</code> is capped at 60Hz.</li><li>Building a fully emulated custom scrollbar from scratch before exhausting native CSS sticky/compositing primitives—inheriting endless OS scroll-physics and accessibility bugs.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/arch-hard-parts#build-your-own-trade-off-analysis">SAHP · Software Architecture: The Hard Parts</a>
+                  </div>
+                  <p class="tradeoff-a">Models explicit architectural trade-off evaluation across three virtualization options (native positioned, sticky+rAF, emulated scroll) before synthesizing a hybrid matched to concrete constraints (Tauri/WebKit + anti-blanking).</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Aligns design around the browser's actual fast path (async compositor scrolling) instead of fighting it with per-frame JavaScript repositioning.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="scalable-layouts-and-scroll-anchoring" data-search="3 Analytical Height Estimates, Binary-Searched Line Checkpoints, and Model-Driven Scroll Anchoring Estimativas Analíticas de Altura, Checkpoints de Linha com Busca Binária e Scroll Anchoring Guiado pelo Modelo Virtualizers stutter and jump when height estimates are poor or line lookups scan from line zero. `CodeView` pairs cheap upfront height formulas with a cached `position to line` binary-search checkpoint index, lazy DOM delta storage, `overflow-anchor: none`, and a 6-step model-driven scroll anchoring loop. Virtualizadores engasgam e pulam quando estimativas de altura são ruins ou buscas de linha varrem desde a linha zero. O `CodeView` combina fórmulas analíticas baratas de altura com um índice em cache de checkpoints `position to line` com busca binária, armazenamento preguiçoso de deltas do DOM, `overflow-anchor: none` e um loop de 6 passos de scroll anchoring guiado pelo modelo. scalable layouts lineHeight totalLines splitLineCount hunkSeparatorHeight position to line checkpoint binary search DOM delta overflow-anchor none scroll anchoring 6 steps">
+        <div class="marker">
+          <span class="marker-num">[SEC 03 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>SCALABLE LAYOUTS, Rendering Line Ranges &amp; Scroll Anchoring</span>
+        </div>
+        <h2>Analytical Height Estimates, Binary-Searched Line Checkpoints, and Model-Driven Scroll Anchoring</h2>
+        <div class="chapter-core">Virtualizers stutter and jump when height estimates are poor or line lookups scan from line zero. <code>CodeView</code> pairs cheap upfront height formulas with a cached <code>position to line</code> binary-search checkpoint index, lazy DOM delta storage, <code>overflow-anchor: none</code>, and a 6-step model-driven scroll anchoring loop.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Once virtualization is active, layout sizing becomes the next bottleneck. The closer initial height estimates are to reality, the less corrective post-render work the virtualizer must execute (measuring DOM nodes, shifting item positions, recalculating scroll height, and patching scroll offsets—all of which cause stutter and jumpy scrollbars). Fortunately, first-pass estimates for code and diffs are cheap: plain files estimate as <code>lineHeight * totalLines</code>, while diffs reuse already-parsed line counts and hunk metadata with the simplified formula <code>(lineHeight * diff.splitLineCount) + (diff.hunks.length * hunkSeparatorHeight)</code>.</p><p>With rough file-level estimates ready, <code>CodeView</code> performs two-level virtualization: first deciding which files or diffs intersect the viewport, then passing viewport size and position into each rendered file/diff so it decides which internal line ranges to mount. In Pierre's older <code>Virtualizer</code>, finding the start and end lines of a rendered range could scan from the beginning of a file or diff. On normal files that O(N) walk was invisible, but at large scale a single hunk with hundreds of thousands of lines became pathologically expensive because every lookup restarted at line zero. <code>CodeView</code> solved this with a cached <code>position to line</code> checkpoint system: binary search jumps immediately to a nearby checkpoint before running a short local range scan. After a range renders, each file compares its estimate against actual DOM measurements and stores only the deltas—keeping initial layout cheap while lazily converging on exact heights (for wrapped lines, comments, etc.).</p><p>Dynamic height reconciliation introduces a subtle UX hazard: whenever content above the current viewport changes height, the visible code jumps unless anchored. Browsers include built-in scroll anchoring for normal pages, but virtualized views constantly mount and unmount DOM nodes, making it nearly impossible for the browser to pick a safe anchor element. <code>CodeView</code> therefore disables browser anchoring with <code>overflow-anchor: none</code> and implements scroll anchoring directly from its own layout model—which already knows exactly which file or line occupies each scroll position without querying the DOM to guess. Every render update follows six explicit steps: (1) find the first fully visible line or file; (2) store that line or file plus its viewport offset as the anchor; (3) commit DOM changes for the new rendered range; (4) reconcile any measured height changes; (5) check whether the anchor remains at the same viewport offset; and (6) if it moved, adjust scroll position to put it back.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Keep Layout Complexity Sublinear and Anchor From the Data Model</div>
+              <div class="principle-rule">Never scan linearly from index 0 to locate visible ranges inside huge items; use analytical initial height estimates, binary-searched position-to-line checkpoints with delta storage, and model-driven scroll anchoring with <code>overflow-anchor: none</code>.</div>
+              <div class="principle-why">O(log N) checkpoint lookups prevent 100k-line hunks from choking frame budgets, while model-driven anchoring eliminates visual jitter caused by browser scroll-anchoring misguesses during virtualized DOM churn.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>First-pass height formulas: <code>lineHeight * totalLines</code> for files; simplified <code>(lineHeight * diff.splitLineCount) + (diff.hunks.length * hunkSeparatorHeight)</code> for diffs.</li><li>Two-level virtualization: <code>CodeView</code> selects visible files/diffs, then passes viewport size and position to each rendered file/diff to choose internal line ranges.</li><li>Old implementation scanned from zero, becoming pathologically expensive on hunks with hundreds of thousands of lines; fixed with a cached <code>position to line</code> checkpoint system using binary search + incremental DOM delta verification after render.</li><li>Disables built-in browser scroll anchoring via <code>overflow-anchor: none</code> and executes a 6-step model-driven anchoring sequence (find first fully visible line/file → store anchor + viewport offset → commit DOM → reconcile heights → check offset → adjust scroll if moved).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Checkpoints need lazy invalidation (e.g., marking a <code>dirtyFromIndex</code> watermark) whenever a measured DOM delta or line-wrap toggle changes height at line <code>k</code>, so rebuilding prefix sums only touches checkpoints from <code>k</code> onward instead of the entire file.</li><li>Anchoring to the *first fully visible* line/file (rather than a partially clipped top line) avoids feedback oscillation when line wrapping changes height right at the top boundary of the viewport.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The TypeScript layout-checkpoint lookup and 6-step scroll anchoring transaction below are original creations encoding Pierre's exact formulas and 6-step algorithm.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Checkpointed Line-Range Lookup + 6-Step Model-Driven Scroll Anchoring</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>A reviewer opens a 250,000-line generated snapshot diff with line-wrap enabled; scrolling to line 180,000 and expanding an inline comment above the fold must neither lag nor jump the reader's gaze.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Estimate initial height analytically, binary-search every-Kth-line pixel checkpoints to jump near line 180,000 in O(log(N/K)), set <code>overflow-anchor: none</code> on the scroller, and wrap DOM commits in Pierre's 6-step anchor transaction.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-scalable-layouts-and-scroll-anchoring">Copy</button>
+                </div>
+                <pre id="ex-scalable-layouts-and-scroll-anchoring"><code>function estimateDiffHeight(splitLineCount: number, hunkCount: number, lineH: number, sepH: number) {
+  return (lineH * splitLineCount) + (hunkCount * sepH);
+}
+
+// Binary search cached position-&gt;line checkpoints (stride = 256 lines)
+function findStartLine(targetY: number, checkpointsY: Float64Array, stride = 256): number {
+  let lo = 0, hi = checkpointsY.length - 1;
+  while (lo &lt; hi) {
+    const mid = (lo + hi + 1) &gt;&gt; 1;
+    if (checkpointsY[mid] &lt;= targetY) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo * stride; // Local linear scan starts here, not at line 0
+}
+
+// Pierre's 6-step scroll anchoring cycle (with CSS `overflow-anchor: none`)
+function commitVirtualUpdate(scroller: HTMLElement, model: LayoutModel) {
+  const anchor = model.findFirstFullyVisible(scroller.scrollTop); // 1. Find anchor
+  const expectedOffset = anchor.modelTop - scroller.scrollTop;    // 2. Store offset
+  commitDomRange(model.computeVisibleRange(scroller.scrollTop));  // 3. Commit DOM
+  model.reconcileMeasuredDeltas();                                // 4. Reconcile heights
+  const newOffset = model.getTop(anchor.id) - scroller.scrollTop; // 5. Check offset
+  if (newOffset !== expectedOffset) {
+    scroller.scrollTop += (newOffset - expectedOffset);           // 6. Restore anchor
+  }
+}</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Finding line 180,000 drops from ~180,000 iterations to ~10 binary-search comparisons plus a tiny local scan, and height deltas above the viewport adjust <code>scrollTop</code> silently with zero visual jump.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Compute cheap analytical initial heights (<code>lineHeight * totalLines</code>, or <code>(lineHeight * splitLineCount) + (hunks * hunkSeparatorHeight)</code> for diffs) before rendering any DOM.</li><li>Build a cached <code>position -&gt; line</code> checkpoint array (e.g., every 128–512 lines) and binary-search it before scanning the visible window so huge hunks stay O(log N).</li><li>After mounting a slice, measure real DOM heights once, store only deltas from the estimate, and lazily update affected checkpoints.</li><li>Set <code>overflow-anchor: none</code> on the virtual scroll container and run the 6-step model-driven anchor check around every DOM commit that can change heights.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Any two-level virtualized viewer (files containing lines, sections containing rows) with variable heights from line wrapping, expandable annotations, or inline comments.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Strict fixed-row-height tables with zero wrapping and zero embedded variable-height widgets, where simple division <code>Math.floor(scrollTop / rowHeight)</code> already gives O(1) lookup and zero height deltas.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Scroll deep into a 200k-line hunk, toggle line wrapping or expand a multi-line comment above the viewport, and verify lookup stays &lt;1 ms and the first fully visible code line does not shift by even 1 pixel.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Upfront exact measurement vs. rough estimates + incremental DOM deltas?</div>
+                <p class="tradeoff-a">Measuring every line upfront makes initial render unacceptably slow on large diffs; analytical estimates + lazy DOM delta reconciliation deliver near-instant load while converging smoothly on exact positions as the user scrolls.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Native browser scroll anchoring vs. <code>overflow-anchor: none</code> + custom model anchoring?</div>
+                <p class="tradeoff-a">Native anchoring is free on static pages, but virtualized DOM unmounting tricks the browser into picking wrong or vanished anchors; owning the 6-step anchor loop adds a small code surface in exchange for deterministic visual stability.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Leaving linear line-0 scans inside virtualized file renderers because they 'feel fast' on 500-line test files—only to freeze on 100k+-line hunks.</li><li>Leaving default browser scroll anchoring enabled alongside a virtualizer, creating unpredictable scroll fights whenever DOM nodes mount or reconcile above the fold.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#while-you-are-coding">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Directly confirms Pragmatic Programmer's 'Algorithm Speed' lesson: O(N) lookups hidden inside per-frame scroll paths become catastrophic cliffs once real inputs jump by two orders of magnitude.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#pull-complexity-downwards">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Pulls variable-height reconciliation and scroll-anchoring complexity into CodeView's layout model so callers embedding custom comments never need to manually stabilize scroll offsets.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="string-detachment-and-dom-pooling" data-search="4 Halving Browser Memory on &gt;700 MB Diffs via Substring Detachment and Shadow DOM Pooling Cortando Memória pela Metade em Diffs de &gt;700 MB via Desacoplamento de Substrings e Pooling de Shadow DOM Stress-testing `CodeView` on the &gt;700 MB Linux `v6...v7` diff revealed two hidden memory traps: JS substrings silently pinning the entire giant raw patch in memory, and aggressive scrolling thrashing GC by destroying and recreating heavy Shadow DOM shells. Counter-intuitively copying parsed strings (refined via a 1-hour agent loop) cut memory from 2.4 GB to ~1.15 GB and parse time by ~80%, while pooling Shadow DOM containers calmed GC and exposed memory leaks. Testar o `CodeView` sob estresse no diff de &gt;700 MB do Linux `v6...v7` revelou duas armadilhas ocultas de memória: substrings em JS mantendo silenciosamente o patch bruto gigante inteiro vivo na RAM, e rolagem agressiva castigando o GC ao destruir e recriar cascas pesadas de Shadow DOM. Copiar contra-intuitivamente as strings parseadas (refinado em um loop agêntico de 1 hora) derrubou a memória de 2,4 GB para ~1,15 GB e o tempo de parse em ~80%, enquanto o pooling de contêineres Shadow DOM acalmou o GC e revelou vazamentos de memória. Linux v6 v7 700 MB patch 2.4 GB 1.15 GB 80% parse time detaching parsed strings JS SlicedString agent loop Shadow DOM wrapper pool stylesheets theme SVG icon atlas GC pauses memory leaks Bun Zig Rust Node V8">
+        <div class="marker">
+          <span class="marker-num">[SEC 04 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>DON’T FORGET ABOUT MEMORY, Detaching Parsed Strings &amp; Pooling DOM Elements</span>
+        </div>
+        <h2>Halving Browser Memory on &gt;700 MB Diffs via Substring Detachment and Shadow DOM Pooling</h2>
+        <div class="chapter-core">Stress-testing <code>CodeView</code> on the &gt;700 MB Linux <code>v6...v7</code> diff revealed two hidden memory traps: JS substrings silently pinning the entire giant raw patch in memory, and aggressive scrolling thrashing GC by destroying and recreating heavy Shadow DOM shells. Counter-intuitively copying parsed strings (refined via a 1-hour agent loop) cut memory from 2.4 GB to ~1.15 GB and parse time by ~80%, while pooling Shadow DOM containers calmed GC and exposed memory leaks.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>After <code>CodeView</code> comfortably handled massive real-world diffs like Bun's Zig-to-Rust rewrite and an even larger Node.js V8 update, Pierre intentionally searched for an even bigger stress test: the diff between Linux v6 and v7 (<code>Linux v6...v7</code>), containing more than 700 MB of patch text. Parsing a &gt;700 MB patch into line content and hunk metadata exposed a classic JavaScript engine memory trap: depending on how a JS engine represents substrings (e.g., sliced string pointers), retaining a small parsed line string can keep an internal reference to the entire original giant source string alive, preventing garbage collection from reclaiming hundreds of megabytes of raw patch text.</p><p>The fix was delightfully counter-intuitive: <strong>copying strings saved massive memory</strong>. By explicitly forcing parsed line strings to detach from the original patch buffer, Diffs kept only the data structures it actually needed while letting the giant input string be freed. Because this optimization problem was narrow, deterministic, and easy to verify—a clear hypothesis, a parser function with well-tested inputs and outputs, and direct measurements of memory usage and parse time—it proved to be an ideal target for an automated <strong>agent loop</strong>. After roughly one hour of iteration, memory consumption on the Linux <code>v6...v7</code> diff plummeted from <strong>2.4 GB to ~1.15 GB</strong>, and parse time dropped by <strong>about 80%</strong>.</p><p>Memory pressure wasn't limited to parsing. Even though virtualization keeps the mounted DOM small, aggressive scrolling mounts and unmounts elements at high frequency, creating allocation churn across JS objects, derived data, event handlers, and DOM nodes that surfaces as main-thread garbage-collection pauses. Worse, each file or diff in <code>CodeView</code> lives inside a <strong>Shadow DOM wrapper</strong> carrying stylesheets, theme styles, and an <strong>SVG icon atlas</strong>—rebuilding that entire shell every time an item scrolled in or out of view wasted significant CPU and heap. Pierre added a <strong>DOM container pool</strong>: when a file or diff scrolls out of view, <code>CodeView</code> strips item-specific DOM and recycles the Shadow DOM shell for the next incoming item. Beyond slashing allocation churn and pushing GC off the scroll path, building the pool delivered an unexpected hygiene bonus: safely reusing containers forced the team to be explicit about clearing references and item-specific state, which directly uncovered and patched several memory leaks.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Break Hidden Parent References and Recycle Heavy Shells</div>
+              <div class="principle-rule">When parsing multi-hundred-megabyte text payloads in JavaScript, explicitly detach retained substrings from the raw source buffer—and pool heavy Shadow DOM wrappers across virtualized scroll churn with explicit reset methods.</div>
+              <div class="principle-why">Small string copies free hundreds of megabytes of pinned parent buffers, while DOM container pooling avoids repeated stylesheet/SVG setup, lowers GC pause frequency, and turns implicit memory leaks into explicit reset contracts.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Stress benchmarks: Bun's Zig-to-Rust rewrite, an even larger Node.js V8 update, and then Linux v6 to v7 diff (&gt;700 MB of patch content).</li><li>JS substring representations can retain references to the entire giant source string; copying parsed line strings detaches them and saves memory.</li><li>Used an agent loop (~1 hour of iteration) because the parser problem was narrow, well-tested, and directly measurable; Linux diff memory dropped from 2.4 GB to ~1.15 GB and parse time dropped by ~80%.</li><li>Each file/diff lives inside a Shadow DOM wrapper with stylesheets, theme styles, and an SVG icon atlas; pooling shells reduced allocation churn/GC pauses and explicit cleanup patched several memory leaks.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Because JS engines optimize away naive <code>str.slice(0)</code> or <code>'' + str</code> copies, string detachment must be verified empirically in target engines (V8, JavaScriptCore, SpiderMonkey) using heap snapshots or <code>Buffer</code>/<code>TextDecoder</code> chunked decoding so the raw patch string truly becomes unreachable.</li><li>DOM container pools should cap their maximum idle size (e.g., 1.5–2× max simultaneously visible items) so scrolling past a burst of tiny files does not permanently hoard hundreds of unused Shadow DOM shells.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The string-detachment helper and Shadow DOM shell pool below are original creations demonstrating both memory techniques described by Pierre.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Detached Chunked Patch Parsing + Shadow DOM Container Pool</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Parsing a 700 MB patch holds &gt;2 GB in heap after parsing finishes, and rapid scrolling triggers 40–80 ms GC pauses every few seconds while rebuilding Shadow DOM stylesheets and icon sprites.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Decode patch lines from <code>Uint8Array</code> slices (or explicitly materialize detached copies) so no giant parent JS string is retained, and acquire/release pre-hydrated Shadow DOM shells from a bounded pool with an explicit <code>reset()</code> contract.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-string-detachment-and-dom-pooling">Copy</button>
+                </div>
+                <pre id="ex-string-detachment-and-dom-pooling"><code>// 1) Avoid SlicedString retention of a 700MB raw string by decoding per-line from Uint8Array
+const decoder = new TextDecoder();
+function extractDetachedLine(rawBytes: Uint8Array, start: number, end: number): string {
+  // Produces a fresh flat JS string with zero reference to any giant parent JS string
+  return decoder.decode(rawBytes.subarray(start, end));
+}
+
+// 2) Bounded Shadow DOM shell pool reusing stylesheets, theme, and SVG icon atlas
+class DiffShellPool {
+  private idle: Array&lt;{ host: HTMLElement; body: HTMLElement; cleanup?: () =&gt; void }&gt; = [];
+  constructor(private maxIdle = 32) {}
+
+  acquire() {
+    const reused = this.idle.pop();
+    if (reused) return reused;
+    const host = document.createElement('pierre-diff-shell');
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.adoptedStyleSheets = [baseDiffSheet, themeSheet];
+    shadow.append(cloneSvgIconAtlas());
+    const body = document.createElement('div');
+    shadow.append(body);
+    return { host, body };
+  }
+
+  release(shell: { host: HTMLElement; body: HTMLElement; cleanup?: () =&gt; void }) {
+    shell.cleanup?.();           // Explicit reference &amp; listener teardown (catches leaks)
+    shell.cleanup = undefined;
+    shell.body.replaceChildren(); // Strip item-specific DOM, keep styles + SVG atlas
+    if (this.idle.length &lt; this.maxIdle) this.idle.push(shell);
+  }
+}</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Raw patch bytes can be released immediately after parsing, heap drops dramatically, Shadow DOM stylesheets/icon atlases are built only once per pool slot, and explicit <code>release()</code> cleanup prevents leaked listeners.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Profile your parser on a pathological payload (&gt;100–700 MB) using browser heap snapshots to check whether small parsed strings retain references to the raw input string.</li><li>Detach parsed substrings (via chunked <code>TextDecoder</code> over bytes or verified engine-safe copy primitives) and run a tight automated benchmark/agent loop verifying both output equivalence and heap + parse-time drops.</li><li>Identify heavy per-item DOM wrappers (Shadow DOM roots, stylesheets, SVG icon atlases) and move them into a bounded container pool.</li><li>Implement an explicit <code>release()</code> teardown contract that clears item DOM, event listeners, and closures before returning a shell to the pool, then verify zero retained detached nodes across 100 scroll cycles.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Browser parsers ingesting tens to hundreds of megabytes of text (diffs, logs, CSV/JSON dumps) and virtualized UIs whose items carry non-trivial Shadow DOM or styling overhead.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Tiny payloads (&lt;1 MB) where string copying only adds overhead, or lightweight plain <code>&lt;div&gt;</code> rows where pooling adds state-reset bugs without measurable GC savings.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Take a heap snapshot after parsing the stress payload to confirm the raw input string is absent from retained memory, and record a scroll performance trace verifying reduced GC pause time and zero stale-state artifacts on recycled shells.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Zero-copy string slicing vs. deliberate substring detachment?</div>
+                <p class="tradeoff-a">Zero-copy slicing looks faster in microbenchmarks, but if you discard 50% of a 700 MB patch (or drop the raw input after parsing) while keeping sliced lines, the parent string stays pinned in RAM; detaching costs a small copy upfront to reclaim gigabytes.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Fresh DOM allocation per mount vs. Shadow DOM shell pooling?</div>
+                <p class="tradeoff-a">Fresh allocation is simpler and eliminates stale-state risk, whereas pooling introduces explicit cleanup responsibility—yet at high scroll velocities, pooling cuts GC pauses, skips stylesheet/SVG rebuilds, and exposes hidden leaks.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Assuming <code>substring()</code> / <code>slice()</code> in JavaScript only retains the visible characters without checking heap snapshots on 100 MB+ inputs.</li><li>Reusing pooled DOM containers without an explicit state/reference reset contract, causing ghost event handlers or leaked closures between files.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms Ousterhout's rule to measure real bottlenecks on critical paths rather than trusting intuition—copying strings sounds slower, yet cut memory in half and parse time by ~80%.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Updates (2026)</span>
+                    <a href="/books/pragmatic-programmer#while-you-are-coding">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Updates Pragmatic Programmer's refactoring/optimization guidance for 2026: narrow, well-tested parser functions with objective memory/latency checks are an ideal fit for rapid ~1-hour agent optimization loops.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="shared-options-and-deferred-highlighting" data-search="5 O(1) Shared Getter-Backed Options State and Deferred Worker-Pool Syntax Highlighting Estado de Opções Compartilhado O(1) via Getters e Syntax Highlighting Diferido em Pool de Workers Cloning per-file `options` objects turns a simple toggle into an expensive O(N) walk across tens of thousands of files, while synchronous syntax highlighting blows frame budgets. `CodeView` keeps options as shared state exposed through stable getter-backed objects (saving 20–30 MB on the Linux diff) and renders plain text immediately while a Shiki Web Worker pool highlights asynchronously behind a bounded LRU cache with a `prime` pre-warm API. Clonar objetos `options` por arquivo transforma um clique simples em uma varredura O(N) cara por dezenas de milhares de arquivos, enquanto syntax highlighting síncrono estoura o orçamento de frame. O `CodeView` mantém opções em estado compartilhado exposto por objetos estáveis com getters (economizando 20–30 MB no diff do Linux) e renderiza texto puro imediatamente enquanto um pool de Web Workers com Shiki colore de forma assíncrona atrás de um cache LRU limitado com API `prime`. sharing options state getter CodeView 20-30 MB FileDiff split unified wrap Shiki deferred syntax highlighting 2000-line TypeScript Web Worker pool LRU cache prime progressive enhancement">
+        <div class="marker">
+          <span class="marker-num">[SEC 05 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>Sharing `options` State &amp; Deferred Syntax Highlighting</span>
+        </div>
+        <h2>O(1) Shared Getter-Backed Options State and Deferred Worker-Pool Syntax Highlighting</h2>
+        <div class="chapter-core">Cloning per-file <code>options</code> objects turns a simple toggle into an expensive O(N) walk across tens of thousands of files, while synchronous syntax highlighting blows frame budgets. <code>CodeView</code> keeps options as shared state exposed through stable getter-backed objects (saving 20–30 MB on the Linux diff) and renders plain text immediately while a Shiki Web Worker pool highlights asynchronously behind a bounded LRU cache with a <code>prime</code> pre-warm API.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Testing on the Linux <code>v6...v7</code> diff revealed a surprising bottleneck: changing simple display configuration options—such as split vs. unified layout, line numbers, or line wrapping—was extremely expensive. Originally, <code>File</code> and <code>FileDiff</code> were each designed to own their own <code>options</code> object. That API worked cleanly for a single diff, but when <code>CodeView</code> managed tens of thousands of instances, toggling a single setting forced walking every file and diff instance just to allocate and pass a newly spread options object.</p><p>Pierre fixed the scaling cliff without breaking the per-item API shape: <code>CodeView</code> became the single source of truth for current configuration, and each item received a stable <code>options</code> object backed by specialized getters reading directly from that shared state. From a <code>File</code> or <code>FileDiff</code> component's perspective, it still reads <code>options</code> identically, yet values always reflect the latest <code>CodeView</code> state. Cosmetic option changes now require zero per-instance object rewriting—<code>CodeView</code> updates shared state, re-renders only the currently mounted viewport range, and visible items read the latest settings automatically. Layout-affecting toggles still invalidate height estimates, which were already optimized earlier. Anecdotally, removing tens of thousands of per-instance options clones also saved <strong>20–30 MB</strong> of memory on the Linux diff.</p><p>On the processing side, syntax highlighting remained one of the heaviest operations. Diffs uses <strong>Shiki</strong> for its language breadth, solid baseline speed, and portability across browsers, Web Workers, and SSR. However, 'fast enough' breaks down under multiplication: even if a <strong>2,000-line TypeScript file</strong> takes only a few milliseconds to highlight, running that work synchronously inside a tight frame budget across many simultaneously mounted or scrolling files stalls the main thread. <code>CodeView</code> therefore makes highlighting strictly <strong>deferred progressive enhancement</strong>: files and diffs render immediately as readable plain text, then request highlighted tokens from a <strong>Web Worker pool</strong> where each worker owns its own Shiki highlighter so multiple jobs run concurrently off the main thread. A bounded <strong>LRU cache</strong> retains highlighted output—preventing redundant re-highlighting when users scroll back while enforcing a hard memory cap—and explicit <strong><code>prime</code> APIs</strong> let callers pre-warm the cache when they know a file is about to enter view.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Centralize Shared State Behind Stable Views and Progressively Enhance Heavy Passes</div>
+              <div class="principle-rule">Replace O(N) per-item configuration fan-outs with stable getter-backed views over one shared state object, and render readable plain content immediately while offloading heavy enrichment (syntax highlighting) to a bounded-LRU worker pool with pre-warming.</div>
+              <div class="principle-why">Getter-backed shared views turn O(N) option updates into O(visible) re-renders while saving tens of megabytes, and plain-text-first worker highlighting guarantees zero-blocking readability inside strict frame budgets.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Walking tens of thousands of <code>File</code>/<code>FileDiff</code> instances to assign newly spread <code>options</code> objects made configuration toggles (split/unified, line numbers, line wrapping) extremely expensive.</li><li>Fix: <code>CodeView</code> owns current options as source of truth; each item gets a stable options object with specialized getters; cosmetic toggles only re-render the mounted range; anecdotal 20–30 MB memory savings on the Linux diff.</li><li>Uses Shiki (browser, web workers, SSR); even a few milliseconds for a 2,000-line TypeScript file breaks frame budgets when multiplied across many files.</li><li>Deferred highlighting architecture: render plain text immediately → request highlighted output from Web Worker pool (each worker owns its own Shiki highlighter) → bounded LRU cache + <code>prime</code> cache pre-warming API.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Getter-backed options also preserve referential stability (<code>item.options === prevOptions</code>), preventing unnecessary framework prop-diff invalidations on unmounted or unchanged items while letting layout-affecting options trigger targeted estimate invalidation.</li><li>Worker highlight queues benefit from viewport-priority scheduling and cancellation tokens so rapidly scrolling past 50 files does not leave workers busy highlighting files the user already left behind.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The TypeScript getter-backed shared options view and LRU-cached worker highlighter coordinator below are original creations translating Pierre's architecture into concrete code.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Getter-Backed Shared Options View + Plain-Text-First Shiki Worker Pool with LRU &amp; `prime()`</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Toggling 'Show Line Numbers' across 15,000 diff files freezes the tab for 400 ms, and jumping to a 2,000-line TypeScript file stalls paint until Shiki finishes.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Expose one shared <code>CodeViewOptions</code> store via a single prototype/getter view shared across items, and paint plain text synchronously while dispatching async Shiki worker jobs behind an LRU cache with a <code>prime()</code> pre-warmer.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-shared-options-and-deferred-highlighting">Copy</button>
+                </div>
+                <pre id="ex-shared-options-and-deferred-highlighting"><code>// 1) Single-source-of-truth options via stable getters (zero O(N) spread walk)
+interface ReviewOptions { layout: 'split' | 'unified'; lineNumbers: boolean; wrap: boolean; }
+
+function createSharedOptionsView(getState: () =&gt; ReviewOptions): Readonly&lt;ReviewOptions&gt; {
+  return {
+    get layout() { return getState().layout; },
+    get lineNumbers() { return getState().lineNumbers; },
+    get wrap() { return getState().wrap; },
+  };
+}
+
+// 2) Plain-text-first progressive highlighting with bounded LRU + prime()
+class HighlightCoordinator {
+  private lru = new Map&lt;string, HighlightedTokens&gt;();
+  constructor(private pool: WorkerPool, private maxEntries = 200) {}
+
+  renderFile(fileId: string, code: string, lang: string, paint: (res: string | HighlightedTokens) =&gt; void) {
+    const cached = this.lru.get(fileId);
+    if (cached) { this.touch(fileId, cached); paint(cached); return; }
+    paint(code); // Immediate plain-text render — never blocks readability
+    this.requestHighlight(fileId, code, lang).then(tokens =&gt; paint(tokens));
+  }
+
+  prime(fileId: string, code: string, lang: string) {
+    if (!this.lru.has(fileId)) void this.requestHighlight(fileId, code, lang);
+  }
+
+  private async requestHighlight(fileId: string, code: string, lang: string) {
+    const tokens = await this.pool.run({ fileId, code, lang }); // Worker owns Shiki instance
+    this.touch(fileId, tokens);
+    return tokens;
+  }
+
+  private touch(key: string, val: HighlightedTokens) {
+    this.lru.delete(key); this.lru.set(key, val);
+    if (this.lru.size &gt; this.maxEntries) this.lru.delete(this.lru.keys().next().value!);
+  }
+}</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Toggling cosmetic options updates only mounted items in &lt;2 ms with zero object-cloning heap spike, while files appear instantly as readable plain text and upgrade smoothly to highlighted code.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Audit every per-item config/theme object in your virtualized list; move shared settings to the surface coordinator and expose them via stable getter-backed views so toggles never walk all N items.</li><li>Classify options into cosmetic (re-render mounted slice only) vs. layout-affecting (invalidate height estimates + re-render mounted slice).</li><li>Render code/diff lines as plain text on the first paint frame so readability is decoupled from syntax highlighting latency.</li><li>Run syntax highlighting (e.g., Shiki) inside a Web Worker pool where each worker owns its highlighter instance, wrap results in a bounded LRU cache, and expose a <code>prime</code> API for predictable next-up files.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Multi-thousand-item virtualized surfaces with global display settings (themes, wrap, density, split/unified) and expensive per-item enrichment passes (syntax highlighting, markdown/AST rendering, inline diff word-tokenization).</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Small views (&lt;50 items) or static server-rendered code snippets where passing plain immutable props and SSR highlighting is simpler and introduces zero client worker overhead.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Measure toggle latency across 10,000+ items (confirm O(visible), not O(N)), verify plain text paints on the first frame even when workers are throttled, and confirm highlighted cache memory stays flat under sustained scrolling.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Shared getter-backed options vs. immutable per-item config props?</div>
+                <p class="tradeoff-a">Immutable per-item spreads are idiomatic for small React/UI trees, but create O(N) CPU spikes and 20–30 MB heap overhead at tens of thousands of instances; getter-backed shared state breaks pure value-object semantics in exchange for O(1) global updates.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Plain-text-first deferred highlighting vs. waiting for highlighted tokens before paint?</div>
+                <p class="tradeoff-a">Waiting avoids a brief flash of unstyled code, but stalls scrolling and readability whenever workers fall behind; plain-text-first plus <code>prime</code> caching keeps interaction instant while hiding the unstyled flash on predictable scrolls.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Iterating over all N unmounted model instances to clone/spread a new <code>options</code> object whenever the user clicks a UI toggle.</li><li>Caching syntax-highlighted output in an unbounded <code>Map</code> without LRU eviction, causing browser tabs to grow indefinitely during long review sessions.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#information-hiding-and-leakage">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Preserves the public <code>options</code> interface shape on <code>File</code>/<code>FileDiff</code> while hiding the shared-state storage optimization cleanly behind getters.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#bend-or-break">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Decouples immediate code readability from syntax highlighting latency, letting the UI degrade gracefully to plain text under heavy load.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="remaining-bottlenecks-and-webkit-reality" data-search="6 Remaining Browser Ceilings (CSS Paint, Worker Serialization, Minified Lines) and WebKit/Safari Reality Tetos Ainda Abertos do Navegador (Paint CSS, Serialização em Workers, Linhas Minificadas) e a Realidade do WebKit/Safari Even after major wins in virtualization, layout, and memory, browser-only diff rendering still hits three hard ceilings—CSS layout/paint during aggressive scroll, worker-pool serialization on tens-of-thousands-line files, and unvirtualized ultra-long minified lines—plus five concrete Safari/WebKit gaps that matter deeply for macOS and Tauri developer tools. Mesmo após grandes avanços em virtualização, layout e memória, renderizar diffs só no navegador ainda esbarra em três tetos duros — layout/paint de CSS em rolagem agressiva, serialização do pool de workers em arquivos com dezenas de milhares de linhas e linhas minificadas extremamente longas sem virtualização horizontal — além de cinco lacunas concretas do Safari/WebKit críticas para ferramentas macOS e Tauri. CSS layout paint aggressive scrolling agentic research loops worker serialization server streaming horizontal virtualization minified JS CSS WebKit Safari bug 308027 slot containers gray other frame buffer 60Hz Tauri">
+        <div class="marker">
+          <span class="marker-num">[SEC 06 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>WRAP THIS UP ALREADY &amp; P.S. Apple, Safari, Please</span>
+        </div>
+        <h2>Remaining Browser Ceilings (CSS Paint, Worker Serialization, Minified Lines) and WebKit/Safari Reality</h2>
+        <div class="chapter-core">Even after major wins in virtualization, layout, and memory, browser-only diff rendering still hits three hard ceilings—CSS layout/paint during aggressive scroll, worker-pool serialization on tens-of-thousands-line files, and unvirtualized ultra-long minified lines—plus five concrete Safari/WebKit gaps that matter deeply for macOS and Tauri developer tools.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Pierre closes with refreshing architectural honesty ('Should all of this be happening in a browser? Probably not. But, you know, challenge accepted') by cataloging the three major rough edges that remain unresolved after all of <code>CodeView</code>'s wins. First, <strong>CSS layout and paint</strong> have now become the single largest bottleneck during aggressive scrolling; while fine in normal use, layout and paint dominate frame time when scrolling hard, and even throwing <strong>agentic research loops</strong> at the problem has yielded little progress so far. Second, <strong>worker-pool serialization</strong> creates a surprising main-thread tax: syntax-highlighting a file with tens of thousands of lines requires shipping large payloads across worker boundaries, which at times is expensive enough to dominate the main thread—pointing toward moving heavy highlighting/diff workloads into a <strong>server-based streaming</strong> pipeline where appropriate. Third, while <code>CodeView</code> virtualizes lines vertically, it does <strong>not</strong> virtualize horizontal scrolling or extremely long single lines (such as minified JS or CSS); mounting one such line still incurs a hefty DOM hit (distinct from Pierre's separate safeguards that stop the syntax highlighter from crashing on very long lines). Future plans for Diffs include lightweight editing, semantic diffs, and selectively offloading work to the server.</p><p>The postscript (<code>P.S. Apple, Safari, Please</code>) documents a critical cross-engine reality for anyone building modern developer tools: WebKit is not an optional edge case because of macOS and the growing popularity of <strong>Tauri</strong> desktop apps. Yet browser primitives that behaved reliably across Chrome and Firefox frequently regressed in WebKit—feeling like 'one step forward and then a half step back.' Pierre lists five concrete Safari/WebKit issues encountered while building <code>CodeView</code> and Diffs: (1) significantly worse <strong>sticky compositing performance</strong> than Chrome or Firefox, allowing the Inverse Sticky Technique to still blank under aggressive scrolling; (2) <strong>Developer Tools observability gaps</strong> making it hard to trace issues across JS, layout, paint, and compositing—specifically opaque gray <strong><code>other</code></strong> time blowing up frame buffers with no explanation; (3) <strong>off-screen compositing rules</strong> that are difficult to predict; (4) deep <strong>scrolling/layout bugs when injecting slot containers</strong>, filed upstream as <strong>WebKit Bug 308027</strong> (<code>https://bugs.webkit.org/show_bug.cgi?id=308027</code>); and (5) <strong><code>requestAnimationFrame</code> remaining capped at 60Hz</strong> even on higher refresh-rate displays.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Know Where Browser Primitives End and Server Streaming or Engine Testing Begins</div>
+              <div class="principle-rule">Track the non-JS bottlenecks that surface after optimizing JS (CSS paint, worker postMessage serialization, unvirtualized long lines) and test continuously on WebKit/Safari early—especially when shipping macOS or Tauri tools.</div>
+              <div class="principle-why">Once JS algorithms and memory are fast, browser-engine internals (CSS layout/paint, structured-clone IPC, and WebKit compositing quirks) become the dominant ceiling and determine when workloads should shift to server streaming.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Three unresolved bottlenecks: (1) CSS layout and paint dominating aggressive scrolling (even after throwing agentic research loops at it); (2) worker-pool serialization dominating the main thread on tens-of-thousands-line highlighted files (pointing to server-based streaming); (3) no horizontal/ultra-long-line virtualization for minified JS/CSS (separate from highlighter crash safeguards).</li><li>Future plans for Diffs: lightweight editing, semantic diffs, and moving some work onto the server where it makes sense.</li><li>Five concrete Safari/WebKit issues (critical due to macOS and Tauri): worse sticky compositing performance (Inverse Sticky can still blank under aggressive scroll), DevTools opacity (gray <code>other</code> blowing up frame buffers), unpredictable off-screen compositing rules, slot container scroll/layout bug (<code>https://bugs.webkit.org/show_bug.cgi?id=308027</code>), and <code>requestAnimationFrame</code> capped at 60Hz on high-refresh-rate displays.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Notice the sharp contrast between where Pierre's agentic loops succeeded vs. stalled: narrow, deterministic, locally measurable JS parser work dropped RAM by &gt;50% and time by ~80% in one hour, whereas opaque browser-engine CSS layout/paint behavior (with black-box <code>other</code> frame costs) resisted agentic iteration—reinforcing that observability gates agentic optimization.</li><li>For worker serialization bottlenecks before adopting full server streaming, chunking highlight requests by visible line windows (e.g., 200-line slices rather than whole 50k-line files) or transferring compact typed-array token buffers can shrink main-thread structured-clone spikes.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The browser-vs-server boundary and WebKit verification matrix below is an original creation turning Pierre's unresolved bottlenecks and Safari postscript into an engineering decision gate.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Cross-Engine Risk &amp; Client-vs-Server Offload Decision Gate</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>A team shipping a Tauri/web AI code-review client hits 120 ms main-thread spikes on 30k-line highlighted files, DOM stalls on minified bundle diffs, and blanking complaints exclusively from macOS Safari/Tauri users.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Apply Pierre's four-point ceiling checklist: guard ultra-long lines at DOM mount time (not just in the highlighter), slice or server-stream huge highlighted files, apply CSS containment where measurable, and run a dedicated WebKit/Tauri regression matrix.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-remaining-bottlenecks-and-webkit-reality">Copy</button>
+                </div>
+                <pre id="ex-remaining-bottlenecks-and-webkit-reality"><code>BROWSER CEILING &amp; WEBKIT RELEASE GATE
+[1] Long-line DOM Guard   : Collapse/truncate lines &gt; 4,000 chars before DOM mount
+                            (highlighter crash guard alone still lets minified lines blow DOM)
+[2] Worker IPC Budget     : Highlight by visible chunk OR stream pre-tokenized HTML/tokens
+                            from server when file &gt; 10k lines (avoid main-thread clone spike)
+[3] CSS Paint Profiling   : Profile aggressive scroll separately from steady scroll;
+                            avoid blind CSS tweaks without timeline attribution
+[4] WebKit / Tauri Matrix : Test on real macOS WebKit (120Hz display):
+                            - Sticky compositing drag test (blanking check)
+                            - Shadow DOM / &lt;slot&gt; dynamic injection check (cf. WebKit #308027)
+                            - Zero reliance on rAF for &gt;60Hz scroll smoothness</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Prevents browser-only architectures from silently failing on minified bundles, massive highlighted files, or macOS/Tauri WebKit engines.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Add explicit DOM-layer guards (collapse/preview toggle or horizontal windowing) for ultra-long single lines like minified JS/CSS—do not rely solely on syntax-highlighter crash guards.</li><li>Measure structured-clone / <code>postMessage</code> main-thread time when returning highlighted tokens for 10k–50k line files; switch to visible-window chunking or server-side streaming once worker IPC dominates frame time.</li><li>Profile aggressive scroll separately from normal scroll so CSS layout/paint bottlenecks surface early, and avoid burning agent loops on black-box engine behavior lacking fine-grained profiling signals.</li><li>Include real Safari / WebKit (and Tauri WebView if applicable) on high-Hz hardware in CI/QA gates—specifically testing sticky compositing, Shadow DOM slot injection, and high-refresh scroll smoothness.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Any high-performance browser or Tauri developer tool pushing Web Workers, Shadow DOM, and CSS compositing to their limits across Chrome, Firefox, and Safari/WebKit.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Internal Chrome-only utilities with small payloads where server streaming infrastructure or cross-engine WebKit workarounds would be premature complexity.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Verify minified single-line files do not stall mount, 30k-line highlighted files stay under frame budget during worker transfer/streaming, and macOS Safari/WebKit passes sticky-drag and dynamic-slot tests.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">100% client-side browser worker highlighting vs. server-based streaming?</div>
+                <p class="tradeoff-a">Client-side workers avoid backend compute and work cleanly offline/locally (e.g., Tauri/DiffsHub edge), but hit main-thread serialization walls on tens-of-thousands-line files; server streaming removes client serialization/parse cost at the expense of server infra and network latency.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Vertical-only line virtualization vs. 2D (vertical + horizontal) virtualization?</div>
+                <p class="tradeoff-a">Vertical-only keeps text selection, copy-paste, and wrapping natural for 99% of source code, whereas 2D horizontal virtualization adds major selection/DOM complexity—making explicit long-line truncation/collapse guards a pragmatic middle ground for minified assets.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Assuming that moving heavy work to a Web Worker makes it 'free' on the main thread while ignoring structured-clone serialization time on massive return payloads.</li><li>Developing and benchmarking exclusively in Chromium and treating Safari/WebKit testing as a late QA afterthought—especially for macOS/Tauri developer apps.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/fundamentos-arq#analyzing-architecture-risk">FSA2 · Fundamentals of Software Architecture</a>
+                  </div>
+                  <p class="tradeoff-a">Illustrates risk-driven engineering: explicitly cataloging unresolved bottlenecks (CSS paint, worker IPC, minified lines, WebKit bugs) prevents silent production cliffs and guides the next architectural horizon (server streaming).</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/legacy-code#working-with-feedback">WELC · Working Effectively with Legacy Code</a>
+                  </div>
+                  <p class="tradeoff-a">Shows why tight observability drives optimization speed: clear feedback made parser optimization fly in 1 hour, while opaque Safari <code>other</code> frame bars stalled debugging and agent loops.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+
+        
+          <section class="chapter" id="diagrams">
+            <div class="marker"><span class="marker-num">[VISUALS]</span><span class="marker-sep">·</span><span>INSPECTED FIGURES & ORIGINAL REDRAWS</span></div>
+            <h2>Diagrams & Architectural Schematics</h2>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 1 (Inverse Sticky Viewport Geometry) — Inverse Sticky Virtualization Layout &amp; Negative Offset Bounds</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-0">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-0"><code>+--------------------------------------------------------+
+|  Full-Height Native Scroll Track (estimated height)    |
+|  +--------------------------------------------------+  |
+|  |  Pre-Content Buffer Spacer (height = sliceTop)   |  |
+|  +--------------------------------------------------+  |
+|  |  Rendered Content Slice (contentHeight &gt; vpH)    |  |
+|  |  position: sticky;                               |  |
+|  |  top:    (contentHeight - viewportHeight) * -1   |  |
+|  |  bottom: (contentHeight - viewportHeight) * -1   |  |
+|  |  +============================================+  |  |
+|  |  ||         BROWSER VIEWPORT (vpH)           ||  |  |
+|  |  ||  Native scroll freely moves inside slice ||  |  |
+|  |  ||  JS lags? Slice edge sticks -&gt; NO BLANK  ||  |  |
+|  |  +============================================+  |  |
+|  |  (Bottom overflow catches fast downward jumps)   |  |
+|  +--------------------------------------------------+  |
+|  |  Remaining Unmounted Virtual Track Below         |  |
++--------------------------------------------------------+</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>A full-height native scrollable track containing a pre-content buffer spacer and a sticky rendered-content region taller than the browser viewport, pinned via negative <code>top</code> and <code>bottom</code> offsets <code>(contentHeight - viewportHeight) * -1</code>.</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Read top to bottom along the scroll track: the pre-content buffer positions the rendered block at the current virtual offset, the browser viewport sits inside that larger rendered block for smooth native scrolling, and if JS falls behind on a fast jump, the bottom edge sticks to the viewport bottom (scrolling down) or the top edge sticks to the viewport top (scrolling up) so blank track space stays hidden. — <strong>Negative sticky offsets turn CSS compositing into a zero-blanking safety net while preserving native high-refresh scrolling inside the rendered slice.</strong></dd></div>
+                </dl>
+              </div>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 2 (Linux v6...v7 Patch Memory Benchmark) — Linux v6...v7 (&gt;700 MB Diff) Memory &amp; Parse-Time Impact of String Detachment</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-1">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-1"><code>Linux v6...v7 Diff (&gt;700 MB Raw Patch) — Memory Footprint
++----------------------------------------------------------------+
+| Original (sliced substrings pin 700 MB parent patch)           |
+| [################################################] 2.40 GB     |
+|                                                                |
+| Optimized (detached strings; ~1 hr agent loop; -80% parse time)|
+| [#######################.........................] 1.15 GB     |
++----------------------------------------------------------------+
+Additional win: Shared getter-backed `options` -&gt; -20 to -30 MB</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>Direct comparison of browser memory footprint on the &gt;700 MB Linux <code>v6...v7</code> diff before (2.4 GB) and after (~1.15 GB) detaching parsed substrings via a ~1-hour agentic optimization loop, alongside the ~80% parse-time drop and subsequent 20–30 MB shared-options savings.</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Compare the two horizontal bars: detaching parsed line strings broke hidden JS engine references to the &gt;700 MB raw patch string, cutting memory by &gt;50% while simultaneously speeding up parsing by ~80%. — <strong>Counter-intuitively copying parsed substrings in JS lets GC reclaim giant parent buffers—and narrow, well-tested parsers are prime targets for 1-hour agent optimization loops.</strong></dd></div>
+                </dl>
+              </div>
+            
+          </section>
+        
+
+        
+          <section class="chapter">
+            <div class="chapter-sub">Browser Virtualization Techniques Compared for Large Diff Surfaces</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Technique</th><th>Native Scroll &amp; High-Hz Feel</th><th>Blanking Resistance</th><th>Primary Engineering Cost / Caveat</th></tr></thead>
+                <tbody>
+                  <tr><td>Full-height native track + positioned items</td><td>Full native scrollbar, momentum, accessibility, 120Hz+</td><td>Poor on fast scrolls &amp; scrollbar jumps (JS lags compositor)</td><td>Large overscan buffers trade away DOM, layout, and memory savings</td></tr><tr><td>Sticky / fixed container + <code>requestAnimationFrame</code></td><td>Degraded: JS hitches on scroll path; Safari caps <code>rAF</code> at 60Hz</td><td>Complete (container never scrolls out of viewport)</td><td>Feels worse than native on macOS/Tauri high-Hz displays; JS on critical path</td></tr><tr><td>Fully emulated scroll (custom viewport + fake scrollbar)</td><td>Must be reimplemented across every OS and browser</td><td>Complete (scroll position is app state)</td><td>Massive maintenance cost for physics, input, and accessibility; only real win is escaping max scroll-height limits</td></tr><tr><td>Pierre's Inverse Sticky (<code>top</code>/<code>bottom</code> = <code>(contentH - vpH) * -1</code>)</td><td>Full native compositing inside rendered window (120Hz+)</td><td>Effectively blank-free in Chrome/Firefox even on big jumps</td><td>Safari can still back up at compositing layer under sufficiently aggressive scroll; relies on accurate layout estimates</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="book-bridges">
+            <div class="marker"><span class="marker-num">[2026 EVIDENCE]</span><span class="marker-sep">·</span><span>IMPACT ON FOUNDATIONAL BOOKS</span></div>
+            <h2>Where This 2026 Evidence Confirms or Updates the Books</h2>
+            <div class="tradeoff-list">
+              
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                      <span class="tag">2026-05-29</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms Ousterhout's measure-first performance methodology in 2026 browser systems: profiling the &gt;700 MB Linux <code>v6...v7</code> diff proved that counter-intuitively copying parsed substrings cut RAM from 2.4 GB to ~1.15 GB and parse time by ~80%, while binary-searched line checkpoints and Shadow DOM pooling eliminated hidden scroll cliffs.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/philosophy-design#modules-should-be-deep">APOSD · A Philosophy of Software Design</a>
+                      <span class="tag">2026-05-29</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms the deep-module principle for developer-tool infrastructure: replacing leaf <code>File</code>/<code>FileDiff</code> patches with <code>CodeView</code> pulled Inverse Sticky virtualization, two-level layout checkpoints, scroll anchoring, DOM pooling, shared options, and worker highlighting behind one drop-in review surface.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Updates (2026)</span>
+                      <a href="/books/fundamentos-arq#architecture-characteristics-defined">FSA2 · Fundamentals of Software Architecture</a>
+                      <span class="tag">2026-05-29</span>
+                    </div>
+                    <p class="tradeoff-a">Updates FSA2's operational-characteristics model with 2026 frontend-systems evidence showing that Rendering, Processing, and Memory are tightly coupled at scale—and that cross-engine constraints (WebKit's 60Hz <code>rAF</code> cap, sticky compositing lag, and slot bugs on macOS/Tauri) directly shape architecture choices.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Updates (2026)</span>
+                      <a href="/books/pragmatic-programmer#while-you-are-coding">PRAG · The Pragmatic Programmer</a>
+                      <span class="tag">2026-05-29</span>
+                    </div>
+                    <p class="tradeoff-a">Updates Pragmatic Programmer's algorithm and optimization practice for the AI era: Pierre shows that narrow, well-tested JS parsers with clear RAM/time metrics achieve dramatic wins in ~1-hour agent loops (2.4 GB → 1.15 GB, -80% parse), whereas opaque browser CSS layout/paint bottlenecks stall agentic research.</p>
+                  </div>
+                
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="verification">
+            <div class="marker"><span class="marker-num">[STEP 4 PROOF]</span><span class="marker-sep">·</span><span>INDEPENDENT VERIFICATION AUDIT</span></div>
+            <h2>Nothing-Lost Proof Report</h2>
+            <div class="apply-grid">
+              <div class="apply-box">
+                <strong>Source Inventory Ledger</strong>
+                17 items mapped: 16 extracted, 0 merged, 1 skipped with explicit reasons.
+              </div>
+              <div class="apply-box">
+                <strong>Independent 10-Question Test</strong>
+                Final score: 10/10 (verified 2026-12-31, pass 1: 10/10 -> remediated).
+              </div>
+            </div>
+            
+          </section>
+        
+      </div>
+
+      <aside class="reader-right" aria-label="Article metadata and skills">
+        
+          <div class="rail-box">
+            <div class="rail-title">Verification Proof</div>
+            <div class="rail-link">
+              <strong>10/10 Q&A Test Passed</strong>
+              <small>16/17 ledger items extracted</small>
+            </div>
+          </div>
+        
+        
+          <div class="rail-box">
+            <div class="rail-title">Agent Skills (2)</div>
+            
+              <a class="rail-link" href="/skills/browser-diff-virtualization-architecture">
+                <strong>Browser Diff &amp; Code-Surface Virtualization Architecture</strong>
+                <small>browser-diff-virtualization-architecture</small>
+              </a>
+            
+              <a class="rail-link" href="/skills/js-large-payload-memory-dom-optimization">
+                <strong>Browser Large-Payload Memory, Shadow DOM Pooling &amp; Deferred Worker Pipeline</strong>
+                <small>js-large-payload-memory-dom-optimization</small>
+              </a>
+            
+          </div>
+        
+        <div class="rail-box">
+          <div class="rail-title">LLM & Raw Exports</div>
+          <a class="rail-link" href="/articles/pierre-on-rendering-diffs.md"><strong>pierre-on-rendering-diffs.md</strong><small>Clean Markdown twin</small></a>
+          <a class="rail-link" href="https://pierre.computer/writing/on-rendering-diffs" target="_blank" rel="noopener"><strong>Original Source ↗</strong><small>Pierre · 2026-05-29</small></a>
+          <a class="rail-link" href="/articles"><strong>All 50 Articles (2026)</strong><small>Back to field reports hub</small></a>
+        </div>
+      </aside>
+    </div>
+  
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h4>SE·BRAIN</h4>
+        <p>Bilingual software engineering knowledge brain built for both humans and LLMs — distilled from 6 foundational books with inspected diagrams, worked examples, HyperFrames explainers, and agentskills.io skills.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Books</h4>
+        <ul>
+          <li><a href="/books/fundamentos-arq">FSA2 · Fundamentals of Software Architecture 2e</a></li>
+          <li><a href="/books/arch-hard-parts">SAHP · Software Architecture: The Hard Parts</a></li>
+          <li><a href="/books/ai-engineering">AIE · AI Engineering</a></li>
+          <li><a href="/books/philosophy-design">APOSD · A Philosophy of Software Design 2e</a></li>
+          <li><a href="/books/pragmatic-programmer">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
+          <li><a href="/books/legacy-code">WELC · Working Effectively with Legacy Code</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Workbench</h4>
+        <ul>
+          <li><a href="/articles">2026 Engineering Articles (Top 50)</a></li>
+          <li><a href="/concepts">Principles & Concept Graph</a></li>
+          <li><a href="/skills">Installable Agent Skills</a></li>
+          <li><a href="/workbench">Interactive Decision Workbench</a></li>
+          <li><a href="/pt/articles/pierre-on-rendering-diffs" data-lang-switch="pt">Ler em Português (PT-BR)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>For LLMs & Agents</h4>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a></li>
+          <li><a href="/skills/manifest.json">/skills/manifest.json</a></li>
+          <li><a href="/search-index.json">/search-index.json</a></li>
+          <li><a href="/knowledge/brain.json">/knowledge/brain.json</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>Synthesized original notes, diagrams & skills with exact book/page citations. MIT License.</span>
+      <span><kbd>⌘K</kbd> Search anywhere</span>
+    </div>
+  </footer>
+
+  <script src="/client.js"></script>
+  <script src="/palette.js"></script>
+  
+</body>
+</html>

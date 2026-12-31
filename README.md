@@ -4,13 +4,13 @@
 
 A bilingual (**English + Brazilian Portuguese**) Software Engineering Knowledge Brain built from Day 0 for **both humans and LLMs**.
 
-**[Open live in English](https://software-engineering-brain.vercel.app)** · **[Abrir ao vivo em Português (PT-BR)](https://software-engineering-brain.vercel.app/pt)** · **[56 Agent Skills](https://software-engineering-brain.vercel.app/skills)** · **[Decision Workbench](https://software-engineering-brain.vercel.app/workbench)** · **[`llms.txt`](https://software-engineering-brain.vercel.app/llms.txt)**
+**[Open live in English](https://software-engineering-brain.vercel.app)** · **[Abrir ao vivo em Português (PT-BR)](https://software-engineering-brain.vercel.app/pt)** · **[50 Articles of 2026](https://software-engineering-brain.vercel.app/articles)** · **[121 Agent Skills](https://software-engineering-brain.vercel.app/skills)** · **[Decision Workbench](https://software-engineering-brain.vercel.app/workbench)** · **[`llms.txt`](https://software-engineering-brain.vercel.app/llms.txt)**
 
 ---
 
 ## What This Brain Contains
 
-Distilled chapter-by-chapter, section-by-section, and diagram-by-diagram from **6 foundational software engineering books** (**3,052 source pages**) into **108 complete chapters**, **371 mapped sections**, **126 visually inspected PDF diagrams with ASCII schematics**, **117 worked practical examples**, **67 comparison matrices**, **56 enduring principles**, **6 HyperFrames animated concept explainers**, and **56 installable `agentskills.io` Agent Skills**.
+Distilled chapter-by-chapter, section-by-section, and diagram-by-diagram from **6 foundational software engineering books** (**3,052 source pages**) **+ all 50 primary-source engineering articles from 2026** (*Hungry Minds Top 50*) into **108 complete book chapters**, **371 mapped book sections**, **50 verified 2026 field reports** (**249 sections**, **864 ledger items**, every article scoring **10/10** on independent blind Q&A verification), **226 inspected diagrams with ASCII schematics**, **6 HyperFrames animated concept explainers**, and **121 installable `agentskills.io` Agent Skills** (`56` book skills + `65` 2026 field-report skills).
 
 | Code | Book | Authors | Chapters | Sections | Inspected Diagrams | Tables | Skills | English | Português (PT-BR) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
@@ -21,6 +21,12 @@ Distilled chapter-by-chapter, section-by-section, and diagram-by-diagram from **
 | **PRAG** | *The Pragmatic Programmer (20th Anniv. Ed.)* | David Thomas & Andrew Hunt (2019) | 9 *(53 Topics)* | 54 | 18 | 9 | 9 | [Reader](https://software-engineering-brain.vercel.app/books/pragmatic-programmer) · [`.md`](https://software-engineering-brain.vercel.app/books/pragmatic-programmer.md) | [Leitor](https://software-engineering-brain.vercel.app/pt/books/pragmatic-programmer) · [`.md`](https://software-engineering-brain.vercel.app/pt/books/pragmatic-programmer.md) |
 | **WELC** | *Working Effectively with Legacy Code* | Michael C. Feathers (2004) | 25 *(24 DBTs)* | 67 | 19 | 9 | 9 | [Reader](https://software-engineering-brain.vercel.app/books/legacy-code) · [`.md`](https://software-engineering-brain.vercel.app/books/legacy-code.md) | [Leitor](https://software-engineering-brain.vercel.app/pt/books/legacy-code) · [`.md`](https://software-engineering-brain.vercel.app/pt/books/legacy-code.md) |
 | **Total** | **6 Foundational Books (3,052 pages)** | — | **108** | **371** | **126** | **67** | **56** | [All Concepts](https://software-engineering-brain.vercel.app/concepts) | [Todos os Princípios](https://software-engineering-brain.vercel.app/pt/concepts) |
+
+### 2026 Engineering Field Reports (`ART-01` – `ART-50`)
+
+All **50 articles** from *The 50 Best AI & Engineering Articles of 2026* across 5 tracks (**AI-Native Software Engineering**, **Applied AI & Experimentation**, **Performance Engineering**, **Systems Reliability**, and **Engineering Practice**) — each with a full Step 1 inventory ledger (`knowledge/articles/2026/ledgers/`), explicit Author-vs-Inferred provenance separation, independent 10-question proof verification (`10/10`), cross-book **2026 Field Evidence** bridges (`Confirms` / `Updates` / `Contradicts`), clean EN/PT-BR Markdown mirrors, and **65 actionable Agent Skills**:
+
+- **[Explore all 50 Articles (EN)](https://software-engineering-brain.vercel.app/articles)** · **[Explorar os 50 Artigos (PT-BR)](https://software-engineering-brain.vercel.app/pt/articles)** · **[`articles.md`](https://software-engineering-brain.vercel.app/articles.md)** · **[`pt/articles.md`](https://software-engineering-brain.vercel.app/pt/articles.md)**
 
 ---
 

@@ -1,0 +1,1060 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "notion-concurrent-editing-crdts",
+    "num": 42,
+    "code": "ART-42",
+    "track": "engineering-practice",
+    "title": {
+      "en": "How Notion handles concurrent editing with CRDTs",
+      "pt": "Como o Notion lida com edição concorrente usando CRDTs"
+    },
+    "subtitle": {
+      "en": "How Notion replaced Last-Write-Wins block overwrites with RGA sequence CRDTs, Peritext rich-text anchors, and search-labeled cross-block text slices—handling millions of CRDT operations per minute.",
+      "pt": "Como o Notion substituiu sobrescritas Last-Write-Wins em blocos por CRDTs de sequência RGA, âncoras de rich text Peritext e text slices entre blocos com search labels — processando milhões de operações CRDT por minuto."
+    },
+    "author": "Angelique Nehmzow, Emma Guo, Fabricio Pontes Harsich, Stephan Boyer",
+    "org": "Notion",
+    "publishedDate": "2026-09-18",
+    "sourceUrl": "https://www.notion.com/blog/how-notion-handles-concurrent-editing-with-crdts",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#2f3437",
+    "understanding": {
+      "problemSolved": {
+        "en": "Until July 2025, Notion processed block text updates with Last-Write-Wins (LWW) semantics, silently discarding concurrent edits to the same block—a data-loss risk amplified by large teams and Offline Mode. Solving this inside a block-per-database-record architecture required merging not only plain characters and rich-text formatting, but also edits whose target characters moved to another database record during a concurrent block split.",
+        "pt": "Até julho de 2025, o Notion processava atualizações de texto em blocos com semântica Last-Write-Wins (LWW), descartando silenciosamente edições concorrentes no mesmo bloco — risco amplificado por times grandes e pelo Modo Offline. Resolver isso em uma arquitetura de um registro de banco por bloco exigiu mesclar não só caracteres e formatação rich text, mas também edições cujos caracteres-alvo mudaram para outro registro durante uma divisão concorrente de bloco."
+      },
+      "targetAudience": {
+        "en": "Staff/principal engineers, collaborative editor developers, distributed-data architects, and backend engineers building offline-first or human-plus-agent multiplayer applications on relational block stores.",
+        "pt": "Engenheiros staff/principal, desenvolvedores de editores colaborativos, arquitetos de dados distribuídos e engenheiros de backend construindo aplicações multiplayer offline-first ou com colaboração humano+agente sobre bancos relacionais baseados em blocos."
+      },
+      "centralArgument": {
+        "en": "Textbook CRDTs (RGA for characters, Peritext for rich-text annotations) solve single-document convergence, but real block-based editors backed by per-block database records break down on concurrent block splits unless you decouple logical text lineage from physical storage—using text slices, stable text instances, and compact prefix-matched binary search labels to route edits across split blocks without unbounded database fan-out.",
+        "pt": "CRDTs clássicos (RGA para caracteres, Peritext para anotações rich text) resolvem a convergência em um único texto, mas editores reais baseados em blocos com um registro de banco por bloco falham em divisões concorrentes se não desacoplarem a linhagem lógica do texto do armazenamento físico — usando text slices, text instances estáveis e search labels binários compactos com busca por prefixo para rotear edições entre blocos divididos sem explosão de leituras no banco."
+      },
+      "progression": {
+        "en": "The article progresses from the LWW overwrite failure mode (and Offline Mode risk), to RGA character-tree foundations (origins, Lamport clocks, tombstones, run-length compression), to Peritext rich-text annotations (extendable vs. non-extendable boundary anchors), to Notion's original cross-block splitting model (text slices, text slice trees, text instances, L/R search labels, and 5x compact Postgres encoding), and concludes with July 2025 production scale and future platform unlocks.",
+        "pt": "O artigo avança do modo de falha por sobrescrita LWW (e risco do Modo Offline), para os fundamentos da árvore de caracteres RGA (origens, relógios de Lamport, tombstones, compressão por run-length), para anotações rich text com Peritext (âncoras extensíveis vs. não extensíveis), para o modelo próprio do Notion de divisão entre blocos (text slices, text slice trees, text instances, search labels L/R e codificação compacta 5× no Postgres), encerrando com a escala em produção desde julho de 2025 e os próximos recursos viabilizados."
+      },
+      "prerequisites": {
+        "en": [
+          "Basic familiarity with distributed replication concepts (optimistic concurrency, Last-Write-Wins, logical clocks).",
+          "Understanding of tree/sequence data structures and relational indexing (prefix lookups in Postgres).",
+          "Conceptual familiarity with block-based rich-text editors (where paragraphs/blocks map to separate records)."
+        ],
+        "pt": [
+          "Familiaridade básica com conceitos de replicação distribuída (concorrência otimista, Last-Write-Wins, relógios lógicos).",
+          "Entendimento de estruturas de dados em árvore/sequência e indexação relacional (consultas por prefixo no Postgres).",
+          "Noção conceitual de editores rich text baseados em blocos (onde parágrafos/blocos correspondem a registros separados)."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of a Notion page as a binder of index cards stored in separate database drawers. Before 2025, if two people edited the same card, whoever saved last threw away the other person's ink. RGA + Peritext turned each card into a tamper-proof family tree of letters and formatting tags that merges cleanly—and when someone rips a card in half with Enter while a teammate is still writing on the bottom half, Notion gives each half a binary GPS tag (`L`, `R`, `RL`, `RR`) so the teammate's words still find the right drawer without opening 100 drawers.",
+        "pt": "Pense em uma página do Notion como um fichário de cartões guardados em gavetas separadas do banco de dados. Antes de 2025, se duas pessoas editavam o mesmo cartão, quem salvava por último jogava fora o texto da outra. RGA + Peritext transformaram cada cartão em uma árvore genealógica de letras e formatações que se funde sem perda — e quando alguém rasga um cartão ao meio com Enter enquanto um colega ainda escreve na metade de baixo, o Notion dá a cada metade um endereço binário (`L`, `R`, `RL`, `RR`) para que as palavras do colega encontrem a gaveta certa sem precisar abrir 100 gavetas."
+      },
+      "forLLMs": {
+        "en": "Apply this architecture whenever designing conflict-free collaborative editing over record-partitioned documents: use RGA with (session_id, lamport_clock) IDs, tombstones, and contiguous run-length encoding for text; use Peritext boundary anchors (`before` next item for extendable styles like bold, `after` last item for non-extendable annotations like hyperlinks) stored on the first item only; decouple cross-record splits using immutable text instances, block-local text slice trees, and prefix-queried L/R search labels in a compact relational encoding to avoid O(splits) database read amplification.",
+        "pt": "Aplique esta arquitetura ao projetar edição colaborativa sem conflitos sobre documentos particionados por registro: use RGA com IDs (session_id, lamport_clock), tombstones e codificação por run-length contíguo para texto; use âncoras de fronteira Peritext (`before` próximo item para estilos extensíveis como negrito, `after` último item para anotações não extensíveis como hiperlinks) gravadas apenas no primeiro item; desacople divisões entre registros usando text instances imutáveis, text slice trees locais ao bloco e search labels L/R consultados por prefixo em codificação relacional compacta para evitar amplificação de leitura O(splits) no banco."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Production Rollout & Throughput", "pt": "Lançamento em Produção e Vazão" },
+        "value": { "en": "July 2025 · Millions ops/min (~2.0M–3.88M)", "pt": "Jul/2025 · Milhões ops/min (~2,0M–3,88M)" },
+        "context": {
+          "en": "Deployed in July 2025; one of the largest CRDT deployments worldwide. Inspected telemetry chart ('CRDT transaction counts', 13:15–19:00) spans ~2.0M–3.88M transactions per interval.",
+          "pt": "Lançado em julho de 2025; uma das maiores implantações de CRDT do mundo. O gráfico inspecionado ('CRDT transaction counts', 13:15–19:00) varia de ~2,0M a ~3,88M transações por intervalo."
+        }
+      },
+      {
+        "label": { "en": "Naive Split Read Amplification", "pt": "Amplificação de Leitura sem Search Labels" },
+        "value": { "en": "99 splits → 100 blocks fetched/insert", "pt": "99 divisões → 100 blocos lidos/inserção" },
+        "context": {
+          "en": "Without search labels, querying by text instance alone loads every block containing any slice descended from that instance.",
+          "pt": "Sem search labels, consultar apenas por text instance carrega todos os blocos que contenham qualquer slice descendente daquela instância."
+        }
+      },
+      {
+        "label": { "en": "Search-Label Storage Encoding", "pt": "Codificação de Search Labels no Postgres" },
+        "value": { "en": "5× storage efficiency vs. ASCII LIKE", "pt": "5× mais eficiência vs. LIKE em ASCII" },
+        "context": {
+          "en": "Compact encoding replaces literal `'LRL'` strings and `label LIKE 'LR%'` Postgres queries with a 5× more storage-efficient representation.",
+          "pt": "Codificação compacta substitui strings literais `'LRL'` e consultas `label LIKE 'LR%'` no Postgres por uma representação 5× mais eficiente em armazenamento."
+        }
+      },
+      {
+        "label": { "en": "Collaboration Scope Unlocked", "pt": "Escopo Colaborativo Destravado" },
+        "value": { "en": "100s–1,000s users + Offline + AI Agents", "pt": "Centenas/milhares de usuários + Offline + Agentes IA" },
+        "context": {
+          "en": "Eliminates intra-block LWW overwrites for massive teams, Offline Mode reconnection, concurrent AI agent edits, presence, and batched suggestions.",
+          "pt": "Elimina sobrescritas LWW dentro de blocos para times grandes, reconexão no Modo Offline, edições concorrentes de agentes de IA, presença e sugestões em lote."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "never-rely-on-lww-for-offline-text",
+        "name": { "en": "Record-Level LWW Fails Once Edits Collide or Go Offline", "pt": "LWW por Registro Falha Quando Edições Colidem ou Ficam Offline" },
+        "statement": {
+          "en": "Granular database records (one row per block) only mask Last-Write-Wins data loss while users edit different blocks; concurrent same-block editing and Offline Mode require deterministic character-level CRDT merging.",
+          "pt": "Registros granulares no banco (uma linha por bloco) só mascaram perdas do Last-Write-Wins enquanto usuários editam blocos diferentes; edição concorrente no mesmo bloco e Modo Offline exigem fusão determinística por CRDT em nível de caractere."
+        }
+      },
+      {
+        "id": "tombstones-and-lamport-determinism",
+        "name": { "en": "Preserve Deleted Origins and Break Ties Deterministically", "pt": "Preserve Origens Deletadas e Desempate de Forma Determinística" },
+        "statement": {
+          "en": "Sequence CRDTs keep deleted nodes as tombstones so in-flight and offline inserts never lose their origin pointers, and order concurrent siblings at the same origin by highest Lamport clock first with unique session ID as tie-breaker.",
+          "pt": "CRDTs de sequência mantêm nós deletados como tombstones para que inserções em trânsito ou offline nunca percam seus ponteiros de origem, e ordenam irmãos concorrentes na mesma origem pelo maior relógio de Lamport primeiro com ID de sessão único como desempate."
+        }
+      },
+      {
+        "id": "anchor-boundary-encodes-extendability",
+        "name": { "en": "Encode Formatting Extendability Directly in Boundary Anchors", "pt": "Codifique a Extensibilidade da Formatação Diretamente nas Âncoras de Fronteira" },
+        "statement": {
+          "en": "In Peritext rich-text CRDTs, anchoring an annotation's end `before` the next item makes it naturally extendable (bold), whereas anchoring `after` the last included item keeps subsequent typing unformatted (hyperlinks).",
+          "pt": "Em CRDTs de rich text com Peritext, ancorar o fim de uma anotação `before` o próximo item torna-a naturalmente extensível (negrito), enquanto ancorar `after` o último item incluído impede que a digitação seguinte herde o estilo (hiperlinks)."
+        }
+      },
+      {
+        "id": "decouple-logical-lineage-from-storage-blocks",
+        "name": { "en": "Decouple Stable Text Lineage from Mutable Block Records", "pt": "Desacople a Linhagem Lógica do Texto dos Registros Mutáveis de Bloco" },
+        "statement": {
+          "en": "When a block split moves characters across database records, operations must target an immutable text instance rather than a mutable block ID—using prefix-matched binary search labels to bound read amplification.",
+          "pt": "Quando uma divisão de bloco move caracteres entre registros do banco, as operações precisam apontar para uma text instance imutável em vez de um ID de bloco mutável — usando search labels binários com busca por prefixo para limitar a amplificação de leitura."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "rga-sequence-crdt-foundations",
+      "num": "1",
+      "sourceHeading": "Introduction & An intro to CRDTs",
+      "title": {
+        "en": "From Last-Write-Wins Block Overwrites to RGA Sequence CRDTs",
+        "pt": "De Sobrescritas Last-Write-Wins em Blocos para CRDTs de Sequência RGA"
+      },
+      "plainIdea": {
+        "en": "Before 2025, Notion felt collaborative only because separate blocks lived in separate database rows; editing the same block concurrently—or offline—silently dropped one user's work via Last-Write-Wins. Notion replaced that with an RGA character-tree CRDT using Lamport-clock IDs, tombstones, deterministic same-origin ordering, and contiguous run-length compression.",
+        "pt": "Antes de 2025, o Notion parecia colaborativo apenas porque blocos diferentes viviam em registros separados do banco; editar o mesmo bloco simultaneamente — ou offline — descartava o trabalho de um usuário via Last-Write-Wins. O Notion substituiu isso por um CRDT em árvore de caracteres RGA com IDs de relógio de Lamport, tombstones, ordenação determinística na mesma origem e compressão por run-length contíguo."
+      },
+      "fullTheory": {
+        "en": [
+          "Until July 2025, Notion was not truly collaborative at the intra-block text level. Pages felt reasonably collaborative because a page is composed of many blocks stored as separate database records—so users editing different blocks did not overwrite each other. However, when two collaborators (Emma and Charlie) concurrently updated the same block from Version 1 (`\"Build things\"`) to Version 2 (`\"Build cool things\"` and `\"Build things quickly\"`), the server applied updates in arrival order under Last-Write-Wins (LWW), completely discarding whichever write arrived earlier. As team sizes grew to hundreds or thousands—and especially with Offline Mode, where offline edits might reconnect after others modified the same blocks—LWW data loss became unacceptable.",
+          "To merge simultaneous edits deterministically across local client copies without losing changes, Notion adopted a Conflict-free Replicated Data Type (CRDT) based on Replicated Growable Array (RGA). The authors add an important caveat about semantics: preventing lost edits does not always preserve every collaborator's exact intent (if Emma wanted the block to read *exclusively* `\"Build cool things\"`, merging it into `\"Build cool things quickly\"` violates that strict goal), though in longer documents where people edit more distant regions of text, CRDTs preserve intent well.",
+          "Structurally, Notion's RGA represents a text sequence as a tree containing every character ever inserted, initialized with `start` and `end` sentinel nodes. Each node is a \"text item\" with a unique, stable ID, and insert or delete operations reference existing IDs called \"origins\" (for example, inserting `'c'` after space item `A@6`, where `A@1..A@12` represent `\"Build things\"`). Each ID pairs a **session ID** (unique per client session, never colliding across clients) with a **Lamport clock** (an increasing logical timestamp updated from the client's highest observed clock value). When two concurrent inserts reference the same origin—such as `E@18` and `C@13` both targeting `A@12`—Notion deterministically sorts the **most recent (higher) Lamport clock first**, using **session ID as the tie-breaker**, so `18 > 13` always places `E@18` before `C@13`.",
+          "Two practical mechanisms make this RGA tree safe and space-efficient in production. First, deletions never physically remove nodes from the tree; they mark the text item as deleted while retaining it as a **tombstone**, because in-flight or offline operations may still reference the deleted character's ID as their origin. Second, rather than storing an individual ID for every single character, Notion exploits the fact that users typically type words in contiguous bursts: it assigns a single ID to a **contiguous run of characters** sharing the same session and sequential Lamport clock and stores the **run length**, drastically shrinking tree and tombstone overhead."
+        ],
+        "pt": [
+          "Até julho de 2025, o Notion não era verdadeiramente colaborativo no texto dentro de um mesmo bloco. Páginas pareciam colaborativas porque são compostas por vários blocos armazenados em registros separados no banco de dados — assim, pessoas editando blocos distintos não se sobrescreviam. Porém, quando dois colaboradores (Emma e Charlie) alteravam simultaneamente o mesmo bloco a partir da Versão 1 (`\"Build things\"`) para a Versão 2 (`\"Build cool things\"` e `\"Build things quickly\"`), o servidor aplicava cada atualização conforme chegava sob Last-Write-Wins (LWW), descartando completamente a escrita anterior. Com times de centenas ou milhares de pessoas — e especialmente com o Modo Offline, em que edições offline reconectam após outros modificarem os mesmos blocos — a perda de dados por LWW tornou-se inaceitável.",
+          "Para fundir edições simultâneas de forma determinística entre cópias locais sem perder alterações, o Notion adotou um Conflict-free Replicated Data Type (CRDT) baseado no Replicated Growable Array (RGA). Os autores registram uma ressalva importante sobre semântica: evitar perda de edições nem sempre preserva perfeitamente a intenção exata de cada colaborador (se Emma quisesse que o texto fosse *exatamente* `\"Build cool things\"`, a fusão para `\"Build cool things quickly\"` não atende a esse objetivo), embora em documentos mais longos, onde as pessoas alteram trechos mais distantes, CRDTs preservem bem a intenção.",
+          "Estruturalmente, o RGA do Notion modela o texto como uma árvore contendo todos os caracteres já inseridos, inicializada com nós sentinela `start` e `end`. Cada nó é um \"text item\" com ID único e estável, e operações de inserção ou exclusão referenciam IDs existentes chamados \"origins\" (por exemplo, inserir `'c'` após o espaço `A@6`, onde `A@1..A@12` formam `\"Build things\"`). Cada ID combina um **session ID** (único por sessão de cliente, sem colisão entre clientes) com um **relógio de Lamport** (timestamp lógico crescente atualizado a partir do maior relógio observado pelo cliente). Quando duas inserções concorrentes apontam para a mesma origem — como `E@18` e `C@13` após `A@12` — o Notion ordena deterministicamente o **timestamp lógico mais recente (maior) primeiro**, usando o **session ID como desempate**, garantindo que `18 > 13` sempre posicione `E@18` antes de `C@13`.",
+          "Dois mecanismos práticos tornam essa árvore RGA segura e compacta em produção. Primeiro, exclusões nunca removem fisicamente os nós da árvore; elas marcam o item como removido mantendo-o como **tombstone**, pois operações em trânsito ou offline ainda podem depender dos IDs dos caracteres deletados como origem. Segundo, em vez de dar um ID individual para cada caractere, o Notion aproveita que pessoas digitam palavras em sequências contínuas: atribui um único ID a um **bloco contíguo de caracteres (run)** da mesma sessão e relógio de Lamport e guarda o **comprimento do run (run length)**, reduzindo drasticamente o custo da árvore e dos tombstones."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Deterministic Convergence via Immutable Origins and Run Compression", "pt": "Convergência Determinística via Origens Imutáveis e Compressão de Runs" },
+        "rule": {
+          "en": "Replace Last-Write-Wins on shared text records with an RGA sequence CRDT using `(sessionId, lamportClock)` IDs, tombstone retention for deleted origins, highest-clock-first sibling sorting, and contiguous run-length encoding.",
+          "pt": "Substitua Last-Write-Wins em registros de texto compartilhados por um CRDT de sequência RGA usando IDs `(sessionId, lamportClock)`, retenção de tombstones para origens deletadas, ordenação de irmãos pelo maior relógio primeiro e codificação por run-length contíguo."
+        },
+        "rationale": {
+          "en": "Immutable origin IDs and tombstones ensure out-of-order or offline operations always find their exact insertion parent, Lamport+session ordering guarantees identical convergence on every replica, and run-length grouping keeps memory and storage tractable.",
+          "pt": "IDs de origem imutáveis e tombstones garantem que operações fora de ordem ou offline sempre encontrem seu pai exato de inserção, a ordenação por Lamport+sessão garante convergência idêntica em todas as réplicas e o agrupamento por run-length mantém memória e disco sob controle."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Until 2025, Notion processed block updates with Last-Write-Wins (LWW); pages felt collaborative mainly because separate blocks were stored as separate database records, but same-block concurrent edits and Offline Mode caused complete edit loss.",
+            "CRDTs guarantee no lost edits via deterministic merges, though collaborator intent is not always preserved perfectly in tight overlapping edits (works better on distant parts of longer documents).",
+            "Uses a sequence CRDT based on Replicated Growable Array (RGA): a tree of 'text items' referencing 'origins', initialized with `start` and `end` items.",
+            "IDs combine session ID and Lamport clock (e.g., `A@1`, space at `A@6`, Emma inserting `'c'` after `A@6`, Charlie inserting `'quickly'` after `A@12`); same-origin siblings sort highest Lamport clock first (`E@18` before `C@13` after `A@12`) with session ID as tie-breaker.",
+            "Deleted items stay in the tree as 'tombstones' so in-flight or offline operations referencing their IDs remain resolvable; storage efficiency is improved by assigning one ID + run length to contiguous runs of characters from the same session and Lamport clock."
+          ],
+          "pt": [
+            "Até 2025, o Notion processava atualizações de bloco com Last-Write-Wins (LWW); páginas pareciam colaborativas sobretudo porque blocos separados eram registros distintos no banco, mas edições concorrentes no mesmo bloco e o Modo Offline causavam perda total de alterações.",
+            "CRDTs garantem que edições não sejam perdidas via fusão determinística, embora a intenção exata de cada colaborador nem sempre seja preservada em edições muito próximas (funciona melhor em partes distantes de documentos longos).",
+            "Usa um CRDT de sequência baseado em Replicated Growable Array (RGA): uma árvore de 'text items' referenciando 'origins', inicializada com itens `start` e `end`.",
+            "IDs combinam session ID e relógio de Lamport (ex.: `A@1`, espaço em `A@6`, Emma inserindo `'c'` após `A@6`, Charlie inserindo `'quickly'` após `A@12`); irmãos na mesma origem são ordenados com o maior relógio de Lamport primeiro (`E@18` antes de `C@13` após `A@12`), usando session ID como desempate.",
+            "Itens deletados permanecem na árvore como 'tombstones' para que operações em trânsito ou offline que referenciam seus IDs continuem aplicáveis; a eficiência de armazenamento melhora atribuindo um único ID + run length a sequências contíguas de caracteres da mesma sessão e relógio de Lamport."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "When run-length encoding is active, an insert or delete targeting the middle of a run (e.g., offset 3 of a 6-character run `A@7..A@12`) must deterministically split the run node into two sub-runs (`A@7..A@9` and `A@10..A@12`) while preserving exact per-character logical IDs.",
+            "Because tombstones accumulate monotonically over long-lived documents, production RGA systems rely on run-length coalescing of adjacent deleted runs (and eventually version-vector garbage collection or snapshotting only once all offline clients have synchronized) to bound memory growth."
+          ],
+          "pt": [
+            "Com compressão por run-length ativa, uma inserção ou exclusão no meio de um run (ex.: offset 3 de um run de 6 caracteres `A@7..A@12`) precisa dividir deterministicamente o nó em dois sub-runs (`A@7..A@9` e `A@10..A@12`) preservando os IDs lógicos exatos de cada caractere.",
+            "Como tombstones crescem monotonicamente em documentos de longa vida, sistemas RGA em produção dependem de coalescer runs deletados adjacentes (e, eventualmente, coleta de lixo baseada em vetores de versão ou snapshots apenas quando clientes offline já sincronizaram) para conter o crescimento de memória."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The TypeScript RGA run-node insertion and deterministic sibling comparator below is an original pedagogical implementation modeling Notion's session+Lamport ordering, tombstones, and run splitting.",
+          "pt": "A implementação em TypeScript de nó RGA com runs e comparador determinístico de irmãos abaixo é uma criação pedagógica original modelando ordenação sessão+Lamport, tombstones e divisão de runs do Notion."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "RGA Run-Compressed Tree with Deterministic Lamport+Session Ordering",
+          "pt": "Árvore RGA Comprimida por Runs com Ordenação Determinística Lamport+Sessão"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Two clients concurrently insert `'!'` (`E@18`) and `' quickly'` (`C@13`) after origin `A@12` (`'s'`) while a third offline client deletes `'cool '` (`E@13..E@17`). Every replica must converge to the exact same string regardless of network arrival order.",
+          "pt": "Dois clientes inserem concorrentemente `'!'` (`E@18`) e `' quickly'` (`C@13`) após a origem `A@12` (`'s'`), enquanto um terceiro cliente offline deleta `'cool '` (`E@13..E@17`). Toda réplica precisa convergir exatamente para a mesma string independentemente da ordem de chegada na rede."
+        },
+        "implementation": {
+          "en": "Store each contiguous run as a single node keyed by `(session, clock)` plus `length`, split a run only if a later operation targets an interior offset, mark deletes with `deleted: true` (tombstone), and sort children sharing an origin by descending `clock` then deterministic `session` tie-breaker.",
+          "pt": "Armazene cada sequência contígua como um único nó identificado por `(session, clock)` mais `length`, divida um run apenas quando uma operação mirar um offset interno, marque exclusões com `deleted: true` (tombstone) e ordene filhos com a mesma origem por `clock` decrescente e `session` como desempate determinístico."
+        },
+        "codeOrBlueprint": "type ItemId = { session: string; clock: number };\n\ninterface RunNode {\n  id: ItemId;          // Starting ID of the contiguous run (e.g., E@13)\n  origin: ItemId;      // Parent item ID this run was inserted after (e.g., A@6)\n  text: string;        // Contiguous characters (length === run length)\n  deleted: boolean;    // Tombstone flag: never physically delete\n  children: RunNode[]; // Sorted: highest Lamport clock first, session tie-breaker\n}\n\nfunction compareSameOrigin(a: RunNode, b: RunNode): number {\n  if (a.id.clock !== b.id.clock) return b.id.clock - a.id.clock; // Higher clock first (E@18 before C@13)\n  return b.id.session.localeCompare(a.id.session);               // Deterministic session tie-breaker\n}\n\nfunction renderTree(node: RunNode, out: string[] = []): string {\n  if (!node.deleted) out.push(node.text);\n  for (const child of node.children) renderTree(child, out);\n  return out.join('');\n}",
+        "outcome": {
+          "en": "Regardless of whether `E@18`, `C@13`, or the offline delete arrives first, every replica deterministically places `E@18` before `C@13`, retains `E@13..E@17` as a single tombstoned run node, and renders the exact same converged text.",
+          "pt": "Independentemente de `E@18`, `C@13` ou a exclusão offline chegar primeiro, toda réplica posiciona deterministicamente `E@18` antes de `C@13`, retém `E@13..E@17` como um único nó tombstone de run e renderiza exatamente o mesmo texto convergido."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every editable entity in your system for LWW overwrites—especially any model that will support offline queues or concurrent multi-user/agent writes.",
+            "Assign globally unique `(sessionId, lamportClock)` IDs to every inserted text run and maintain `start`/`end` sentinel nodes so boundary inserts never require special-case null parents.",
+            "Implement deletions strictly as tombstones (`deleted = true`) while offline/in-flight clients can still reference those IDs as origins.",
+            "Compress contiguous same-session typing into run-length nodes and split runs deterministically only when an interior offset is referenced by an insert, delete, or annotation anchor."
+          ],
+          "pt": [
+            "Audite cada entidade editável do sistema em busca de sobrescritas LWW — especialmente qualquer modelo que terá filas offline ou escritas concorrentes de múltiplos usuários/agentes.",
+            "Atribua IDs globalmente únicos `(sessionId, lamportClock)` a cada run de texto inserido e mantenha nós sentinela `start`/`end` para que inserções nas bordas não exijam tratamento especial de pai nulo.",
+            "Implemente exclusões estritamente como tombstones (`deleted = true`) enquanto clientes offline ou operações em trânsito puderem referenciar esses IDs como origem.",
+            "Comprima digitação contígua da mesma sessão em nós com run-length e divida runs deterministicamente apenas quando um offset interno for referenciado por inserção, exclusão ou âncora de anotação."
+          ]
+        },
+        "whereToUse": {
+          "en": "Collaborative editors, comment/note fields with offline support, multiplayer canvases with rich text, and shared human+AI document workspaces.",
+          "pt": "Editores colaborativos, campos de notas/comentários com suporte offline, canvases multiplayer com rich text e workspaces compartilhados por humanos e agentes de IA."
+        },
+        "whenToAvoid": {
+          "en": "Single-writer append-only logs, strictly transactional financial ledgers requiring serialized conflict rejection rather than optimistic merging, or short atomic fields (like status enums) where LWW or optimistic version locking is semantically clearer.",
+          "pt": "Logs append-only de escritor único, livros-razão financeiros estritamente transacionais que exigem rejeição serializada de conflito em vez de fusão otimista, ou campos atômicos curtos (como enums de status) onde LWW ou lock otimista por versão é semanticamente mais claro."
+        },
+        "verificationCheck": {
+          "en": "Run a property-based fuzz test shuffling 1,000+ concurrent inserts, interior run splits, and offline deletes across 3+ simulated replicas and assert byte-for-byte identical converged text across all delivery permutations.",
+          "pt": "Execute um fuzz test baseado em propriedades embaralhando 1.000+ inserções concorrentes, divisões internas de runs e exclusões offline em 3+ réplicas simuladas e garanta convergência byte a byte idêntica em todas as permutações de entrega."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Keep deleted nodes as tombstones vs. immediately garbage-collecting deleted characters?", "pt": "Manter nós deletados como tombstones vs. coletar lixo imediatamente dos caracteres deletados?" },
+          "analysis": {
+            "en": "Retaining tombstones guarantees offline and in-flight operations referencing deleted origins never corrupt or drop edits, at the cost of monotonically growing state metadata—which Notion mitigates via contiguous run-length compression.",
+            "pt": "Reter tombstones garante que operações offline e em trânsito que apontam para origens deletadas nunca corrompam nem descartem edições, ao custo de metadados crescentes — o que o Notion mitiga com compressão de runs contíguos."
+          }
+        },
+        {
+          "decision": { "en": "CRDT automatic merge vs. Last-Write-Wins or manual conflict dialogs?", "pt": "Fusão automática por CRDT vs. Last-Write-Wins ou diálogos manuais de conflito?" },
+          "analysis": {
+            "en": "CRDTs eliminate silent data loss and frictionless offline sync, but can occasionally produce unintended combined sentences when two people edit the exact same phrase simultaneously—a trade-off worth accepting in multi-paragraph documents.",
+            "pt": "CRDTs eliminam perda silenciosa de dados e permitem sincronização offline sem atrito, mas ocasionalmente podem gerar frases combinadas não intencionais quando duas pessoas editam exatamente a mesma frase ao mesmo tempo — um trade-off vantajoso em documentos longos."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming row-per-block database schemas make an editor 'collaborative enough' under LWW—leaving same-block edits and offline reconnection exposed to silent overwrites.",
+          "Using wall-clock timestamps instead of Lamport clocks + unique session IDs to order concurrent inserts, which breaks determinism under client clock skew.",
+          "Storing a separate heap object and ID for every single keystroke without run-length compression, inflating memory and storage by an order of magnitude."
+        ],
+        "pt": [
+          "Assumir que um banco com uma linha por bloco já torna o editor 'colaborativo o suficiente' sob LWW — deixando edições no mesmo bloco e reconexões offline expostas a sobrescritas silenciosas.",
+          "Usar timestamps de relógio físico (wall-clock) em vez de relógios de Lamport + IDs únicos de sessão para ordenar inserções concorrentes, quebrando o determinismo com desvio de relógio nos clientes.",
+          "Armazenar um objeto e ID separados na memória para cada tecla digitada sem compressão por run-length, inflando memória e armazenamento em uma ordem de grandeza."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "data-ownership-distributed-transactions",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Shows how RGA CRDTs achieve deterministic convergence across distributed replicas without centralized locking or distributed transactions.",
+            "pt": "Mostra como CRDTs RGA alcançam convergência determinística entre réplicas distribuídas sem locks centralizados nem transações distribuídas."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends PRAG Ch. 6 concurrency principles into optimistic multi-master replication using Lamport clocks and immutable item origins.",
+            "pt": "Estende os princípios de concorrência do Cap. 6 de PRAG para replicação otimista multi-master usando relógios de Lamport e origens imutáveis de itens."
+          }
+        }
+      ],
+      "searchTerms": "LWW last write wins RGA Replicated Growable Array CRDT text items origins start end Lamport clock session ID tombstones run-length compression Offline Mode overwrite"
+    },
+    {
+      "id": "peritext-rich-text-annotations",
+      "num": "2",
+      "sourceHeading": "Supporting rich text",
+      "title": {
+        "en": "Conflict-Free Rich-Text Formatting with Peritext Boundary Anchors",
+        "pt": "Formatação Rich Text Sem Conflitos com Âncoras de Fronteira Peritext"
+      },
+      "plainIdea": {
+        "en": "Rich-text editors must merge concurrent formatting (like bold + italics) and control whether typing at a format's edge inherits that style. Notion uses Peritext annotation operations anchored `before` or `after` text-item boundaries—making bold extendable (`before` next item) and hyperlinks non-extendable (`after` last item)—stored only on the span's first item.",
+        "pt": "Editores rich text precisam fundir formatações concorrentes (como negrito + itálico) e controlar se digitar na borda de um estilo herda essa formatação. O Notion usa operações de anotação Peritext ancoradas `before` ou `after` as fronteiras de text items — tornando negrito extensível (`before` próximo item) e hiperlinks não extensíveis (`after` último item) — gravadas apenas no primeiro item do trecho."
+      },
+      "fullTheory": {
+        "en": [
+          "Notion documents rely heavily on rich-text formatting—bold, italics, hyperlinks, and page mentions—so plain character convergence is only half the problem. When Charlie applies **bold** to Version 3 (`\"Build cool things quickly\"`) at the exact same moment Emma applies *italics*, the merged Version 5 must deterministically retain **both** annotations rather than letting one style overwrite the other.",
+          "To achieve this, Notion introduced rich-text annotation operations based on the **Peritext** algorithm. Rather than mutating per-character style flags directly during editing, the CRDT tree stores explicit operations to add and remove annotations on text items, and resolves the final active formatting when parsing the tree for rendering.",
+          "The elegance of Peritext lies in how it defines a formatted span's `start` and `end` **anchor points**: each anchor sits either **right before** or **right after** the boundary of a specific text item. In Notion's inspected example bolding `\"cool things\"` inside `\"Build cool things quickly\"` (`A@1..A@6` = `\"Build \"`, `E@13..E@17` = `\"cool \"`, `A@7..A@12` = `\"things\"`, `C@13..C@20` = `\" quickly\"`), the bold range anchors `start` **before `E@13`** and `end` **before `C@13`**. Because bold is an **extendable** annotation, anchoring its end *before `C@13`* ensures that any new text typed right after `A@12` (`'s'`) lands inside the span (after `A@12` and before `C@13`) and automatically inherits bold.",
+          "By contrast, a **hyperlink** is a **non-extendable** annotation: when a user types right after the `'s'` of a hyperlinked `\"cool things\"`, subsequent text should NOT become part of the link. Peritext handles this with zero special-case UI hacks simply by placing the hyperlink's end anchor **after `A@12`** instead of before `C@13`, so new text inserted after `A@12` falls outside the annotated range. Finally, to support overlapping annotations cleanly without duplicating metadata across every character in a span, each text item holds an **array of annotation operations**, and any annotation spanning multiple items is stored **only on the first item**, with its start/end ID range identifying the rest."
+        ],
+        "pt": [
+          "Documentos no Notion dependem intensamente de formatação rich text — negrito, itálico, hiperlinks e menções a páginas — logo a convergência de caracteres puros resolve apenas metade do problema. Quando Charlie aplica **negrito** à Versão 3 (`\"Build cool things quickly\"`) no exato instante em que Emma aplica *itálico*, a Versão 5 mesclada precisa preservar deterministicamente **ambas** as anotações em vez de deixar um estilo sobrescrever o outro.",
+          "Para isso, o Notion introduziu operações de anotação de rich text baseadas no algoritmo **Peritext**. Em vez de mutar flags de estilo em cada caractere durante a edição, a árvore CRDT armazena operações explícitas de adição e remoção de anotações sobre text items, aplicando essas anotações ao percorrer/parsear a árvore para renderização.",
+          "A elegância do Peritext está em como ele define os **pontos de âncora** `start` e `end` de um trecho formatado: cada âncora fica posicionada **logo antes (`before`)** ou **logo depois (`after`)** da fronteira de um text item específico. No exemplo inspecionado do Notion colocando `\"cool things\"` em negrito dentro de `\"Build cool things quickly\"` (`A@1..A@6` = `\"Build \"`, `E@13..E@17` = `\"cool \"`, `A@7..A@12` = `\"things\"`, `C@13..C@20` = `\" quickly\"`), o intervalo de negrito ancora `start` **antes de `E@13`** e `end` **antes de `C@13`**. Como negrito é uma anotação **extensível**, ancorar o fim *antes de `C@13`* garante que qualquer texto novo digitado logo após `A@12` (`'s'`) caia dentro do intervalo (depois de `A@12` e antes de `C@13`) e herde negrito automaticamente.",
+          "Em contraste, um **hiperlink** é uma anotação **não extensível**: quando alguém digita logo após o `'s'` de um `\"cool things\"` com link, o texto seguinte NÃO deve virar parte do link. O Peritext resolve isso sem gambiarras de interface apenas posicionando a âncora final do hiperlink **depois de `A@12`** em vez de antes de `C@13`, fazendo com que qualquer inserção após `A@12` caia fora do intervalo anotado. Por fim, para suportar anotações sobrepostas de forma limpa sem duplicar metadados em todos os caracteres de um trecho, cada text item guarda um **array de operações de anotação**, e toda anotação que abrange vários itens é armazenada **apenas no primeiro item**, usando seu intervalo de IDs para identificar o restante."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Boundary-Side Anchor Semantics + First-Item Span Storage", "pt": "Semântica de Lado da Âncora + Armazenamento Apenas no Primeiro Item" },
+        "rule": {
+          "en": "Model rich-text formatting as Peritext add/remove operations whose `before`/`after` boundary anchors directly encode extendability, attached as arrays only on each span's starting text item.",
+          "pt": "Modele formatação rich text como operações Peritext de adição/remoção cujas âncoras `before`/`after` codificam diretamente a extensibilidade, anexadas em arrays apenas no text item inicial de cada trecho."
+        },
+        "rationale": {
+          "en": "Encoding expand-vs-stop behavior in boundary anchors eliminates divergent client cursor heuristics across concurrent edits, while storing multi-item annotations only on the first item avoids O(span length) write amplification.",
+          "pt": "Codificar o comportamento de expandir-vs-parar nas âncoras de fronteira elimina heurísticas divergentes de cursor entre clientes concorrentes, enquanto gravar anotações multi-item apenas no primeiro item evita amplificação de escrita O(tamanho do trecho)."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Notion rich text includes bold, italics, hyperlinks, and page mentions; concurrent bold (Charlie) and italics (Emma) on Version 3 merge into Version 5 containing both.",
+            "Rich text uses operations based on the Peritext algorithm: CRDT trees store add/remove annotation operations on text items and apply them when parsing the tree.",
+            "`start` and `end` define anchor points right before or right after a text item's boundary; bolding `'cool things'` anchors `before E@13` to `before C@13`.",
+            "Extendable annotations (like bold) anchor end `before` the following item (`C@13`) so text typed after `A@12` inherits bold; non-extendable annotations (like hyperlinks) anchor end `after` the last included item (`A@12`) so text typed after `'s'` is not hyperlinked.",
+            "Each text item can store an array of annotation operations for overlaps; an annotation spanning multiple items stores its operation only on the first item, with the ID range identifying the rest."
+          ],
+          "pt": [
+            "O rich text do Notion inclui negrito, itálico, hiperlinks e menções a páginas; negrito (Charlie) e itálico (Emma) concorrentes na Versão 3 convergem na Versão 5 contendo ambos.",
+            "Rich text usa operações baseadas no algoritmo Peritext: árvores CRDT guardam operações de adicionar/remover anotações nos text items e as aplicam ao parsear a árvore.",
+            "`start` e `end` definem pontos de âncora logo antes ou logo depois da fronteira de um text item; colocar `'cool things'` em negrito ancora de `before E@13` até `before C@13`.",
+            "Anotações extensíveis (como negrito) ancoram o fim `before` o item seguinte (`C@13`) para que texto digitado após `A@12` herde negrito; anotações não extensíveis (como hiperlinks) ancoram o fim `after` o último item incluído (`A@12`) para que texto digitado após `'s'` não vire link.",
+            "Cada text item pode guardar um array de operações de anotação para sobreposições; uma anotação abrangendo vários itens grava sua operação apenas no primeiro item, e o intervalo de IDs identifica o resto."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because multi-item annotations are stored only on the first item of the span, splitting a block *inside* an active annotation requires care so the second block's parser still knows which annotations remain open—either by carrying open-annotation state across slice boundaries or re-anchoring/duplicating active marks at the split edge.",
+            "Storing add/remove annotation ops with Lamport timestamps lets concurrent `add(bold)` and `remove(bold)` operations on overlapping ranges resolve deterministically during tree traversal without mutating historical character nodes."
+          ],
+          "pt": [
+            "Como anotações multi-item ficam armazenadas apenas no primeiro item do trecho, dividir um bloco *no meio* de uma anotação ativa exige cuidado para que o parser do segundo bloco saiba quais anotações continuam abertas — carregando o estado aberto entre slices ou reancorando marcas ativas na borda da divisão.",
+            "Guardar operações de adicionar/remover anotações com timestamps de Lamport permite resolver deterministicamente `add(bold)` e `remove(bold)` concorrentes sobre intervalos sobrepostos durante a travessia da árvore sem mutar nós históricos de caracteres."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Peritext annotation schema and boundary-resolution snippet below is an original pedagogical blueprint modeling Notion's extendable (`before C@13`) vs. non-extendable (`after A@12`) anchors and first-item storage.",
+          "pt": "O esquema de anotação Peritext e o trecho de resolução de fronteiras abaixo são um blueprint pedagógico original modelando âncoras extensíveis (`before C@13`) vs. não extensíveis (`after A@12`) e armazenamento no primeiro item."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Peritext Extendable Bold vs. Non-Extendable Hyperlink Anchors",
+          "pt": "Âncoras Peritext: Negrito Extensível vs. Hiperlink Não Extensível"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A user formats `'cool things'` (`E@13..A@12`) as both bold and a hyperlink, and a collaborator concurrently inserts `'!'` immediately after `A@12` (`'s'`). The `'!'` must become bold, but must NOT inherit the hyperlink.",
+          "pt": "Um usuário formata `'cool things'` (`E@13..A@12`) tanto em negrito quanto como hiperlink, e um colaborador insere concorrentemente `'!'` logo após `A@12` (`'s'`). O `'!'` deve ficar em negrito, mas NÃO deve herdar o hiperlink."
+        },
+        "implementation": {
+          "en": "Attach both annotation operations to the array on the first text item (`E@13`). Set bold's end anchor to `{ side: 'before', itemId: 'C@13' }` and the hyperlink's end anchor to `{ side: 'after', itemId: 'A@12' }`. During left-to-right tree parsing, enter/exit each annotation at the exact boundary side.",
+          "pt": "Anexe ambas as operações de anotação ao array no primeiro text item (`E@13`). Defina a âncora final do negrito como `{ side: 'before', itemId: 'C@13' }` e a do hiperlink como `{ side: 'after', itemId: 'A@12' }`. Durante o parse da esquerda para a direita, abra/feche cada anotação exatamente no lado da fronteira especificado."
+        },
+        "codeOrBlueprint": "type BoundarySide = 'before' | 'after';\ninterface Anchor { side: BoundarySide; itemId: string }\n\ninterface AnnotationOp {\n  opId: string;           // e.g. 'C@21' (Lamport-ordered for add/remove conflicts)\n  action: 'add' | 'remove';\n  markType: 'bold' | 'italic' | 'link' | 'mention';\n  payload?: string;       // URL for 'link', pageId for 'mention'\n  start: Anchor;\n  end: Anchor;\n}\n\n// Stored ONLY on first item E@13's `annotations[]` array:\nconst boldOp: AnnotationOp = {\n  opId: 'C@21', action: 'add', markType: 'bold',\n  start: { side: 'before', itemId: 'E@13' },\n  end:   { side: 'before', itemId: 'C@13' } // Extendable: insert after A@12 stays BEFORE C@13 -> BOLD\n};\n\nconst linkOp: AnnotationOp = {\n  opId: 'E@22', action: 'add', markType: 'link', payload: 'https://notion.so',\n  start: { side: 'before', itemId: 'E@13' },\n  end:   { side: 'after',  itemId: 'A@12' } // Non-extendable: insert after A@12 lands AFTER end -> UNLINKED\n};",
+        "outcome": {
+          "en": "Parsing the converged tree automatically renders `'cool things!'` in bold while closing the hyperlink cleanly right after `'s'`, with zero per-character style duplication.",
+          "pt": "O parse da árvore convergida renderiza automaticamente `'cool things!'` em negrito enquanto encerra o hiperlink exatamente após `'s'`, sem duplicar metadados de estilo por caractere."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Classify every rich-text mark in your schema as either **extendable** (bold, italic, underline, code, text color) or **non-extendable** (hyperlinks, inline comments, page/user mentions).",
+            "Anchor extendable marks with `end = before(nextItem)` (using the `end` sentinel if the span reaches the block tail) and non-extendable marks with `end = after(lastIncludedItem)`.",
+            "Store each multi-item annotation operation in an array on its starting text item only, resolving active spans in a single linear tree pass during rendering.",
+            "Ensure tombstoned items remain valid anchor targets so formatting boundaries do not shift unexpectedly when an edge character is concurrently deleted."
+          ],
+          "pt": [
+            "Classifique cada marca rich text do seu schema como **extensível** (negrito, itálico, sublinhado, código, cor de texto) ou **não extensível** (hiperlinks, comentários inline, menções de página/usuário).",
+            "Ancore marcas extensíveis com `end = before(proximoItem)` (usando o sentinela `end` se o trecho chegar ao fim do bloco) e marcas não extensíveis com `end = after(ultimoItemIncluido)`.",
+            "Armazene cada operação de anotação multi-item em um array apenas no seu text item inicial, resolvendo trechos ativos em uma única travessia linear da árvore na renderização.",
+            "Garanta que itens marcados como tombstone continuem sendo alvos válidos de âncora para que fronteiras de formatação não se desloquem quando um caractere de borda for deletado concorrentemente."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any collaborative rich-text editor supporting overlapping inline formatting, links, mentions, or comments alongside concurrent typing.",
+          "pt": "Qualquer editor colaborativo de rich text que suporte formatação inline sobreposta, links, menções ou comentários junto com digitação concorrente."
+        },
+        "whenToAvoid": {
+          "en": "Plain-text or Markdown-source-only editors where formatting characters (`**`, `[](url)`) are ordinary characters already handled by the plain sequence CRDT.",
+          "pt": "Editores de texto puro ou apenas código-fonte Markdown onde os marcadores de formatação (`**`, `[](url)`) são caracteres comuns já tratados pelo CRDT de sequência simples."
+        },
+        "verificationCheck": {
+          "en": "Write deterministic concurrency tests covering: (1) concurrent bold + italic on overlapping ranges, (2) typing at the end of bold (must extend), (3) typing at the end of a hyperlink (must not extend), and (4) deleting the boundary character while a concurrent insert lands next to it.",
+          "pt": "Escreva testes determinísticos de concorrência cobrindo: (1) negrito + itálico concorrentes sobre intervalos sobrepostos, (2) digitar no fim do negrito (deve estender), (3) digitar no fim de um hiperlink (não deve estender) e (4) deletar o caractere de borda enquanto uma inserção concorrente chega ao lado dele."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Store multi-item annotation op on first item only vs. tagging every character in the span?", "pt": "Armazenar operação de anotação multi-item só no primeiro item vs. marcar cada caractere do trecho?" },
+          "analysis": {
+            "en": "First-item storage keeps annotation writes O(1) regardless of span length and avoids redundant metadata bloat, at the cost of resolving open spans sequentially during tree traversal (and handling mid-span block splits carefully).",
+            "pt": "Armazenar só no primeiro item mantém escritas de anotação O(1) independentemente do tamanho do trecho e evita inchaço de metadados, ao custo de resolver intervalos abertos sequencialmente na travessia da árvore (e tratar com cuidado divisões de bloco no meio de um trecho)."
+          }
+        },
+        {
+          "decision": { "en": "Peritext boundary anchors vs. storing Markdown/HTML tags inline in the character tree?", "pt": "Âncoras de fronteira Peritext vs. armazenar tags Markdown/HTML inline na árvore de caracteres?" },
+          "analysis": {
+            "en": "Inline formatting tokens break easily under concurrent overlaps (producing mismatched open/close tags or corrupted syntax), whereas Peritext annotations always parse into valid overlapping formatting regardless of operation arrival order.",
+            "pt": "Tokens de formatação inline quebram facilmente sob sobreposições concorrentes (gerando tags desbalanceadas ou sintaxe corrompida), enquanto anotações Peritext sempre produzem formatação sobreposta válida independentemente da ordem de chegada das operações."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Using the same end-anchor rule for all annotations—causing users to accidentally trap newly typed sentences inside a hyperlink or lose bold mid-typing.",
+          "Storing formatting as mutable per-character attributes overwritten via LWW, which drops one collaborator's italic when another concurrently toggles bold.",
+          "Indexing annotation ranges by numeric string offsets (e.g., `start: 6, end: 17`) instead of stable CRDT item IDs, causing formatting to drift whenever concurrent edits shift character positions."
+        ],
+        "pt": [
+          "Usar a mesma regra de âncora final para todas as anotações — prendendo novas frases digitadas dentro de um hiperlink ou perdendo o negrito no meio da digitação.",
+          "Armazenar formatação como atributos mutáveis por caractere sobrescritos por LWW, descartando o itálico de um colaborador quando outro ativa negrito concorrentemente.",
+          "Indexar intervalos de anotação por offsets numéricos de string (ex.: `start: 6, end: 17`) em vez de IDs estáveis de itens CRDT, fazendo a formatação deslizar sempre que edições concorrentes mudam as posições dos caracteres."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's principle: choosing `before` vs. `after` boundary anchors defines the extendability edge case out of existence structurally instead of patching it with fragile cursor logic.",
+            "pt": "Confirma o princípio de Ousterhout: escolher âncoras `before` vs. `after` elimina estruturalmente o caso de borda da extensibilidade em vez de remendá-lo com lógica frágil de cursor."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Storing multi-item annotation operations only on the first item keeps operation payloads compact and avoids O(N) write amplification across long formatted paragraphs.",
+            "pt": "Gravar operações de anotação multi-item apenas no primeiro item mantém os payloads compactos e evita amplificação de escrita O(N) em parágrafos longos formatados."
+          }
+        }
+      ],
+      "searchTerms": "Peritext rich text CRDT annotations bold italic hyperlink page mention extendable non-extendable boundary anchor before after overlapping annotations array first item"
+    },
+    {
+      "id": "concurrent-block-splits-text-slices",
+      "num": "3",
+      "sourceHeading": "Splitting text concurrently",
+      "title": {
+        "en": "Concurrent Block Splits via Text Slices, Text Instances, and Search Labels",
+        "pt": "Divisão Concorrente de Blocos com Text Slices, Text Instances e Search Labels"
+      },
+      "plainIdea": {
+        "en": "When Emma presses Enter to split Block A into Block A and Block B while Charlie appends to the tail of Block A, Charlie's origin now lives in a different database record. Notion solves this by wrapping items in movable 'text slices' grouped under a stable 'text instance', routing edits via an instance-to-block mapping, and prefix-matching compact `L`/`R` 'search labels' to prevent 100-block database fan-out.",
+        "pt": "Quando Emma aperta Enter para dividir o Bloco A em Bloco A e Bloco B enquanto Charlie adiciona texto ao final do Bloco A, a origem de Charlie agora vive em outro registro do banco. O Notion resolve isso envolvendo itens em 'text slices' móveis agrupados sob uma 'text instance' estável, roteando edições por um mapeamento instância-para-bloco e usando busca por prefixo em 'search labels' `L`/`R` compactos para evitar fan-out de 100 blocos no banco."
+      },
+      "fullTheory": {
+        "en": [
+          "The hardest practical challenge in Notion's CRDT rewrite came from Notion's block-based storage architecture, where each block is a separate database record. Pressing Enter in the middle of Block A (`\"Build things\"`) creates a new Block B and moves `\"things\"` into it. If Emma performs that split concurrently while Charlie appends `\" quickly\"` to Block A, and Emma's split lands first, Charlie's insert references an origin (`\"s\"`) that no longer lives in Block A's record—it must land in Block B so the final result is Block A = `\"Build\"` and Block B = `\"things quickly\"`.",
+          "To track text moving across database records without breaking origin pointers, Notion introduced three composable abstractions. First, every block's text items live inside a **text slice** (each block starts with an empty slice); splitting Block A divides its text slice in two and moves the right slice into Block B. Second, all slices currently residing in a block form a **text slice tree**—which can contain slices originating from different blocks (for instance after merges)—and traversing a block's slice tree reconstructs that block's text. Third, every slice permanently belongs to a **text instance**, a conceptual lineage group identified by the ID of the block that originally created the initial slice. Operations reference the stable **text instance ID** instead of a mutable block ID, and Notion maintains a `text_instance <-> block` mapping updated whenever a block receives a slice from a new instance.",
+          "This indirection guarantees correctness—after Emma's split, instance `A` maps to both Block A and Block B, so Charlie's operation referencing instance `A` loads both blocks and locates the moved target slice. However, it exposes a severe read-amplification bottleneck: there is no direct block lookup per slice, so splitting a block **99 times** leaves **100 blocks** holding slices from the same text instance. Inserting a single character into one slice would force the server to fetch all **100 blocks** and traverse all 100 text slice trees!",
+          "Notion solved this fan-out with **search labels**. Every slice starts with an empty label (`\"\"`), and every binary split appends `L` to the left half and `R` to the right half (splitting `\"Build things\"` labels `\"Build\"` as `L` and `\"things\"` as `R`; splitting `\"things\"` into `\"thing\"` and `\"s\"` produces `RL` and `RR`). Storing search labels in the `text_instance <-> block` mapping and attaching the target slice's known label to each client operation lets the server query only blocks whose label **starts with** the operation's label (for instance, querying instance `A` with prefix `R` fetches 1 block instead of 2). Prefix matching—rather than exact matching—is essential for concurrency safety: if Charlie appends to `R` while Emma concurrently splits `R` into `RL` and `RR`, prefix `R` still matches `RR` so Charlie's edit finds its moved slice. In production Postgres, Notion does not literally store ASCII `'LRL'` strings or run `label LIKE 'LR%'`; they use a **compact encoding that improves storage efficiency fivefold (5×)**. Finally, the authors note (while explicitly stating they have not validated it) that this design could help other node-based editors such as ProseMirror with Yjs, which model splits as a delete in the first node plus an insert in the second—risking leaving concurrent edits stranded in the original node."
+        ],
+        "pt": [
+          "O desafio prático mais difícil da reescrita com CRDTs no Notion veio da arquitetura de armazenamento baseada em blocos, onde cada bloco é um registro separado no banco de dados. Apertar Enter no meio do Bloco A (`\"Build things\"`) cria um novo Bloco B e move `\"things\"` para ele. Se Emma fizer essa divisão concorrentemente enquanto Charlie adiciona `\" quickly\"` ao Bloco A, e a divisão de Emma chegar primeiro, a inserção de Charlie referencia uma origem (`\"s\"`) que não está mais no registro do Bloco A — ela precisa cair no Bloco B para produzir Bloco A = `\"Build\"` e Bloco B = `\"things quickly\"`.",
+          "Para rastrear texto que se move entre registros do banco sem quebrar ponteiros de origem, o Notion criou três abstrações componíveis. Primeiro, os text items de um bloco vivem dentro de uma **text slice** (cada bloco começa com uma slice vazia); dividir o Bloco A parte sua text slice em duas e move a metade direita para o Bloco B. Segundo, todas as slices presentes em um bloco formam uma **text slice tree** — que pode conter slices originadas de blocos diferentes (por exemplo, após merges) — e reconstruir a árvore entrega o texto do bloco. Terceiro, toda slice pertence permanentemente a uma **text instance**, um agrupamento conceitual de linhagem identificado pelo ID do bloco que criou a slice inicial. As operações referenciam o **ID estável da text instance** em vez do ID mutável do bloco, e o Notion mantém um mapeamento `text_instance <-> block` atualizado sempre que um bloco recebe uma slice de uma nova instância.",
+          "Essa indireção garante correção — após a divisão de Emma, a instância `A` aponta tanto para o Bloco A quanto para o Bloco B, permitindo que a operação de Charlie carregue ambos e encontre a slice-alvo movida. Porém, ela cria um gargalo severo de amplificação de leitura: sem busca direta por slice, dividir um bloco **99 vezes** gera **100 blocos** contendo slices da mesma text instance. Inserir um único caractere em uma slice obrigaria o servidor a buscar todos os **100 blocos** e percorrer todas as 100 árvores de slices!",
+          "O Notion resolveu esse fan-out com **search labels**. Toda slice começa com label vazio (`\"\"`), e cada divisão binária anexa `L` à metade esquerda e `R` à metade direita (dividir `\"Build things\"` rotula `\"Build\"` como `L` e `\"things\"` como `R`; dividir `\"things\"` em `\"thing\"` e `\"s\"` gera `RL` e `RR`). Guardar os search labels no mapeamento `text_instance <-> block` e incluí-los nas operações dos clientes permite consultar apenas blocos cujo label **começa com** o label da operação (por exemplo, consultar instância `A` com prefixo `R` lê 1 bloco em vez de 2). A busca por prefixo — e não igualdade exata — é crucial para segurança concorrente: se Charlie escreve em `R` enquanto Emma divide `R` em `RL` e `RR`, o prefixo `R` ainda casa com `RR` e encontra a slice movida. No Postgres em produção, o Notion não armazena strings ASCII literais como `'LRL'` nem roda `label LIKE 'LR%'`; usa uma **codificação compacta que melhora a eficiência de armazenamento em cinco vezes (5×)**. Por fim, os autores observam (ressalvando explicitamente que ainda não validaram isso) que essa abordagem pode ajudar outros editores baseados em nós, como ProseMirror com Yjs, que modelam divisões como deleção no primeiro nó mais inserção no segundo — correndo o risco de deixar edições concorrentes presas no nó original."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Stable Lineage IDs + Prefix-Indexed Binary Split Paths", "pt": "IDs Estáveis de Linhagem + Caminhos Binários de Divisão Indexados por Prefixo" },
+        "rule": {
+          "en": "Address cross-record CRDT operations by immutable text-instance ID plus the client's last-known binary split path (`L`/`R`), and query the instance-to-record index by prefix (`starts with`) using a compact bit/range encoding.",
+          "pt": "Enderece operações CRDT entre registros pelo ID imutável da text instance mais o último caminho binário de divisão conhecido pelo cliente (`L`/`R`), e consulte o índice instância-para-registro por prefixo (`starts with`) usando codificação compacta."
+        },
+        "rationale": {
+          "en": "Stable instance IDs decouple edits from physical block moves, binary split paths prune irrelevant sibling blocks from O(N) down to O(1) in the common case, and prefix matching remains sound when concurrent splits lengthen the target path.",
+          "pt": "IDs estáveis de instância desacoplam edições de movimentações físicas entre blocos, caminhos binários podam blocos irmãos irrelevantes de O(N) para O(1) no caso comum, e a busca por prefixo continua correta quando divisões concorrentes alongam o caminho-alvo."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Pressing Enter splits a block into two separate database records; if Emma splits Block A (`'Build things'`) after `'Build'` while Charlie concurrently appends `' quickly'`, Charlie's edit must land in Block B (`'things quickly'`).",
+            "Introduces four concepts: 'text slice' (split into two and moved on Enter), 'text slice tree' (slices in a block, possibly from multiple originating blocks), 'text instance' (stable grouping carrying the originating block's ID), and the `text_instance <-> block` mapping.",
+            "Scaling flaw without labels: splitting a block 99 times yields 100 blocks for one text instance, forcing the server to fetch all 100 blocks and traverse their slice trees for a single character insert.",
+            "'Search labels' start empty and append `L` or `R` on every split (`L`/`R`, then `RL`/`RR` when splitting `'things'` into `'thing'` and `'s'`); mapping queries use prefix matching ('starts with') rather than exact matching so edits targeting `R` still reach concurrently split `RL`/`RR`.",
+            "In Postgres, Notion does not literally store `'LRL'` and run `label LIKE 'LR%'`; instead they use a compact encoding that improves storage efficiency fivefold (5×).",
+            "Unvalidated comparison: authors suspect this helps other node-based editors like ProseMirror with Yjs, where splits are modeled as deletion in the first block + insertion in the second, causing concurrent edits to stay in the original node."
+          ],
+          "pt": [
+            "Apertar Enter divide um bloco em dois registros separados no banco; se Emma divide o Bloco A (`'Build things'`) após `'Build'` enquanto Charlie adiciona `' quickly'` concorrentemente, a edição de Charlie precisa cair no Bloco B (`'things quickly'`).",
+            "Introduz quatro conceitos: 'text slice' (dividida em duas e movida no Enter), 'text slice tree' (slices de um bloco, possivelmente de múltiplos blocos de origem), 'text instance' (agrupamento estável com o ID do bloco original) e o mapeamento `text_instance <-> block`.",
+            "Limitação de escala sem labels: dividir um bloco 99 vezes gera 100 blocos para uma única text instance, forçando o servidor a buscar todos os 100 blocos e percorrer suas árvores de slices para inserir um único caractere.",
+            "'Search labels' começam vazios e anexam `L` ou `R` a cada divisão (`L`/`R`, depois `RL`/`RR` ao dividir `'things'` em `'thing'` e `'s'`); consultas no mapeamento usam busca por prefixo ('starts with') em vez de igualdade exata para que edições em `R` ainda alcancem `RL`/`RR` divididos concorrentemente.",
+            "No Postgres, o Notion não armazena literalmente `'LRL'` nem roda `label LIKE 'LR%'`; em vez disso usa uma codificação compacta que melhora a eficiência de armazenamento em cinco vezes (5×).",
+            "Comparação não validada: os autores suspeitam que isso ajude outros editores baseados em nós como ProseMirror com Yjs, onde divisões são modeladas como exclusão no primeiro bloco + inserção no segundo, fazendo edições concorrentes ficarem no nó original."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "A 5× storage gain over ASCII `'L'`/`'R'` strings (1 byte = 8 bits per split step) is consistent with packing 1 bit per binary split step plus a compact length header—or using a lexicographically sortable bit-packed `bytea`/range key (e.g., B-tree range scan `label >= prefix_lo AND label < prefix_hi`) so Postgres serves prefix lookups directly from a B-tree index without regex/LIKE overhead.",
+            "When two blocks are later merged (pressing Backspace at the start of Block B), the block's text slice tree simply attaches the incoming slice without rewriting its text instance ID or search label—preserving routing validity for any delayed offline edits still targeting the pre-merge slice."
+          ],
+          "pt": [
+            "Um ganho de armazenamento de 5× sobre strings ASCII `'L'`/`'R'` (1 byte = 8 bits por passo de divisão) é consistente com empacotar 1 bit por passo binário mais cabeçalho de comprimento — ou usar chave `bytea`/intervalo lexicograficamente ordenável (ex.: range scan em B-tree `label >= prefix_lo AND label < prefix_hi`) para o Postgres atender consultas por prefixo diretamente no índice B-tree sem overhead de LIKE.",
+            "Quando dois blocos são fundidos depois (apertando Backspace no início do Bloco B), a text slice tree do bloco simplesmente anexa a slice recebida sem reescrever sua text instance nem seu search label — preservando o roteamento para edições offline atrasadas que ainda miram a slice pré-merge."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The PostgreSQL schema and bit-packed prefix-range routing example below is an original creation illustrating how Notion's `text_instance <-> block` mapping and prefix search labels avoid 100-block fan-out.",
+          "pt": "O schema PostgreSQL e o exemplo de roteamento por faixa de prefixo empacotado em bits abaixo são uma criação original ilustrando como o mapeamento `text_instance <-> block` e os search labels por prefixo do Notion evitam fan-out de 100 blocos."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Prefix-Routed `text_instance <-> block` Index with Compact Binary Labels",
+          "pt": "Índice `text_instance <-> block` Roteado por Prefixo com Labels Binários Compactos"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Block A has been split 99 times into 100 separate Postgres rows, and Emma just split slice `R` (`'things'`) into `RL` (`'thing'`) and `RR` (`'s'`). Charlie's slightly stale client sends an insert targeting instance `A`, known search label `R`, origin `A@12` (`'s'`).",
+          "pt": "O Bloco A foi dividido 99 vezes em 100 linhas separadas no Postgres, e Emma acabou de dividir a slice `R` (`'things'`) em `RL` (`'thing'`) e `RR` (`'s'`). O cliente ligeiramente defasado de Charlie envia uma inserção mirando instância `A`, search label conhecido `R` e origem `A@12` (`'s'`)."
+        },
+        "implementation": {
+          "en": "Represent each binary path (`L`=0, `R`=1) as a compact bit-packed/lexicographic key with B-tree prefix range bounds `[prefix_lo, prefix_hi)` on `(text_instance_id, encoded_label)`. Querying with Charlie's prefix `R` returns only the 2 candidate blocks (`RL`, `RR`) instead of all 100 blocks, and locates origin `A@12` inside `RR`.",
+          "pt": "Represente cada caminho binário (`L`=0, `R`=1) como uma chave compacta empacotada em bits/lexicográfica com limites de faixa B-tree `[prefix_lo, prefix_hi)` em `(text_instance_id, encoded_label)`. Consultar com o prefixo `R` de Charlie retorna apenas os 2 blocos candidatos (`RL`, `RR`) em vez de todos os 100 blocos, localizando a origem `A@12` dentro de `RR`."
+        },
+        "codeOrBlueprint": "-- Conceptual mapping table (production uses compact 5x encoding instead of ASCII 'L'/'R')\nCREATE TABLE text_instance_blocks (\n  text_instance_id UUID NOT NULL,\n  label_key        BYTEA NOT NULL, -- compact bit-packed encoding of L/R split path\n  block_id         UUID NOT NULL,\n  PRIMARY KEY (text_instance_id, label_key, block_id)\n);\n\n-- Routing Charlie's op: { instance: 'A', label: 'R', origin: 'A@12', insert: ' quickly' }\n-- Prefix range query on B-tree index (safe under concurrent R -> RL / RR split):\nSELECT DISTINCT block_id\nFROM text_instance_blocks\nWHERE text_instance_id = $1\n  AND label_key >= $prefix_lo   -- encoded start of 'R'\n  AND label_key <  $prefix_hi;  -- encoded exclusive upper bound of 'R*'\n\n-- Result: fetches ONLY blocks holding RL and RR (2 rows) instead of 100 rows!\n-- Server scans those 2 text slice trees -> finds origin A@12 in RR -> inserts in Block C.",
+        "outcome": {
+          "en": "Eliminates O(splits) database read amplification on steady-state edits (fetching 1 block when up to date, or only the small concurrently-split subtree when stale) while preserving 100% correctness across concurrent splits.",
+          "pt": "Elimina a amplificação de leitura O(splits) em edições em regime estacionário (buscando 1 bloco quando atualizado, ou apenas a pequena subárvore dividida concorrentemente quando defasado) mantendo 100% de correção sob divisões concorrentes."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Separate logical text identity (`text_instance_id`) from physical storage identity (`block_id`) whenever a single user action can move text across database records.",
+            "Model each block's content as a tree of `text slices` so a block can hold slices descended from multiple originating blocks after splits and merges.",
+            "Assign every slice a binary split path (`\"\"` -> `L`/`R` -> `RL`/`RR`), index `(text_instance_id, encoded_label, block_id)`, and include the slice's search label in every client mutation.",
+            "Always query the mapping table by **prefix** (`starts with` / B-tree range scan) rather than exact equality, and compactly bit-encode labels to avoid string bloat in relational indexes."
+          ],
+          "pt": [
+            "Separe a identidade lógica do texto (`text_instance_id`) da identidade física de armazenamento (`block_id`) sempre que uma ação do usuário puder mover texto entre registros do banco.",
+            "Modele o conteúdo de cada bloco como uma árvore de `text slices` para que um bloco possa conter slices descendentes de múltiplos blocos de origem após divisões e fusões.",
+            "Atribua a cada slice um caminho binário de divisão (`\"\"` -> `L`/`R` -> `RL`/`RR`), indexe `(text_instance_id, encoded_label, block_id)` e inclua o search label da slice em toda mutação do cliente.",
+            "Consulte sempre a tabela de mapeamento por **prefixo** (`starts with` / range scan em B-tree) em vez de igualdade exata, e codifique labels de forma compacta em bits para evitar inchaço de strings em índices relacionais."
+          ]
+        },
+        "whereToUse": {
+          "en": "Block-based editors, outliners, Kanban/document hybrids, or hierarchical record stores where text is persisted in separate rows/documents per block and users can split or merge blocks concurrently.",
+          "pt": "Editores baseados em blocos, outliners, híbridos de Kanban/documentos ou bancos hierárquicos onde o texto é persistido em linhas/documentos separados por bloco e usuários podem dividir ou fundir blocos concorrentemente."
+        },
+        "whenToAvoid": {
+          "en": "Single-blob document editors (where the entire document lives inside one CRDT document record), because splitting a paragraph never crosses a database-record boundary.",
+          "pt": "Editores de documento em blob único (onde o documento inteiro vive dentro de um único registro CRDT), pois dividir um parágrafo nunca atravessa uma fronteira de registro no banco."
+        },
+        "verificationCheck": {
+          "en": "Simulate 99 sequential splits of Block A plus a concurrent append referencing a pre-split label `R`; verify that steady-state edits fetch 1 block, stale edits against `R` fetch only `R*` descendants, and the appended text lands in the exact post-split block.",
+          "pt": "Simule 99 divisões sequenciais do Bloco A mais uma inserção concorrente referenciando o label pré-divisão `R`; confirme que edições atualizadas buscam 1 bloco, edições defasadas contra `R` buscam apenas descendentes `R*`, e o texto inserido cai no bloco pós-divisão exato."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Text-slice cross-block lineage vs. ProseMirror/Yjs delete-and-reinsert block splitting?", "pt": "Linhagem entre blocos com text slices vs. divisão por deletar-e-reinserir do ProseMirror/Yjs?" },
+          "analysis": {
+            "en": "Delete-and-reinsert is simpler because every block remains an isolated sequence, but concurrent edits to the moved half can remain stranded in the original block. Notion's text slices preserve user intent across splits at the cost of maintaining an instance-to-block routing index and search labels.",
+            "pt": "Deletar-e-reinserir é mais simples porque cada bloco continua sendo uma sequência isolada, mas edições concorrentes na metade movida podem ficar presas no bloco original. As text slices do Notion preservam a intenção do usuário através da divisão ao custo de manter um índice de roteamento instância-bloco e search labels."
+          }
+        },
+        {
+          "decision": { "en": "Compact bit-packed search labels vs. literal ASCII `'LRL'` strings with `LIKE 'LR%'`?", "pt": "Search labels compactos em bits vs. strings ASCII literais `'LRL'` com `LIKE 'LR%'`?" },
+          "analysis": {
+            "en": "Literal ASCII labels are trivial to inspect in SQL logs but waste 5× storage in Postgres indexes (especially on heavily split documents); compact encoding adds encode/decode logic in application code in exchange for a 5× storage reduction and tighter index pages.",
+            "pt": "Labels ASCII literais são triviais de inspecionar em logs SQL, mas desperdiçam 5× mais espaço em índices Postgres (especialmente em documentos muito divididos); codificação compacta adiciona lógica de encode/decode na aplicação em troca de redução de 5× no armazenamento e páginas de índice mais densas."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Querying the `text_instance <-> block` mapping by exact search-label equality (`label = 'R'`)—which silently drops or fails to route edits whenever a concurrent split turns `R` into `RL` and `RR`.",
+          "Addressing operations by mutable `block_id` instead of immutable `text_instance_id`, causing edits concurrent with Enter-key splits to either fail with missing-origin errors or land in the wrong paragraph.",
+          "Shipping an unindexed `text_instance <-> block` fan-out design without search labels—exposing the backend to O(N) block loads on heavily edited/split documents (99 splits → 100 block fetches per keystroke)."
+        ],
+        "pt": [
+          "Consultar o mapeamento `text_instance <-> block` por igualdade exata do search label (`label = 'R'`) — o que descarta ou falha ao rotear edições sempre que uma divisão concorrente transforma `R` em `RL` e `RR`.",
+          "Endereçar operações pelo `block_id` mutável em vez do `text_instance_id` imutável, fazendo edições concorrentes com divisões por Enter falharem com erro de origem ausente ou caírem no parágrafo errado.",
+          "Colocar em produção um mapeamento `text_instance <-> block` sem search labels — expondo o backend a leituras O(N) de blocos em documentos muito divididos (99 divisões → 100 buscas de bloco por tecla)."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "pulling-apart-operational-data",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms SAHP Ch. 6: splitting operational state across fine-grained database records creates cross-record coordination and read-amplification hazards that demand explicit routing indexes.",
+            "pt": "Confirma o Cap. 6 de SAHP: particionar estado operacional em registros granulares no banco cria desafios de coordenação entre registros e amplificação de leitura que exigem índices explícitos de roteamento."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates Ousterhout's critical-path data-structure optimization: binary search labels cut a 100-block fan-out to 1 block, and compact Postgres encoding cuts index storage by 5×.",
+            "pt": "Ilustra a otimização de estruturas de dados no caminho crítico de Ousterhout: search labels binários reduzem um fan-out de 100 blocos para 1 bloco, e a codificação compacta no Postgres reduz o armazenamento do índice em 5×."
+          }
+        }
+      ],
+      "searchTerms": "splitting text concurrently Enter key block split text slice text slice tree text instance mapping 99 splits 100 blocks search label L R RL RR prefix starts with Postgres LIKE 5x compact encoding ProseMirror Yjs"
+    },
+    {
+      "id": "production-scale-offline-and-agent-collab",
+      "num": "4",
+      "sourceHeading": "Takeaways",
+      "title": {
+        "en": "Production Scale at Millions of Ops/Min, Offline Mode, and AI Agent Collaboration",
+        "pt": "Escala em Produção com Milhões de Ops/Min, Modo Offline e Colaboração com Agentes de IA"
+      },
+      "plainIdea": {
+        "en": "Deployed in July 2025, Notion's CRDT engine processes millions of operations per minute (~2.0M–3.88M shown in production telemetry), proving CRDTs work at massive relational-block scale—and turning collaborative text into a shared platform substrate for Offline Mode, AI agent collaboration, real-time presence, and batched suggestions.",
+        "pt": "Lançado em julho de 2025, o motor CRDT do Notion processa milhões de operações por minuto (~2,0M–3,88M exibidos na telemetria de produção), provando que CRDTs funcionam em escala massiva sobre blocos relacionais — e transformando texto colaborativo em base de plataforma para Modo Offline, colaboração com agentes de IA, presença em tempo real e sugestões em lote."
+      },
+      "fullTheory": {
+        "en": [
+          "Turning academic CRDT algorithms (RGA and Peritext) into a production backbone for Notion required bridging research theory with both scale and a flexible block-based data model. Notion deployed the new CRDT system to production in **July 2025**, making it one of the largest CRDT deployments in the world.",
+          "In production, the system handles **millions of CRDT operations every minute**. The article's inspected production telemetry chart (`CRDT transaction counts`, spanning roughly 13:15 to 19:00 on a Y-axis from 1.40M to 4.20M) illustrates sustained high-volume load fluctuating between roughly **2.0M and 3.88M transactions** per reporting interval (peaking near 3.88M around 18:35, with brief momentary dips down to ~1.6M–1.9M). Sustaining this throughput on top of block records is precisely why optimizations like run-length compression, first-item-only annotation storage, prefix-indexed search labels, and 5× compact Postgres encoding were essential rather than optional micro-optimizations.",
+          "Beyond fixing same-block overwrites for teams of hundreds or thousands of human editors, the CRDT data model became a strategic multiplier for Notion's broader product roadmap. First, it directly underpins **Offline Mode**, ensuring disconnected edits merge cleanly on reconnect rather than wiping out or being wiped out by teammates. Second, it enables **agent collaboration**—allowing AI agents and humans to edit the same live blocks concurrently without colliding on LWW writes. Third, the authors highlight it as the foundation for upcoming capabilities including improved **real-time collaborator presence** and **batched suggestions** that can be published and accepted together as a coherent unit."
+        ],
+        "pt": [
+          "Transformar algoritmos acadêmicos de CRDT (RGA e Peritext) na espinha dorsal de produção do Notion exigiu unir teoria de pesquisa com escala massiva e um modelo flexível baseado em blocos. O Notion colocou o novo sistema de CRDT em produção em **julho de 2025**, tornando-o uma das maiores implantações de CRDT do mundo.",
+          "Em produção, o sistema processa **milhões de operações CRDT por minuto**. O gráfico de telemetria de produção inspecionado no artigo (`CRDT transaction counts`, cobrindo aproximadamente de 13:15 a 19:00 em um eixo Y de 1,40M a 4,20M) mostra carga contínua de alto volume oscilando entre cerca de **2,0M e 3,88M transações** por intervalo (com pico próximo a 3,88M por volta das 18:35 e breves quedas pontuais até ~1,6M–1,9M). Sustentar essa vazão sobre registros de bloco explica por que otimizações como compressão por run-length, armazenamento de anotações apenas no primeiro item, search labels com consulta por prefixo e codificação compacta 5× no Postgres eram essenciais e não micro-otimizações opcionais.",
+          "Além de eliminar sobrescritas no mesmo bloco para times de centenas ou milhares de editores humanos, o modelo de dados CRDT virou um multiplicador estratégico para o roadmap do Notion. Primeiro, ele sustenta diretamente o **Modo Offline**, garantindo que edições desconectadas se fundam sem perda ao reconectar. Segundo, viabiliza **colaboração com agentes (agent collaboration)** — permitindo que agentes de IA e humanos editem os mesmos blocos ao vivo concorrentemente sem colisões LWW. Terceiro, os autores destacam essa base para futuros recursos, incluindo melhoria na **presença em tempo real de colaboradores** e **sugestões em lote (batched suggestions)** que podem ser publicadas e aceitas em conjunto."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat Conflict-Free State as a Platform Substrate for Offline and AI Agents", "pt": "Trate Estado Livre de Conflitos como Substrato de Plataforma para Offline e Agentes IA" },
+        "rule": {
+          "en": "Invest in CRDT data modeling not merely to patch rare human typing collisions, but as the unified concurrency substrate required for Offline Mode, concurrent AI agent editing, fine-grained presence, and batched review suggestions.",
+          "pt": "Invista em modelagem de dados com CRDT não apenas para corrigir raras colisões de digitação humana, mas como o substrato unificado de concorrência exigido por Modo Offline, edição concorrente de agentes de IA, presença precisa e sugestões revisáveis em lote."
+        },
+        "rationale": {
+          "en": "AI agents edit asynchronously and rapidly against live user workspaces just like offline clients do; a CRDT substrate lets humans, offline devices, and agents compose changes safely through one shared deterministic protocol.",
+          "pt": "Agentes de IA editam de forma assíncrona e rápida sobre workspaces vivos exatamente como clientes offline; um substrato CRDT permite que humanos, dispositivos offline e agentes componham alterações com segurança pelo mesmo protocolo determinístico."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Notion deployed this CRDT system to production in July 2025, making it one of the largest CRDT deployments in the world.",
+            "The production system processes millions of CRDT operations every minute.",
+            "Inspected telemetry chart (`CRDT transaction counts`) plots roughly 13:15–19:00 on a 1.40M–4.20M Y-axis, showing ~2.0M–3.88M transactions per interval (peaking ~3.88M around 18:35 with brief momentary dips to ~1.6M–1.9M).",
+            "The CRDT data model supports Offline Mode and agent collaboration, and provides a foundation for improved real-time collaborator presence and batched suggestions that can be published and accepted together."
+          ],
+          "pt": [
+            "O Notion implantou este sistema CRDT em produção em julho de 2025, tornando-o uma das maiores implantações de CRDT do mundo.",
+            "O sistema em produção processa milhões de operações CRDT a cada minuto.",
+            "O gráfico de telemetria inspecionado (`CRDT transaction counts`) cobre aproximadamente 13:15–19:00 em eixo Y de 1,40M–4,20M, exibindo ~2,0M–3,88M transações por intervalo (pico de ~3,88M por volta das 18:35 com quedas pontuais até ~1,6M–1,9M).",
+            "O modelo de dados CRDT sustenta o Modo Offline e a colaboração com agentes, além de servir de base para melhorar a presença em tempo real de colaboradores e sugestões em lote que podem ser publicadas e aceitas juntas."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "AI agents act like high-frequency asynchronous collaborators: without a CRDT substrate, an agent drafting edits over a 10-second LLM latency window would constantly clobber—or be clobbered by—a human typing in the same block under LWW.",
+            "Stable text-item IDs and Peritext-style annotations naturally enable both cursor presence (anchoring a remote caret to an immutable item ID rather than a shifting character offset) and atomic batched suggestions (grouping related insert/delete/annotation operations under a single reviewable transaction ID)."
+          ],
+          "pt": [
+            "Agentes de IA atuam como colaboradores assíncronos de alta frequência: sem um substrato CRDT, um agente gerando edições em uma janela de latência de 10 segundos de LLM constantemente sobrescreveria — ou seria sobrescrito por — um humano digitando no mesmo bloco sob LWW.",
+            "IDs estáveis de text items e anotações no estilo Peritext viabilizam naturalmente tanto presença de cursor (ancorando o cursor remoto a um ID imutável em vez de um offset numérico instável) quanto sugestões em lote atômicas (agrupando operações relacionadas de inserção/exclusão/anotação sob um único ID revisável)."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The human+agent concurrent editing flow below is an original architectural blueprint showing how CRDT session IDs, Lamport clocks, and batched suggestion groups unify human, offline, and AI agent edits.",
+          "pt": "O fluxo de edição concorrente humano+agente abaixo é um blueprint arquitetural original mostrando como IDs de sessão CRDT, relógios de Lamport e grupos de sugestões em lote unificam edições humanas, offline e de agentes de IA."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Unified Human, Offline Client, and AI Agent Collaboration over One CRDT Protocol",
+          "pt": "Colaboração Unificada de Humanos, Clientes Offline e Agentes de IA sobre um Único Protocolo CRDT"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A user types live in Block A while an AI writing agent takes 8 seconds to propose a multi-phrase rewrite and a mobile device reconnects after 2 hours offline—all targeting the same document.",
+          "pt": "Um usuário digita ao vivo no Bloco A enquanto um agente de escrita de IA leva 8 segundos para propor uma reescrita em vários trechos e um dispositivo móvel reconecta após 2 horas offline — todos mirando o mesmo documento."
+        },
+        "implementation": {
+          "en": "Assign the AI agent its own CRDT session ID (e.g., `Agent42`), emit its proposed edits as a tagged suggestion batch referencing the exact text-instance ID, search label, and origins it read 8 seconds earlier, and let the server merge all three streams deterministically without blocking the human.",
+          "pt": "Atribua ao agente de IA seu próprio session ID CRDT (ex.: `Agent42`), emita suas edições propostas como um lote de sugestões etiquetado referenciando exatamente a text instance, search label e origens lidas 8 segundos antes, e deixe o servidor fundir os três fluxos deterministicamente sem bloquear o humano."
+        },
+        "codeOrBlueprint": "LIVE WORKSPACE CONCURRENCY OVER SHARED CRDT SUBSTRATE\n-----------------------------------------------------\n[Human Browser  | session=H1]  Live typing + Enter split (A -> L, R)  ─┐\n[Offline Mobile | session=M9]  2h queued ops on instance A, label ''   ├─> Server CRDT Merge\n[AI Agent       | session=AG7] 8s-delayed batch (suggestion_group=sg1) ┘     (Prefix Lookup + RGA + Peritext)\n                                                                                  │\n                                                                                  v\n  1. Human's live keystrokes & Enter split never freeze waiting on AI agent or offline lock.\n  2. Mobile's stale ops route via prefix match '' -> {L, R} and resolve cleanly via tombstones.\n  3. Agent's batched suggestion ops attach to exact origins and can be accepted/rejected atomically.",
+        "outcome": {
+          "en": "Eliminates 'AI agent locked your paragraph' UX and silent LWW overwrites, allowing humans, offline devices, and LLM agents to edit the exact same blocks safely in parallel.",
+          "pt": "Elimina a UX de 'agente de IA travou seu parágrafo' e sobrescritas silenciosas por LWW, permitindo que humanos, dispositivos offline e agentes LLM editem exatamente os mesmos blocos em paralelo com segurança."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Model AI coding/writing agents as first-class CRDT sessions with distinct session IDs rather than privileged server-side full-block overwriters.",
+            "Track CRDT transaction throughput, average blocks fetched per operation (search-label selectivity), and tombstone-to-live-text ratio in production telemetry.",
+            "Anchor real-time collaborator cursors and reviewable suggestion batches to immutable CRDT item IDs rather than brittle character indices.",
+            "Stress-test offline reconnection storms and concurrent human+agent edit bursts before enabling offline or autonomous-agent write paths."
+          ],
+          "pt": [
+            "Modele agentes de IA de escrita/código como sessões CRDT de primeira classe com session IDs próprios em vez de sobrescritores privilegiados de bloco inteiro no servidor.",
+            "Monitore em telemetria de produção a vazão de transações CRDT, a média de blocos lidos por operação (seletividade dos search labels) e a razão de tombstones para texto vivo.",
+            "Ancore cursores de presença em tempo real e lotes revisáveis de sugestões em IDs imutáveis de itens CRDT em vez de índices numéricos frágeis.",
+            "Faça testes de estresse com tempestades de reconexão offline e rajadas concorrentes de edição humano+agente antes de liberar escrita offline ou por agentes autônomos."
+          ]
+        },
+        "whereToUse": {
+          "en": "Collaborative SaaS platforms adding Offline Mode, live AI co-editing agents, or Google-Docs-style multi-change review suggestions over shared documents.",
+          "pt": "Plataformas SaaS colaborativas adicionando Modo Offline, agentes de IA coeditores ao vivo ou sugestões revisáveis em lote sobre documentos compartilhados."
+        },
+        "whenToAvoid": {
+          "en": "Early MVPs with single-user workflows and zero offline or concurrent-agent requirements, where full CRDT infrastructure introduces upfront schema and migration complexity before product-market fit.",
+          "pt": "MVPs iniciais com fluxos de usuário único e sem exigência de modo offline ou agentes concorrentes, onde infraestrutura completa de CRDT adiciona complexidade prematura de schema e migração antes do product-market fit."
+        },
+        "verificationCheck": {
+          "en": "Verify under load testing that concurrent human typing + 10-second-delayed AI agent writes + offline replay produce zero lost edits and keep median database block fetches per operation close to 1.",
+          "pt": "Verifique em teste de carga que digitação humana ao vivo + escritas de agente de IA com 10 segundos de atraso + replay offline geram zero edições perdidas e mantêm a mediana de buscas de bloco no banco próxima de 1."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Give AI agents CRDT-native operations vs. locking blocks while an agent generates text?", "pt": "Dar operações nativas CRDT aos agentes de IA vs. travar blocos enquanto um agente gera texto?" },
+          "analysis": {
+            "en": "Locking blocks during LLM generation is trivial to build but degrades UX on 5–30 second agent latency windows; CRDT-native agent sessions let humans keep editing freely while agents stream or batch proposals onto stable item origins.",
+            "pt": "Travar blocos durante a geração do LLM é trivial de implementar, mas degrada a experiência em janelas de latência de 5 a 30 segundos; sessões CRDT nativas permitem que humanos continuem editando livremente enquanto agentes enviam propostas em fluxo ou em lote sobre origens estáveis."
+          }
+        },
+        {
+          "decision": { "en": "Full CRDT migration on existing block-based platform vs. incremental opt-in?", "pt": "Migração completa para CRDT em plataforma baseada em blocos vs. adoção incremental?" },
+          "analysis": {
+            "en": "Retrofitting CRDTs onto an established multi-million-op/min relational block store requires careful migration and compact storage engineering, yet unlocks Offline Mode, agent collaboration, presence, and batched suggestions in one unified model.",
+            "pt": "Adaptar CRDTs sobre um banco relacional de blocos já operando em milhões de ops/min exige migração cuidadosa e engenharia de armazenamento compacto, mas destrava Modo Offline, colaboração com agentes, presença e sugestões em lote em um único modelo unificado."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Letting AI agents write back full block snapshots via LWW REST endpoints while humans are actively typing in the same document.",
+          "Shipping Offline Mode on top of an LWW backend and assuming users will rarely edit the same blocks while disconnected."
+        ],
+        "pt": [
+          "Permitir que agentes de IA gravem snapshots completos de blocos via endpoints REST com LWW enquanto humanos digitam ativamente no mesmo documento.",
+          "Lançar Modo Offline sobre um backend LWW assumindo que usuários raramente editarão os mesmos blocos enquanto estiverem desconectados."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "architecture-characteristics-defined",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2 Ch. 4: architectural characteristics like offline resilience, high-concurrency integrity, and future evolvability (agent collaboration, batched suggestions) require foundational data-model decisions, not UI patches.",
+            "pt": "Confirma o Cap. 4 de FSA2: características arquiteturais como resiliência offline, integridade em alta concorrência e evolutibilidade futura (colaboração com agentes, sugestões em lote) exigem decisões estruturais no modelo de dados, não remendos de UI."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "ai-architecture-user-feedback",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 10 on human-AI collaborative product architecture: CRDTs solve the concurrency mismatch between slow asynchronous LLM edits and real-time human editing in shared documents.",
+            "pt": "Atualiza o Cap. 10 de AIE sobre arquitetura de produtos colaborativos humano-IA: CRDTs resolvem o descompasso de concorrência entre edições assíncronas lentas de LLMs e edição humana em tempo real em documentos compartilhados."
+          }
+        }
+      ],
+      "searchTerms": "July 2025 millions of CRDT operations every minute CRDT transaction counts 3.88M Offline Mode agent collaboration AI agents real-time presence batched suggestions production scale"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-rga-peritext-anchors",
+      "figRef": "Figure 1 (Inspected Character Tree + Peritext Anchors)",
+      "sourceContext": "Inspected PNG `2026-09-15_Character_Tree_Build_Cool_Things_Quickly.png` contrasted with `2026-09-15_Character_Tree_hyperlink.png`",
+      "title": {
+        "en": "RGA Character Tree Origin Links & Peritext Extendable vs. Non-Extendable Anchors",
+        "pt": "Links de Origem da Árvore RGA e Âncoras Peritext Extensíveis vs. Não Extensíveis"
+      },
+      "whatItShows": {
+        "en": "The converged Version 3 RGA tree (`start` -> `A@1..A@6` ['Build '] -> `E@13..E@17` ['cool '] -> `A@7..A@12` ['things'] -> `C@13..C@20` [' quickly'] -> `end`) with origin arrows (both `E@13` and `A@7` point back to `A@6`) and the exact Peritext boundary anchors distinguishing extendable **bold** (`before C@13`) from non-extendable **hyperlink** (`after A@12`).",
+        "pt": "A árvore RGA convergida da Versão 3 (`start` -> `A@1..A@6` ['Build '] -> `E@13..E@17` ['cool '] -> `A@7..A@12` ['things'] -> `C@13..C@20` [' quickly'] -> `end`) com setas de origem (tanto `E@13` quanto `A@7` apontam de volta para `A@6`) e as âncoras Peritext exatas distinguindo **negrito** extensível (`before C@13`) de **hiperlink** não extensível (`after A@12`)."
+      },
+      "howToRead": {
+        "en": "Read left-to-right for rendered text order and follow top arrows backward to see each node's immutable origin parent. Compare the two lower span brackets at the right edge of `'s'` (`A@12`): a new character inserted after `A@12` falls inside `[before E@13 .. before C@13]` (inherits bold) but outside `[before E@13 .. after A@12]` (does not extend hyperlink).",
+        "pt": "Leia da esquerda para a direita para ver a ordem do texto renderizado e siga as setas superiores para trás para ver a origem imutável de cada nó. Compare os dois colchetes inferiores na borda direita de `'s'` (`A@12`): um novo caractere inserido após `A@12` cai dentro de `[before E@13 .. before C@13]` (herda negrito), mas fora de `[before E@13 .. after A@12]` (não estende o hiperlink)."
+      },
+      "keyInsight": {
+        "en": "Moving one anchor from `before C@13` to `after A@12` cleanly separates extendable formatting (bold) from non-extendable annotations (hyperlinks) under arbitrary concurrent insertions.",
+        "pt": "Deslocar uma única âncora de `before C@13` para `after A@12` separa com precisão formatação extensível (negrito) de anotações não extensíveis (hiperlinks) sob inserções concorrentes arbitrárias."
+      },
+      "asciiDiagram": "Origin pointers (both E@13 'c' and A@7 't' reference origin A@6 ' '):\n            +-----------------------(origin A@6)---------------------+\n            |                                                        v\n[start]<-[A@1..A@6]<-[E@13..E@17]   [A@7..A@12]<-[C@13..C@20]  [end]\n  ' '     'Build '     'cool '       'things'     ' quickly'    ' '\n                       ^                   ^      ^\n                       |                   |      |\n                       |  after A@6        |      | before C@13\n                before E@13          after A@12   |\n                       |                   |      |\n   BOLD (extendable)   +-------------------|------+  <- Insert after A@12 lands INSIDE bold\n   LINK (non-extend.)  +-------------------+         <- Insert after A@12 lands OUTSIDE link\n\nSame-origin conflict rule (e.g., E@18 vs C@13 after A@12): highest Lamport clock first (18 > 13), session ID tie-breaker."
+    },
+    {
+      "id": "fig-text-slice-search-labels",
+      "figRef": "Figure 2 (Cross-Block Split & Search-Label Routing Architecture)",
+      "sourceContext": "Synthesized from `Splitting text concurrently` figures (Text Slices, Text Instance Mapping, Search Labels L/R/RL/RR, Mapping Table)",
+      "title": {
+        "en": "Cross-Block Concurrent Splitting with Text Instances and Prefix-Matched Search Labels",
+        "pt": "Divisão Concorrente Entre Blocos com Text Instances e Search Labels por Prefixo"
+      },
+      "whatItShows": {
+        "en": "How splitting Block A (`\"Build things\"`) twice produces slices labeled `L` (`\"Build\"`), `RL` (`\"thing\"`), and `RR` (`\"s\"`) across three separate database records while keeping the same `text_instance = A`, and how prefix matching (`starts with 'R'`) routes Charlie's concurrent edit cleanly without scanning unrelated slices.",
+        "pt": "Como dividir o Bloco A (`\"Build things\"`) duas vezes gera slices rotuladas `L` (`\"Build\"`), `RL` (`\"thing\"`) e `RR` (`\"s\"`) em três registros separados do banco mantendo a mesma `text_instance = A`, e como a busca por prefixo (`starts with 'R'`) roteia a edição concorrente de Charlie sem varrer slices irrelevantes."
+      },
+      "howToRead": {
+        "en": "Follow top-to-bottom as splits partition the slice tree (`\"\"` -> `L`/`R` -> `RL`/`RR`), then trace Charlie's concurrent operation on the right through the `text_instance <-> block` mapping table using a prefix query (`R*`) instead of exact equality.",
+        "pt": "Acompanhe de cima para baixo conforme as divisões particionam a árvore de slices (`\"\"` -> `L`/`R` -> `RL`/`RR`), depois siga a operação concorrente de Charlie à direita através da tabela de mapeamento `text_instance <-> block` usando consulta por prefixo (`R*`) em vez de igualdade exata."
+      },
+      "keyInsight": {
+        "en": "Stable text instances preserve origin reachability across database records, while compact prefix-matched binary search labels eliminate the 99-split / 100-block read-amplification bottleneck.",
+        "pt": "Text instances estáveis preservam a alcançabilidade das origens entre registros do banco, enquanto search labels binários compactos com busca por prefixo eliminam o gargalo de amplificação de leitura de 99 divisões / 100 blocos."
+      },
+      "asciiDiagram": "               Text Instance A  (initial slice label: \"\")\n                     [ \"Build things\" ]  (Block A)\n                             |\n                    Split #1 (Emma presses Enter)\n                 +-----------+-----------+\n                 v                       v\n        label: \"L\"                  label: \"R\"\n     [ \"Build\" ] (Block A)      [ \"things\" ] (Block B)\n                                         |\n                                Split #2 (concurrent!)\n                                   +-----+-----+\n                                   v           v\n                             label: \"RL\"   label: \"RR\"\n                         [ \"thing\" ] (B)  [ \"s\" ] (Block C)\n\n  MAPPING TABLE (compact 5x Postgres encoding)        CHARLIE'S CONCURRENT OP\n  +----------+-------+----------+                     instance: A | label: \"R\"\n  | Instance | Label | Block ID |                     origin: A@12 ('s') + \" quickly\"\n  +----------+-------+----------+                            |\n  | A        | L     | Block A  | <-- pruned!                v\n  | A        | RL    | Block B  | <-- prefix \"R*\" matches -> scan B & C only\n  | A        | RR    | Block C  | <-- origin A@12 found!  -> Block C = \"s quickly\"\n  +----------+-------+----------+"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Concurrent Block-Editor Designs Compared (LWW vs. Delete+Insert CRDT vs. Notion's Text-Slice CRDT)",
+      "pt": "Comparação de Arquiteturas de Editores em Blocos Concorrentes (LWW vs. CRDT Delete+Insert vs. CRDT Text-Slice do Notion)"
+    },
+    "columns": {
+      "en": ["Capability / Dimension", "Legacy Block LWW (Pre-2025 Notion)", "Per-Block CRDT (Delete + Insert Splits)", "Notion CRDT (RGA + Peritext + Search-Labeled Slices)"],
+      "pt": ["Capacidade / Dimensão", "LWW por Bloco (Notion Pré-2025)", "CRDT por Bloco (Divisão Delete + Insert)", "CRDT do Notion (RGA + Peritext + Slices com Search Labels)"]
+    },
+    "rows": [
+      {
+        "en": ["Concurrent edits to same block", "Silent data loss (last arrival overwrites earlier edit)", "Deterministic merge via sequence CRDT", "Deterministic RGA merge (Lamport clock desc, session ID tie-break)"],
+        "pt": ["Edições concorrentes no mesmo bloco", "Perda silenciosa de dados (última chegada sobrescreve anterior)", "Fusão determinística via CRDT de sequência", "Fusão RGA determinística (relógio Lamport desc, desempate por session ID)"]
+      },
+      {
+        "en": ["Offline Mode & AI agent edits", "High risk of wiping out offline/agent changes on sync", "Safe within unchanged blocks; fragile across splits", "First-class support via tombstones, stable origins, and cross-block lineage"],
+        "pt": ["Modo Offline e edições de agentes de IA", "Alto risco de apagar edições offline/agentes na sincronização", "Seguro em blocos intactos; frágil em divisões", "Suporte nativo via tombstones, origens estáveis e linhagem entre blocos"]
+      },
+      {
+        "en": ["Rich-text formatting edges", "Block-wide overwrites drop concurrent styles", "Varies; requires Peritext/anchor semantics for extendability", "Peritext anchors (`before` next = bold extendable; `after` last = link non-extendable), stored on first item only"],
+        "pt": ["Bordas de formatação rich text", "Sobrescritas no bloco inteiro apagam estilos concorrentes", "Varia; exige semântica Peritext/âncora para extensibilidade", "Âncoras Peritext (`before` próximo = negrito extensível; `after` último = link não extensível), gravadas só no primeiro item"]
+      },
+      {
+        "en": ["Concurrent Enter split + append", "Overwrites split or drops appended text", "Split as delete-in-A + insert-in-B can strand concurrent edit in Block A (e.g., ProseMirror+Yjs pattern)", "Text slices + immutable text instance route edit to moved Block B cleanly"],
+        "pt": ["Enter concorrente (split) + inserção", "Sobrescreve divisão ou perde texto inserido", "Divisão como delete-em-A + insert-em-B pode prender edição concorrente no Bloco A (padrão ProseMirror+Yjs)", "Text slices + text instance imutável roteiam a edição corretamente para o Bloco B"]
+      },
+      {
+        "en": ["DB read fan-out after 99 splits", "1 block fetch (but corrupts/loses concurrent edits)", "1 block fetch (isolated per block, no cross-block routing)", "1 block fetch steady-state (or small `prefix*` subtree on concurrent split) via 5× compact Postgres search labels"],
+        "pt": ["Fan-out de leitura no banco após 99 divisões", "1 leitura de bloco (mas corrompe/perde edições concorrentes)", "1 leitura de bloco (isolado por bloco, sem roteamento entre blocos)", "1 leitura em regime estacionário (ou pequena subárvore `prefix*` em split concorrente) via search labels compactos 5× no Postgres"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "data-ownership-distributed-transactions",
+      "stance": "updates",
+      "summary": {
+        "en": "Demonstrates at millions of ops/min (deployed July 2025) how RGA + Peritext + cross-block text-instance CRDTs replace heavyweight distributed locks and lossy Last-Write-Wins for concurrent, offline-first, and AI-agent collaborative mutations.",
+        "pt": "Demonstra a milhões de ops/min (lançado em julho de 2025) como CRDTs RGA + Peritext + text instances entre blocos substituem locks distribuídos pesados e Last-Write-Wins com perda de dados em mutações colaborativas concorrentes, offline-first e com agentes de IA."
+      },
+      "evidenceDate": "2026-09-18"
+    },
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "pulling-apart-operational-data",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms SAHP Ch. 6's warning that fine-grained record partitioning introduces cross-record operational complexity: storing each document block as its own database row forced Notion to invent text slices, stable text instances, and prefix-queried search labels to prevent 100-block read fan-out after 99 splits.",
+        "pt": "Confirma o alerta do Cap. 6 de SAHP de que o particionamento fino de registros introduz complexidade operacional entre registros: guardar cada bloco como linha própria no banco obrigou o Notion a criar text slices, text instances estáveis e search labels com consulta por prefixo para evitar fan-out de 100 blocos após 99 divisões."
+      },
+      "evidenceDate": "2026-09-18"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "designing-for-performance",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's critical-path performance discipline: Notion kept its CRDT fast at millions of ops/min by fixing data-structure and index bottlenecks directly—run-length character grouping, first-item-only annotation storage, binary prefix search labels, and a 5× more compact Postgres label encoding.",
+        "pt": "Confirma a disciplina de performance no caminho crítico de Ousterhout: o Notion manteve o CRDT rápido a milhões de ops/min atacando gargalos de estrutura de dados e índice diretamente — agrupamento de caracteres por run-length, armazenamento de anotações só no primeiro item, search labels binários por prefixo e codificação 5× mais compacta no Postgres."
+      },
+      "evidenceDate": "2026-09-18"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "concurrency",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates classic shared-state concurrency advice with modern optimistic replication: combining unique session IDs, Lamport clocks, tombstones, and prefix-matched split paths achieves deterministic lock-free convergence across humans, offline devices, and concurrent AI agents.",
+        "pt": "Atualiza recomendações clássicas de concorrência sobre estado compartilhado com replicação otimista moderna: combinar IDs únicos de sessão, relógios de Lamport, tombstones e caminhos de divisão com busca por prefixo entrega convergência determinística sem locks entre humanos, dispositivos offline e agentes de IA concorrentes."
+      },
+      "evidenceDate": "2026-09-18"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/42-notion-concurrent-editing-crdts.ledger.json",
+    "ledgerStats": { "total": 15, "extracted": 12, "merged": 0, "skipped": 3 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Pre-2025 LWW handling, why pages felt collaborative, and Offline Mode data-loss risk",
+        "passed": true,
+        "note": "Accurately covered arrival-order LWW overwrites, per-block database records masking conflicts across different blocks, and Offline Mode reconnect overwrite risk."
+      },
+      {
+        "num": 2,
+        "question": "CRDT collaborator-intent caveat and scenario where intent is well preserved",
+        "passed": true,
+        "note": "Correctly explained the exact-intent caveat on tight overlapping edits ('Build cool things' vs. 'Build cool things quickly') and that intent is preserved well in longer documents with distant edits."
+      },
+      {
+        "num": 3,
+        "question": "RGA item ID uniqueness, deterministic same-origin ordering, and tombstones",
+        "passed": true,
+        "note": "Accurately detailed (session ID, Lamport clock) uniqueness, highest Lamport clock first with session ID tie-breaker (E@18 before C@13 after A@12), and tombstones for in-flight/offline origin references."
+      },
+      {
+        "num": 4,
+        "question": "RGA storage optimization avoiding per-character IDs",
+        "passed": true,
+        "note": "Correctly described assigning a single ID plus run length to contiguous runs of characters from the same session and Lamport clock."
+      },
+      {
+        "num": 5,
+        "question": "Peritext extendable (bold) vs. non-extendable (hyperlink) anchor points on 'cool things'",
+        "passed": true,
+        "note": "Accurately contrasted start before E@13 with end before C@13 for extendable bold vs. end after A@12 for non-extendable hyperlinks."
+      },
+      {
+        "num": 6,
+        "question": "Storing overlapping and multi-item rich-text annotations in the CRDT tree",
+        "passed": true,
+        "note": "Correctly explained per-item arrays of add/remove annotation operations applied at parse time and first-item-only storage with ID range for multi-item spans."
+      },
+      {
+        "num": 7,
+        "question": "Interaction of text slices, text slice trees, text instances, and instance-to-block mapping on concurrent splits",
+        "passed": true,
+        "note": "Completely explained empty initial slices, splitting Block A into Block B, multi-origin slice trees, stable text instance IDs, and mapping lookup routing Charlie's append to Block B."
+      },
+      {
+        "num": 8,
+        "question": "Basic instance-to-block scaling limit (99 splits / 100 blocks) and search labels",
+        "passed": true,
+        "note": "Accurately cited 99 splits -> 100 blocks fetched and traversed per insert, and binary L/R search labels (empty -> L/R -> RL/RR) in mapping and operations."
+      },
+      {
+        "num": 9,
+        "question": "Prefix matching ('starts with') for search labels and production Postgres encoding",
+        "passed": true,
+        "note": "Correctly explained prefix matching for concurrent R -> RL/RR splits and 5x more storage-efficient compact Postgres encoding instead of literal 'LRL' and LIKE 'LR%'."
+      },
+      {
+        "num": 10,
+        "question": "ProseMirror + Yjs comparison with caveat, July 2025 rollout throughput, and enabled features",
+        "passed": true,
+        "note": "Accurately covered ProseMirror + Yjs delete+insert split behavior with unvalidated caveat, July 2025 rollout at millions of ops/min, Offline Mode, AI agent collaboration, real-time presence, and batched suggestions."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "crdt-block-editor-architecture",
+      "domain": "engineering-practice",
+      "sectionIds": [
+        "rga-sequence-crdt-foundations",
+        "peritext-rich-text-annotations",
+        "concurrent-block-splits-text-slices"
+      ],
+      "title": {
+        "en": "Block-Based CRDT Rich-Text & Cross-Block Split Architecture",
+        "pt": "Arquitetura de Editor Rich Text CRDT em Blocos com Divisão Concorrente"
+      },
+      "description": "Use when designing or migrating a collaborative block-based rich-text editor from Last-Write-Wins (LWW) to CRDTs—especially when blocks are stored as separate database records and must support Offline Mode or concurrent AI agent editing. Produces an RGA run-compressed sequence model, Peritext extendable/non-extendable boundary anchors, and a prefix-indexed text-instance routing layer for concurrent block splits.",
+      "descriptionPt": "Use ao projetar ou migrar um editor colaborativo de rich text baseado em blocos de Last-Write-Wins (LWW) para CRDTs — especialmente quando blocos são gravados como registros separados no banco de dados e precisam suportar Modo Offline ou edição concorrente de agentes de IA. Entrega um modelo RGA comprimido por runs, âncoras Peritext extensíveis/não extensíveis e uma camada de roteamento por text instance indexada por prefixo para divisões concorrentes de blocos.",
+      "defaultRule": "Combine run-compressed RGA + Peritext boundary anchors with immutable text-instance IDs and compact prefix-matched binary search labels whenever CRDT text can split across separate database records.",
+      "defaultRulePt": "Combine RGA comprimido por runs + âncoras de fronteira Peritext com IDs imutáveis de text instance e search labels binários compactos com busca por prefixo sempre que texto CRDT puder se dividir entre registros separados do banco.",
+      "checklist": {
+        "en": [
+          "Model plain text as an RGA tree with `start`/`end` sentinels, globally unique `(sessionId, lamportClock)` IDs, tombstone deletes (never physical removal while offline/in-flight ops exist), highest-Lamport-clock-first same-origin sorting with session ID tie-breaking, and contiguous run-length grouping.",
+          "Model rich text via Peritext add/remove annotation operations stored as arrays on the first item of each span only, using `end = before(nextItem)` for extendable styles (bold, italic) and `end = after(lastItem)` for non-extendable marks (hyperlinks, mentions).",
+          "Decouple cross-block splits from mutable database record IDs by wrapping items in `text slices` organized into block-local `text slice trees` under an immutable `text_instance_id`.",
+          "Assign every text slice a binary split path (`\"\"` -> `L`/`R` -> `RL`/`RR`), include the label in client operations, and index `(text_instance_id, compact_encoded_label, block_id)` in Postgres for B-tree prefix range scans.",
+          "Always query the instance-to-block mapping by **prefix** (`starts with`)—never exact equality—so concurrent re-splits (`R` -> `RL`/`RR`) still route stale edits to the right block.",
+          "Assign AI co-editing agents and offline clients first-class CRDT session IDs so humans, offline queues, and asynchronous agents converge deterministically without LWW overwrites."
+        ],
+        "pt": [
+          "Modele texto puro como uma árvore RGA com sentinelas `start`/`end`, IDs globalmente únicos `(sessionId, lamportClock)`, exclusões como tombstones (nunca remoção física enquanto houver ops offline/em trânsito), ordenação de mesma origem por maior relógio de Lamport primeiro com session ID como desempate e agrupamento por run-length contíguo.",
+          "Modele rich text via operações Peritext de adicionar/remover anotações gravadas em arrays apenas no primeiro item de cada trecho, usando `end = before(proximoItem)` para estilos extensíveis (negrito, itálico) e `end = after(ultimoItem)` para marcas não extensíveis (hiperlinks, menções).",
+          "Desacople divisões entre blocos de IDs mutáveis de registros no banco envolvendo itens em `text slices` organizadas em `text slice trees` locais ao bloco sob um `text_instance_id` imutável.",
+          "Atribua a cada text slice um caminho binário de divisão (`\"\"` -> `L`/`R` -> `RL`/`RR`), inclua o label nas operações do cliente e indexe `(text_instance_id, compact_encoded_label, block_id)` no Postgres para range scans de prefixo em B-tree.",
+          "Consulte sempre o mapeamento instância-para-bloco por **prefixo** (`starts with`) — nunca por igualdade exata — para que re-divisões concorrentes (`R` -> `RL`/`RR`) continuem roteando edições defasadas ao bloco certo.",
+          "Atribua aos agentes de IA coeditores e clientes offline session IDs CRDT de primeira classe para que humanos, filas offline e agentes assíncronos convirjam deterministicamente sem sobrescritas LWW."
+        ]
+      },
+      "blueprint": "BLOCK-BASED CRDT EDITOR ARCHITECTURE\n1. Sequence Layer (RGA): [start] <- (session@lamport, runLen, deleted?) -> [end]\n   - Same-origin tie-break: Lamport clock DESC, then sessionId\n2. Rich-Text Layer (Peritext): annotations[] stored on FIRST item of span\n   - Extendable (bold/italic):   end = before(nextItem)\n   - Non-extendable (link/ref):  end = after(lastIncludedItem)\n3. Cross-Block Split Layer:\n   - Block record holds a `text slice tree` (slices may come from multiple text instances)\n   - Every op addresses `(text_instance_id, search_label_prefix, origin_id)`\n   - Mapping table `(text_instance_id, compact_bit_label, block_id)` queried via PREFIX range\n   - Eliminates O(splits) fan-out (99 splits -> 100 blocks) & shrinks Postgres label storage ~5x",
+      "gotchas": {
+        "en": [
+          "Physically deleting RGA nodes instead of keeping tombstones—silently breaking or misplacing any offline or in-flight insert whose origin was just deleted.",
+          "Using wall-clock time instead of Lamport clocks + unique session IDs, causing replicas with skewed device clocks to diverge permanently.",
+          "Anchoring hyperlink end boundaries `before(nextItem)` like bold—trapping subsequent user typing inside the link URL.",
+          "Querying `text_instance <-> block` search labels with exact equality (`=`) instead of prefix (`starts with`), dropping edits whenever the target slice was concurrently split (`R` -> `RL`/`RR`).",
+          "Storing literal ASCII `'LRL'` paths with `LIKE 'LR%'` in Postgres instead of a compact bit/range encoding, inflating index size ~5× on heavily split documents.",
+          "Modeling block splits as delete-in-block-A + insert-in-block-B when cross-split concurrent edits must follow the moved text into Block B."
+        ],
+        "pt": [
+          "Remover fisicamente nós RGA em vez de manter tombstones — quebrando ou posicionando errado qualquer inserção offline ou em trânsito cuja origem acabou de ser deletada.",
+          "Usar relógio físico (wall-clock) em vez de relógios de Lamport + session IDs únicos, fazendo réplicas com desvio de relógio divergirem permanentemente.",
+          "Ancorar o fim de hiperlinks em `before(proximoItem)` como no negrito — prendendo toda a digitação seguinte do usuário dentro da URL do link.",
+          "Consultar search labels de `text_instance <-> block` por igualdade exata (`=`) em vez de prefixo (`starts with`), perdendo edições sempre que a slice-alvo tiver sido dividida concorrentemente (`R` -> `RL`/`RR`).",
+          "Armazenar caminhos ASCII literais `'LRL'` com `LIKE 'LR%'` no Postgres em vez de codificação compacta em bits/faixas, inflando o índice em ~5× em documentos muito divididos.",
+          "Modelar divisões de bloco como deletar-no-bloco-A + inserir-no-bloco-B quando edições concorrentes precisam acompanhar o texto movido para o Bloco B."
+        ]
+      },
+      "validation": {
+        "en": "Run a deterministic concurrency test suite verifying: (1) permutation-invariant RGA convergence with tombstones and run splits; (2) concurrent bold + italic merge plus extendable bold vs. non-extendable hyperlink typing at `A@12`; (3) 99 sequential splits + concurrent append to stale label `R` fetching only `R*` blocks and landing in the exact post-split block.",
+        "pt": "Execute uma suíte determinística de concorrência verificando: (1) convergência RGA invariante à permutação com tombstones e divisões de runs; (2) fusão concorrente negrito + itálico mais digitação na borda `A@12` (negrito estende, hiperlink não); (3) 99 divisões sequenciais + inserção concorrente no label defasado `R` buscando apenas blocos `R*` e caindo exatamente no bloco pós-divisão."
+      },
+      "aiEraTip": {
+        "en": "When wiring AI writing or coding agents into a collaborative editor, never let agents POST full-block LWW replacements—assign each agent a CRDT session ID and emit fine-grained RGA/Peritext operations (optionally grouped into a reviewable suggestion batch) so 10-second LLM latency never clobbers live human typing.",
+        "pt": "Ao conectar agentes de IA de escrita ou código a um editor colaborativo, nunca deixe agentes enviarem substituições LWW do bloco inteiro — atribua a cada agente um session ID CRDT e emita operações granulares RGA/Peritext (opcionalmente agrupadas em um lote revisável de sugestões) para que 10 segundos de latência do LLM nunca sobrescrevam a digitação humana ao vivo."
+      }
+    }
+  ]
+}

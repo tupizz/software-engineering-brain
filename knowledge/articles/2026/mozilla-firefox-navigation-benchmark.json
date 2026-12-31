@@ -1,0 +1,1295 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "mozilla-firefox-navigation-benchmark",
+    "num": 47,
+    "code": "ART-47",
+    "track": "engineering-practice",
+    "title": {
+      "en": "A new navigation benchmark for Firefox",
+      "pt": "Um novo benchmark de navegação para o Firefox"
+    },
+    "subtitle": {
+      "en": "How Mozilla built nav-bench in Raptor—combining multi-site sessions, direct-mode TLS replay, latency modelling, and per-site Gecko profiles to cut CI noise to 1–1.5% CoV and expose real networking, GPU PGO, and accessibility bottlenecks.",
+      "pt": "Como a Mozilla construiu o nav-bench no Raptor — combinando sessões multi-site, replay TLS em modo direto, modelagem de latência e perfis Gecko por site para reduzir o ruído no CI para 1–1,5% de CoV e revelar gargalos reais de rede, PGO em GPU e acessibilidade."
+    },
+    "author": "Kash Shampur",
+    "org": "Mozilla",
+    "publishedDate": "2026-12-07",
+    "sourceUrl": "https://blog.mozilla.org/performance/2026/12/07/a-new-navigation-benchmark-for-firefox/",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#ff7139",
+    "understanding": {
+      "problemSolved": {
+        "en": "Firefox's legacy pageload suite (tp6) tests 32 desktop and 27 mobile sites as isolated tasks behind a traditional proxy, leaving noisy single-site metrics (1.1%–5.0% CoV on Linux) that bury 3% regressions, masking cross-site browser/connection state, bypassing realistic per-origin TLS paths, and lacking tight integration between a single headline visual score and deep per-site diagnostic telemetry.",
+        "pt": "A suíte legada de carregamento de página do Firefox (tp6) testa 32 sites no desktop e 27 no mobile como tarefas isoladas atrás de um proxy tradicional, gerando métricas ruidosas por site (1,1%–5,0% de CoV no Linux) que escondem regressões de 3%, ocultando estado compartilhado de navegador e conexões entre sites, contornando caminhos reais de TLS por origem e carecendo de integração direta entre um escore visual consolidado e telemetria diagnóstica profunda por site."
+      },
+      "targetAudience": {
+        "en": "Performance engineers, browser and frontend infrastructure teams, CI/CD reliability engineers, and staff engineers designing low-noise automated regression benchmarks and replay harnesses.",
+        "pt": "Engenheiros de performance, times de infraestrutura de navegadores e frontend, engenheiros de confiabilidade de CI/CD e engenheiros staff que projetam benchmarks automatizados de regressão com baixo ruído e harnesses de replay."
+      },
+      "centralArgument": {
+        "en": "A trustworthy CI performance benchmark requires engineering the harness as rigorously as the product: combining realistic multi-site state sharing, non-proxy direct-mode TLS replay, realistic network latency modelling, and relentless noise hygiene (exact video frame timestamps, eliminating hidden startup delays and in-window telemetry resets) with per-site profiling and internal subsystem counters—while remaining honest about what lab scores still have not proved in field telemetry.",
+        "pt": "Um benchmark de performance confiável no CI exige engenheirar o harness com o mesmo rigor do produto: combinar compartilhamento realista de estado entre vários sites, replay TLS em modo direto sem proxy, modelagem realista de latência de rede e higiene implacável contra ruído (timestamps exatos de quadros de vídeo, eliminação de atrasos ocultos de inicialização e resets de telemetria dentro da janela gravada) com profiling por site e contadores internos de subsistemas — mantendo honestidade sobre o que escores de laboratório ainda não comprovaram em telemetria de campo."
+      },
+      "progression": {
+        "en": "The article contrasts legacy isolated tp6 suites against Chromium's LoadLine2 to justify building nav-bench inside Raptor, details the 9-site/12-measurement scripted session and direct-mode mitmproxy architecture, quantifies CoV stability alongside four concrete noise-reduction and harness-bug fixes, showcases five real browser discoveries (PGO, wasted TLS handshakes, Happy Eyeballs v3, GPU PGO PerfStats, and accessibility profiling), introduces latency modelling that paradoxically lowers variance, and closes with an honest roadmap led by unmeasured lab-to-field telemetry correlation.",
+        "pt": "O artigo contrasta as suítes isoladas legadas do tp6 com o LoadLine2 do Chromium para justificar a criação do nav-bench dentro do Raptor, detalha a sessão roteirizada de 9 sites/12 medições e a arquitetura de mitmproxy em modo direto, quantifica a estabilidade em CoV junto a quatro correções concretas de ruído e bugs do harness, apresenta cinco descobertas reais no navegador (PGO, handshakes TLS desperdiçados, Happy Eyeballs v3, PerfStats de PGO em GPU e profiling de acessibilidade), introduz uma modelagem de latência que paradoxalmente reduz a variância e fecha com um roadmap honesto centrado na correlação ainda não medida com telemetria de campo."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of web pageload and visual metrics (FCP, LCP, SpeedIndex, HTTP cache warm vs. cold loads).",
+          "Familiarity with CI performance regression testing, replay proxies (mitmproxy), TLS/HTTP/2 connection establishment, and basic statistics (Coefficient of Variation, geometric mean).",
+          "Basic understanding of browser profiling and internal subsystem timing counters (rendering, compositing, garbage collection, accessibility)."
+        ],
+        "pt": [
+          "Conhecimento prático de métricas de carregamento web e métricas visuais (FCP, LCP, SpeedIndex, carregamentos frios vs. quentes via cache HTTP).",
+          "Familiaridade com testes automatizados de regressão de performance em CI, proxies de replay (mitmproxy), estabelecimento de conexões TLS/HTTP/2 e estatística básica (Coeficiente de Variação, média geométrica).",
+          "Noção básica de profiling de navegador e contadores internos de tempo por subsistema (renderização, composição, coleta de lixo e acessibilidade)."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of tp6 like testing 32 cars one at a time on an indoor treadmill with a noisy stopwatch: every run jitters by up to 5% and never tests how the engine behaves after driving across town. Mozilla built nav-bench as a continuous 9-stop city loop with real TLS doors (direct mode), a razor-sharp stopwatch (exact video timestamps, no background chores during timing), and an onboard diagnostic recorder (per-site Gecko profiles + PerfStats)—turning noisy 5% static into a crisp 1.4% signal that immediately catches real networking and rendering wins.",
+        "pt": "Pense no tp6 como testar 32 carros um de cada vez em uma esteira indoor com um cronômetro impreciso: cada rodada oscila até 5% e nunca mede como o motor se comporta depois de atravessar a cidade. A Mozilla construiu o nav-bench como um circuito contínuo de 9 paradas com conexões TLS reais (modo direto), um cronômetro preciso (timestamps exatos de vídeo e zero tarefas de fundo durante a medição) e um gravador diagnóstico a bordo (perfis Gecko por site + PerfStats) — transformando 5% de ruído em um sinal nítido de 1,4% que capta ganhos reais de rede e renderização."
+      },
+      "forLLMs": {
+        "en": "Apply this article whenever designing, auditing, or denoising CI performance benchmarks: favor realistic multi-step stateful sessions combined via geometric mean over isolated micro-tasks; route recorded replay via direct loopback resolution rather than proxy-configured code paths; add explicit synthetic network latency so loopback does not hide connection-setup costs; eliminate measurement-window contamination (frame quantization, hidden startup timers, in-window telemetry resets); pair headline visual scores with internal subsystem counters and per-target profiles; and treat lab-to-field telemetry correlation as an explicit unverified requirement until measured.",
+        "pt": "Aplique este artigo ao projetar, auditar ou limpar ruído de benchmarks de performance em CI: prefira sessões realistas multi-etapa com estado compartilhado combinadas por média geométrica em vez de tarefas isoladas; roteie o replay gravado por resolução direta em loopback em vez de caminhos de código de proxy configurado; adicione latência sintética explícita para que o loopback não mascare custos de conexão; elimine contaminação da janela de medição (quantização de quadros, timers ocultos de inicialização e resets de telemetria dentro da janela); combine escores visuais principais com contadores internos de subsistemas e perfis por alvo; e trate a correlação laboratório-campo como requisito explicitamente não validado até ser medido."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Desktop vs. Android Stability (CoV)", "pt": "Estabilidade Desktop vs. Android (CoV)" },
+        "value": { "en": "1–1.5% desktop · ~3% Android · 1.4% Linux", "pt": "1–1,5% desktop · ~3% Android · 1,4% Linux" },
+        "context": {
+          "en": "nav-bench overall CoV on Linux (1.4%) vs. 19 tp6 sites (1.1%–5.0%, with typical wikia at 2.0% and noisiest fandom at 5.0%); desktop alerts at 2% threshold.",
+          "pt": "CoV geral do nav-bench no Linux (1,4%) vs. 19 sites tp6 (1,1%–5,0%, com wikia típico em 2,0% e fandom mais ruidoso em 5,0%); desktop dispara alertas em limiar de 2%."
+        }
+      },
+      {
+        "label": { "en": "Video Timestamp & Latency-Model Denoising", "pt": "Redução de Ruído por Timestamps e Latência" },
+        "value": { "en": "-20%/-28% CoV · 0.8%/0.6% CoV", "pt": "-20%/-28% CoV · 0,8%/0,6% CoV" },
+        "context": {
+          "en": "Removing 40 ms video snapping cut Try CoV ~20% (Linux) and ~28% (macOS); adding 100 ms connection / 50 ms uncached response latency cut CoV from 1.2%→0.8% (Linux) and 1.0%→0.6% (macOS).",
+          "pt": "Remover o arredondamento de vídeo em 40 ms cortou o CoV no Try em ~20% (Linux) e ~28% (macOS); adicionar 100 ms por conexão / 50 ms por resposta fora do cache reduziu o CoV de 1,2%→0,8% (Linux) e 1,0%→0,6% (macOS)."
+        }
+      },
+      {
+        "label": { "en": "Networking & Compiler Gains Caught", "pt": "Ganhos de Rede e Compilador Detectados" },
+        "value": { "en": "5–6% HEv3 · 4–5% PGO · 2–8% GPU compositing", "pt": "5–6% HEv3 · 4–5% PGO · 2–8% composição GPU" },
+        "context": {
+          "en": "Happy Eyeballs v3 (Firefox 163) lifted BBC/Amazon/Facebook 5–6%; TLS prototype cut ~244 wasted handshakes (+2–2.5%); Linux PGO +4–5%; Windows GPU PGO cut compositing 2–8% across 11/12 subtests despite flat headline score.",
+          "pt": "Happy Eyeballs v3 (Firefox 163) elevou BBC/Amazon/Facebook em 5–6%; protótipo TLS eliminou ~244 handshakes desperdiçados (+2–2,5%); PGO no Linux +4–5%; PGO em GPU no Windows cortou composição em 2–8% em 11/12 subtestes apesar do escore principal estável."
+        }
+      },
+      {
+        "label": { "en": "Harness Regression & Accessibility Hotspot", "pt": "Regressão de Harness e Gargalo de Acessibilidade" },
+        "value": { "en": "3–23% Glean SQLite · ~490 ms a11y hotspot", "pt": "3–23% Glean SQLite · ~490 ms gargalo a11y" },
+        "context": {
+          "en": "Per-site Gecko profiles exposed a 3–23% false SpeedIndex regression from in-window Glean SQLite resets (TTFB/FCP flat) and ~490 ms in LocalAccessible::BundleFieldsForCache on Android.",
+          "pt": "Perfis Gecko por site expuseram uma falsa regressão de 3–23% no SpeedIndex por resets do Glean em SQLite dentro da janela gravada (TTFB/FCP estáveis) e ~490 ms em LocalAccessible::BundleFieldsForCache no Android."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "stateful-session-benchmarking",
+        "name": { "en": "Benchmark Realistic Stateful Sessions, Not Isolated Micro-Tasks", "pt": "Meça Sessões Realistas com Estado Compartilhado, Não Microtarefas Isoladas" },
+        "statement": {
+          "en": "Running a scripted multi-site browsing session with hard loads, click sub-navigations, and cache-warm revisits exposes cross-site browser, cache, and connection interactions that isolated single-site suites miss.",
+          "pt": "Executar uma sessão roteirizada multi-site com carregamentos frios, subnavegações por clique e revisitas em cache quente expõe interações de navegador, cache e conexões que suítes isoladas por site deixam passar."
+        }
+      },
+      {
+        "id": "exercise-production-network-paths",
+        "name": { "en": "Exercise Real Protocol Paths and Realistic Latency in Replay", "pt": "Exercite Caminhos Reais de Protocolo e Latência Realista no Replay" },
+        "statement": {
+          "en": "Proxy-configured zero-latency loopback replay bypasses production TLS/per-origin networking logic and masks connection waste; direct-mode host resolution and synthetic latency restore both realism and signal stability.",
+          "pt": "Replay em loopback sem latência atrás de proxy configurado contorna a lógica de produção de TLS/conexões por origem e mascara desperdício de conexões; resolução em modo direto e latência sintética restauram realismo e estabilidade de sinal."
+        }
+      },
+      {
+        "id": "treat-harness-noise-as-first-class-bug",
+        "name": { "en": "Debug Measurement Noise and Harness Contamination Like Product Bugs", "pt": "Depure Ruído de Medição e Contaminação do Harness Como Bugs de Produto" },
+        "statement": {
+          "en": "Video frame quantization, hidden startup timers, and telemetry resets inside the measurement window can manufacture 3–23% phantom regressions or double variance until hunted down with profiler evidence.",
+          "pt": "Quantização de quadros de vídeo, timers ocultos de inicialização e resets de telemetria dentro da janela de medição podem fabricar regressões fantasma de 3–23% ou dobrar a variância até serem caçados com evidência de profiler."
+        }
+      },
+      {
+        "id": "pair-headline-score-with-profiles-and-counters",
+        "name": { "en": "Pair Composite Headline Scores with Per-Target Profiles and Subsystem Counters", "pt": "Combine Escores Compostos com Perfis por Alvo e Contadores de Subsistema" },
+        "statement": {
+          "en": "A geometric-mean visual score gives clean alerting, but internal counters (PerfStats) and per-site profiles are essential to explain why a score moved—or to detect real subsystem gains when the top-level score stays flat.",
+          "pt": "Um escore visual por média geométrica entrega alertas limpos, mas contadores internos (PerfStats) e perfis por site são essenciais para explicar por que o escore mudou — ou detectar ganhos reais de subsistema quando o escore principal não se mexe."
+        }
+      },
+      {
+        "id": "validate-lab-against-field-telemetry",
+        "name": { "en": "Never Confuse Low-Noise Lab Stability with Field-Telemetry Correlation", "pt": "Nunca Confunda Estabilidade de Laboratório com Correlação em Telemetria de Campo" },
+        "statement": {
+          "en": "A quiet, repeatable lab score is only an intermediate proxy until its movements are empirically correlated against real-user field latency.",
+          "pt": "Um escore de laboratório silencioso e repetível é apenas um proxy intermediário até que suas variações sejam correlacionadas empiricamente com a latência real dos usuários em campo."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "raptor-session-benchmark-design",
+      "num": "1",
+      "sourceHeading": "A new navigation benchmark for Firefox, How we test pageload today & What nav-bench does",
+      "title": {
+        "en": "From Isolated tp6 Suites to Stateful Multi-Site Benchmarking in Raptor",
+        "pt": "Das Suítes Isoladas do tp6 ao Benchmarking Multi-Site com Estado no Raptor"
+      },
+      "plainIdea": {
+        "en": "Instead of testing dozens of sites in separate isolated jobs (tp6) or importing Chromium's LoadLine2 wholesale, Mozilla built nav-bench directly in Raptor so one continuous scripted session measures 9 real sites, 2 click sub-navigations, and a cache-warm revisit while plugging straight into Gecko profiling, PerfStats, and Perfherder alerting.",
+        "pt": "Em vez de testar dezenas de sites em tarefas separadas e isoladas (tp6) ou importar o LoadLine2 do Chromium inteiro, a Mozilla construiu o nav-bench direto no Raptor para que uma sessão contínua roteirizada meça 9 sites reais, 2 subnavegações por clique e uma revisita em cache quente, integrando-se direto ao Gecko Profiler, PerfStats e alertas do Perfherder."
+      },
+      "fullTheory": {
+        "en": [
+          "Firefox's longstanding pageload suite, `tp6`, comprises 32 recorded sites on desktop and 27 on mobile, where every site runs as its own separate Raptor task and Perfherder suite. Each site's HTTP responses are recorded once with `mitmproxy` and replayed on every run to hold the network constant, reporting load timings such as First Contentful Paint (FCP) and Largest Contentful Paint (LCP) alongside video-derived visual metrics led by SpeedIndex (how quickly the visible viewport fills in, lower is better). Each `tp6` site alerts on eight metrics at a 2% threshold, which multiplies operational noise across dozens of independent suites while testing every page in a sterile single-site sandbox.",
+          "Drawing inspiration from existing Mozilla harnesses, a pageload metric proposed by Randell Jesup, and Chromium's `LoadLine2`, Mozilla designed `nav-bench` to run in CI starting June 2026 (`Bug 2033466`), with an Android version landing at the end of October 2026 (`Bug 2044104`). Rather than adopting LoadLine2 directly in CI, Mozilla implemented a similar multi-site session architecture inside Raptor so it could focus more heavily on visual metrics and reuse native `mitmproxy`, Browsertime, Gecko profiling (`Bug 2045822`, producing one profile per site), and `Perfstats` (Gecko's internal timing counters for styling, reflow, garbage collection, and compositing).",
+          "Each desktop `nav-bench` job starts a fresh browser for multiple cycles and executes the exact same Browsertime command manifest across nine recorded real sites spanning search, social, news, shopping, and documents: `google`, `facebook`, `yahoo`, `amazon`, `bbc`, `duckduckgo`, `reddit`, `google-docs`, `wikipedia`, and then `google-docs` a second time from the HTTP cache as a 'warm' load. On `bbc` (navigating to `https://www.bbc.com/news/` as `bbc-nav-load`, then clicking `a[href*=\"bbcindepth\"]` via `click.bySelectorAndWait` as `bbc-nav-subnav`) and on `duckduckgo`, it triggers and times a soft/click navigation independently—producing 12 distinct measurements per cycle. Because sites run consecutively in one browser session, later sites inherit browser, cache, and connection state from earlier ones.",
+          "Although annotated Browsertime demo videos display multiple visual metric overlays, only SpeedIndex enters the final calculation: each of the 12 measurements converts its SpeedIndex into a score proportional to its inverse (higher is better), and the overall score is their geometric mean. Perfherder ingests every per-measurement score plus the overall score, alerting on all of them at a 2% threshold on desktop (`Bug 2084762`), and also tracks an experimental minimum SpeedIndex (`min-si`) across cycles inspired by Chen and Revels (2016) (`Bug 2089655`, not yet alerted on, though already observed catching valid changes). Desktop runs on both Firefox Nightly and Nightly-as-Release; Android runs on Fenix in both setups (and on Android emulators, `Bug 2086698`) with four sites (`amazon`, `bbc`, `duckduckgo`, `wikipedia`, three with a navigation action), remains hidden at tier 3 in Treeherder until data stabilizes (`Bug 2084618`), and publishes results at `https://performance.mozilla.org/navbench.html`."
+        ],
+        "pt": [
+          "A suíte tradicional de carregamento de página do Firefox, `tp6`, reúne 32 sites gravados no desktop e 27 no mobile, onde cada site roda como uma tarefa própria do Raptor e uma suíte isolada no Perfherder. As respostas HTTP de cada site são capturadas uma vez com `mitmproxy` e reproduzidas em cada execução para manter a rede constante, reportando tempos como First Contentful Paint (FCP) e Largest Contentful Paint (LCP) junto com métricas visuais extraídas de vídeo lideradas pelo SpeedIndex (quão rápido a área visível é preenchida, menor é melhor). Cada site do `tp6` dispara alertas em oito métricas com limiar de 2%, multiplicando ruído operacional por dezenas de suítes independentes enquanto testa cada página em uma bolha estéril de site único.",
+          "Inspirada nos harnesses existentes da Mozilla, em uma métrica de pageload proposta por Randell Jesup e no `LoadLine2` do Chromium, a Mozilla projetou o `nav-bench`, ativo no CI desde junho de 2026 (`Bug 2033466`), com a versão Android entrando no fim de outubro de 2026 (`Bug 2044104`). Em vez de rodar o LoadLine2 diretamente no CI, a Mozilla construiu uma abordagem semelhante dentro do Raptor para priorizar métricas visuais e reaproveitar a infraestrutura nativa de `mitmproxy`, Browsertime, profiling do Gecko (`Bug 2045822`, gerando um perfil por site) e `Perfstats` (contadores internos de tempo do Gecko para estilização, reflow, GC e composição).",
+          "Cada job desktop do `nav-bench` inicia um navegador limpo por vários ciclos e executa o mesmo manifesto de comandos do Browsertime sobre nove sites reais gravados abrangendo busca, rede social, notícias, e-commerce e documentos: `google`, `facebook`, `yahoo`, `amazon`, `bbc`, `duckduckgo`, `reddit`, `google-docs`, `wikipedia` e novamente `google-docs` a partir do cache HTTP como carregamento 'quente' (warm). Em `bbc` (navegando para `https://www.bbc.com/news/` como `bbc-nav-load` e depois clicando em `a[href*=\"bbcindepth\"]` via `click.bySelectorAndWait` como `bbc-nav-subnav`) e em `duckduckgo`, o teste dispara e mede uma subnavegação por clique separadamente — totalizando 12 medições por ciclo. Como os sites rodam em sequência na mesma sessão, os sites posteriores compartilham estado de navegador, cache e conexões com os anteriores.",
+          "Embora os vídeos anotados do Browsertime exibam várias métricas visuais sobrepostas, apenas o SpeedIndex entra no cálculo final: cada uma das 12 medições transforma seu SpeedIndex em um escore proporcional ao seu inverso (maior é melhor), e o escore geral é a média geométrica de todos eles. O Perfherder recebe cada escore individual mais o escore geral, alertando em todos com limiar de 2% no desktop (`Bug 2084762`), e registra ainda o SpeedIndex mínimo (`min-si`) entre ciclos, dado experimental inspirado em Chen e Revels (2016) (`Bug 2089655`, ainda sem alertas, mas já captando mudanças válidas). No desktop roda em Firefox Nightly e Nightly-as-Release; no Android roda no Fenix em ambas as configurações (e em emuladores Android, `Bug 2086698`) com quatro sites (`amazon`, `bbc`, `duckduckgo`, `wikipedia`, três com ação de navegação), segue oculto como tier 3 no Treeherder até estabilizar (`Bug 2084618`) e publica os dados em `https://performance.mozilla.org/navbench.html`."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Build Session Benchmarks Inside Native Profiling Infrastructure", "pt": "Construa Benchmarks de Sessão Dentro da Infraestrutura Nativa de Profiling" },
+        "rule": {
+          "en": "When adopting a multi-site composite benchmark methodology, implement it inside your existing harness if doing so unlocks native per-target profiling, internal engine counters, and automated regression alerting.",
+          "pt": "Ao adotar uma metodologia de benchmark composto multi-site, implemente-a dentro do seu harness existente se isso destravar profiling nativo por alvo, contadores internos da engine e alertas automáticos de regressão."
+        },
+        "rationale": {
+          "en": "A benchmark that alerts without one-click profiles and internal subsystem counters forces engineers into slow manual reproduction; embedding the methodology in Raptor gave Mozilla immediate root-cause diagnostics.",
+          "pt": "Um benchmark que dispara alertas sem perfis prontos e contadores internos obriga engenheiros a reproduções manuais lentas; embutir a metodologia no Raptor entregou diagnóstico de causa raiz imediato para a Mozilla."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "nav-bench runs on Raptor, loading 9 real recorded sites in one browser session with hard and soft click navigations, reporting one score proportional to inverse SpeedIndex (geometric mean across all 12 measurements); in CI since June 2026 (Bug 2033466), Android since end of October 2026 (Bug 2044104).",
+            "Legacy tp6 has 32 desktop sites and 27 mobile sites, each its own Raptor test and Perfherder suite, replaying mitmproxy captures, reporting FCP, LCP, and video visual metrics (SpeedIndex), alerting on 8 metrics per site at 2%.",
+            "Inspired by existing Mozilla frameworks, Randell Jesup's proposed pageload metric, and Chromium's LoadLine2; built in Raptor instead of running LoadLine2 in CI to leverage visual metrics, Gecko profiling (one profile per site, Bug 2045822), Perfstats (styling, reflow, GC, compositing), mitmproxy, and Browsertime.",
+            "Exact desktop sequence: google, facebook, yahoo, amazon, bbc (+ click `a[href*=\"bbcindepth\"]` as `bbc-nav-subnav`), duckduckgo (+ click), reddit, google-docs, wikipedia, google-docs again (warm HTTP cache load); only SpeedIndex goes into the final score.",
+            "Desktop alerts at 2% on each measurement and overall score (Bug 2084762); experimental `min-si` tracked across cycles per Chen and Revels (2016) without alerts yet (Bug 2089655).",
+            "Runs on Nightly and Nightly-as-Release; Android runs on Fenix (and emulators, Bug 2086698) with 4 sites (amazon, bbc, duckduckgo, wikipedia; 3 with a navigation action), currently tier 3 hidden in Treeherder (Bug 2084618); dashboard at `https://performance.mozilla.org/navbench.html`."
+          ],
+          "pt": [
+            "O nav-bench roda no Raptor, carregando 9 sites reais gravados em uma sessão de navegador com navegações hard e soft por clique, reportando um escore proporcional ao inverso do SpeedIndex (média geométrica das 12 medições); no CI desde junho de 2026 (Bug 2033466), Android desde o fim de outubro de 2026 (Bug 2044104).",
+            "O tp6 legado tem 32 sites no desktop e 27 no mobile, cada um como teste Raptor e suíte Perfherder próprios, reproduzindo capturas do mitmproxy, reportando FCP, LCP e métricas visuais de vídeo (SpeedIndex), alertando em 8 métricas por site com limiar de 2%.",
+            "Inspirado em frameworks existentes da Mozilla, na métrica de pageload proposta por Randell Jesup e no LoadLine2 do Chromium; construído no Raptor em vez de rodar o LoadLine2 no CI para aproveitar métricas visuais, profiling Gecko (um perfil por site, Bug 2045822), Perfstats (estilização, reflow, GC, composição), mitmproxy e Browsertime.",
+            "Sequência exata no desktop: google, facebook, yahoo, amazon, bbc (+ clique em `a[href*=\"bbcindepth\"]` como `bbc-nav-subnav`), duckduckgo (+ clique), reddit, google-docs, wikipedia, google-docs novamente (carregamento quente do cache HTTP); apenas o SpeedIndex entra no escore final.",
+            "Desktop alerta em 2% para cada medição e para o escore geral (Bug 2084762); `min-si` experimental coletado entre ciclos segundo Chen e Revels (2016) ainda sem alertas (Bug 2089655).",
+            "Roda em Nightly e Nightly-as-Release; Android roda no Fenix (e emuladores, Bug 2086698) com 4 sites (amazon, bbc, duckduckgo, wikipedia; 3 com ação de navegação), atualmente tier 3 oculto no Treeherder (Bug 2084618); painel em `https://performance.mozilla.org/navbench.html`."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Using the geometric mean of inverse SpeedIndex scores ensures that a 10% improvement on a fast page (e.g., 400 ms) carries the exact same weight as a 10% improvement on a slow page (e.g., 4,000 ms), preventing one heavy site from dominating the composite metric.",
+            "Re-visiting `google-docs` at the end of the session tests cache eviction pressure and warm-cache parsing/script startup after eight intervening sites—something a single-site warm-load loop cannot replicate."
+          ],
+          "pt": [
+            "Usar a média geométrica dos inversos do SpeedIndex garante que uma melhoria de 10% em uma página rápida (ex.: 400 ms) tenha exatamente o mesmo peso que 10% em uma página lenta (ex.: 4.000 ms), evitando que um único site pesado domine a métrica composta.",
+            "Revisitar o `google-docs` ao final da sessão testa pressão de despejo de cache e reabertura em cache quente após oito sites intermediários — algo que um loop de recarregamento isolado de um único site não replica."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Browsertime session manifest and geometric-mean scoring pipeline below is an original pedagogical blueprint extending Mozilla's verbatim BBC manifest snippet to illustrate the full 12-measurement session contract.",
+          "pt": "O manifesto de sessão Browsertime e o pipeline de escore por média geométrica abaixo são um blueprint pedagógico original que estende o trecho literal do manifesto da BBC da Mozilla para ilustrar o contrato completo das 12 medições."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Stateful Multi-Step Navigation Manifest & Geometric-Mean Scorer",
+          "pt": "Manifesto de Navegação Multi-Etapa com Estado e Calculador por Média Geométrica"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A web platform team wants to replace 25 noisy single-page Lighthouse jobs with a single stateful session benchmark that captures cold loads, in-app click transitions, and cache-warm revisits while emitting both a headline score and per-step profiles.",
+          "pt": "Um time de plataforma web quer substituir 25 jobs ruidosos e isolados de Lighthouse por um único benchmark de sessão com estado que capture carregamentos frios, transições por clique e revisitas em cache quente, emitindo tanto um escore geral quanto perfis por etapa."
+        },
+        "implementation": {
+          "en": "Define an ordered command list mixing `navigate` and `click.bySelectorAndWait` inside one browser lifecycle, attach per-step profiler markers, convert each step's SpeedIndex to `K / SpeedIndex`, and aggregate via geometric mean alongside `min-si`.",
+          "pt": "Defina uma lista ordenada de comandos misturando `navigate` e `click.bySelectorAndWait` dentro de um único ciclo de vida do navegador, anexe marcadores de profiler por etapa, converta o SpeedIndex de cada etapa em `K / SpeedIndex` e agregue via média geométrica junto ao `min-si`."
+        },
+        "codeOrBlueprint": "// Browsertime session snippet (BBC load + click subnav + warm revisit)\n[\n  [\"measure.start\", \"bbc-nav-load\"],\n  [\"navigate\", \"https://www.bbc.com/news/\"],\n  [\"measure.stop\", \"\"],\n  [\"measure.start\", \"bbc-nav-subnav\"],\n  [\"click.bySelectorAndWait\", \"a[href*=\\\"bbcindepth\\\"]\"],\n  [\"measure.stop\", \"\"],\n  // ... remaining sites ...\n  [\"measure.start\", \"google-docs-warm\"],\n  [\"navigate\", \"https://docs.google.com/document/...\"],\n  [\"measure.stop\", \"\"]\n]\n\n// Scoring aggregation across N=12 measurements and C=5 cycles:\n// step_score(m) = SCALE_K / median_SpeedIndex(m)\n// overall_score = exp( (1/N) * sum_{m=1..N} ln(step_score(m)) )  // geometric mean\n// experimental_min_si(m) = min_{c=1..C} SpeedIndex(m, c)         // Chen & Revels (2016)",
+        "outcome": {
+          "en": "Produces one low-variance geometric-mean headline score for CI gating plus 12 granular sub-scores, `min-si` diagnostics, and one profiler trace per site for immediate triage.",
+          "pt": "Entrega um escore principal de baixa variância por média geométrica para controle no CI mais 12 subescores granulares, diagnóstico `min-si` e um trace de profiler por site para triagem imediata."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Select a representative multi-category journey (search, content, commerce, interactive app) and include at least one click-triggered sub-navigation and one end-of-session cache-warm revisit.",
+            "Implement the session inside your existing CI harness so profiler capture, internal runtime counters, and regression alerting work out of the box without maintaining a parallel stack.",
+            "Score each measurement using a scale-invariant ratio (e.g., inverse SpeedIndex) and combine sub-scores via geometric mean so slow pages do not drown out fast pages.",
+            "Start new CI suites in a non-blocking observation tier (like Treeherder tier 3) until run-to-run variance stabilizes before enabling sheriffs or blocking merges."
+          ],
+          "pt": [
+            "Selecione uma jornada representativa multi-categoria (busca, conteúdo, e-commerce, app interativo) e inclua pelo menos uma subnavegação acionada por clique e uma revisita em cache quente ao final da sessão.",
+            "Implemente a sessão dentro do seu harness de CI existente para que captura de perfis, contadores internos da runtime e alertas de regressão funcionem nativamente sem manter uma pilha paralela.",
+            "Pontue cada medição com uma razão invariante à escala (ex.: inverso do SpeedIndex) e combine os subescores por média geométrica para que páginas lentas não abafem páginas rápidas.",
+            "Inicie novas suítes de CI em uma camada de observação não bloqueante (como tier 3 no Treeherder) até a variância entre execuções estabilizar antes de habilitar alertas bloqueantes."
+          ]
+        },
+        "whereToUse": {
+          "en": "Browser engines, large web applications, Electron/hybrid desktop apps, and mobile WebView shells where real user journeys span multiple routes, caches, and interaction transitions.",
+          "pt": "Engines de navegadores, grandes aplicações web, apps desktop Electron/híbridos e shells mobile com WebView onde jornadas reais atravessam múltiplas rotas, caches e transições por interação."
+        },
+        "whenToAvoid": {
+          "en": "Micro-benchmarking an isolated pure algorithm (sorting, regex, crypto) where cross-step cache and session state would act as unwanted confounders rather than realistic signal.",
+          "pt": "Micro-benchmarking de um algoritmo puro isolado (ordenação, regex, criptografia) onde cache e estado compartilhado entre etapas agiriam como fatores de confusão indesejados em vez de sinal realista."
+        },
+        "verificationCheck": {
+          "en": "Confirm that every sub-measurement emits an individual time-series plus a per-site profiler artifact, and verify that changing a single slow site's SpeedIndex by 10% moves the overall geometric mean by the exact same percentage as a 10% change on a fast site.",
+          "pt": "Confirme que cada submedição emite uma série temporal individual mais um artefato de profiler por site, e verifique que alterar o SpeedIndex de um site lento em 10% move a média geométrica geral exatamente no mesmo percentual que uma mudança de 10% em um site rápido."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Build in existing native harness (Raptor) vs. run external industry benchmark (LoadLine2) in CI?", "pt": "Construir no harness nativo existente (Raptor) vs. rodar benchmark externo da indústria (LoadLine2) no CI?" },
+          "analysis": {
+            "en": "Running LoadLine2 directly would yield immediate cross-browser apples-to-apples numbers, but building in Raptor prioritized Mozilla's visual metrics, Gecko profiling, PerfStats, and Browsertime/mitmproxy integration—deferring Chrome cross-browser parity to a later milestone (Bug 2044099).",
+            "pt": "Rodar o LoadLine2 diretamente traria comparação imediata entre navegadores, mas construir no Raptor priorizou as métricas visuais da Mozilla, profiling do Gecko, PerfStats e integração com Browsertime/mitmproxy — adiando a paridade cross-browser com o Chrome para um marco posterior (Bug 2044099)."
+          }
+        },
+        {
+          "decision": { "en": "Composite geometric-mean score vs. per-site alerts only?", "pt": "Escore composto por média geométrica vs. alertas apenas por site?" },
+          "analysis": {
+            "en": "A geometric mean smooths single-site jitter so broad 2–3% shifts stand out cleanly, but it can dilute a localized regression on one site—which is why Mozilla alerts at 2% on both the overall score and every individual measurement.",
+            "pt": "A média geométrica suaviza oscilações pontuais fazendo deslocamentos amplos de 2–3% saltarem aos olhos, mas pode diluir uma regressão localizada em um site — por isso a Mozilla alerta em 2% tanto no escore geral quanto em cada medição individual."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Aggregating heterogeneous page timings with an arithmetic mean, allowing the slowest page to dominate the entire benchmark while fast-page regressions go unnoticed.",
+          "Deploying a new CI benchmark directly to blocking tier-1 status before establishing baseline CoV stability across platforms."
+        ],
+        "pt": [
+          "Agregar tempos heterogêneos de páginas com média aritmética, permitindo que a página mais lenta domine todo o benchmark enquanto regressões em páginas rápidas passam despercebidas.",
+          "Promover um benchmark novo de CI direto para camada bloqueante tier-1 antes de estabelecer estabilidade de CoV entre plataformas."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Shows a concrete 2026 CI fitness-function architecture combining a composite geometric-mean score, granular per-step alerts, and automated per-site profiling.",
+            "pt": "Mostra uma arquitetura concreta de fitness function em CI de 2026 combinando escore composto por média geométrica, alertas granulares por etapa e profiling automatizado por site."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-projects",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG's emphasis on ruthless automated testing and integrating instrumentation directly into developer pipelines rather than relying on ad-hoc manual runs.",
+            "pt": "Confirma a ênfase de PRAG em testes automatizados rigorosos e integração direta da instrumentação nos pipelines de desenvolvimento em vez de rodadas manuais ad-hoc."
+          }
+        }
+      ],
+      "searchTerms": "nav-bench Raptor tp6 LoadLine2 SpeedIndex geometric mean Browsertime Perfherder Perfstats Gecko profile min-si Chen Revels Fenix Android warm load bbc-nav-subnav benchmark navegação Firefox"
+    },
+    {
+      "id": "direct-mode-and-network-realism",
+      "num": "2",
+      "sourceHeading": "What nav-bench does (Direct Mode) & More realistic network modelling",
+      "title": {
+        "en": "Direct-Mode Replay and Network Latency Modelling: Escaping the Loopback Illusion",
+        "pt": "Replay em Modo Direto e Modelagem de Latência de Rede: Saindo da Ilusão do Loopback"
+      },
+      "plainIdea": {
+        "en": "Traditional proxy replay tricks the browser into taking proxy-only code paths and makes TCP/TLS connections artificially free over loopback. By routing real hostnames directly to 127.0.0.1:80/443 ('direct mode') and adding realistic connection/response latency (+100 ms / +50 ms), Mozilla unlocked real TLS/HTTP/2 testing—and paradoxically cut benchmark variance nearly in half.",
+        "pt": "O replay tradicional via proxy faz o navegador seguir caminhos exclusivos de proxy e torna conexões TCP/TLS artificialmente gratuitas no loopback. Ao rotear hostnames reais direto para 127.0.0.1:80/443 ('modo direto') e somar latência realista por conexão e resposta (+100 ms / +50 ms), a Mozilla destravou testes reais de TLS/HTTP/2 — e paradoxalmente cortou a variância do benchmark quase pela metade."
+      },
+      "fullTheory": {
+        "en": [
+          "All nine recorded sites in `nav-bench` are loaded into a single `mitmproxy` session, avoiding per-site proxy restarts. Crucially, since October 8, 2026, `nav-bench` runs in 'direct' mode—built by Andrew Creskey (`:acreskey`) in `Bug 2073531` to eliminate proxy-mode distortion. Under direct mode, Firefox has no HTTP proxy configured at all; instead, every hostname resolves to `127.0.0.1` and traffic to ports 80 and 443 is routed to `mitmproxy`. Because Firefox believes it is talking directly to each origin by its real hostname, TLS handshakes, certificate/origin handling, and per-origin connection pooling execute the exact same production code paths users hit on the live web.",
+          "The article is careful to document the remaining protocol gaps in direct mode: DNS resolution is still faked locally for now, and HTTP/3 (QUIC) is turned off. Even with those constraints, direct mode immediately enabled networking experiments—such as evaluating wasted speculative TLS handshakes and Happy Eyeballs v3—that proxy-configured harnesses completely masked.",
+          "However, solving the proxy code-path problem exposed a second subtle distortion of local replay: running over loopback makes opening new connections essentially free (sub-millisecond RTT). That creates two hazards: first, wasteful networking behavior looks artificially cheap in the lab; second, replay-server CPU contention can dominate timings (as Mozilla noted when testing its wasted-TLS-handshake prototype, where part of the 2–2.5% score lift likely stemmed from lower CPU load on the replay server).",
+          "To counter the zero-latency loopback distortion, `:acreskey` prototyped a synthetic network latency model (`Bug 2063619`) that injects 100 ms onto every newly established connection and 50 ms onto every HTTP response not served from Firefox's HTTP cache. Across 10 Try jobs, this realism yielded a counterintuitive statistical bonus: overall CoV did not increase—it dropped from 1.2% to 0.8% on Linux and from 1.0% to 0.6% on macOS."
+        ],
+        "pt": [
+          "Todos os nove sites gravados no `nav-bench` são carregados em uma única sessão do `mitmproxy`, evitando reinicializações de proxy entre sites. Mais importante: desde 8 de outubro de 2026, o `nav-bench` roda em modo 'direto' — construído por Andrew Creskey (`:acreskey`) no `Bug 2073531` para eliminar a distorção do modo proxy. No modo direto, o Firefox não tem nenhum proxy HTTP configurado; em vez disso, todo hostname resolve para `127.0.0.1` e o tráfego das portas 80 e 443 vai para o `mitmproxy`. Como o Firefox acredita estar falando diretamente com cada origem pelo seu hostname real, os handshakes TLS, o tratamento por origem e o pool de conexões executam exatamente os mesmos caminhos de código de produção usados na web real.",
+          "O artigo documenta com rigor as lacunas de protocolo que ainda permanecem no modo direto: a resolução de DNS continua simulada localmente por enquanto e o HTTP/3 (QUIC) está desligado. Mesmo com essas restrições, o modo direto viabilizou imediatamente experimentos de rede — como avaliar handshakes TLS especulativos desperdiçados e o Happy Eyeballs v3 — que harnesses configurados com proxy mascaravam completamente.",
+          "Contudo, resolver o caminho de código do proxy expôs uma segunda distorção sutil do replay local: rodar sobre loopback torna abrir novas conexões praticamente gratuito (RTT abaixo de milissegundo). Isso gera dois riscos: primeiro, comportamentos de rede desperdiçados parecem baratos artificialmente no laboratório; segundo, a contenção de CPU no próprio servidor de replay pode dominar os tempos (como a Mozilla observou no protótipo contra handshakes TLS desperdiçados, onde parte do ganho de 2–2,5% provavelmente veio de menor uso de CPU no servidor de replay).",
+          "Para combater a distorção de loopback sem latência, `:acreskey` prototipou um modelo sintético de latência de rede (`Bug 2063619`) que injeta 100 ms em cada nova conexão estabelecida e 50 ms em cada resposta HTTP que não vem do cache HTTP do Firefox. Ao longo de 10 jobs no Try, esse realismo trouxe um bônus estatístico contraintuitivo: o CoV geral não aumentou — ele caiu de 1,2% para 0,8% no Linux e de 1,0% para 0,6% no macOS."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Match Production Connection Semantics and Penalize Uncached Network Hops", "pt": "Reproduza Semântica Real de Conexões e Penalize Saltos de Rede Fora do Cache" },
+        "rule": {
+          "en": "Configure replay harnesses so the system under test uses production host/TLS connection paths (no special proxy branch) and pays realistic deterministic latency on every new connection and cache miss.",
+          "pt": "Configure harnesses de replay para que o sistema testado percorra os caminhos reais de host/TLS de produção (sem desvio de proxy) e pague latência determinística realista em toda nova conexão e cache miss."
+        },
+        "rationale": {
+          "en": "Zero-latency proxy replay both blinds benchmarks to real connection/cache regressions and amplifies local CPU scheduling jitter relative to total load time, whereas deterministic network latency raises signal-to-noise.",
+          "pt": "Replay via proxy com latência zero tanto cega o benchmark para regressões reais de conexão/cache quanto amplifica o jitter local de escalonamento de CPU frente ao tempo total, enquanto latência de rede determinística eleva a razão sinal-ruído."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "All 9 site recordings are loaded into one mitmproxy session; since October 8, nav-bench runs in 'direct' mode built by Andrew Creskey (:acreskey, Bug 2073531) on both desktop and Android.",
+            "In direct mode, Firefox has no proxy configured; every hostname resolves to 127.0.0.1 and ports 80 and 443 are sent to mitmproxy, so Firefox connects by real hostname and runs normal TLS handshakes and per-origin connection code paths.",
+            "Explicit caveats: DNS is still faked for now, and HTTP/3 is turned off.",
+            "Replay over loopback makes connections essentially free; in Bug 2063619, :acreskey prototyped adding 100 ms to every new connection and 50 ms to every response not served from HTTP cache.",
+            "Across 10 Try jobs, this latency model reduced overall CoV from 1.2% to 0.8% on Linux and from 1.0% to 0.6% on macOS."
+          ],
+          "pt": [
+            "Todas as 9 gravações de sites são carregadas em uma única sessão do mitmproxy; desde 8 de outubro, o nav-bench roda em modo 'direto' construído por Andrew Creskey (:acreskey, Bug 2073531) tanto no desktop quanto no Android.",
+            "No modo direto, o Firefox não tem proxy configurado; todo hostname resolve para 127.0.0.1 e as portas 80 e 443 vão para o mitmproxy, fazendo o Firefox conectar pelo hostname real e usar os caminhos normais de handshakes TLS e conexões por origem.",
+            "Ressalvas explícitas: o DNS ainda é simulado por enquanto e o HTTP/3 está desativado.",
+            "O replay por loopback torna conexões praticamente gratuitas; no Bug 2063619, :acreskey prototipou somar 100 ms a cada nova conexão e 50 ms a cada resposta que não venha do cache HTTP.",
+            "Em 10 jobs no Try, esse modelo de latência reduziu o CoV geral de 1,2% para 0,8% no Linux e de 1,0% para 0,6% no macOS."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Why did adding deterministic latency *lower* CoV? Two mechanisms work together: (1) adding a fixed deterministic component to the denominator (mean load time) shrinks relative variance from fixed local CPU jitter, and (2) spacing out loopback responses reduces bursty CPU contention between the browser and the co-located mitmproxy replay process.",
+            "Because deterministic latency increases mean load time, teams adopting a latency model must verify that relative percentage sensitivity to CPU-only optimizations (like JS/layout improvements) does not become overly diluted—which is why combining headline scores with internal PerfStats counters matters."
+          ],
+          "pt": [
+            "Por que adicionar latência determinística *reduziu* o CoV? Dois mecanismos atuam juntos: (1) somar um componente determinístico fixo ao denominador (tempo médio de carga) encolhe a variância relativa causada por jitter fixo de CPU local, e (2) espaçar as respostas no loopback reduz rajadas de contenção de CPU entre o navegador e o processo mitmproxy co-localizado.",
+            "Como latência determinística aumenta o tempo médio de carregamento, times que adotam esse modelo precisam verificar se a sensibilidade percentual a otimizações puramente de CPU (como JS/layout) não fica diluída demais — motivo pelo qual combinar o escore principal com contadores internos PerfStats é essencial."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The direct-mode replay + latency-shaping blueprint below is an original engineering illustration synthesizing Mozilla's Bug 2073531 and Bug 2063619 mechanics.",
+          "pt": "O blueprint de replay em modo direto + modelagem de latência abaixo é uma ilustração original de engenharia sintetizando os mecanismos dos Bugs 2073531 e 2063619 da Mozilla."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Direct-Mode Loopback Replay with Deterministic Connection & Miss Latency",
+          "pt": "Replay em Loopback Modo Direto com Latência Determinística de Conexão e Cache Miss"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A client networking team benchmarks HTTP/2 multiplexing and cache optimizations locally, but proxy-configured replay bypasses per-origin connection logic and 0.2 ms loopback RTT hides extra TCP/TLS handshakes.",
+          "pt": "Um time de rede de cliente faz benchmark local de multiplexação HTTP/2 e cache, mas o replay com proxy configurado contorna a lógica de conexões por origem e o RTT de 0,2 ms do loopback esconde handshakes TCP/TLS extras."
+        },
+        "implementation": {
+          "en": "Disable explicit proxy settings in the client, resolve recorded hostnames to `127.0.0.1` with ports 80/443 bound to the replay server, and inject deterministic delays (100 ms per new connection, 50 ms per network response so HTTP cache hits pay 0 ms).",
+          "pt": "Desative configurações explícitas de proxy no cliente, resolva hostnames gravados para `127.0.0.1` com portas 80/443 ligadas ao servidor de replay e injete atrasos determinísticos (100 ms por nova conexão, 50 ms por resposta de rede para que hits de cache HTTP paguem 0 ms)."
+        },
+        "codeOrBlueprint": "# 1. Client launches with NO proxy settings (exercises real origin TLS & pooling)\n# 2. Local DNS override maps all recorded origins -> 127.0.0.1 (ports 80/443 -> mitmproxy)\n\n# 3. Deterministic latency addon in replay server (modeled on Bug 2063619):\nclass DeterministicLatencyModel:\n    NEW_CONN_DELAY_S = 0.100     # +100ms per new TCP/TLS connection\n    UNCACHED_RESP_DELAY_S = 0.050 # +50ms per response served over network (0ms if client HTTP cache hit)\n\n    async def client_connected(self, client):\n        await asyncio.sleep(self.NEW_CONN_DELAY_S)\n\n    async def response(self, flow):\n        await asyncio.sleep(self.UNCACHED_RESP_DELAY_S)",
+        "outcome": {
+          "en": "Exercises real per-origin TLS and HTTP/2 multiplexing code paths, rewards HTTP cache hits and connection reuse realistically, and cuts CI run-to-run CoV (e.g., 1.2%→0.8% Linux, 1.0%→0.6% macOS).",
+          "pt": "Exercita os caminhos reais de TLS por origem e multiplexação HTTP/2, recompensa hits de cache HTTP e reuso de conexões de forma realista e reduz o CoV no CI (ex.: 1,2%→0,8% Linux, 1,0%→0,6% macOS)."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit whether your replay harness forces the client onto a proxy-only code path (e.g., HTTP CONNECT proxy mode) and replace it with host-resolution loopback forwarding on ports 80/443.",
+            "Document explicitly which protocol layers remain emulated or disabled (such as faked DNS or disabled HTTP/3) so teams never over-extrapolate benchmark results to untested layers.",
+            "Introduce deterministic connection-setup and per-response network delays (calibrated to separate cache hits from network misses) and measure both CoV change and sensitivity to CPU-bound vs. network-bound regressions.",
+            "When evaluating networking patches on local replay, check replay-server CPU usage so server-side CPU savings are not misattributed solely to client improvements."
+          ],
+          "pt": [
+            "Audite se o seu harness de replay força o cliente por um caminho exclusivo de proxy (ex.: modo proxy HTTP CONNECT) e substitua-o por redirecionamento em loopback com resolução de host nas portas 80/443.",
+            "Documente explicitamente quais camadas de protocolo permanecem emuladas ou desativadas (como DNS simulado ou HTTP/3 desligado) para que times nunca extrapolem resultados para camadas não testadas.",
+            "Introduza atrasos determinísticos de estabelecimento de conexão e por resposta de rede (calibrados para separar hits de cache de misses de rede) e meça tanto a mudança no CoV quanto a sensibilidade a regressões de CPU vs. rede.",
+            "Ao avaliar patches de rede em replay local, monitore o uso de CPU do servidor de replay para que economia de CPU no servidor não seja atribuída apenas a ganhos no cliente."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any deterministic CI benchmark replaying recorded network traffic against browsers, mobile apps, API clients, or reverse proxies where TLS, connection pooling, HTTP/2, or caching affect latency.",
+          "pt": "Qualquer benchmark determinístico em CI que reproduza tráfego de rede gravado contra navegadores, apps mobile, clientes de API ou proxies reversos onde TLS, pooling de conexões, HTTP/2 ou cache afetem a latência."
+        },
+        "whenToAvoid": {
+          "en": "Purely CPU-bound rendering or JavaScript micro-benchmarks where added network sleep would dominate wall-clock time and obscure small parser/JIT regressions.",
+          "pt": "Micro-benchmarks puramente limitados por CPU de renderização ou JavaScript onde atrasos de rede dominariam o tempo total e ocultariam pequenas regressões de parser/JIT."
+        },
+        "verificationCheck": {
+          "en": "Verify via packet capture or client network logs that the client connects to real hostnames on 127.0.0.1:443 with zero proxy CONNECT requests, that warm HTTP cache hits incur 0 ms synthetic response delay, and that CoV improves or stays within target across >=10 CI runs.",
+          "pt": "Verifique via captura de pacotes ou logs de rede do cliente que ele se conecta aos hostnames reais em 127.0.0.1:443 sem requisições proxy CONNECT, que hits de cache HTTP quente têm 0 ms de atraso sintético e que o CoV melhora ou permanece dentro da meta em >=10 execuções no CI."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Deterministic fixed latency (+100 ms conn / +50 ms response) vs. zero-latency loopback replay?", "pt": "Latência fixa determinística (+100 ms conexão / +50 ms resposta) vs. replay em loopback com latência zero?" },
+          "analysis": {
+            "en": "Fixed synthetic latency penalizes wasted connections/cache misses realistically and lowers CoV (1.2%→0.8% Linux, 1.0%→0.6% macOS), but adds wall-clock time to total load and can reduce the relative percentage visibility of purely CPU-bound optimizations.",
+            "pt": "A latência sintética fixa penaliza conexões desperdiçadas/cache misses de forma realista e reduz o CoV (1,2%→0,8% Linux, 1,0%→0,6% macOS), mas aumenta o tempo de relógio total e pode reduzir a visibilidade percentual relativa de otimizações puramente de CPU."
+          }
+        },
+        {
+          "decision": { "en": "Direct mode with faked DNS & HTTP/3 off vs. full live-network or QUIC emulation?", "pt": "Modo direto com DNS simulado e HTTP/3 desligado vs. emulação completa de rede real ou QUIC?" },
+          "analysis": {
+            "en": "Direct mode over loopback captures real TLS and HTTP/2 per-origin paths with high repeatability while keeping replay deterministic; omitting live DNS and HTTP/3 leaves QUIC/DNS regressions blind until later harness upgrades.",
+            "pt": "O modo direto sobre loopback captura caminhos reais de TLS e HTTP/2 por origem com alta repetibilidade mantendo o replay determinístico; omitir DNS real e HTTP/3 deixa regressões de QUIC/DNS invisíveis até evoluções futuras do harness."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Testing networking or connection-pooling optimizations through a configured HTTP proxy that silently changes the client's connection-management state machine.",
+          "Claiming real-world latency wins from a loopback replay benchmark without checking whether reduced replay-server CPU contention caused part of the speedup."
+        ],
+        "pt": [
+          "Testar otimizações de rede ou pooling de conexões através de um proxy HTTP configurado que altera silenciosamente a máquina de estados de gerenciamento de conexões do cliente.",
+          "Declarar ganhos reais de latência a partir de um benchmark em loopback sem verificar se a redução de contenção de CPU no servidor de replay causou parte da aceleração."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces Ousterhout's rule that performance measurements must reflect the real critical path; proxy-mode zero-latency replay measures an artificial critical path that hides wasted handshakes.",
+            "pt": "Reforça a regra de Ousterhout de que medições de performance precisam refletir o caminho crítico real; replay via proxy com latência zero mede um caminho artificial que esconde handshakes desperdiçados."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "sensing-and-separation",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Shows how placing the test seam at the network-resolution boundary (DNS->127.0.0.1) preserves production TLS/connection behavior inside the client instead of altering production logic with proxy branches.",
+            "pt": "Mostra como posicionar o seam de teste na fronteira de resolução de rede (DNS->127.0.0.1) preserva o comportamento de produção de TLS/conexões no cliente em vez de alterar a lógica com ramos de proxy."
+          }
+        }
+      ],
+      "searchTerms": "direct mode mitmproxy 127.0.0.1 TLS handshake per-origin HTTP/3 faked DNS Bug 2073531 Bug 2063619 network latency model 100ms connection 50ms response CoV 0.8% 0.6% loopback replay"
+    },
+    {
+      "id": "benchmark-noise-engineering-and-harness-hygiene",
+      "num": "3",
+      "sourceHeading": "What we've learned so far",
+      "title": {
+        "en": "Noise Engineering, CoV Stability, and Hunting Down Harness-Induced Regressions",
+        "pt": "Engenharia de Ruído, Estabilidade em CoV e Caça a Regressões Causadas pelo Harness"
+      },
+      "plainIdea": {
+        "en": "Getting nav-bench down to 1–1.5% desktop CoV wasn't magic—it came from measuring noise rigorously against tp6 and eliminating four sneaky harness flaws: noisy site clicks, 40 ms video-frame snapping, a hidden macOS 8-second font loader unmasked when removing idle waits, and Browsertime resetting Glean SQLite telemetry right inside the recorded video window.",
+        "pt": "Chegar a 1–1,5% de CoV no desktop no nav-bench não foi mágica — veio de medir o ruído com rigor contra o tp6 e eliminar quatro falhas traiçoeiras do harness: cliques ruidosos em sites, arredondamento de quadros de vídeo em 40 ms, um carregador de fontes oculto de 8 segundos no macOS exposto ao remover esperas ociosas e o Browsertime resetando a telemetria Glean em SQLite bem dentro da janela de vídeo gravada."
+      },
+      "fullTheory": {
+        "en": [
+          "Mozilla evaluates benchmark stability using the Coefficient of Variation (`CoV = standard deviation / mean`, expressed as a percentage—lower means tighter run-to-run consistency). Across all desktop platforms, `nav-bench`'s overall score achieves a CoV of roughly 1% to 1.5%, and around 3% on Android, with individual per-site scores generally noisier than the overall score. Comparing June–November 2026 pushes on the same Linux CI machines, `nav-bench`'s overall score varied by 1.4% CoV whereas the 19 `tp6` sites still running on those machines spanned 1.1% to 5.0% CoV (illustrated by a typical site, `tp6 wikia`, at 2.0% CoV and the noisiest site, `tp6 fandom`, at 5.0% CoV). The author explicitly notes that part of `nav-bench`'s advantage comes from taking a geometric mean across all sites and cycles (and the quietest `tp6` sites match `nav-bench`), yet operationally the difference is decisive: a 3% shift stands out cleanly on `nav-bench` while disappearing inside the normal spread of a noisy `tp6` test.",
+          "Achieving that low variance required three deliberate test-design and harness-timing fixes informed by `tp6` history. First, site and interaction curation: because some live sites resist deterministic recording/replay and clicks inside Amazon and Wikipedia proved too noisy, Mozilla dropped those two clicks on desktop to prioritize stable data. Second, video frame timing (`Bug 2085019`): Browsertime had been snapping recorded video frame timestamps to a coarse 40 ms grid on Linux and macOS; keeping exact frame timestamps cut Try CoV by approximately 20% on Linux and 28% on macOS.",
+          "Third, runtime budget optimization uncovered a classic hidden startup confounder (`Bug 2084985`). As the site list expanded, Mozilla halved browser cycles from 10 to 5 to keep CI job duration steady and removed a 30-second idle wait per cycle, saving roughly 150 seconds per job. On macOS, however, that 30-second pause had silently masked Firefox's font loader, which launches 8 seconds after startup—causing font-loading work to collide with active measurements once the wait disappeared. Setting `gfx.font_loader.delay` to `0` forced font loading to run immediately and restored clean stability.",
+          "Finally, per-site Gecko profiles paid for themselves by catching a severe bug in the benchmark harness itself (`Bug 2090090`). Browsertime resets Glean (Firefox's telemetry subsystem) *inside* the recorded video window before each navigation. When Glean migrated its backing storage to SQLite, that reset became slower and caused Linux SpeedIndex to regress by 3% to 23% on every single site—even though Time to First Byte (TTFB), FCP, and load event times remained completely flat. Because the profiles showed the stall occurring inside Glean's reset rather than page rendering, the team landed a fix upstream in Browsertime and pulled it in-tree (`Bug 2083786`)."
+        ],
+        "pt": [
+          "A Mozilla avalia a estabilidade do benchmark usando o Coeficiente de Variação (`CoV = desvio padrão / média`, expresso em percentual — quanto menor, maior a consistência entre execuções). Em todas as plataformas desktop, o escore geral do `nav-bench` atinge CoV de cerca de 1% a 1,5%, e cerca de 3% no Android, sendo os escores individuais por site geralmente mais ruidosos que o escore geral. Comparando pushes de junho a novembro de 2026 nas mesmas máquinas Linux de CI, o escore geral do `nav-bench` variou 1,4% de CoV, enquanto os 19 sites `tp6` ainda ativos nessas máquinas foram de 1,1% a 5,0% de CoV (ilustrados por um site típico, `tp6 wikia`, com 2,0% de CoV, e o site mais ruidoso, `tp6 fandom`, com 5,0% de CoV). O autor destaca honestamente que parte da vantagem vem da média geométrica sobre todos os sites e ciclos (e os sites `tp6` mais estáveis empatam com o `nav-bench`), mas na prática a diferença é decisiva: uma variação de 3% salta aos olhos no `nav-bench`, mas se perde dentro da dispersão normal de um teste `tp6` ruidoso.",
+          "Atingir essa baixa variância exigiu três correções deliberadas de design de teste e temporização baseadas na experiência histórica do `tp6`. Primeiro, curadoria de sites e cliques: como certos sites resistem à gravação/replay determinísticos e os cliques em Amazon e Wikipedia se mostraram ruidosos demais, a Mozilla removeu esses dois cliques no desktop para priorizar dados estáveis. Segundo, temporização de quadros de vídeo (`Bug 2085019`): o Browsertime arredondava os timestamps dos quadros de vídeo para uma grade grosseira de 40 ms no Linux e no macOS; preservar os timestamps exatos cortou o CoV no Try em cerca de 20% no Linux e 28% no macOS.",
+          "Terceiro, otimizar o tempo de execução do job revelou um clássico fator de confusão oculto de inicialização (`Bug 2084985`). Conforme a lista de sites cresceu, a Mozilla reduziu os ciclos de navegador de 10 para 5 para manter a duração do job constante e removeu uma espera ociosa de 30 segundos por ciclo, economizando cerca de 150 segundos por job. No macOS, porém, aquela pausa de 30 segundos vinha escondendo silenciosamente o carregador de fontes do Firefox, que inicia 8 segundos após o startup — fazendo o carregamento de fontes colidir com medições ativas assim que a espera sumiu. Configurar `gfx.font_loader.delay` para `0` forçou o carregamento imediato e restaurou a estabilidade.",
+          "Por fim, os perfis Gecko por site se pagaram ao flagrar um bug grave no próprio harness de benchmark (`Bug 2090090`). O Browsertime reseta o Glean (subsistema de telemetria do Firefox) *dentro* da janela de vídeo gravada antes de cada navegação. Quando o Glean migrou seu armazenamento para SQLite, esse reset ficou mais lento e causou regressões de 3% a 23% no SpeedIndex no Linux em todos os sites — mesmo com Time to First Byte (TTFB), FCP e evento de load permanecendo totalmente estáveis. Como os perfis mostraram o travamento ocorrendo no reset do Glean e não na renderização da página, o time submeteu a correção no Browsertime upstream e trouxe a atualização para a árvore (`Bug 2083786`)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Keep the Measurement Window Hermetically Free of Harness and Background Work", "pt": "Mantenha a Janela de Medição Hermeticamente Livre de Trabalho do Harness e de Fundo" },
+        "rule": {
+          "en": "Preserve native timing resolution (zero artificial grid snapping), flush or disable delayed startup background jobs deterministically, and never execute harness bookkeeping (like telemetry resets) inside the recorded timing window.",
+          "pt": "Preserve a resolução nativa de tempo (sem arredondamento artificial em grade), conclua ou controle deterministicamente tarefas atrasadas de inicialização e nunca execute rotinas de controle do harness (como resets de telemetria) dentro da janela medida."
+        },
+        "rationale": {
+          "en": "Any quantization error, asynchronous startup timer, or harness housekeeping inside the timing window silently inflates CoV or fabricates massive false regressions that waste engineering triage hours.",
+          "pt": "Qualquer erro de quantização, timer assíncrono de inicialização ou tarefa de manutenção do harness dentro da janela de medição infla o CoV silenciosamente ou fabrica falsas regressões enormes que desperdiçam horas de triagem."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "CoV = standard deviation / mean as a percent; desktop nav-bench overall CoV is ~1% to 1.5%, Android ~3%, per-site scores generally noisier than overall.",
+            "On Linux (June–November 2026), nav-bench overall varied by 1.4% CoV vs. 19 tp6 sites on the same machines ranging 1.1%–5.0% (chart labels: `tp6 wikia` typical at 2.0% CoV, `tp6 fandom` noisiest at 5.0% CoV); a 3% change stands out on nav-bench but sits inside normal spread of a noisy tp6 test.",
+            "Dropped Amazon and Wikipedia clicks on desktop because they were too noisy.",
+            "Browsertime snapped video frames to a 40 ms grid on Linux and macOS; keeping exact timestamps cut CoV on Try by ~20% on Linux and ~28% on macOS (Bug 2085019).",
+            "Reduced browser cycles from 10 to 5 as site list grew; removing a 30-second idle wait per cycle saved ~150 seconds per job (Bug 2084985), exposing macOS font loader starting 8 seconds after startup; fixed by setting `gfx.font_loader.delay` to `0`.",
+            "Per-site Gecko profiles caught Browsertime resetting Glean telemetry inside the recorded video window; when Glean moved storage to SQLite, Linux SpeedIndex regressed 3%–23% across every site while TTFB, FCP, and load event stayed flat (Bug 2090090; fixed upstream in Browsertime and in-tree in Bug 2083786)."
+          ],
+          "pt": [
+            "CoV = desvio padrão / média em percentual; CoV geral do nav-bench no desktop é ~1% a 1,5%, no Android ~3%, com escores por site geralmente mais ruidosos que o geral.",
+            "No Linux (junho–novembro de 2026), o nav-bench geral variou 1,4% de CoV vs. 19 sites tp6 nas mesmas máquinas indo de 1,1% a 5,0% (rótulos do gráfico: `tp6 wikia` típico em 2,0% CoV, `tp6 fandom` mais ruidoso em 5,0% CoV); uma mudança de 3% se destaca no nav-bench, mas fica dentro da dispersão normal de um teste tp6 ruidoso.",
+            "Cliques em Amazon e Wikipedia foram removidos no desktop por serem ruidosos demais.",
+            "O Browsertime arredondava quadros de vídeo para uma grade de 40 ms no Linux e macOS; manter timestamps exatos cortou o CoV no Try em ~20% no Linux e ~28% no macOS (Bug 2085019).",
+            "Ciclos de navegador reduzidos de 10 para 5 com o crescimento da lista de sites; remover a espera ociosa de 30 segundos por ciclo economizou ~150 segundos por job (Bug 2084985), expondo o carregador de fontes do macOS que inicia 8 segundos após o startup; corrigido definindo `gfx.font_loader.delay` como `0`.",
+            "Perfis Gecko por site flagraram o Browsertime resetando a telemetria Glean dentro da janela de vídeo gravada; quando o Glean migrou para SQLite, o SpeedIndex no Linux regrediu 3%–23% em todos os sites enquanto TTFB, FCP e evento de load ficaram estáveis (Bug 2090090; corrigido no Browsertime upstream e na árvore no Bug 2083786)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "A diagnostic signature of harness-window contamination is divergence between visual metrics (SpeedIndex) and navigation-timing milestones (TTFB, FCP, load event): whenever visual scores regress uniformly across every unrelated site while DOM/network timings stay flat, inspect what runs between `measure.start` and actual navigation dispatch.",
+            "Arbitrary long sleeps (`sleep 30`) in legacy test harnesses often act as accidental load-bearing masks for undocumented background timers; removing them requires profiling the startup timeline on every OS to replace blind sleeps with explicit readiness flags or zero-delay prefs."
+          ],
+          "pt": [
+            "Uma assinatura diagnóstica clara de contaminação da janela do harness é a divergência entre métricas visuais (SpeedIndex) e marcos de navigation timing (TTFB, FCP, evento de load): sempre que escores visuais regredirem uniformemente em todos os sites sem relação entre si enquanto tempos de rede/DOM seguem estáveis, inspecione o que executa entre `measure.start` e o disparo real da navegação.",
+            "Pausas longas arbitrárias (`sleep 30`) em harnesses legados frequentemente atuam como máscaras acidentais para timers de fundo não documentados; removê-las exige perfilar a linha do tempo de inicialização em cada sistema operacional para trocar esperas cegas por flags explícitas de prontidão ou preferências com atraso zero."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The benchmark noise-triage diagnostic checklist below is an original engineering runbook distilled from Mozilla's four concrete denoising fixes.",
+          "pt": "O runbook diagnóstico de triagem de ruído em benchmarks abaixo é uma criação original destilada a partir das quatro correções concretas da Mozilla."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Harness Hygiene Audit: Separating Real Regressions from Measurement Contamination",
+          "pt": "Auditoria de Higiene do Harness: Separando Regressões Reais de Contaminação da Medição"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your CI visual pageload benchmark suddenly regresses 8–15% across every test site on Linux after an unrelated telemetry PR, while server-side timing and FCP remain unchanged.",
+          "pt": "Seu benchmark visual de pageload no CI regride de repente 8–15% em todos os sites de teste no Linux após um PR não relacionado de telemetria, enquanto tempos de servidor e FCP permanecem inalterados."
+        },
+        "implementation": {
+          "en": "Cross-check visual metrics against TTFB/FCP/load, inspect a per-site profiler trace spanning `measure.start` through navigation start, move harness resets outside `measure.start`, disable frame-timestamp snapping, and zero out deferred startup timers.",
+          "pt": "Cruze métricas visuais com TTFB/FCP/load, inspecione um trace de profiler por site cobrindo de `measure.start` até o início da navegação, mova resets do harness para fora de `measure.start`, desative o arredondamento de timestamps de quadros e zere timers adiados de inicialização."
+        },
+        "codeOrBlueprint": "HARNESS HYGIENE INVARIANTS (BEFORE EVERY TIMED STEP):\n1. Pre-window housekeeping  : reset_telemetry(); clear_temp_state();  // MUST finish BEFORE measure.start\n2. Startup determinism      : pref('gfx.font_loader.delay', 0); await startup_idle_signal();\n3. Raw timestamp fidelity   : video_capture(snap_grid_ms=None);     // Avoid 40ms quantization\n4. Triangulation rule       :\n   IF visual_metric regresses across ALL sites AND (TTFB, FCP, load_event) == FLAT:\n      -> Inspect [measure.start .. navigationStart] in per-site profile for harness-injected stalls!\n5. CoV gate                 : Track CoV = stdev / mean over rolling pushes; drop or isolate steps > target CoV.",
+        "outcome": {
+          "en": "Eliminates phantom regressions from harness bookkeeping, prevents macOS/OS-specific background timer collisions, and shrinks CoV by 20–28% from exact frame timestamps alone.",
+          "pt": "Elimina regressões fantasma causadas por rotinas do harness, previne colisões com timers de fundo específicos de SO e reduz o CoV em 20–28% apenas com timestamps exatos de quadros."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Compute and dashboard run-to-run CoV (`stdev / mean`) with known level shifts removed over multi-week push windows so you know the smallest real regression your benchmark can reliably distinguish.",
+            "Audit video/sampling pipelines for hidden timestamp quantization (like 40 ms frame snapping) and preserve raw capture timestamps.",
+            "When trimming idle waits to save CI compute, profile the startup timeline across every OS to catch delayed background initializers (like font loaders or updater checks) and trigger or disable them deterministically.",
+            "Enforce a strict boundary invariant: every harness setup/reset step (telemetry clear, storage cleanup, marker injection) executes strictly before `measure.start`, verified directly in profiler traces."
+          ],
+          "pt": [
+            "Calcule e exiba em painel o CoV entre execuções (`desvio padrão / média`) removendo saltos de nível conhecidos ao longo de semanas de pushes para saber qual a menor regressão real distinguível pelo benchmark.",
+            "Audite pipelines de vídeo/amostragem em busca de quantização oculta de timestamps (como arredondamento de quadros em 40 ms) e preserve os timestamps brutos de captura.",
+            "Ao cortar esperas ociosas para economizar tempo de CI, perfile a linha do tempo de inicialização em cada SO para flagrar inicializadores atrasados em segundo plano (como carregadores de fonte ou checagens de atualização) e dispare-os ou desative-os deterministicamente.",
+            "Imponha um invariante estrito de fronteira: toda etapa de preparo/reset do harness (limpeza de telemetria, limpeza de armazenamento, injeção de marcadores) roda estritamente antes de `measure.start`, validada diretamente nos traces de profiler."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any automated CI benchmark using screen recording, visual metrics, headless browsers, or synthetic load drivers where sub-5% regressions must be caught reliably without alert fatigue.",
+          "pt": "Qualquer benchmark automatizado de CI que use gravação de tela, métricas visuais, navegadores headless ou drivers sintéticos de carga onde regressões abaixo de 5% precisem ser detectadas sem fadiga de alertas."
+        },
+        "whenToAvoid": {
+          "en": "Coarse smoke tests checking only for 2×–5× catastrophic regressions, where engineering CoV down from 3% to 1% yields little incremental value.",
+          "pt": "Smoke tests grosseiros que só verificam regressões catastróficas de 2×–5×, onde investir para baixar o CoV de 3% para 1% traz pouco valor incremental."
+        },
+        "verificationCheck": {
+          "en": "Inspect a captured profiler trace from CI and verify zero harness-owned work occurs between `measure.start` and `navigationStart`, zero deferred background loaders fire mid-session on any OS, and overall CoV sits below your alerting threshold (e.g., <=1.5% for a 2% alert threshold).",
+          "pt": "Inspecione um trace de profiler capturado no CI e verifique zero trabalho do harness entre `measure.start` e `navigationStart`, zero carregadores atrasados disparando no meio da sessão em qualquer SO e CoV geral abaixo do limiar de alerta (ex.: <=1,5% para um alerta de 2%)."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Drop noisy interactions (Amazon/Wikipedia clicks) vs. keep full realism despite higher CoV?", "pt": "Remover interações ruidosas (cliques em Amazon/Wikipedia) vs. manter realismo total apesar de CoV maior?" },
+          "analysis": {
+            "en": "Dropping noisy clicks slightly narrows interaction coverage today, but a benchmark too noisy to alert on 2–3% shifts provides zero actionable feedback; stable signal first enables expanding coverage carefully later.",
+            "pt": "Remover cliques ruidosos reduz levemente a cobertura de interações hoje, mas um benchmark ruidoso demais para alertar em mudanças de 2–3% não gera feedback acionável; sinal estável primeiro permite expandir cobertura com cuidado depois."
+          }
+        },
+        {
+          "decision": { "en": "5 browser cycles vs. 10 cycles per CI job?", "pt": "5 ciclos de navegador vs. 10 ciclos por job de CI?" },
+          "analysis": {
+            "en": "Halving cycles from 10 to 5 kept CI wall-clock time flat as the site list expanded, trading away some per-site sample count in exchange for broader site diversity and faster developer feedback.",
+            "pt": "Reduzir ciclos de 10 para 5 manteve o tempo de job no CI constante conforme a lista de sites cresceu, trocando parte da contagem de amostras por site por maior diversidade de sites e feedback mais rápido."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Relying on arbitrary multi-second idle sleeps (`sleep 30`) instead of explicit startup readiness hooks, leaving time bombs that detonate whenever someone optimizes CI duration.",
+          "Investigating a sudden uniform visual regression across all benchmark sites as a rendering bug before comparing against TTFB/FCP and inspecting the harness's pre-navigation profiler window."
+        ],
+        "pt": [
+          "Depender de pausas ociosas arbitrárias de dezenas de segundos (`sleep 30`) em vez de hooks explícitos de prontidão de inicialização, deixando bombas-relógio que explodem quando alguém otimiza o tempo do CI.",
+          "Investigar uma regressão visual repentina e uniforme em todos os sites do benchmark como bug de renderização antes de comparar com TTFB/FCP e inspecionar a janela pré-navegação do harness no profiler."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "working-with-feedback",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends Feathers' feedback principles to CI performance testing: fast feedback (removing 150 s of idle wait) must be paired with deterministic startup isolation so noise never invalidates the signal.",
+            "pt": "Estende os princípios de feedback de Feathers para testes de performance em CI: feedback rápido (remover 150 s de espera ociosa) precisa vir acompanhado de isolamento determinístico de inicialização para que o ruído não invalide o sinal."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms that evaluation harnesses themselves introduce systematic bias and variance (frame snapping, in-window resets) that must be audited alongside the system under test.",
+            "pt": "Confirma que os próprios harnesses de avaliação introduzem viés e variância sistemáticos (arredondamento de quadros, resets dentro da janela) que precisam ser auditados junto com o sistema testado."
+          }
+        }
+      ],
+      "searchTerms": "CoV coefficient of variation noise tp6 wikia 2.0% tp6 fandom 5.0% nav-bench 1.4% 40ms video frame snapping Bug 2085019 20% Linux 28% macOS gfx.font_loader.delay Bug 2084985 Glean SQLite Bug 2090090 3-23% SpeedIndex"
+    },
+    {
+      "id": "real-regressions-networking-and-subsystem-visibility",
+      "num": "4",
+      "sourceHeading": "What it has found so far",
+      "title": {
+        "en": "What nav-bench Uncovered: PGO, Wasted TLS Handshakes, Happy Eyeballs v3, GPU PerfStats, and Accessibility",
+        "pt": "O Que o nav-bench Descobriu: PGO, Handshakes TLS Desperdiçados, Happy Eyeballs v3, PerfStats de GPU e Acessibilidade"
+      },
+      "plainIdea": {
+        "en": "Within months of landing in CI, nav-bench proved its worth across five distinct engineering layers: validating Linux PGO (+4–5%), exposing 244 abandoned TLS handshakes and verifying Happy Eyeballs v3 (+5–6% on key sites), catching a 2–8% GPU compositing win via PerfStats even when overall SpeedIndex stayed flat, and spotting a 490 ms Android accessibility hotspot.",
+        "pt": "Poucos meses após entrar no CI, o nav-bench provou seu valor em cinco camadas distintas de engenharia: validando PGO no Linux (+4–5%), expondo 244 handshakes TLS abandonados e verificando o Happy Eyeballs v3 (+5–6% em sites-chave), captando um ganho de 2–8% em composição GPU via PerfStats mesmo com SpeedIndex estável e revelando um gargalo de 490 ms em acessibilidade no Android."
+      },
+      "fullTheory": {
+        "en": [
+          "The true validation of a new benchmark is whether it catches meaningful engineering changes and helps teams explain them. First, on compiler optimization (`Bug 2052301`), `nav-bench` cleanly detected an expected ~4–5% improvement from a Profile-Guided Optimization (PGO) change on Linux Nightly-as-Release—providing strong empirical justification for running `nav-bench` continuously on Nightly-as-Release builds rather than Nightly alone.",
+          "Second and third, direct mode unlocked high-impact networking discoveries. In `Bug 2081804`, `:acreskey` observed that when Firefox has multiple queued requests for an unconnected host, it speculatively opens up to 6 TLS connections; if the first negotiates HTTP/2, the remaining five are dropped mid-handshake. Prototyping a change that holds back extra connections until the first negotiates its protocol eliminated roughly 244 abandoned handshakes across 3 cycles on Try and improved the overall `nav-bench` score by ~2–2.5% (with the candid caveat that part of the win probably reflected lower CPU work on the replay server, and non-replay gains remained to be confirmed). Soon after, when the Necko networking team enabled Happy Eyeballs v3 (`HEv3`) by default on desktop (`Bug 2091405`, shipped in Firefox 163), `nav-bench` alerted on 5–6% improvements on BBC, Amazon, and Facebook on Linux and BBC on macOS. Crucially, the root cause became clear only because Andrew Creskey inspected the per-site Gecko profiles: under HEv3, queued requests wait for the first connection to complete TLS and negotiate HTTP/2, then all multiplex into that single session so render-blocking CSS and JS arrive sooner.",
+          "Fourth, `Bug 2091474` illustrated why a headline visual score alone is never sufficient. When Windows PGO profile generation moved to GPU-equipped workers so training exercised hardware rendering paths instead of software WebRender, the overall `nav-bench` SpeedIndex score stayed flat. Yet the `PerfStats` counters automatically collected by `nav-bench` revealed compositing time dropping 2–8% on 11 of the 12 subtests (covering 8 of the 9 websites)—proving real efficiency gains in where CPU/GPU time is spent even when the visible paint deadline did not shift.",
+          "Fifth, because `nav-bench` runs as a clean scripted Raptor session, it proved straightforward to extend beyond default browsing into accessibility performance testing (`Bug 2093693`). In November, `:acreskey` added desktop and Android variants that launch Firefox with the accessibility service active from browser startup and all of its cache domains enabled. Profiles from the Android accessibility variant immediately surfaced concrete hotspots—such as roughly 490 ms spent in `LocalAccessible::BundleFieldsForCache`—turning Mozilla's Manifesto commitment to an open, accessible web into continuous, profiled CI accountability."
+        ],
+        "pt": [
+          "A verdadeira validação de um benchmark novo é se ele detecta mudanças relevantes de engenharia e ajuda os times a explicá-las. Primeiro, em otimização de compilador (`Bug 2052301`), o `nav-bench` detectou com clareza a melhoria esperada de ~4–5% de uma mudança de Profile-Guided Optimization (PGO) no Linux Nightly-as-Release — fornecendo justificativa empírica forte para rodar o `nav-bench` regularmente em builds Nightly-as-Release, não apenas em Nightly.",
+          "Segundo e terceiro, o modo direto destravou descobertas de alto impacto em rede. No `Bug 2081804`, `:acreskey` observou que quando o Firefox tem várias requisições na fila para um host ainda sem conexão, ele abre especulativamente até 6 conexões TLS; se a primeira negocia HTTP/2, as outras cinco são descartadas no meio do handshake. Prototipar uma mudança que segura as conexões extras até a primeira negociar o protocolo eliminou cerca de 244 handshakes abandonados em 3 ciclos no Try e elevou o escore geral do `nav-bench` em ~2–2,5% (com a ressalva honesta de que parte do ganho provavelmente veio de menor uso de CPU no servidor de replay, restando confirmar os ganhos fora do replay). Logo depois, quando o time de rede Necko habilitou o Happy Eyeballs v3 (`HEv3`) por padrão no desktop (`Bug 2091405`, entregue no Firefox 163), o `nav-bench` alertou melhorias de 5–6% em BBC, Amazon e Facebook no Linux e BBC no macOS. Crucialmente, a causa raiz só ficou clara porque Andrew Creskey inspecionou os perfis Gecko por site: com HEv3, requisições enfileiradas aguardam a primeira conexão concluir TLS e negociar HTTP/2, multiplexando-se todas na mesma sessão para que CSS e JS bloqueantes de renderização cheguem mais cedo.",
+          "Quarto, o `Bug 2091474` ilustrou por que um escore visual principal sozinho nunca basta. Quando a geração de perfis PGO do Windows migrou para workers com GPU para treinar caminhos de renderização por hardware em vez de software WebRender, o escore geral de SpeedIndex do `nav-bench` ficou estável. Ainda assim, os contadores `PerfStats` coletados automaticamente pelo `nav-bench` revelaram queda de 2–8% no tempo de composição em 11 dos 12 subtestes (cobrindo 8 dos 9 sites) — provando ganhos reais de eficiência em onde o tempo é gasto mesmo quando o instante visual de preenchimento não mudou.",
+          "Quinto, por rodar como uma sessão roteirizada limpa no Raptor, o `nav-bench` se mostrou fácil de estender para testes de performance de acessibilidade (`Bug 2093693`). Em novembro, `:acreskey` adicionou variantes desktop e Android que iniciam o serviço de acessibilidade no startup do navegador com todos os seus domínios de cache habilitados. Perfis da variante Android já apontaram gargalos concretos — como cerca de 490 ms gastos em `LocalAccessible::BundleFieldsForCache` — transformando o compromisso do Manifesto da Mozilla com uma web aberta e acessível em acompanhamento contínuo e perfilado no CI."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Instrument Both User-Perceived Outcomes and Internal Subsystem Cost", "pt": "Instrumente Tanto o Resultado Percebido pelo Usuário Quanto o Custo Interno dos Subsistemas" },
+        "rule": {
+          "en": "Collect per-target execution profiles and internal subsystem timing counters alongside every top-level benchmark score, and clone the same realistic session into accessibility/feature variants so non-default user populations receive equal performance protection.",
+          "pt": "Colete perfis de execução por alvo e contadores internos de tempo de subsistemas junto a cada escore principal de benchmark, e clone a mesma sessão realista em variantes de acessibilidade/recursos para que públicos fora da configuração padrão tenham proteção equivalente de performance."
+        },
+        "rationale": {
+          "en": "Top-level latency can remain flat when a non-critical-path subsystem speeds up by 8% (saving CPU/battery/headroom), while a 6% headline jump remains unexplainable without profiles tying it to specific protocol or critical-path resources.",
+          "pt": "A latência de topo pode ficar estável quando um subsistema fora do caminho crítico acelera 8% (economizando CPU/bateria/folga), enquanto um salto de 6% no escore principal continua inexplicável sem perfis ligando-o a protocolos ou recursos do caminho crítico."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Linux Nightly-as-Release PGO (Bug 2052301): nav-bench detected an expected ~4–5% improvement, supporting regular Nightly-as-Release execution.",
+            "Wasted TLS handshakes (Bug 2081804): Firefox opens up to 6 TLS connections for queued requests to a new host and drops extras mid-handshake if the first negotiates HTTP/2; `:acreskey`'s prototype held extra connections back, removing ~244 abandoned handshakes over 3 cycles and improving overall score ~2–2.5% (caveat: part may come from less replay-server CPU; real-network gains TBD).",
+            "Happy Eyeballs v3 (Bug 2091405, shipped in Firefox 163): Necko enabled HEv3 on desktop; nav-bench alerted on 5–6% improvements on BBC, Amazon, and Facebook (Linux) and BBC (macOS). Gecko profiles inspected by Andrew Creskey explained why: queued requests wait for first connection TLS + HTTP/2 negotiation, then multiplex into one session so render-blocking CSS and JS arrive sooner.",
+            "Windows PGO on GPU workers (Bug 2091474): hardware rendering paths vs. software WebRender left overall SpeedIndex flat, but nav-bench PerfStats showed compositing time down 2–8% on 11 of 12 subtests (8 of 9 websites).",
+            "Accessibility variants (Bug 2093693): added in November by `:acreskey` on desktop and Android with accessibility service started at browser startup and all cache domains enabled; Android profiles surfaced ~490 ms in `LocalAccessible::BundleFieldsForCache`."
+          ],
+          "pt": [
+            "PGO no Linux Nightly-as-Release (Bug 2052301): nav-bench detectou melhoria esperada de ~4–5%, justificando execução regular em builds Nightly-as-Release.",
+            "Handshakes TLS desperdiçados (Bug 2081804): o Firefox abre até 6 conexões TLS para requisições na fila a um host novo e descarta as extras no meio do handshake se a primeira negocia HTTP/2; o protótipo de `:acreskey` segurou as conexões extras, removendo ~244 handshakes abandonados em 3 ciclos e elevando o escore geral em ~2–2,5% (ressalva: parte pode vir de menos CPU no servidor de replay; ganhos fora do replay a confirmar).",
+            "Happy Eyeballs v3 (Bug 2091405, entregue no Firefox 163): o time Necko habilitou HEv3 no desktop; nav-bench alertou melhorias de 5–6% em BBC, Amazon e Facebook (Linux) e BBC (macOS). Perfis Gecko inspecionados por Andrew Creskey explicaram o motivo: requisições na fila esperam a primeira conexão concluir TLS + HTTP/2 e então se multiplexam em uma sessão, fazendo CSS e JS bloqueantes de renderização chegarem antes.",
+            "PGO no Windows em workers com GPU (Bug 2091474): caminhos de renderização por hardware vs. software WebRender deixaram o SpeedIndex geral estável, mas os PerfStats do nav-bench mostraram queda de 2–8% no tempo de composição em 11 de 12 subtestes (8 de 9 sites).",
+            "Variantes de acessibilidade (Bug 2093693): adicionadas em novembro por `:acreskey` no desktop e Android com o serviço de acessibilidade iniciado no startup e todos os domínios de cache habilitados; perfis no Android apontaram ~490 ms em `LocalAccessible::BundleFieldsForCache`."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The GPU PGO finding (`Bug 2091474`) demonstrates an important systems-performance truth: off-critical-path optimizations (like faster GPU compositing) reduce frame-budget pressure, thermal throttling, and battery drain without necessarily moving a single-page SpeedIndex milestone—so discarding patches solely because a headline latency metric stayed flat throws away real efficiency gains.",
+            "Running Nightly-as-Release alongside Nightly prevents PGO, compiler-flag, and release-branch regressions from sitting invisible until beta cutover."
+          ],
+          "pt": [
+            "A descoberta do PGO em GPU (`Bug 2091474`) demonstra uma verdade importante de performance de sistemas: otimizações fora do caminho crítico (como composição GPU mais rápida) reduzem pressão no orçamento de quadros, aquecimento e consumo de bateria sem necessariamente mover o marco de SpeedIndex — portanto, descartar patches apenas porque a métrica principal ficou estável joga fora ganhos reais de eficiência.",
+            "Rodar Nightly-as-Release junto ao Nightly impede que regressões de PGO, flags de compilação e configurações de release fiquem invisíveis até o corte de beta."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The two-layer CI telemetry & variant matrix below is an original synthesis modeling how teams replicate Mozilla's headline + PerfStats + profiler + accessibility-variant workflow.",
+          "pt": "A matriz de telemetria em duas camadas e variantes de CI abaixo é uma síntese original modelando como times replicam o fluxo de escore principal + PerfStats + profiler + variante de acessibilidade da Mozilla."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Two-Layer Benchmark Signal Matrix (Headline Visual Score + Subsystem Counters + Variant Profiles)",
+          "pt": "Matriz de Sinal de Benchmark em Duas Camadas (Escore Visual + Contadores de Subsistema + Perfis de Variante)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A platform team ships both networking changes (connection pooling) and rendering/accessibility updates, and needs CI to catch both user-visible paint shifts and off-critical-path CPU/compositing/a11y regressions.",
+          "pt": "Um time de plataforma entrega tanto mudanças de rede (pooling de conexões) quanto atualizações de renderização/acessibilidade, e precisa que o CI capte tanto mudanças visíveis de pintura quanto regressões de CPU/composição/acessibilidade fora do caminho crítico."
+        },
+        "implementation": {
+          "en": "Pair every benchmark job with (1) headline geometric-mean score alerts, (2) subsystem CPU/GPU timing counters (styling, reflow, GC, compositing), (3) automated per-site profiler snapshots, and (4) an opt-in CI variant running the exact same session with accessibility features enabled from startup.",
+          "pt": "Combine cada job de benchmark com (1) alertas do escore principal por média geométrica, (2) contadores de tempo por subsistema de CPU/GPU (estilização, reflow, GC, composição), (3) snapshots automáticos de profiler por site e (4) uma variante de CI rodando a mesma sessão com recursos de acessibilidade ativados desde o startup."
+        },
+        "codeOrBlueprint": "CI BENCHMARK TRIAGE MATRIX:\n+-----------------------+--------------------+------------------------+--------------------------------+\n| Signal Observed       | Headline Score     | Internal Counters      | Required Action                |\n+-----------------------+--------------------+------------------------+--------------------------------+\n| Network/Protocol Win  | +5-6% (e.g. HEv3)  | Lower TLS/connect CPU  | Open per-site profile -> verify|\n|                       |                    |                        | critical CSS/JS arrived sooner |\n| Off-Critical-Path Win | Flat (~0%)         | Compositing -2 to -8%  | Keep optimization; record CPU/ |\n| (e.g. GPU PGO)        |                    | across 11/12 subtests  | GPU headroom gain explicitly   |\n| Accessibility Variant | Higher latency     | Hot function ~490 ms   | File targeted hotspot bug on   |\n| (a11y cache enabled)  | on a11y variant    | in BundleFieldsForCache| exact profiled C++/JS symbol   |\n+-----------------------+--------------------+------------------------+--------------------------------+",
+        "outcome": {
+          "en": "Prevents discarding real subsystem efficiency wins, accelerates root-cause confirmation of protocol changes, and keeps accessibility performance continuously measured on real workloads.",
+          "pt": "Impede o descarte de ganhos reais de eficiência de subsistemas, acelera a confirmação de causa raiz em mudanças de protocolo e mantém a performance de acessibilidade medida continuamente em cargas reais."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Run your primary performance benchmark on release-configured builds (like Nightly-as-Release) in addition to development builds so PGO and compiler-flag shifts are caught early.",
+            "Export internal engine or framework subsystem counters (layout, compositing, GC, serialization, DB time) alongside every top-level user-latency metric.",
+            "Automate per-target profiler artifact generation on CI so diagnosing a 5% alert takes opening a trace rather than rebuilding and reproducing locally.",
+            "Clone your flagship session benchmark into targeted capability variants (such as accessibility services enabled at startup) to expose hidden hot paths for assistive-technology users."
+          ],
+          "pt": [
+            "Execute seu benchmark principal de performance em builds configurados como release (como Nightly-as-Release) além de builds de desenvolvimento para detectar cedo mudanças de PGO e flags de compilação.",
+            "Exporte contadores internos da engine ou framework (layout, composição, GC, serialização, tempo de banco) junto com cada métrica principal de latência ao usuário.",
+            "Automatize a geração de artefatos de profiler por alvo no CI para que diagnosticar um alerta de 5% exija apenas abrir um trace em vez de recompilar e reproduzir localmente.",
+            "Clone seu benchmark principal de sessão em variantes direcionadas de recursos (como serviços de acessibilidade ativos no startup) para expor caminhos quentes ocultos para usuários de tecnologias assistivas."
+          ]
+        },
+        "whereToUse": {
+          "en": "Complex multi-subsystem products (browsers, game engines, mobile apps, distributed services) where networking, compiler flags, rendering, and accessibility all interact on the same user journeys.",
+          "pt": "Produtos complexos multi-subsistema (navegadores, engines de jogos, apps mobile, serviços distribuídos) onde rede, flags de compilação, renderização e acessibilidade interagem nas mesmas jornadas de usuário."
+        },
+        "whenToAvoid": {
+          "en": "Tiny single-purpose services where turning on continuous profiler artifacts and multiple build/feature variants costs more CI compute than the service's complexity justifies.",
+          "pt": "Serviços minúsculos de propósito único onde ativar artefatos contínuos de profiler e múltiplas variantes de build/recursos custa mais computação de CI do que a complexidade do serviço justifica."
+        },
+        "verificationCheck": {
+          "en": "Verify that a recent performance alert links directly to a downloadable per-site profile and subsystem counter breakdown, and confirm that at least one accessibility or non-default configuration variant runs on the same workload.",
+          "pt": "Verifique se um alerta recente de performance aponta diretamente para um perfil por site baixável e para o detalhamento de contadores de subsistema, e confirme que ao menos uma variante de acessibilidade ou configuração não padrão roda sobre a mesma carga."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Run extra build/feature variants (Nightly-as-Release, accessibility) vs. minimize CI machine footprint?", "pt": "Rodar variantes extras de build/recurso (Nightly-as-Release, acessibilidade) vs. minimizar custo de máquinas no CI?" },
+          "analysis": {
+            "en": "Each variant multiplies CI worker demand, but Mozilla's findings (4–5% PGO detection on Nightly-as-Release and a 490 ms Android accessibility hotspot) show that untested configurations silently drift unless continuously measured.",
+            "pt": "Cada variante multiplica a demanda por workers de CI, mas as descobertas da Mozilla (detecção de 4–5% de PGO no Nightly-as-Release e um gargalo de 490 ms em acessibilidade no Android) mostram que configurações não testadas degradam silenciosamente sem medição contínua."
+          }
+        },
+        {
+          "decision": { "en": "Alert on internal subsystem counters vs. track them as diagnostic context only?", "pt": "Alertar em contadores internos de subsistema vs. acompanhá-los apenas como contexto diagnóstico?" },
+          "analysis": {
+            "en": "Alerting on every internal counter recreates alert fatigue (like tp6's 8 metrics × 32 sites), whereas tracking PerfStats alongside headline alerts lets engineers verify subsystem gains like the 2–8% GPU compositing speedup without drowning sheriffs.",
+            "pt": "Alertar em todo contador interno recria fadiga de alertas (como as 8 métricas × 32 sites do tp6), enquanto acompanhar PerfStats ao lado dos alertas principais permite comprovar ganhos de subsistema como a redução de 2–8% na composição GPU sem sobrecarregar a triagem."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Rejecting or reverting a subsystem optimization solely because the top-level visual score did not move, without checking internal CPU/compositing/memory counters.",
+          "Treating accessibility performance as a one-off manual audit rather than running an automated CI variant of your primary user-journey benchmark."
+        ],
+        "pt": [
+          "Rejeitar ou reverter uma otimização de subsistema apenas porque o escore visual de topo não se moveu, sem verificar contadores internos de CPU/composição/memória.",
+          "Tratar performance de acessibilidade como auditoria manual pontual em vez de rodar uma variante automatizada no CI do seu benchmark principal de jornada."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's measure-and-profile ethos: Gecko profiles turned an opaque 5–6% HEv3 alert and a 490 ms accessibility slowdown into exact, fixable mechanisms.",
+            "pt": "Confirma a disciplina de medir e perfilar de Ousterhout: perfis Gecko transformaram um alerta opaco de 5–6% do HEv3 e uma lentidão de 490 ms em acessibilidade em mecanismos exatos e corrigíveis."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "identifying-architecture-characteristics",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Demonstrates treating accessibility performance as a first-class measurable architecture characteristic alongside default-user latency.",
+            "pt": "Demonstra tratar a performance de acessibilidade como uma característica arquitetural mensurável de primeira classe ao lado da latência do usuário padrão."
+          }
+        }
+      ],
+      "searchTerms": "PGO Bug 2052301 wasted TLS handshakes 6 connections 244 abandoned Bug 2081804 Happy Eyeballs v3 HEv3 Firefox 163 Bug 2091405 render-blocking CSS JS GPU workers WebRender PerfStats compositing 2-8% Bug 2091474 accessibility LocalAccessible BundleFieldsForCache 490ms Bug 2093693"
+    },
+    {
+      "id": "benchmark-evolution-and-field-correlation",
+      "num": "5",
+      "sourceHeading": "What's next",
+      "title": {
+        "en": "Closing the Lab-to-Field Gap: Telemetry Correlation, Synthetic Complements, and CI Ergonomics",
+        "pt": "Fechando a Lacuna Laboratório-Campo: Correlação com Telemetria, Complementos Sintéticos e Ergonomia no CI"
+      },
+      "plainIdea": {
+        "en": "A clean 1.4% CoV lab score is only half the battle: Mozilla explicitly flags that unlike Chrome's LoadLine (-0.8 correlation with field latency), nav-bench has not yet been validated against real Firefox field telemetry—and maps out complementary synthetic suites, hot loads, Chrome parity, Android tier-2 promotion, and developer self-service via `mach try perf`.",
+        "pt": "Um escore limpo de 1,4% de CoV no laboratório é apenas metade da batalha: a Mozilla sinaliza explicitamente que, diferente do LoadLine do Chrome (correlação de -0,8 com latência em campo), o nav-bench ainda não foi validado contra telemetria real de campo do Firefox — e mapeia suítes sintéticas complementares, carregamentos quentes (hot), paridade com Chrome, promoção do Android para tier 2 e autoatendimento via `mach try perf`."
+      },
+      "fullTheory": {
+        "en": [
+          "The most epistemically important caveat in the entire post sits in the roadmap: Mozilla has not yet measured whether improvements in `nav-bench` scores actually line up with faster page loads in real Firefox field telemetry. By contrast, Chrome has reported a strong correlation of `-0.8` between `LoadLine` scores and real-world page load latency in the field (negative because higher LoadLine score corresponds to lower latency). Highlighting this gap openly prevents teams from overfitting optimizations to a recorded 9-site lab fixture before verifying field validity.",
+          "To broaden diagnostic coverage without polluting `nav-bench`'s stability, Mozilla plans a portfolio of complementary workload expansions: finalizing the realistic network latency model (`Bug 2063619`), adding a 'hot' load mode (`Bug 2074525`) alongside cold and HTTP-cache warm loads, building a separate complementary benchmark composed of synthetic sites and distilled scenarios (`Bug 2084388`) to isolate targeted engine primitives that real-site recordings blur, and adding Chrome support (`Bug 2044099`) for cross-browser competitive comparisons.",
+          "On CI operations and developer workflow, three items balance cost, stability, and accessibility to engineers: expanding the Android site set beyond its initial four sites and promoting it from hidden tier 3 to visible tier 2 (`Bug 2084618`); adding a `mach try perf` entry (`Bug 2070994`) so engineers can trigger `nav-bench` comparisons on candidate patches effortlessly; and exploring more measurements per browser launch (`Bug 2081350`). Notably, early Try experiments with `Bug 2081350` reveal a classic benchmark trade-off: packing more measurements per launch preserves the overall geometric-mean CoV and saves a few minutes per CI job, but makes some individual site scores noisier."
+        ],
+        "pt": [
+          "A ressalva epistemologicamente mais importante de todo o artigo aparece no roadmap: a Mozilla ainda não mediu se melhorias nos escores do `nav-bench` realmente correspondem a carregamentos mais rápidos na telemetria real de campo do Firefox. Em contraste, o Chrome reportou uma forte correlação de `-0,8` entre os escores do `LoadLine` e a latência de carregamento de página em campo (negativa porque escore maior corresponde a menor latência). Expor essa lacuna abertamente evita que times façam overfitting em uma bateria gravada de 9 sites antes de comprovar validade em campo.",
+          "Para ampliar a cobertura diagnóstica sem poluir a estabilidade do `nav-bench`, a Mozilla planeja um portfólio complementar de cargas: finalizar o modelo realista de latência de rede (`Bug 2063619`), adicionar um modo de carregamento 'hot' (`Bug 2074525`) ao lado dos carregamentos frios e em cache HTTP quente, construir um benchmark separado e complementar feito de sites sintéticos e cenários destilados (`Bug 2084388`) para isolar primitivas específicas da engine que gravações reais diluem, e adicionar suporte ao Chrome (`Bug 2044099`) para comparações competitivas entre navegadores.",
+          "Em operações de CI e fluxo de desenvolvimento, três frentes equilibram custo, estabilidade e facilidade de uso: expandir o conjunto de sites Android além dos quatro iniciais e promovê-lo de tier 3 oculto para tier 2 visível (`Bug 2084618`); adicionar uma entrada no `mach try perf` (`Bug 2070994`) para que engenheiros disparem comparações do `nav-bench` em patches candidatos sem atrito; e explorar mais medições por inicialização de navegador (`Bug 2081350`). Notavelmente, experimentos iniciais no Try com o `Bug 2081350` expõem um trade-off clássico de benchmarking: empacotar mais medições por inicialização preserva o CoV da média geométrica geral e economiza alguns minutos por job de CI, mas deixa alguns escores individuais de sites mais ruidosos."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Triangulate Real-Site Lab Benchmarks with Synthetic Suites and Field Telemetry", "pt": "Triangule Benchmarks de Sites Reais com Suítes Sintéticas e Telemetria de Campo" },
+        "rule": {
+          "en": "Treat a recorded real-site lab benchmark as one leg of a three-legged stool: pair it with distilled synthetic scenarios for narrow isolation, make it one-command runnable by developers on pre-merge patches, and validate its score correlation against real-user field telemetry.",
+          "pt": "Trate um benchmark de laboratório com sites reais gravados como uma perna de um tripé: combine-o com cenários sintéticos destilados para isolamento fino, torne-o executável com um comando por desenvolvedores em patches pré-merge e valide sua correlação contra telemetria real de campo."
+        },
+        "rationale": {
+          "en": "Without field correlation, teams risk optimizing replay artifacts; without synthetic complements, subtle engine regressions hide in complex real-page noise; without one-command Try tooling, regressions are caught after merge instead of before.",
+          "pt": "Sem correlação em campo, times correm o risco de otimizar artefatos de replay; sem complementos sintéticos, regressões sutis da engine se escondem no ruído de páginas reais complexas; sem ferramenta Try de um comando, regressões só são pegas após o merge em vez de antes."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Planned next steps: realistic network modelling (Bug 2063619), expanding Android test set and promoting to tier 2 (Bug 2084618), more measurements per browser launch (Bug 2081350), a 'hot' load (Bug 2074525), a separate complementary test of synthetic sites and distilled scenarios (Bug 2084388), Chrome support for cross-browser comparison (Bug 2044099), and a `mach try perf` entry (Bug 2070994).",
+            "Bug 2081350 caveat: early Try runs with more measurements per browser launch keep overall CoV steady and save a few minutes per job, but some individual sites get noisier.",
+            "Field telemetry correlation caveat: Chrome reports a correlation of -0.8 between LoadLine scores and real-world page load latency in the field; Mozilla has not measured this correlation for nav-bench yet."
+          ],
+          "pt": [
+            "Próximos passos planejados: modelagem realista de rede (Bug 2063619), expansão do conjunto Android e promoção para tier 2 (Bug 2084618), mais medições por inicialização de navegador (Bug 2081350), carregamento 'hot' (Bug 2074525), teste separado complementar com sites sintéticos e cenários destilados (Bug 2084388), suporte ao Chrome para comparação entre navegadores (Bug 2044099) e entrada no `mach try perf` (Bug 2070994).",
+            "Ressalva do Bug 2081350: rodadas iniciais no Try com mais medições por inicialização preservam o CoV geral e economizam alguns minutos por job, mas deixam alguns sites individuais mais ruidosos.",
+            "Ressalva de correlação com telemetria de campo: o Chrome reporta correlação de -0,8 entre escores do LoadLine e latência real de carregamento de página em campo; a Mozilla ainda não mediu essa correlação para o nav-bench."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Measuring lab-to-field correlation requires matching historical release/beta shifts in `nav-bench` (like HEv3 in Firefox 163 or PGO changes) against stratified Real User Monitoring (RUM) telemetry percentiles (p50/p75/p95 pageload) while controlling for external web changes and user device mix.",
+            "Keeping synthetic/distilled micro-scenarios in a *separate* suite (`Bug 2084388`) rather than cramming them into `nav-bench` protects the composite real-site score from synthetic weighting bias."
+          ],
+          "pt": [
+            "Medir a correlação laboratório-campo exige cruzar deslocamentos históricos de release/beta no `nav-bench` (como o HEv3 no Firefox 163 ou mudanças de PGO) com percentis estratificados de telemetria RUM de usuários reais (p50/p75/p95 de pageload), controlando mudanças externas da web e o mix de dispositivos.",
+            "Manter microcenários sintéticos/destilados em uma suíte *separada* (`Bug 2084388`) em vez de misturá-los dentro do `nav-bench` protege o escore composto de sites reais contra viés de ponderação sintética."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The lab-to-field correlation validation protocol below is an original blueprint illustrating how to empirically verify whether a CI benchmark predicts real-user latency.",
+          "pt": "O protocolo de validação de correlação laboratório-campo abaixo é um blueprint original ilustrando como verificar empiricamente se um benchmark de CI prevê a latência real dos usuários."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Lab-to-Field Benchmark Calibration Protocol (Closing the -0.8 Correlation Gap)",
+          "pt": "Protocolo de Calibração Laboratório-Campo (Fechando a Lacuna da Correlação -0,8)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your new CI session benchmark has achieved 1.4% CoV across six months of commits, and leadership asks whether optimizing it actually makes production users faster.",
+          "pt": "Seu novo benchmark de sessão no CI atingiu 1,4% de CoV ao longo de seis meses de commits, e a liderança pergunta se otimizá-lo realmente deixa os usuários em produção mais rápidos."
+        },
+        "implementation": {
+          "en": "Collect a longitudinal series of releases/experiments that moved the lab score (e.g., PGO, HEv3, cache changes), pair each with stratified field RUM latency deltas on matching OS/channel cohorts, compute Spearman/Pearson correlation (targeting |r| >= 0.7–0.8), and audit any outlier release where lab moved but field stayed flat.",
+          "pt": "Colete uma série longitudinal de releases/experimentos que moveram o escore de laboratório (ex.: PGO, HEv3, mudanças de cache), pareie cada um com deltas estratificados de latência RUM em campo nas mesmas coortes de SO/canal, calcule a correlação de Spearman/Pearson (mirando |r| >= 0,7–0,8) e audite qualquer release fora da curva onde o laboratório moveu mas o campo ficou estável."
+        },
+        "codeOrBlueprint": "LAB-TO-FIELD VALIDATION PIPELINE:\n1. Gather >=10 release/experiment pairs (delta_lab_score, delta_field_pageload_p50_p75)\n   matched by OS (Linux/macOS/Windows/Android) and controlled via A/B or adjacent-release windows.\n2. Compute correlation r(delta_lab_score, delta_field_latency):\n   - Reference benchmark: Chrome LoadLine reports r = -0.8 (higher score -> lower field latency).\n3. Diagnose mismatches:\n   - Lab improves, Field flat -> suspect replay artifact (e.g., loopback CPU, missing HTTP/3/DNS).\n   - Field regresses, Lab flat -> add missing scenario (hot load, synthetic workload, or mobile tier).",
+        "outcome": {
+          "en": "Turns a stable lab metric into an empirically validated proxy for user experience and pinpoints exact realism gaps (such as HTTP/3 or mobile workloads) to prioritize next.",
+          "pt": "Transforma uma métrica estável de laboratório em um proxy validado empiricamente da experiência do usuário e aponta exatamente quais lacunas de realismo (como HTTP/3 ou cargas mobile) priorizar em seguida."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Publish an explicit 'known blind spots' list alongside every new benchmark (e.g., unmeasured field correlation, disabled HTTP/3, limited mobile site count) so stakeholders interpret scores accurately.",
+            "Keep synthetic/distilled micro-benchmarks in a separate complementary suite rather than mixing them into real-workload composite scores.",
+            "Provide a one-command pre-merge runner (like `mach try perf`) so engineers validate performance impact on patches before landing instead of waiting for post-merge regression alerts.",
+            "Validate CI speedups (such as packing more measurements per launch) against *both* overall CoV and individual per-site CoV so hidden per-site noise degradation does not slip through."
+          ],
+          "pt": [
+            "Publique uma lista explícita de 'pontos cegos conhecidos' ao lado de todo benchmark novo (ex.: correlação de campo não medida, HTTP/3 desligado, poucos sites mobile) para que stakeholders interpretem os escores corretamente.",
+            "Mantenha micro-benchmarks sintéticos/destilados em uma suíte complementar separada em vez de misturá-los nos escores compostos de cargas reais.",
+            "Forneça um comando único pré-merge (como `mach try perf`) para que engenheiros validem impacto de performance em patches antes de integrar, em vez de esperar alertas pós-merge.",
+            "Valide acelerações de CI (como empacotar mais medições por inicialização) tanto no CoV geral quanto no CoV individual por site para que degradações ocultas de ruído por site não passem despercebidas."
+          ]
+        },
+        "whereToUse": {
+          "en": "Engineering organizations maturing a CI performance benchmark from initial prototype (tier 3) into a release-gating decision signal across desktop and mobile.",
+          "pt": "Organizações de engenharia amadurecendo um benchmark de performance em CI de protótipo inicial (tier 3) para um sinal de decisão de release entre desktop e mobile."
+        },
+        "whenToAvoid": {
+          "en": "Internal tooling with no field telemetry pipeline or no external user population, where lab measurements directly represent the entire target workload.",
+          "pt": "Ferramentas internas sem pipeline de telemetria de campo ou sem população externa de usuários, onde as medições de laboratório representam diretamente toda a carga real."
+        },
+        "verificationCheck": {
+          "en": "Confirm that developers can run the benchmark on a branch with a single CLI command, that per-site and overall CoV are both checked before changing cycle/launch packing, and that field-correlation validation is tracked as a concrete milestone.",
+          "pt": "Confirme que desenvolvedores conseguem rodar o benchmark em uma branch com um único comando de CLI, que tanto o CoV por site quanto o geral são verificados antes de alterar o empacotamento de ciclos/inicializações e que a validação de correlação em campo está rastreada como marco concreto."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "More measurements per browser launch (Bug 2081350) vs. fresh browser launches per cycle?", "pt": "Mais medições por inicialização do navegador (Bug 2081350) vs. inicializações limpas por ciclo?" },
+          "analysis": {
+            "en": "Packing more measurements into one launch saves several minutes per CI job while keeping overall CoV steady, at the cost of higher variance on some individual sites due to accumulated session/memory state.",
+            "pt": "Empacotar mais medições em uma única inicialização economiza alguns minutos por job de CI mantendo o CoV geral estável, ao custo de maior variância em alguns sites individuais devido ao estado acumulado de sessão e memória."
+          }
+        },
+        {
+          "decision": { "en": "Real recorded sites vs. synthetic distilled scenarios (Bug 2084388)?", "pt": "Sites reais gravados vs. cenários sintéticos destilados (Bug 2084388)?" },
+          "analysis": {
+            "en": "Real recorded sites capture messy real-world DOM/CSS/JS/network interactions but resist easy recording and hide narrow engine bottlenecks; synthetic distilled tests isolate mechanisms cleanly but risk diverging from real web usage—which is why Mozilla keeps them as separate complementary suites.",
+            "pt": "Sites reais gravados capturam interações reais complexas de DOM/CSS/JS/rede, mas resistem à gravação e escondem gargalos estreitos da engine; testes sintéticos destilados isolam mecanismos com precisão, mas arriscam divergir da web real — por isso a Mozilla mantém ambos em suítes separadas e complementares."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Declaring a lab benchmark 'proven for users' solely because its CI CoV is low, without measuring correlation against field RUM telemetry.",
+          "Optimizing CI job duration by reusing browser launches across iterations while checking only the aggregate CoV and ignoring per-site variance blowups."
+        ],
+        "pt": [
+          "Declarar um benchmark de laboratório 'comprovado para usuários' apenas porque o CoV no CI é baixo, sem medir correlação contra telemetria RUM de campo.",
+          "Otimizar a duração de jobs de CI reutilizando inicializações de navegador entre iterações verificando apenas o CoV agregado e ignorando explosões de variância por site."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Echoes offline-vs-online evaluation discipline: offline lab suites must be empirically calibrated against production user outcomes (like Chrome's -0.8 LoadLine correlation) rather than trusted blindly.",
+            "pt": "Ecoa a disciplina de avaliação offline vs. online: suítes offline de laboratório precisam ser calibradas empiricamente contra resultados reais de usuários em produção (como a correlação -0,8 do LoadLine do Chrome) em vez de aceitas cegamente."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "build-your-own-trade-off-analysis",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Models explicit multi-criteria trade-off analysis in benchmark engineering (CI runtime vs. per-site noise, real recorded sites vs. synthetic distilled suites).",
+            "pt": "Modela análise explícita de trade-offs multicritério na engenharia de benchmarks (tempo de CI vs. ruído por site, sites reais gravados vs. suítes sintéticas destiladas)."
+          }
+        }
+      ],
+      "searchTerms": "field telemetry correlation -0.8 LoadLine synthetic sites distilled scenarios Bug 2084388 Chrome support Bug 2044099 hot load Bug 2074525 mach try perf Bug 2070994 tier 2 Bug 2084618 more measurements per launch Bug 2081350"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-linux-noise-timeseries",
+      "figRef": "Figure 1 (Inspected Chart — noise_timeseries_linux_blog.png)",
+      "sourceContext": "Three stacked Linux autoland push-to-push time-series panels (June–November 2026) comparing nav-bench overall score vs. typical tp6 (wikia) vs. noisiest tp6 (fandom)",
+      "title": {
+        "en": "Linux Push-to-Push Spread: nav-bench Overall (1.4% CoV) vs. tp6 wikia (2.0%) and tp6 fandom (5.0%)",
+        "pt": "Dispersão Push a Push no Linux: nav-bench Geral (1,4% CoV) vs. tp6 wikia (2,0%) e tp6 fandom (5,0%)"
+      },
+      "whatItShows": {
+        "en": "Three stacked time-series plots across Linux autoland pushes from late June to mid-November 2026 (y-axis -10% to +10% from each test's usual baseline after removing known level shifts): top panel in blue shows `nav-bench overall score: spread 1.4% (CoV)` tightly hugging 0% inside a narrow ±1 SD band; middle panel shows `tp6 wikia: spread 2.0% (CoV)` ('a typical tp6 site') with wider ±2% band and an early-October ~-6% dip; bottom panel shows `tp6 fandom: spread 5.0% (CoV)` ('the noisiest tp6 site') swinging wildly across ±5% with frequent off-scale triangles (>±10%) and a mid-September +10% plateau.",
+        "pt": "Três séries temporais empilhadas de pushes no autoland Linux de fim de junho a meados de novembro de 2026 (eixo Y de -10% a +10% em relação ao valor usual de cada teste após remover saltos de nível conhecidos): o painel superior em azul mostra `nav-bench overall score: spread 1.4% (CoV)` colado em 0% dentro de uma faixa estreita de ±1 DP; o painel central mostra `tp6 wikia: spread 2.0% (CoV)` ('site tp6 típico') com faixa de ±2% e queda transitória de ~-6% no início de outubro; o painel inferior mostra `tp6 fandom: spread 5.0% (CoV)` ('site tp6 mais ruidoso') oscilando fortemente em ±5% com vários triângulos fora da escala (>±10%) e um platô em +10% em meados de setembro."
+      },
+      "howToRead": {
+        "en": "Each dot is one autoland push; the solid line is a 10-push rolling median; the shaded band spans ±1 standard deviation; triangles at ±10% mark off-scale outliers. Note the inverted sign convention: `nav-bench` is a score (up = faster), whereas `tp6` plots cold SpeedIndex (up = slower).",
+        "pt": "Cada ponto é um push no autoland; a linha contínua é a mediana móvel de 10 pushes; a faixa sombreada marca ±1 desvio padrão; triângulos em ±10% indicam outliers fora da escala. Atenção ao sinal invertido: `nav-bench` é um escore (para cima = mais rápido), enquanto `tp6` plota SpeedIndex frio (para cima = mais lento)."
+      },
+      "keyInsight": {
+        "en": "A real 3% performance shift pops unambiguously outside nav-bench's 1.4% ±1 SD band, whereas the exact same 3% shift is completely swallowed inside tp6 fandom's 5.0% CoV noise floor.",
+        "pt": "Uma mudança real de 3% em performance salta de forma inequívoca para fora da faixa de 1,4% de ±1 DP do nav-bench, enquanto exatamente a mesma mudança de 3% é completamente engolida pelo piso de ruído de 5,0% de CoV do tp6 fandom."
+      },
+      "asciiDiagram": "Linux Autoland Push-to-Push Spread (Jun–Nov 2026 | % from usual value, level shifts removed)\n\n[1] nav-bench overall score: spread 1.4% (CoV)                 [score: UP = faster]\n +10% |                                         ^                                  |\n  +5% |                                                                            |\n   0% |====~====~===~~====~====~===~===~====~====~====~====~===~====~===~===~======| (+/-1.4% band)\n  -5% |                                        .                                   |\n -10% |                                                                            |\n\n[2] tp6 wikia: spread 2.0% (CoV)  (a typical tp6 site)         [SpeedIndex: UP = slower]\n +10% | ^                                                                          |\n  +5% |                                          .                                 |\n   0% |~~--~~--~~---~~~---~~--~~~--~~---~~---~~--+--~~--~~---+---~~--~~--~~---~~---| (+/-2.0% band)\n  -5% |                                                     \\_/ (~-6% Oct dip)     |\n -10% |                                                                            |\n\n[3] tp6 fandom: spread 5.0% (CoV) (the noisiest tp6 site)      [SpeedIndex: UP = slower]\n +10% | ^^      ^        ^        ^      ^ ^^ ^^^  [^^^^^]  ^    ^  ^^    ^   ^^  |\n  +5% |  /\\  .  . .   . /\\   .  . /\\  /\\  .  .     |     |  .  /\\   .  .   /\\  .  |\n   0% |-/--\\---\\-----/--/--\\---/-\\--\\--\\---/\\-----/       \\---/--\\---/\\---/--\\---/ | (+/-5.0% band)\n  -5% |  .  \\__/  \\_/ . .   \\_/  .  .   \\_/  \\___/ .  .  .  \\/ .  \\_/  \\_/  .  \\_/ |\n -10% |               v            v v                     v             v   v    |\n      +----------+------------+------------+------------+------------+-------------+\n               Jul 1        Aug 1        Sep 1        Oct 1        Nov 1\n  Legend: --- 10-push rolling median | (+/-X% band) = +/-1 SD | ^ / v = off-scale (>+/-10%)"
+    },
+    {
+      "id": "fig-navbench-direct-architecture",
+      "figRef": "Figure 2 (Architecture Schematic — Original Synthesis)",
+      "sourceContext": "Synthesized from Sections 'What nav-bench does', 'What we've learned so far', 'What it has found so far', and 'More realistic network modelling'",
+      "title": {
+        "en": "End-to-End nav-bench Execution, Direct-Mode Replay, and Diagnostic Signal Architecture",
+        "pt": "Arquitetura Ponta a Ponta de Execução, Replay Modo Direto e Sinais Diagnósticos do nav-bench"
+      },
+      "whatItShows": {
+        "en": "How one Raptor/Browsertime job runs 5 fresh browser cycles over 9 real recorded sites (12 measurements including 2 click sub-navigations and 1 warm HTTP-cache revisit) via direct-mode loopback mitmproxy (no proxy configured, optional +100 ms/+50 ms latency model), capturing exact-timestamp SpeedIndex alongside PerfStats and per-site Gecko profiles.",
+        "pt": "Como um job Raptor/Browsertime executa 5 ciclos limpos de navegador sobre 9 sites reais gravados (12 medições incluindo 2 subnavegações por clique e 1 revisita em cache HTTP quente) via mitmproxy em loopback modo direto (sem proxy configurado, modelo opcional de latência +100 ms/+50 ms), capturando SpeedIndex com timestamps exatos junto a PerfStats e perfis Gecko por site."
+      },
+      "howToRead": {
+        "en": "Follow top to bottom: startup hygiene (`gfx.font_loader.delay=0`, Glean reset strictly outside video window) → sequential 12-measurement session sharing browser/connection state → direct-mode loopback TLS/HTTP/2 replay (+ optional latency model) → dual telemetry outputs (headline geometric-mean score + PerfStats + per-site Gecko profiles) → Perfherder 2% alerting.",
+        "pt": "Leia de cima para baixo: higiene de inicialização (`gfx.font_loader.delay=0`, reset do Glean estritamente fora da janela de vídeo) → sessão sequencial de 12 medições compartilhando estado de navegador e conexões → replay TLS/HTTP/2 em loopback modo direto (+ modelo opcional de latência) → saídas duais de telemetria (escore principal por média geométrica + PerfStats + perfis Gecko por site) → alertas de 2% no Perfherder."
+      },
+      "keyInsight": {
+        "en": "Separating harness housekeeping from the timed window while uniting direct-mode networking, geometric-mean visual scoring, PerfStats, and per-site profiling creates a single low-noise loop from CI alert straight to C++/protocol root cause.",
+        "pt": "Separar rotinas do harness da janela cronometrada enquanto une rede em modo direto, escore visual por média geométrica, PerfStats e profiling por site cria um único loop de baixo ruído do alerta no CI direto à causa raiz em C++/protocolo."
+      },
+      "asciiDiagram": "+----------------------------------------------------------------------------+\n|  RAPTOR / BROWSERTIME JOB (5 Fresh Browser Cycles | Nightly & N-as-Release)|\n|  Hygiene: gfx.font_loader.delay=0 | Glean reset OUTSIDE video window       |\n|  Optional Variant: Accessibility service at startup + all cache domains    |\n+-------------------------------------+--------------------------------------+\n                                      |\n                                      v\n+----------------------------------------------------------------------------+\n|  SINGLE BROWSER SESSION (12 Measurements Sharing Cache & Connection State) |\n|  1.google -> 2.facebook -> 3.yahoo -> 4.amazon -> 5.bbc (+6.click subnav)  |\n|  -> 7.duckduckgo (+8.click) -> 9.reddit -> 10.gdocs -> 11.wiki -> 12.gdocs |\n|                                                              (WARM cache)  |\n+------------------+---------------------------------------+-----------------+\n                   | Direct Mode (No proxy; DNS->127.0.0.1)| Exact-timestamp\n                   | Ports 80/443 -> real TLS & HTTP/2     | video frames\n                   | (DNS faked, HTTP/3 off)               | (no 40ms snap)\n                   v                                       v\n+------------------------------------+   +-----------------------------------+\n| SINGLE MITMPROXY SESSION (9 sites) |   | DUAL DIAGNOSTIC OUTPUTS           |\n| + Prototype Latency (Bug 2063619): |   | 1) Inverse SpeedIndex -> GeoMean  |\n|   +100ms / new connection          |   |    + experimental min-si          |\n|   +50ms  / uncached HTTP response  |   | 2) PerfStats (style/reflow/GC/    |\n|   (cuts CoV: 1.2->0.8% Linux,      |   |    compositing) + 1 Gecko Profile |\n|              1.0->0.6% macOS)      |   |    per site (Bug 2045822)         |\n+------------------------------------+   +-----------------+-----------------+\n                                                           |\n                                                           v\n                                         +-----------------------------------+\n                                         | PERFHERDER (2% Desktop Alerts on  |\n                                         | overall + every sub-measurement)  |\n                                         +-----------------------------------+"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Legacy tp6 vs. nav-bench Direct Mode vs. nav-bench with Latency Model",
+      "pt": "tp6 Legado vs. nav-bench Modo Direto vs. nav-bench com Modelo de Latência"
+    },
+    "columns": {
+      "en": [
+        "Dimension",
+        "Legacy tp6 (Isolated Replay)",
+        "nav-bench Direct Mode (Production CI)",
+        "nav-bench + Latency Model (Bug 2063619)"
+      ],
+      "pt": [
+        "Dimensão",
+        "tp6 Legado (Replay Isolado)",
+        "nav-bench Modo Direto (CI em Produção)",
+        "nav-bench + Modelo de Latência (Bug 2063619)"
+      ]
+    },
+    "rows": [
+      {
+        "en": [
+          "Session & State Realism",
+          "32 desktop / 27 mobile sites; each site runs in its own isolated Raptor task and suite",
+          "9 desktop sites (12 measurements incl. 2 click sub-navs + warm google-docs) in 1 shared session; 4 sites on Android",
+          "Same stateful 9-site session, now explicitly rewarding HTTP cache hits over network fetches"
+        ],
+        "pt": [
+          "Realismo de Sessão e Estado",
+          "32 sites desktop / 27 mobile; cada site roda em tarefa Raptor e suíte isoladas",
+          "9 sites desktop (12 medições incl. 2 cliques + google-docs quente) em 1 sessão compartilhada; 4 sites no Android",
+          "Mesma sessão de 9 sites com estado, agora recompensando explicitamente hits de cache HTTP sobre buscas de rede"
+        ]
+      },
+      {
+        "en": [
+          "Network & TLS Code Paths",
+          "Traditional proxy replay per site; proxy branches mask per-origin TLS connection logic",
+          "No proxy configured; hostnames -> 127.0.0.1:80/443 to single mitmproxy; real TLS/HTTP/2 (DNS faked, HTTP/3 off)",
+          "Direct mode + deterministic +100 ms per new connection & +50 ms per non-cached HTTP response"
+        ],
+        "pt": [
+          "Caminhos de Rede e TLS",
+          "Replay via proxy tradicional por site; ramos de proxy mascaram lógica de TLS por origem",
+          "Sem proxy configurado; hostnames -> 127.0.0.1:80/443 para mitmproxy único; TLS/HTTP/2 reais (DNS simulado, HTTP/3 off)",
+          "Modo direto + atraso determinístico de +100 ms por nova conexão e +50 ms por resposta fora do cache"
+        ]
+      },
+      {
+        "en": [
+          "Linux Noise (CoV) & Alerting",
+          "1.1%–5.0% CoV across 19 sites (wikia 2.0%, fandom 5.0%); 8 metrics/site alerting at 2%",
+          "1.4% overall Linux CoV (1–1.5% desktop, ~3% Android); 2% desktop alerts on overall + each measurement",
+          "Overall CoV cut further across 10 Try jobs: 1.2%→0.8% Linux and 1.0%→0.6% macOS"
+        ],
+        "pt": [
+          "Ruído no Linux (CoV) e Alertas",
+          "1,1%–5,0% CoV em 19 sites (wikia 2,0%, fandom 5,0%); 8 métricas/site alertando em 2%",
+          "1,4% CoV geral no Linux (1–1,5% desktop, ~3% Android); alertas de 2% no desktop no geral + cada medição",
+          "CoV geral reduzido ainda mais em 10 jobs no Try: 1,2%→0,8% no Linux e 1,0%→0,6% no macOS"
+        ]
+      },
+      {
+        "en": [
+          "Diagnostic Visibility",
+          "FCP, LCP, SpeedIndex per site; fragmented across dozens of Perfherder suites",
+          "Inverse SpeedIndex geometric mean + experimental min-si + PerfStats (styling/reflow/GC/compositing) + 1 Gecko profile/site + a11y variants",
+          "Same rich profiling/PerfStats visibility while reducing loopback replay-server CPU distortion"
+        ],
+        "pt": [
+          "Visibilidade Diagnóstica",
+          "FCP, LCP, SpeedIndex por site; fragmentado em dezenas de suítes do Perfherder",
+          "Média geométrica do inverso do SpeedIndex + min-si experimental + PerfStats (estilização/reflow/GC/composição) + 1 perfil Gecko/site + variantes a11y",
+          "Mesma visibilidade rica de profiling/PerfStats reduzindo a distorção de CPU do servidor de replay em loopback"
+        ]
+      },
+      {
+        "en": [
+          "Key Known Caveats",
+          "3% changes hidden inside noisy single-site spreads; no cross-site browser/connection state",
+          "Zero-latency loopback makes connections artificially free; field telemetry correlation not yet measured",
+          "Prototype stage (Bug 2063619); DNS still faked, HTTP/3 off, and field correlation still to be measured"
+        ],
+        "pt": [
+          "Principais Ressalvas Conhecidas",
+          "Mudanças de 3% somem na dispersão de sites ruidosos; sem estado compartilhado entre sites",
+          "Loopback sem latência torna conexões artificialmente gratuitas; correlação com telemetria de campo ainda não medida",
+          "Estágio de protótipo (Bug 2063619); DNS ainda simulado, HTTP/3 desligado e correlação de campo ainda por medir"
+        ]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "measuring-and-governing-architecture-characteristics",
+      "stance": "updates",
+      "summary": {
+        "en": "Demonstrates in late 2026 how to govern pageload performance via a low-noise composite fitness function (nav-bench geometric mean, 1–1.5% desktop CoV, 2% Perfherder alerts) backed by internal subsystem counters (PerfStats) and automated per-site profiles—proving that top-level fitness metrics alone miss off-critical-path wins like the 2–8% GPU compositing reduction.",
+        "pt": "Demonstra no fim de 2026 como governar performance de carregamento via uma fitness function composta de baixo ruído (média geométrica do nav-bench, CoV de 1–1,5% no desktop, alertas de 2% no Perfherder) apoiada por contadores internos de subsistemas (PerfStats) e perfis automatizados por site — provando que métricas de topo sozinhas perdem ganhos fora do caminho crítico como a queda de 2–8% na composição GPU."
+      },
+      "evidenceDate": "2026-12-07"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "designing-for-performance",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's measure-before-and-after discipline with browser CI evidence: eliminating measurement distortion (40 ms video snapping, in-window Glean SQLite reset) and inspecting per-site Gecko profiles exposed exact mechanisms (244 wasted TLS handshakes, HEv3 HTTP/2 multiplexing, 490 ms in `LocalAccessible::BundleFieldsForCache`) invisible to intuition.",
+        "pt": "Confirma a disciplina de medir antes e depois de Ousterhout com evidências de CI de navegador: eliminar distorções de medição (arredondamento de vídeo em 40 ms, reset do Glean em SQLite dentro da janela) e inspecionar perfis Gecko por site revelou mecanismos exatos (244 handshakes TLS desperdiçados, multiplexação HTTP/2 do HEv3, 490 ms em `LocalAccessible::BundleFieldsForCache`) invisíveis à intuição."
+      },
+      "evidenceDate": "2026-12-07"
+    },
+    {
+      "targetBook": "legacy-code",
+      "targetChapterId": "working-with-feedback",
+      "stance": "updates",
+      "summary": {
+        "en": "Extends Feathers' feedback-loop design to automated performance CI: cutting cycle count (10→5), removing 30 s idle waits (~150 s saved/job) while fixing hidden startup timers (`gfx.font_loader.delay=0`), and modelling network latency simultaneously tighten signal-to-noise (CoV down to 0.6–0.8%) and keep feedback actionable.",
+        "pt": "Estende o design de loops de feedback de Feathers para CI automatizado de performance: reduzir ciclos (10→5), remover esperas ociosas de 30 s (~150 s economizados/job) corrigindo timers ocultos de inicialização (`gfx.font_loader.delay=0`) e modelar latência de rede elevam simultaneamente a razão sinal-ruído (CoV caindo para 0,6–0,8%) e mantêm o feedback acionável."
+      },
+      "evidenceDate": "2026-12-07"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "evaluation-methodology",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms core evaluation-methodology principles in systems benchmarking: harness bugs can fabricate 3–23% false regressions while lower-level timings stay flat, composite geometric means stabilize alerting, and even a 1.4% CoV lab score remains an unproven proxy until empirically correlated with real-world field telemetry (e.g., Chrome's -0.8 LoadLine correlation).",
+        "pt": "Confirma princípios centrais de metodologia de avaliação em benchmarking de sistemas: bugs no harness podem fabricar falsas regressões de 3–23% com tempos de baixo nível estáveis, médias geométricas compostas estabilizam alertas e mesmo um escore de laboratório com 1,4% de CoV continua sendo um proxy não comprovado até ser correlacionado empiricamente com telemetria real de campo (ex.: correlação -0,8 do LoadLine do Chrome)."
+      },
+      "evidenceDate": "2026-12-07"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/47-mozilla-firefox-navigation-benchmark.ledger.json",
+    "ledgerStats": {
+      "total": 17,
+      "extracted": 15,
+      "merged": 0,
+      "skipped": 2
+    },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "nav-bench desktop session structure, scoring formula, dropped clicks, tp6 comparison, and Android (Fenix) differences",
+        "passed": true,
+        "note": "Complete & accurate: all 9 sites/12 measurements in exact order, BBC click selector, warm google-docs revisit, 5 cycles (from 10), inverse SpeedIndex geometric mean, Amazon/Wikipedia clicks dropped for noise, tp6 comparison (32 desktop/27 mobile, 8 metrics/site), and Android Fenix (4 sites, 3 actions, tier 3, Nightly/Nightly-as-Release/emulators Bug 2086698)."
+      },
+      {
+        "num": 2,
+        "question": "Direct mode (Bug 2073531) network routing, exercised Firefox code paths, and three remaining networking realism caveats",
+        "passed": true,
+        "note": "Complete & accurate: Andrew Creskey (:acreskey), no proxy configured, hostnames -> 127.0.0.1, ports 80/443 -> mitmproxy, real hostname TLS handshakes and per-origin connection paths, plus all three caveats (faked DNS, HTTP/3 off, free loopback connections)."
+      },
+      {
+        "num": 3,
+        "question": "nav-bench CoV on desktop and Android, June–November 2026 Linux comparison vs. 19 tp6 sites, and methodological caveat",
+        "passed": true,
+        "note": "Complete & accurate: 1–1.5% desktop CoV, ~3% Android, per-site noisier; Linux 1.4% vs. 1.1%–5.0% across 19 tp6 sites (3% shift stands out vs. noisy tp6); author caveat on geometric mean smoothing and quietest tp6 sites matching nav-bench."
+      },
+      {
+        "num": 4,
+        "question": "Glean SQLite pre-navigation video-window regression (Bug 2090090), flat TTFB/FCP/load, diagnosis, and fix",
+        "passed": true,
+        "note": "Complete & accurate: Browsertime Glean reset inside recorded video window slowed after SQLite migration, regressing Linux SpeedIndex 3%–23% across all sites while TTFB/FCP/load stayed flat; diagnosed with per-site Gecko profiles (Bug 2045822) and fixed upstream in Browsertime / in-tree (Bug 2083786)."
+      },
+      {
+        "num": 5,
+        "question": "40 ms video timestamp snapping fix (Bug 2085019) CoV impact and macOS 8 s font loader edge case (Bug 2084985)",
+        "passed": true,
+        "note": "Complete & accurate: ~20% Linux and ~28% macOS Try CoV reduction from keeping exact timestamps; removing 30 s idle wait across 5 cycles (~150 s saved/job) unmasked macOS font loader starting 8 s after startup, fixed via `gfx.font_loader.delay` = `0`."
+      },
+      {
+        "num": 6,
+        "question": "Wasted TLS handshakes prototype (Bug 2081804), quantitative Try results, and author caveat",
+        "passed": true,
+        "note": "Complete & accurate: up to 6 speculative TLS connections with extras dropped mid-handshake on HTTP/2; prototype held extras back, cutting ~244 abandoned handshakes over 3 cycles and lifting overall score ~2%–2.5%, with replay-server CPU and real-network TBD caveats."
+      },
+      {
+        "num": 7,
+        "question": "Happy Eyeballs v3 (Bug 2091405) improved sites/platforms, magnitude, Firefox release, and Gecko profile mechanism",
+        "passed": true,
+        "note": "Complete & accurate: 5%–6% gains on BBC, Amazon, and Facebook (Linux) and BBC (macOS), shipped in Firefox 163; Gecko profiles inspected by Andrew Creskey showed queued requests waiting for first TLS+HTTP/2 negotiation and multiplexing into one session so render-blocking CSS/JS arrive sooner."
+      },
+      {
+        "num": 8,
+        "question": "Contrast Linux Nightly-as-Release PGO (Bug 2052301) vs. Windows GPU-worker PGO (Bug 2091474) and PerfStats insight",
+        "passed": true,
+        "note": "Complete & accurate: Linux PGO ~4%–5% overall score lift validating regular Nightly-as-Release runs vs. Windows GPU-worker PGO (hardware rendering vs. software WebRender) leaving overall SpeedIndex flat while PerfStats compositing dropped 2%–8% on 11/12 subtests (8/9 sites)."
+      },
+      {
+        "num": 9,
+        "question": "Network latency model (Bug 2063619) parameters & CoV impact, plus accessibility testing (Bug 2093693) config & Android hotspot",
+        "passed": true,
+        "note": "Complete & accurate: +100 ms per new connection and +50 ms per non-cached HTTP response cutting 10-job Try CoV from 1.2%→0.8% (Linux) and 1.0%→0.6% (macOS); desktop/Android accessibility variants with service at startup and all cache domains enabled surfacing ~490 ms in `LocalAccessible::BundleFieldsForCache`."
+      },
+      {
+        "num": 10,
+        "question": "Raptor vs. LoadLine2 rationale, desktop 2% alerting & experimental `min-si`, Bug 2081350 trade-off, and field-correlation caveat",
+        "passed": true,
+        "note": "Complete & accurate: Raptor chosen for visual metrics, Gecko profiling, PerfStats (styling/reflow/GC/compositing), mitmproxy, and Browsertime; desktop 2% alerts on overall + each measurement (Bug 2084762) and non-alerting `min-si` (Chen & Revels 2016, Bug 2089655); Bug 2081350 saves minutes/keeps overall CoV but adds per-site noise; Chrome LoadLine -0.8 field correlation vs. unmeasured nav-bench Firefox telemetry correlation."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "ci-performance-benchmark-noise-engineering",
+      "domain": "engineering-practice",
+      "sectionIds": [
+        "raptor-session-benchmark-design",
+        "direct-mode-and-network-realism",
+        "benchmark-noise-engineering-and-harness-hygiene",
+        "real-regressions-networking-and-subsystem-visibility"
+      ],
+      "title": {
+        "en": "CI Performance Benchmark Design & Noise Engineering",
+        "pt": "Design e Engenharia de Ruído para Benchmarks de Performance em CI"
+      },
+      "description": "Use when building, refactoring, or troubleshooting a noisy CI performance or pageload benchmark. Guides teams to design stateful multi-step session benchmarks aggregated by geometric mean, switch from proxy-configured replay to direct-mode loopback with deterministic network latency modelling, eliminate timing-window contamination (frame quantization, hidden startup timers, in-window harness resets), pair headline scores with subsystem counters and per-target profiles, and track lab-to-field telemetry correlation.",
+      "descriptionPt": "Use ao construir, refatorar ou diagnosticar um benchmark ruidoso de performance ou pageload no CI. Guia times no design de benchmarks de sessão multi-etapa com estado agregados por média geométrica, migração de replay com proxy configurado para loopback em modo direto com modelagem determinística de latência de rede, eliminação de contaminação na janela de medição (quantização de quadros, timers ocultos de inicialização e resets do harness dentro da janela), pareamento de escores principais com contadores de subsistema e perfis por alvo, e validação de correlação laboratório-campo.",
+      "defaultRule": "Treat benchmark noise and replay distortion as first-class engineering bugs—isolate the timed window, exercise production network/TLS paths with realistic latency, and emit per-target profiles plus subsystem counters alongside every composite score.",
+      "defaultRulePt": "Trate ruído de benchmark e distorções de replay como bugs de engenharia de primeira classe — isole a janela cronometrada, exercite caminhos reais de rede/TLS com latência realista e emita perfis por alvo mais contadores de subsistema junto a cada escore composto.",
+      "checklist": {
+        "en": [
+          "Model a realistic multi-step stateful session (cold loads, interactive click/route transitions, and a cache-warm revisit) inside your native harness, combining scale-invariant step scores via geometric mean while keeping per-step alerting.",
+          "Replace proxy-configured replay with direct-mode loopback resolution (hostnames -> 127.0.0.1:80/443) so real TLS handshakes and per-origin connection pools execute, and explicitly document remaining protocol gaps (e.g., faked DNS, HTTP/3 disabled).",
+          "Prototype deterministic network latency (+connection setup, +uncached response) on local replay so connections are not artificially free and HTTP cache hits are rewarded; measure both CoV reduction and CPU-regression sensitivity.",
+          "Eliminate measurement-window contamination: disable artificial video/timer grid snapping (preserve raw timestamps), move all harness resets (telemetry, caches, markers) strictly before `measure.start`, and replace long blind startup sleeps with deterministic zero-delay startup configs.",
+          "Attach automated per-target profiler traces and internal subsystem counters (layout, compositing, GC, networking) to every CI run so both critical-path alerts and off-critical-path wins are immediately diagnosable.",
+          "Run release-like build configurations (e.g., PGO/Nightly-as-Release) and targeted capability variants (e.g., accessibility services enabled from startup) on the same session, and track lab-to-field RUM telemetry correlation before treating lab gains as user-proven."
+        ],
+        "pt": [
+          "Modele uma sessão realista multi-etapa com estado (carregamentos frios, transições interativas por clique/rota e uma revisita em cache quente) dentro do seu harness nativo, combinando escores por etapa invariantes à escala via média geométrica e mantendo alertas por etapa.",
+          "Substitua replay configurado com proxy por resolução direta em loopback (hostnames -> 127.0.0.1:80/443) para exercitar handshakes TLS reais e pools de conexão por origem, documentando explicitamente lacunas de protocolo restantes (ex.: DNS simulado, HTTP/3 desligado).",
+          "Prototipe latência determinística de rede (+abertura de conexão, +resposta fora do cache) no replay local para que conexões não sejam artificialmente gratuitas e hits de cache HTTP sejam recompensados; meça tanto a queda de CoV quanto a sensibilidade a regressões de CPU.",
+          "Elimine contaminação da janela de medição: desative arredondamento artificial em grade de vídeo/timers (preserve timestamps brutos), mova todo reset do harness (telemetria, caches, marcadores) estritamente para antes de `measure.start` e troque esperas cegas de startup por configurações determinísticas de atraso zero.",
+          "Anexe traces automáticos de profiler por alvo e contadores internos de subsistema (layout, composição, GC, rede) a cada rodada no CI para diagnosticar tanto alertas no caminho crítico quanto ganhos fora dele.",
+          "Execute configurações equivalentes a release (ex.: PGO/Nightly-as-Release) e variantes direcionadas de recursos (ex.: serviços de acessibilidade ativos no startup) na mesma sessão, e rastreie a correlação laboratório-campo em telemetria RUM antes de declarar ganhos comprovados para usuários."
+        ]
+      },
+      "blueprint": "CI BENCHMARK NOISE-ENGINEERING PIPELINE\n[1] Session Design   : N real targets in 1 stateful session (cold + click subnav + cache-warm revisit)\n                       Score = GeometricMean(K / SpeedIndex_i) + track experimental min-si\n[2] Replay Realism   : Direct mode (no proxy; DNS->127.0.0.1:80/443 -> single mitmproxy)\n                       + Deterministic latency (+100ms new conn / +50ms uncached response)\n[3] Window Hygiene   : Harness resets STRICTLY before measure.start | Raw frame timestamps (no 40ms snap)\n                       Deterministic startup flags (e.g. gfx.font_loader.delay=0; no blind 30s sleep)\n[4] Dual Telemetry   : Headline + per-step 2% alerts + Internal Subsystem Counters + 1 Profile/target\n                       + Release-config & Accessibility variants (start in non-blocking tier 3)\n[5] Field Truth      : Correlate longitudinal lab deltas vs. field RUM latency (benchmark: |r| ~ 0.8)",
+      "gotchas": {
+        "en": [
+          "Leaving telemetry or harness resets inside the recorded window: a slow storage change (like Glean moving to SQLite) can fabricate 3–23% visual regressions across every site while TTFB and FCP stay flat.",
+          "Removing legacy idle sleeps without profiling startup across every OS: hidden delayed timers (such as macOS's 8-second font loader) will collide with active measurements.",
+          "Snapping video frame timestamps to coarse intervals (like 40 ms), silently adding 20–28% avoidable CoV noise.",
+          "Using an explicit HTTP proxy during replay, which silently diverts the client away from production TLS/per-origin connection pooling and hides wasted handshakes.",
+          "Dismissing an optimization (like GPU-worker PGO) because the headline visual score stayed flat, without checking internal subsystem counters for 2–8% efficiency wins.",
+          "Assuming a 1% CoV lab score automatically predicts real-user latency without verifying field RUM correlation or checking for replay-server CPU artifacts."
+        ],
+        "pt": [
+          "Deixar resets de telemetria ou do harness dentro da janela gravada: uma mudança lenta de armazenamento (como o Glean migrando para SQLite) pode fabricar regressões visuais de 3–23% em todos os sites enquanto TTFB e FCP ficam estáveis.",
+          "Remover esperas ociosas legadas sem perfilar o startup em cada SO: timers atrasados ocultos (como o carregador de fontes de 8 segundos no macOS) vão colidir com medições ativas.",
+          "Arredondar timestamps de quadros de vídeo para intervalos grosseiros (como 40 ms), injetando silenciosamente 20–28% de ruído evitável no CoV.",
+          "Usar um proxy HTTP explícito durante o replay, desviando silenciosamente o cliente do pooling de conexões TLS por origem de produção e escondendo handshakes desperdiçados.",
+          "Descartar uma otimização (como PGO em workers com GPU) porque o escore visual principal ficou estável, sem verificar contadores internos de subsistema que mostram ganhos de 2–8%.",
+          "Assumir que um escore de laboratório com 1% de CoV prevê automaticamente a latência real dos usuários sem verificar correlação com telemetria RUM de campo nem checar artefatos de CPU no servidor de replay."
+        ]
+      },
+      "validation": {
+        "en": "Measure rolling multi-week push-to-push CoV (targeting <=1.5% on desktop for a 2% alert threshold), verify via per-target profiler traces that zero harness bookkeeping or delayed startup work overlaps the timed window, confirm real-hostname TLS connections with zero proxy CONNECT calls, and verify both headline and subsystem counters respond to a known synthetic regression.",
+        "pt": "Meça o CoV móvel push a push ao longo de várias semanas (mirando <=1,5% no desktop para limiar de alerta de 2%), verifique nos traces de profiler por alvo que zero rotina do harness ou tarefa atrasada de inicialização invade a janela cronometrada, confirme conexões TLS com hostnames reais sem chamadas proxy CONNECT e valide que tanto o escore principal quanto os contadores de subsistema reagem a uma regressão sintética conhecida."
+      },
+      "aiEraTip": {
+        "en": "When asking coding agents to optimize performance or clean up CI benchmarks, give them the per-site profiler summary and subsystem counters alongside the headline score—and explicitly forbid 'optimizing' the benchmark by removing realism layers or masking noise with longer sleeps.",
+        "pt": "Ao pedir a agentes de código para otimizar performance ou limpar benchmarks de CI, forneça o resumo do profiler por site e os contadores de subsistema junto ao escore principal — e proíba explicitamente 'otimizar' o benchmark removendo camadas de realismo ou mascarando ruído com sleeps mais longos."
+      }
+    }
+  ]
+}

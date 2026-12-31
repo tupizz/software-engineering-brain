@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ART-42 · How Notion handles concurrent editing with CRDTs · Software Engineering Brain</title>
+  <meta name="description" content="How Notion replaced Last-Write-Wins block overwrites with RGA sequence CRDTs, Peritext rich-text anchors, and search-labeled cross-block text slices—handling millions of CRDT operations per minute.">
+  <link rel="canonical" href="https://software-engineering-brain.vercel.app/articles/notion-concurrent-editing-crdts">
+  <link rel="alternate" hreflang="en" href="https://software-engineering-brain.vercel.app/articles/notion-concurrent-editing-crdts">
+  <link rel="alternate" hreflang="pt-BR" href="https://software-engineering-brain.vercel.app/pt/articles/notion-concurrent-editing-crdts">
+  <link rel="alternate" hreflang="x-default" href="https://software-engineering-brain.vercel.app/articles/notion-concurrent-editing-crdts">
+  <link rel="alternate" type="text/markdown" href="https://software-engineering-brain.vercel.app/articles/notion-concurrent-editing-crdts.md">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M8 9.5h12M8 14h8M8 18.5h12' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='19.5' cy='14' r='2.4' fill='%23fb923c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <div class="reading-rail" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="24" height="24" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <path d="M8 9.5h12M8 14h8M8 18.5h12" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="19.5" cy="14" r="2.2" fill="#fb923c"/>
+  </svg>
+        <span>SE·BRAIN</span>
+        <span class="brand-tag">6 BOOKS · 2026 · LLMs</span>
+      </a>
+      <nav class="main-nav" aria-label="Primary navigation">
+        <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cmd-trigger" type="button" data-open-palette aria-label="Open command search">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+          <span class="cmd-label">Search…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="icon-btn" href="/pt/articles/notion-concurrent-editing-crdts" data-lang-switch="pt" aria-label="Mudar para Português">PT</a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Toggle dark mode"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+  </nav>
+
+  <main class="shell">
+    
+    <div class="reader-layout">
+      <aside class="reader-left" aria-label="Article sections">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
+          <span>ART-42</span>
+          <span data-chapter-count>4 / 4</span>
+        </div>
+        <input class="toc-filter" type="search" data-toc-filter placeholder="Filter sections…" aria-label="Filter sections in this article">
+        <nav><div class="toc-part-lbl">ART-42 · Sections</div><a class="toc-link" href="#rga-sequence-crdt-foundations"><span class="toc-num">01</span><span>From Last-Write-Wins Block Overwrites to RGA Sequence CRDTs</span></a><a class="toc-link" href="#peritext-rich-text-annotations"><span class="toc-num">02</span><span>Conflict-Free Rich-Text Formatting with Peritext Boundary Anchors</span></a><a class="toc-link" href="#concurrent-block-splits-text-slices"><span class="toc-num">03</span><span>Concurrent Block Splits via Text Slices, Text Instances, and Search Labels</span></a><a class="toc-link" href="#production-scale-offline-and-agent-collab"><span class="toc-num">04</span><span>Production Scale at Millions of Ops/Min, Offline Mode, and AI Agent Collaboration</span></a><a class="toc-link" href="#diagrams"><span class="toc-num">VG</span><span>Diagrams & Visuals</span></a><a class="toc-link" href="#book-bridges"><span class="toc-num">26</span><span>2026 Book Bridges</span></a><a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>Verification Proof</span></a></nav>
+      </aside>
+
+      <div class="reader-main">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Brain</a><span>/</span>
+          <a href="/articles">Articles 2026</a><span>/</span>
+          <span>ART-42</span>
+        </nav>
+
+        <div class="book-header-row">
+          <div>
+            <div class="book-meta" style="margin-bottom:10px">
+              <span class="tag tag-accent">ART-42</span>
+              <span class="tag">Notion</span>
+              <span class="tag">Engineering Practice</span>
+              <span class="tag">2026-09-18</span>
+              <span class="tag tag-ok">Verified 10/10</span>
+            </div>
+            <h1>How Notion handles concurrent editing with CRDTs</h1>
+            <p style="margin:8px 0 0;font-size:16.5px;color:var(--ink-muted)">How Notion replaced Last-Write-Wins block overwrites with RGA sequence CRDTs, Peritext rich-text anchors, and search-labeled cross-block text slices—handling millions of CRDT operations per minute.</p>
+            <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-faint)">
+              Angelique Nehmzow, Emma Guo, Fabricio Pontes Harsich, Stephan Boyer · <a href="https://www.notion.com/blog/how-notion-handles-concurrent-editing-with-crdts" target="_blank" rel="noopener">Read original primary source ↗</a>
+            </p>
+          </div>
+          <div class="copy-bar">
+            <button class="btn btn-secondary btn-sm" type="button" data-copy-url="/articles/notion-concurrent-editing-crdts.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg> Copy .md</button>
+            <a class="btn btn-ghost btn-sm" href="/articles/notion-concurrent-editing-crdts.md" download="notion-concurrent-editing-crdts-en.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/></svg> Download .md</a>
+          </div>
+        </div>
+
+        
+          <div class="metrics-strip" style="border:1px solid var(--rule);border-radius:var(--r-md);margin-bottom:22px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">July 2025 · Millions ops/min (~2.0M–3.88M)</span>
+                <span class="metric-lbl">Production Rollout &amp; Throughput</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">99 splits → 100 blocks fetched/insert</span>
+                <span class="metric-lbl">Naive Split Read Amplification</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">5× storage efficiency vs. ASCII LIKE</span>
+                <span class="metric-lbl">Search-Label Storage Encoding</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">100s–1,000s users + Offline + AI Agents</span>
+                <span class="metric-lbl">Collaboration Scope Unlocked</span>
+              </div>
+            
+          </div>
+        
+
+        <!-- Step 2 Understanding & Pedagogy Tabs -->
+        <div class="pedagogy-tabs" data-tabs>
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn" type="button" role="tab" aria-selected="true">Central Argument & Problem</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How to Explain to Humans</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How LLMs Should Use This</button>
+          </div>
+          <div class="tab-panel" role="tabpanel">
+            <p><strong>Problem solved:</strong> Until July 2025, Notion processed block text updates with Last-Write-Wins (LWW) semantics, silently discarding concurrent edits to the same block—a data-loss risk amplified by large teams and Offline Mode. Solving this inside a block-per-database-record architecture required merging not only plain characters and rich-text formatting, but also edits whose target characters moved to another database record during a concurrent block split.</p>
+            <p><strong>Central argument:</strong> Textbook CRDTs (RGA for characters, Peritext for rich-text annotations) solve single-document convergence, but real block-based editors backed by per-block database records break down on concurrent block splits unless you decouple logical text lineage from physical storage—using text slices, stable text instances, and compact prefix-matched binary search labels to route edits across split blocks without unbounded database fan-out.</p>
+            <p style="margin-bottom:0"><strong>Audience:</strong> Staff/principal engineers, collaborative editor developers, distributed-data architects, and backend engineers building offline-first or human-plus-agent multiplayer applications on relational block stores.</p>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>Think of a Notion page as a binder of index cards stored in separate database drawers. Before 2025, if two people edited the same card, whoever saved last threw away the other person's ink. RGA + Peritext turned each card into a tamper-proof family tree of letters and formatting tags that merges cleanly—and when someone rips a card in half with Enter while a teammate is still writing on the bottom half, Notion gives each half a binary GPS tag (<code>L</code>, <code>R</code>, <code>RL</code>, <code>RR</code>) so the teammate's words still find the right drawer without opening 100 drawers.</div>
+          <div class="tab-panel" role="tabpanel" hidden>Apply this architecture whenever designing conflict-free collaborative editing over record-partitioned documents: use RGA with (session_id, lamport_clock) IDs, tombstones, and contiguous run-length encoding for text; use Peritext boundary anchors (<code>before</code> next item for extendable styles like bold, <code>after</code> last item for non-extendable annotations like hyperlinks) stored on the first item only; decouple cross-record splits using immutable text instances, block-local text slice trees, and prefix-queried L/R search labels in a compact relational encoding to avoid O(splits) database read amplification.</div>
+        </div>
+
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>crdt-block-editor-architecture</code>
+            <a href="/skills/crdt-block-editor-architecture">Open Agent Skill →</a>
+            <a href="/skills/crdt-block-editor-architecture/SKILL.md">SKILL.md</a>
+            <a href="/skills/crdt-block-editor-architecture/references/article.md">article.md</a>
+          </div>
+        
+
+        <div class="chapter-sub">Core Principles (4)</div>
+        <div class="principles-list" style="margin-bottom:28px">
+          
+            <div class="principle-row">
+              <div class="principle-name">Record-Level LWW Fails Once Edits Collide or Go Offline</div>
+              <div class="principle-rule">Granular database records (one row per block) only mask Last-Write-Wins data loss while users edit different blocks; concurrent same-block editing and Offline Mode require deterministic character-level CRDT merging.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Preserve Deleted Origins and Break Ties Deterministically</div>
+              <div class="principle-rule">Sequence CRDTs keep deleted nodes as tombstones so in-flight and offline inserts never lose their origin pointers, and order concurrent siblings at the same origin by highest Lamport clock first with unique session ID as tie-breaker.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Encode Formatting Extendability Directly in Boundary Anchors</div>
+              <div class="principle-rule">In Peritext rich-text CRDTs, anchoring an annotation's end <code>before</code> the next item makes it naturally extendable (bold), whereas anchoring <code>after</code> the last included item keeps subsequent typing unformatted (hyperlinks).</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Decouple Stable Text Lineage from Mutable Block Records</div>
+              <div class="principle-rule">When a block split moves characters across database records, operations must target an immutable text instance rather than a mutable block ID—using prefix-matched binary search labels to bound read amplification.</div>
+            </div>
+          
+        </div>
+
+        
+      <article class="chapter" id="rga-sequence-crdt-foundations" data-search="1 From Last-Write-Wins Block Overwrites to RGA Sequence CRDTs De Sobrescritas Last-Write-Wins em Blocos para CRDTs de Sequência RGA Before 2025, Notion felt collaborative only because separate blocks lived in separate database rows; editing the same block concurrently—or offline—silently dropped one user's work via Last-Write-Wins. Notion replaced that with an RGA character-tree CRDT using Lamport-clock IDs, tombstones, deterministic same-origin ordering, and contiguous run-length compression. Antes de 2025, o Notion parecia colaborativo apenas porque blocos diferentes viviam em registros separados do banco; editar o mesmo bloco simultaneamente — ou offline — descartava o trabalho de um usuário via Last-Write-Wins. O Notion substituiu isso por um CRDT em árvore de caracteres RGA com IDs de relógio de Lamport, tombstones, ordenação determinística na mesma origem e compressão por run-length contíguo. LWW last write wins RGA Replicated Growable Array CRDT text items origins start end Lamport clock session ID tombstones run-length compression Offline Mode overwrite">
+        <div class="marker">
+          <span class="marker-num">[SEC 01 / 4]</span>
+          <span class="marker-sep">·</span>
+          <span>Introduction &amp; An intro to CRDTs</span>
+        </div>
+        <h2>From Last-Write-Wins Block Overwrites to RGA Sequence CRDTs</h2>
+        <div class="chapter-core">Before 2025, Notion felt collaborative only because separate blocks lived in separate database rows; editing the same block concurrently—or offline—silently dropped one user's work via Last-Write-Wins. Notion replaced that with an RGA character-tree CRDT using Lamport-clock IDs, tombstones, deterministic same-origin ordering, and contiguous run-length compression.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Until July 2025, Notion was not truly collaborative at the intra-block text level. Pages felt reasonably collaborative because a page is composed of many blocks stored as separate database records—so users editing different blocks did not overwrite each other. However, when two collaborators (Emma and Charlie) concurrently updated the same block from Version 1 (<code>"Build things"</code>) to Version 2 (<code>"Build cool things"</code> and <code>"Build things quickly"</code>), the server applied updates in arrival order under Last-Write-Wins (LWW), completely discarding whichever write arrived earlier. As team sizes grew to hundreds or thousands—and especially with Offline Mode, where offline edits might reconnect after others modified the same blocks—LWW data loss became unacceptable.</p><p>To merge simultaneous edits deterministically across local client copies without losing changes, Notion adopted a Conflict-free Replicated Data Type (CRDT) based on Replicated Growable Array (RGA). The authors add an important caveat about semantics: preventing lost edits does not always preserve every collaborator's exact intent (if Emma wanted the block to read *exclusively* <code>"Build cool things"</code>, merging it into <code>"Build cool things quickly"</code> violates that strict goal), though in longer documents where people edit more distant regions of text, CRDTs preserve intent well.</p><p>Structurally, Notion's RGA represents a text sequence as a tree containing every character ever inserted, initialized with <code>start</code> and <code>end</code> sentinel nodes. Each node is a "text item" with a unique, stable ID, and insert or delete operations reference existing IDs called "origins" (for example, inserting <code>'c'</code> after space item <code>A@6</code>, where <code>A@1..A@12</code> represent <code>"Build things"</code>). Each ID pairs a <strong>session ID</strong> (unique per client session, never colliding across clients) with a <strong>Lamport clock</strong> (an increasing logical timestamp updated from the client's highest observed clock value). When two concurrent inserts reference the same origin—such as <code>E@18</code> and <code>C@13</code> both targeting <code>A@12</code>—Notion deterministically sorts the <strong>most recent (higher) Lamport clock first</strong>, using <strong>session ID as the tie-breaker</strong>, so <code>18 &gt; 13</code> always places <code>E@18</code> before <code>C@13</code>.</p><p>Two practical mechanisms make this RGA tree safe and space-efficient in production. First, deletions never physically remove nodes from the tree; they mark the text item as deleted while retaining it as a <strong>tombstone</strong>, because in-flight or offline operations may still reference the deleted character's ID as their origin. Second, rather than storing an individual ID for every single character, Notion exploits the fact that users typically type words in contiguous bursts: it assigns a single ID to a <strong>contiguous run of characters</strong> sharing the same session and sequential Lamport clock and stores the <strong>run length</strong>, drastically shrinking tree and tombstone overhead.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Deterministic Convergence via Immutable Origins and Run Compression</div>
+              <div class="principle-rule">Replace Last-Write-Wins on shared text records with an RGA sequence CRDT using <code>(sessionId, lamportClock)</code> IDs, tombstone retention for deleted origins, highest-clock-first sibling sorting, and contiguous run-length encoding.</div>
+              <div class="principle-why">Immutable origin IDs and tombstones ensure out-of-order or offline operations always find their exact insertion parent, Lamport+session ordering guarantees identical convergence on every replica, and run-length grouping keeps memory and storage tractable.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Until 2025, Notion processed block updates with Last-Write-Wins (LWW); pages felt collaborative mainly because separate blocks were stored as separate database records, but same-block concurrent edits and Offline Mode caused complete edit loss.</li><li>CRDTs guarantee no lost edits via deterministic merges, though collaborator intent is not always preserved perfectly in tight overlapping edits (works better on distant parts of longer documents).</li><li>Uses a sequence CRDT based on Replicated Growable Array (RGA): a tree of 'text items' referencing 'origins', initialized with <code>start</code> and <code>end</code> items.</li><li>IDs combine session ID and Lamport clock (e.g., <code>A@1</code>, space at <code>A@6</code>, Emma inserting <code>'c'</code> after <code>A@6</code>, Charlie inserting <code>'quickly'</code> after <code>A@12</code>); same-origin siblings sort highest Lamport clock first (<code>E@18</code> before <code>C@13</code> after <code>A@12</code>) with session ID as tie-breaker.</li><li>Deleted items stay in the tree as 'tombstones' so in-flight or offline operations referencing their IDs remain resolvable; storage efficiency is improved by assigning one ID + run length to contiguous runs of characters from the same session and Lamport clock.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>When run-length encoding is active, an insert or delete targeting the middle of a run (e.g., offset 3 of a 6-character run <code>A@7..A@12</code>) must deterministically split the run node into two sub-runs (<code>A@7..A@9</code> and <code>A@10..A@12</code>) while preserving exact per-character logical IDs.</li><li>Because tombstones accumulate monotonically over long-lived documents, production RGA systems rely on run-length coalescing of adjacent deleted runs (and eventually version-vector garbage collection or snapshotting only once all offline clients have synchronized) to bound memory growth.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The TypeScript RGA run-node insertion and deterministic sibling comparator below is an original pedagogical implementation modeling Notion's session+Lamport ordering, tombstones, and run splitting.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>RGA Run-Compressed Tree with Deterministic Lamport+Session Ordering</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Two clients concurrently insert <code>'!'</code> (<code>E@18</code>) and <code>' quickly'</code> (<code>C@13</code>) after origin <code>A@12</code> (<code>'s'</code>) while a third offline client deletes <code>'cool '</code> (<code>E@13..E@17</code>). Every replica must converge to the exact same string regardless of network arrival order.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Store each contiguous run as a single node keyed by <code>(session, clock)</code> plus <code>length</code>, split a run only if a later operation targets an interior offset, mark deletes with <code>deleted: true</code> (tombstone), and sort children sharing an origin by descending <code>clock</code> then deterministic <code>session</code> tie-breaker.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-rga-sequence-crdt-foundations">Copy</button>
+                </div>
+                <pre id="ex-rga-sequence-crdt-foundations"><code>type ItemId = { session: string; clock: number };
+
+interface RunNode {
+  id: ItemId;          // Starting ID of the contiguous run (e.g., E@13)
+  origin: ItemId;      // Parent item ID this run was inserted after (e.g., A@6)
+  text: string;        // Contiguous characters (length === run length)
+  deleted: boolean;    // Tombstone flag: never physically delete
+  children: RunNode[]; // Sorted: highest Lamport clock first, session tie-breaker
+}
+
+function compareSameOrigin(a: RunNode, b: RunNode): number {
+  if (a.id.clock !== b.id.clock) return b.id.clock - a.id.clock; // Higher clock first (E@18 before C@13)
+  return b.id.session.localeCompare(a.id.session);               // Deterministic session tie-breaker
+}
+
+function renderTree(node: RunNode, out: string[] = []): string {
+  if (!node.deleted) out.push(node.text);
+  for (const child of node.children) renderTree(child, out);
+  return out.join('');
+}</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Regardless of whether <code>E@18</code>, <code>C@13</code>, or the offline delete arrives first, every replica deterministically places <code>E@18</code> before <code>C@13</code>, retains <code>E@13..E@17</code> as a single tombstoned run node, and renders the exact same converged text.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Audit every editable entity in your system for LWW overwrites—especially any model that will support offline queues or concurrent multi-user/agent writes.</li><li>Assign globally unique <code>(sessionId, lamportClock)</code> IDs to every inserted text run and maintain <code>start</code>/<code>end</code> sentinel nodes so boundary inserts never require special-case null parents.</li><li>Implement deletions strictly as tombstones (<code>deleted = true</code>) while offline/in-flight clients can still reference those IDs as origins.</li><li>Compress contiguous same-session typing into run-length nodes and split runs deterministically only when an interior offset is referenced by an insert, delete, or annotation anchor.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Collaborative editors, comment/note fields with offline support, multiplayer canvases with rich text, and shared human+AI document workspaces.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Single-writer append-only logs, strictly transactional financial ledgers requiring serialized conflict rejection rather than optimistic merging, or short atomic fields (like status enums) where LWW or optimistic version locking is semantically clearer.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Run a property-based fuzz test shuffling 1,000+ concurrent inserts, interior run splits, and offline deletes across 3+ simulated replicas and assert byte-for-byte identical converged text across all delivery permutations.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Keep deleted nodes as tombstones vs. immediately garbage-collecting deleted characters?</div>
+                <p class="tradeoff-a">Retaining tombstones guarantees offline and in-flight operations referencing deleted origins never corrupt or drop edits, at the cost of monotonically growing state metadata—which Notion mitigates via contiguous run-length compression.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">CRDT automatic merge vs. Last-Write-Wins or manual conflict dialogs?</div>
+                <p class="tradeoff-a">CRDTs eliminate silent data loss and frictionless offline sync, but can occasionally produce unintended combined sentences when two people edit the exact same phrase simultaneously—a trade-off worth accepting in multi-paragraph documents.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Assuming row-per-block database schemas make an editor 'collaborative enough' under LWW—leaving same-block edits and offline reconnection exposed to silent overwrites.</li><li>Using wall-clock timestamps instead of Lamport clocks + unique session IDs to order concurrent inserts, which breaks determinism under client clock skew.</li><li>Storing a separate heap object and ID for every single keystroke without run-length compression, inflating memory and storage by an order of magnitude.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Updates (2026)</span>
+                    <a href="/books/arch-hard-parts#data-ownership-distributed-transactions">SAHP · Software Architecture: The Hard Parts</a>
+                  </div>
+                  <p class="tradeoff-a">Shows how RGA CRDTs achieve deterministic convergence across distributed replicas without centralized locking or distributed transactions.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Updates (2026)</span>
+                    <a href="/books/pragmatic-programmer#concurrency">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Extends PRAG Ch. 6 concurrency principles into optimistic multi-master replication using Lamport clocks and immutable item origins.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="peritext-rich-text-annotations" data-search="2 Conflict-Free Rich-Text Formatting with Peritext Boundary Anchors Formatação Rich Text Sem Conflitos com Âncoras de Fronteira Peritext Rich-text editors must merge concurrent formatting (like bold + italics) and control whether typing at a format's edge inherits that style. Notion uses Peritext annotation operations anchored `before` or `after` text-item boundaries—making bold extendable (`before` next item) and hyperlinks non-extendable (`after` last item)—stored only on the span's first item. Editores rich text precisam fundir formatações concorrentes (como negrito + itálico) e controlar se digitar na borda de um estilo herda essa formatação. O Notion usa operações de anotação Peritext ancoradas `before` ou `after` as fronteiras de text items — tornando negrito extensível (`before` próximo item) e hiperlinks não extensíveis (`after` último item) — gravadas apenas no primeiro item do trecho. Peritext rich text CRDT annotations bold italic hyperlink page mention extendable non-extendable boundary anchor before after overlapping annotations array first item">
+        <div class="marker">
+          <span class="marker-num">[SEC 02 / 4]</span>
+          <span class="marker-sep">·</span>
+          <span>Supporting rich text</span>
+        </div>
+        <h2>Conflict-Free Rich-Text Formatting with Peritext Boundary Anchors</h2>
+        <div class="chapter-core">Rich-text editors must merge concurrent formatting (like bold + italics) and control whether typing at a format's edge inherits that style. Notion uses Peritext annotation operations anchored <code>before</code> or <code>after</code> text-item boundaries—making bold extendable (<code>before</code> next item) and hyperlinks non-extendable (<code>after</code> last item)—stored only on the span's first item.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Notion documents rely heavily on rich-text formatting—bold, italics, hyperlinks, and page mentions—so plain character convergence is only half the problem. When Charlie applies <strong>bold</strong> to Version 3 (<code>"Build cool things quickly"</code>) at the exact same moment Emma applies *italics*, the merged Version 5 must deterministically retain <strong>both</strong> annotations rather than letting one style overwrite the other.</p><p>To achieve this, Notion introduced rich-text annotation operations based on the <strong>Peritext</strong> algorithm. Rather than mutating per-character style flags directly during editing, the CRDT tree stores explicit operations to add and remove annotations on text items, and resolves the final active formatting when parsing the tree for rendering.</p><p>The elegance of Peritext lies in how it defines a formatted span's <code>start</code> and <code>end</code> <strong>anchor points</strong>: each anchor sits either <strong>right before</strong> or <strong>right after</strong> the boundary of a specific text item. In Notion's inspected example bolding <code>"cool things"</code> inside <code>"Build cool things quickly"</code> (<code>A@1..A@6</code> = <code>"Build "</code>, <code>E@13..E@17</code> = <code>"cool "</code>, <code>A@7..A@12</code> = <code>"things"</code>, <code>C@13..C@20</code> = <code>" quickly"</code>), the bold range anchors <code>start</code> <strong>before <code>E@13</code></strong> and <code>end</code> <strong>before <code>C@13</code></strong>. Because bold is an <strong>extendable</strong> annotation, anchoring its end *before <code>C@13</code>* ensures that any new text typed right after <code>A@12</code> (<code>'s'</code>) lands inside the span (after <code>A@12</code> and before <code>C@13</code>) and automatically inherits bold.</p><p>By contrast, a <strong>hyperlink</strong> is a <strong>non-extendable</strong> annotation: when a user types right after the <code>'s'</code> of a hyperlinked <code>"cool things"</code>, subsequent text should NOT become part of the link. Peritext handles this with zero special-case UI hacks simply by placing the hyperlink's end anchor <strong>after <code>A@12</code></strong> instead of before <code>C@13</code>, so new text inserted after <code>A@12</code> falls outside the annotated range. Finally, to support overlapping annotations cleanly without duplicating metadata across every character in a span, each text item holds an <strong>array of annotation operations</strong>, and any annotation spanning multiple items is stored <strong>only on the first item</strong>, with its start/end ID range identifying the rest.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Boundary-Side Anchor Semantics + First-Item Span Storage</div>
+              <div class="principle-rule">Model rich-text formatting as Peritext add/remove operations whose <code>before</code>/<code>after</code> boundary anchors directly encode extendability, attached as arrays only on each span's starting text item.</div>
+              <div class="principle-why">Encoding expand-vs-stop behavior in boundary anchors eliminates divergent client cursor heuristics across concurrent edits, while storing multi-item annotations only on the first item avoids O(span length) write amplification.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Notion rich text includes bold, italics, hyperlinks, and page mentions; concurrent bold (Charlie) and italics (Emma) on Version 3 merge into Version 5 containing both.</li><li>Rich text uses operations based on the Peritext algorithm: CRDT trees store add/remove annotation operations on text items and apply them when parsing the tree.</li><li><code>start</code> and <code>end</code> define anchor points right before or right after a text item's boundary; bolding <code>'cool things'</code> anchors <code>before E@13</code> to <code>before C@13</code>.</li><li>Extendable annotations (like bold) anchor end <code>before</code> the following item (<code>C@13</code>) so text typed after <code>A@12</code> inherits bold; non-extendable annotations (like hyperlinks) anchor end <code>after</code> the last included item (<code>A@12</code>) so text typed after <code>'s'</code> is not hyperlinked.</li><li>Each text item can store an array of annotation operations for overlaps; an annotation spanning multiple items stores its operation only on the first item, with the ID range identifying the rest.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Because multi-item annotations are stored only on the first item of the span, splitting a block *inside* an active annotation requires care so the second block's parser still knows which annotations remain open—either by carrying open-annotation state across slice boundaries or re-anchoring/duplicating active marks at the split edge.</li><li>Storing add/remove annotation ops with Lamport timestamps lets concurrent <code>add(bold)</code> and <code>remove(bold)</code> operations on overlapping ranges resolve deterministically during tree traversal without mutating historical character nodes.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The Peritext annotation schema and boundary-resolution snippet below is an original pedagogical blueprint modeling Notion's extendable (<code>before C@13</code>) vs. non-extendable (<code>after A@12</code>) anchors and first-item storage.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Peritext Extendable Bold vs. Non-Extendable Hyperlink Anchors</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>A user formats <code>'cool things'</code> (<code>E@13..A@12</code>) as both bold and a hyperlink, and a collaborator concurrently inserts <code>'!'</code> immediately after <code>A@12</code> (<code>'s'</code>). The <code>'!'</code> must become bold, but must NOT inherit the hyperlink.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Attach both annotation operations to the array on the first text item (<code>E@13</code>). Set bold's end anchor to <code>{ side: 'before', itemId: 'C@13' }</code> and the hyperlink's end anchor to <code>{ side: 'after', itemId: 'A@12' }</code>. During left-to-right tree parsing, enter/exit each annotation at the exact boundary side.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-peritext-rich-text-annotations">Copy</button>
+                </div>
+                <pre id="ex-peritext-rich-text-annotations"><code>type BoundarySide = 'before' | 'after';
+interface Anchor { side: BoundarySide; itemId: string }
+
+interface AnnotationOp {
+  opId: string;           // e.g. 'C@21' (Lamport-ordered for add/remove conflicts)
+  action: 'add' | 'remove';
+  markType: 'bold' | 'italic' | 'link' | 'mention';
+  payload?: string;       // URL for 'link', pageId for 'mention'
+  start: Anchor;
+  end: Anchor;
+}
+
+// Stored ONLY on first item E@13's `annotations[]` array:
+const boldOp: AnnotationOp = {
+  opId: 'C@21', action: 'add', markType: 'bold',
+  start: { side: 'before', itemId: 'E@13' },
+  end:   { side: 'before', itemId: 'C@13' } // Extendable: insert after A@12 stays BEFORE C@13 -&gt; BOLD
+};
+
+const linkOp: AnnotationOp = {
+  opId: 'E@22', action: 'add', markType: 'link', payload: 'https://notion.so',
+  start: { side: 'before', itemId: 'E@13' },
+  end:   { side: 'after',  itemId: 'A@12' } // Non-extendable: insert after A@12 lands AFTER end -&gt; UNLINKED
+};</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Parsing the converged tree automatically renders <code>'cool things!'</code> in bold while closing the hyperlink cleanly right after <code>'s'</code>, with zero per-character style duplication.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Classify every rich-text mark in your schema as either <strong>extendable</strong> (bold, italic, underline, code, text color) or <strong>non-extendable</strong> (hyperlinks, inline comments, page/user mentions).</li><li>Anchor extendable marks with <code>end = before(nextItem)</code> (using the <code>end</code> sentinel if the span reaches the block tail) and non-extendable marks with <code>end = after(lastIncludedItem)</code>.</li><li>Store each multi-item annotation operation in an array on its starting text item only, resolving active spans in a single linear tree pass during rendering.</li><li>Ensure tombstoned items remain valid anchor targets so formatting boundaries do not shift unexpectedly when an edge character is concurrently deleted.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Any collaborative rich-text editor supporting overlapping inline formatting, links, mentions, or comments alongside concurrent typing.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Plain-text or Markdown-source-only editors where formatting characters (<code>**</code>, <code>[](url)</code>) are ordinary characters already handled by the plain sequence CRDT.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Write deterministic concurrency tests covering: (1) concurrent bold + italic on overlapping ranges, (2) typing at the end of bold (must extend), (3) typing at the end of a hyperlink (must not extend), and (4) deleting the boundary character while a concurrent insert lands next to it.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Store multi-item annotation op on first item only vs. tagging every character in the span?</div>
+                <p class="tradeoff-a">First-item storage keeps annotation writes O(1) regardless of span length and avoids redundant metadata bloat, at the cost of resolving open spans sequentially during tree traversal (and handling mid-span block splits carefully).</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Peritext boundary anchors vs. storing Markdown/HTML tags inline in the character tree?</div>
+                <p class="tradeoff-a">Inline formatting tokens break easily under concurrent overlaps (producing mismatched open/close tags or corrupted syntax), whereas Peritext annotations always parse into valid overlapping formatting regardless of operation arrival order.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Using the same end-anchor rule for all annotations—causing users to accidentally trap newly typed sentences inside a hyperlink or lose bold mid-typing.</li><li>Storing formatting as mutable per-character attributes overwritten via LWW, which drops one collaborator's italic when another concurrently toggles bold.</li><li>Indexing annotation ranges by numeric string offsets (e.g., <code>start: 6, end: 17</code>) instead of stable CRDT item IDs, causing formatting to drift whenever concurrent edits shift character positions.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#define-errors-out-of-existence">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms Ousterhout's principle: choosing <code>before</code> vs. <code>after</code> boundary anchors defines the extendability edge case out of existence structurally instead of patching it with fragile cursor logic.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Storing multi-item annotation operations only on the first item keeps operation payloads compact and avoids O(N) write amplification across long formatted paragraphs.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="concurrent-block-splits-text-slices" data-search="3 Concurrent Block Splits via Text Slices, Text Instances, and Search Labels Divisão Concorrente de Blocos com Text Slices, Text Instances e Search Labels When Emma presses Enter to split Block A into Block A and Block B while Charlie appends to the tail of Block A, Charlie's origin now lives in a different database record. Notion solves this by wrapping items in movable 'text slices' grouped under a stable 'text instance', routing edits via an instance-to-block mapping, and prefix-matching compact `L`/`R` 'search labels' to prevent 100-block database fan-out. Quando Emma aperta Enter para dividir o Bloco A em Bloco A e Bloco B enquanto Charlie adiciona texto ao final do Bloco A, a origem de Charlie agora vive em outro registro do banco. O Notion resolve isso envolvendo itens em 'text slices' móveis agrupados sob uma 'text instance' estável, roteando edições por um mapeamento instância-para-bloco e usando busca por prefixo em 'search labels' `L`/`R` compactos para evitar fan-out de 100 blocos no banco. splitting text concurrently Enter key block split text slice text slice tree text instance mapping 99 splits 100 blocks search label L R RL RR prefix starts with Postgres LIKE 5x compact encoding ProseMirror Yjs">
+        <div class="marker">
+          <span class="marker-num">[SEC 03 / 4]</span>
+          <span class="marker-sep">·</span>
+          <span>Splitting text concurrently</span>
+        </div>
+        <h2>Concurrent Block Splits via Text Slices, Text Instances, and Search Labels</h2>
+        <div class="chapter-core">When Emma presses Enter to split Block A into Block A and Block B while Charlie appends to the tail of Block A, Charlie's origin now lives in a different database record. Notion solves this by wrapping items in movable 'text slices' grouped under a stable 'text instance', routing edits via an instance-to-block mapping, and prefix-matching compact <code>L</code>/<code>R</code> 'search labels' to prevent 100-block database fan-out.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>The hardest practical challenge in Notion's CRDT rewrite came from Notion's block-based storage architecture, where each block is a separate database record. Pressing Enter in the middle of Block A (<code>"Build things"</code>) creates a new Block B and moves <code>"things"</code> into it. If Emma performs that split concurrently while Charlie appends <code>" quickly"</code> to Block A, and Emma's split lands first, Charlie's insert references an origin (<code>"s"</code>) that no longer lives in Block A's record—it must land in Block B so the final result is Block A = <code>"Build"</code> and Block B = <code>"things quickly"</code>.</p><p>To track text moving across database records without breaking origin pointers, Notion introduced three composable abstractions. First, every block's text items live inside a <strong>text slice</strong> (each block starts with an empty slice); splitting Block A divides its text slice in two and moves the right slice into Block B. Second, all slices currently residing in a block form a <strong>text slice tree</strong>—which can contain slices originating from different blocks (for instance after merges)—and traversing a block's slice tree reconstructs that block's text. Third, every slice permanently belongs to a <strong>text instance</strong>, a conceptual lineage group identified by the ID of the block that originally created the initial slice. Operations reference the stable <strong>text instance ID</strong> instead of a mutable block ID, and Notion maintains a <code>text_instance &lt;-&gt; block</code> mapping updated whenever a block receives a slice from a new instance.</p><p>This indirection guarantees correctness—after Emma's split, instance <code>A</code> maps to both Block A and Block B, so Charlie's operation referencing instance <code>A</code> loads both blocks and locates the moved target slice. However, it exposes a severe read-amplification bottleneck: there is no direct block lookup per slice, so splitting a block <strong>99 times</strong> leaves <strong>100 blocks</strong> holding slices from the same text instance. Inserting a single character into one slice would force the server to fetch all <strong>100 blocks</strong> and traverse all 100 text slice trees!</p><p>Notion solved this fan-out with <strong>search labels</strong>. Every slice starts with an empty label (<code>""</code>), and every binary split appends <code>L</code> to the left half and <code>R</code> to the right half (splitting <code>"Build things"</code> labels <code>"Build"</code> as <code>L</code> and <code>"things"</code> as <code>R</code>; splitting <code>"things"</code> into <code>"thing"</code> and <code>"s"</code> produces <code>RL</code> and <code>RR</code>). Storing search labels in the <code>text_instance &lt;-&gt; block</code> mapping and attaching the target slice's known label to each client operation lets the server query only blocks whose label <strong>starts with</strong> the operation's label (for instance, querying instance <code>A</code> with prefix <code>R</code> fetches 1 block instead of 2). Prefix matching—rather than exact matching—is essential for concurrency safety: if Charlie appends to <code>R</code> while Emma concurrently splits <code>R</code> into <code>RL</code> and <code>RR</code>, prefix <code>R</code> still matches <code>RR</code> so Charlie's edit finds its moved slice. In production Postgres, Notion does not literally store ASCII <code>'LRL'</code> strings or run <code>label LIKE 'LR%'</code>; they use a <strong>compact encoding that improves storage efficiency fivefold (5×)</strong>. Finally, the authors note (while explicitly stating they have not validated it) that this design could help other node-based editors such as ProseMirror with Yjs, which model splits as a delete in the first node plus an insert in the second—risking leaving concurrent edits stranded in the original node.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Stable Lineage IDs + Prefix-Indexed Binary Split Paths</div>
+              <div class="principle-rule">Address cross-record CRDT operations by immutable text-instance ID plus the client's last-known binary split path (<code>L</code>/<code>R</code>), and query the instance-to-record index by prefix (<code>starts with</code>) using a compact bit/range encoding.</div>
+              <div class="principle-why">Stable instance IDs decouple edits from physical block moves, binary split paths prune irrelevant sibling blocks from O(N) down to O(1) in the common case, and prefix matching remains sound when concurrent splits lengthen the target path.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Pressing Enter splits a block into two separate database records; if Emma splits Block A (<code>'Build things'</code>) after <code>'Build'</code> while Charlie concurrently appends <code>' quickly'</code>, Charlie's edit must land in Block B (<code>'things quickly'</code>).</li><li>Introduces four concepts: 'text slice' (split into two and moved on Enter), 'text slice tree' (slices in a block, possibly from multiple originating blocks), 'text instance' (stable grouping carrying the originating block's ID), and the <code>text_instance &lt;-&gt; block</code> mapping.</li><li>Scaling flaw without labels: splitting a block 99 times yields 100 blocks for one text instance, forcing the server to fetch all 100 blocks and traverse their slice trees for a single character insert.</li><li>'Search labels' start empty and append <code>L</code> or <code>R</code> on every split (<code>L</code>/<code>R</code>, then <code>RL</code>/<code>RR</code> when splitting <code>'things'</code> into <code>'thing'</code> and <code>'s'</code>); mapping queries use prefix matching ('starts with') rather than exact matching so edits targeting <code>R</code> still reach concurrently split <code>RL</code>/<code>RR</code>.</li><li>In Postgres, Notion does not literally store <code>'LRL'</code> and run <code>label LIKE 'LR%'</code>; instead they use a compact encoding that improves storage efficiency fivefold (5×).</li><li>Unvalidated comparison: authors suspect this helps other node-based editors like ProseMirror with Yjs, where splits are modeled as deletion in the first block + insertion in the second, causing concurrent edits to stay in the original node.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>A 5× storage gain over ASCII <code>'L'</code>/<code>'R'</code> strings (1 byte = 8 bits per split step) is consistent with packing 1 bit per binary split step plus a compact length header—or using a lexicographically sortable bit-packed <code>bytea</code>/range key (e.g., B-tree range scan <code>label &gt;= prefix_lo AND label &lt; prefix_hi</code>) so Postgres serves prefix lookups directly from a B-tree index without regex/LIKE overhead.</li><li>When two blocks are later merged (pressing Backspace at the start of Block B), the block's text slice tree simply attaches the incoming slice without rewriting its text instance ID or search label—preserving routing validity for any delayed offline edits still targeting the pre-merge slice.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The PostgreSQL schema and bit-packed prefix-range routing example below is an original creation illustrating how Notion's <code>text_instance &lt;-&gt; block</code> mapping and prefix search labels avoid 100-block fan-out.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Prefix-Routed `text_instance &lt;-&gt; block` Index with Compact Binary Labels</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Block A has been split 99 times into 100 separate Postgres rows, and Emma just split slice <code>R</code> (<code>'things'</code>) into <code>RL</code> (<code>'thing'</code>) and <code>RR</code> (<code>'s'</code>). Charlie's slightly stale client sends an insert targeting instance <code>A</code>, known search label <code>R</code>, origin <code>A@12</code> (<code>'s'</code>).</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Represent each binary path (<code>L</code>=0, <code>R</code>=1) as a compact bit-packed/lexicographic key with B-tree prefix range bounds <code>[prefix_lo, prefix_hi)</code> on <code>(text_instance_id, encoded_label)</code>. Querying with Charlie's prefix <code>R</code> returns only the 2 candidate blocks (<code>RL</code>, <code>RR</code>) instead of all 100 blocks, and locates origin <code>A@12</code> inside <code>RR</code>.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-concurrent-block-splits-text-slices">Copy</button>
+                </div>
+                <pre id="ex-concurrent-block-splits-text-slices"><code>-- Conceptual mapping table (production uses compact 5x encoding instead of ASCII 'L'/'R')
+CREATE TABLE text_instance_blocks (
+  text_instance_id UUID NOT NULL,
+  label_key        BYTEA NOT NULL, -- compact bit-packed encoding of L/R split path
+  block_id         UUID NOT NULL,
+  PRIMARY KEY (text_instance_id, label_key, block_id)
+);
+
+-- Routing Charlie's op: { instance: 'A', label: 'R', origin: 'A@12', insert: ' quickly' }
+-- Prefix range query on B-tree index (safe under concurrent R -&gt; RL / RR split):
+SELECT DISTINCT block_id
+FROM text_instance_blocks
+WHERE text_instance_id = $1
+  AND label_key &gt;= $prefix_lo   -- encoded start of 'R'
+  AND label_key &lt;  $prefix_hi;  -- encoded exclusive upper bound of 'R*'
+
+-- Result: fetches ONLY blocks holding RL and RR (2 rows) instead of 100 rows!
+-- Server scans those 2 text slice trees -&gt; finds origin A@12 in RR -&gt; inserts in Block C.</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Eliminates O(splits) database read amplification on steady-state edits (fetching 1 block when up to date, or only the small concurrently-split subtree when stale) while preserving 100% correctness across concurrent splits.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Separate logical text identity (<code>text_instance_id</code>) from physical storage identity (<code>block_id</code>) whenever a single user action can move text across database records.</li><li>Model each block's content as a tree of <code>text slices</code> so a block can hold slices descended from multiple originating blocks after splits and merges.</li><li>Assign every slice a binary split path (<code>""</code> -&gt; <code>L</code>/<code>R</code> -&gt; <code>RL</code>/<code>RR</code>), index <code>(text_instance_id, encoded_label, block_id)</code>, and include the slice's search label in every client mutation.</li><li>Always query the mapping table by <strong>prefix</strong> (<code>starts with</code> / B-tree range scan) rather than exact equality, and compactly bit-encode labels to avoid string bloat in relational indexes.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Block-based editors, outliners, Kanban/document hybrids, or hierarchical record stores where text is persisted in separate rows/documents per block and users can split or merge blocks concurrently.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Single-blob document editors (where the entire document lives inside one CRDT document record), because splitting a paragraph never crosses a database-record boundary.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Simulate 99 sequential splits of Block A plus a concurrent append referencing a pre-split label <code>R</code>; verify that steady-state edits fetch 1 block, stale edits against <code>R</code> fetch only <code>R*</code> descendants, and the appended text lands in the exact post-split block.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Text-slice cross-block lineage vs. ProseMirror/Yjs delete-and-reinsert block splitting?</div>
+                <p class="tradeoff-a">Delete-and-reinsert is simpler because every block remains an isolated sequence, but concurrent edits to the moved half can remain stranded in the original block. Notion's text slices preserve user intent across splits at the cost of maintaining an instance-to-block routing index and search labels.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Compact bit-packed search labels vs. literal ASCII <code>'LRL'</code> strings with <code>LIKE 'LR%'</code>?</div>
+                <p class="tradeoff-a">Literal ASCII labels are trivial to inspect in SQL logs but waste 5× storage in Postgres indexes (especially on heavily split documents); compact encoding adds encode/decode logic in application code in exchange for a 5× storage reduction and tighter index pages.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Querying the <code>text_instance &lt;-&gt; block</code> mapping by exact search-label equality (<code>label = 'R'</code>)—which silently drops or fails to route edits whenever a concurrent split turns <code>R</code> into <code>RL</code> and <code>RR</code>.</li><li>Addressing operations by mutable <code>block_id</code> instead of immutable <code>text_instance_id</code>, causing edits concurrent with Enter-key splits to either fail with missing-origin errors or land in the wrong paragraph.</li><li>Shipping an unindexed <code>text_instance &lt;-&gt; block</code> fan-out design without search labels—exposing the backend to O(N) block loads on heavily edited/split documents (99 splits → 100 block fetches per keystroke).</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/arch-hard-parts#pulling-apart-operational-data">SAHP · Software Architecture: The Hard Parts</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms SAHP Ch. 6: splitting operational state across fine-grained database records creates cross-record coordination and read-amplification hazards that demand explicit routing indexes.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Illustrates Ousterhout's critical-path data-structure optimization: binary search labels cut a 100-block fan-out to 1 block, and compact Postgres encoding cuts index storage by 5×.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="production-scale-offline-and-agent-collab" data-search="4 Production Scale at Millions of Ops/Min, Offline Mode, and AI Agent Collaboration Escala em Produção com Milhões de Ops/Min, Modo Offline e Colaboração com Agentes de IA Deployed in July 2025, Notion's CRDT engine processes millions of operations per minute (~2.0M–3.88M shown in production telemetry), proving CRDTs work at massive relational-block scale—and turning collaborative text into a shared platform substrate for Offline Mode, AI agent collaboration, real-time presence, and batched suggestions. Lançado em julho de 2025, o motor CRDT do Notion processa milhões de operações por minuto (~2,0M–3,88M exibidos na telemetria de produção), provando que CRDTs funcionam em escala massiva sobre blocos relacionais — e transformando texto colaborativo em base de plataforma para Modo Offline, colaboração com agentes de IA, presença em tempo real e sugestões em lote. July 2025 millions of CRDT operations every minute CRDT transaction counts 3.88M Offline Mode agent collaboration AI agents real-time presence batched suggestions production scale">
+        <div class="marker">
+          <span class="marker-num">[SEC 04 / 4]</span>
+          <span class="marker-sep">·</span>
+          <span>Takeaways</span>
+        </div>
+        <h2>Production Scale at Millions of Ops/Min, Offline Mode, and AI Agent Collaboration</h2>
+        <div class="chapter-core">Deployed in July 2025, Notion's CRDT engine processes millions of operations per minute (~2.0M–3.88M shown in production telemetry), proving CRDTs work at massive relational-block scale—and turning collaborative text into a shared platform substrate for Offline Mode, AI agent collaboration, real-time presence, and batched suggestions.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Turning academic CRDT algorithms (RGA and Peritext) into a production backbone for Notion required bridging research theory with both scale and a flexible block-based data model. Notion deployed the new CRDT system to production in <strong>July 2025</strong>, making it one of the largest CRDT deployments in the world.</p><p>In production, the system handles <strong>millions of CRDT operations every minute</strong>. The article's inspected production telemetry chart (<code>CRDT transaction counts</code>, spanning roughly 13:15 to 19:00 on a Y-axis from 1.40M to 4.20M) illustrates sustained high-volume load fluctuating between roughly <strong>2.0M and 3.88M transactions</strong> per reporting interval (peaking near 3.88M around 18:35, with brief momentary dips down to ~1.6M–1.9M). Sustaining this throughput on top of block records is precisely why optimizations like run-length compression, first-item-only annotation storage, prefix-indexed search labels, and 5× compact Postgres encoding were essential rather than optional micro-optimizations.</p><p>Beyond fixing same-block overwrites for teams of hundreds or thousands of human editors, the CRDT data model became a strategic multiplier for Notion's broader product roadmap. First, it directly underpins <strong>Offline Mode</strong>, ensuring disconnected edits merge cleanly on reconnect rather than wiping out or being wiped out by teammates. Second, it enables <strong>agent collaboration</strong>—allowing AI agents and humans to edit the same live blocks concurrently without colliding on LWW writes. Third, the authors highlight it as the foundation for upcoming capabilities including improved <strong>real-time collaborator presence</strong> and <strong>batched suggestions</strong> that can be published and accepted together as a coherent unit.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Treat Conflict-Free State as a Platform Substrate for Offline and AI Agents</div>
+              <div class="principle-rule">Invest in CRDT data modeling not merely to patch rare human typing collisions, but as the unified concurrency substrate required for Offline Mode, concurrent AI agent editing, fine-grained presence, and batched review suggestions.</div>
+              <div class="principle-why">AI agents edit asynchronously and rapidly against live user workspaces just like offline clients do; a CRDT substrate lets humans, offline devices, and agents compose changes safely through one shared deterministic protocol.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Notion deployed this CRDT system to production in July 2025, making it one of the largest CRDT deployments in the world.</li><li>The production system processes millions of CRDT operations every minute.</li><li>Inspected telemetry chart (<code>CRDT transaction counts</code>) plots roughly 13:15–19:00 on a 1.40M–4.20M Y-axis, showing ~2.0M–3.88M transactions per interval (peaking ~3.88M around 18:35 with brief momentary dips to ~1.6M–1.9M).</li><li>The CRDT data model supports Offline Mode and agent collaboration, and provides a foundation for improved real-time collaborator presence and batched suggestions that can be published and accepted together.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>AI agents act like high-frequency asynchronous collaborators: without a CRDT substrate, an agent drafting edits over a 10-second LLM latency window would constantly clobber—or be clobbered by—a human typing in the same block under LWW.</li><li>Stable text-item IDs and Peritext-style annotations naturally enable both cursor presence (anchoring a remote caret to an immutable item ID rather than a shifting character offset) and atomic batched suggestions (grouping related insert/delete/annotation operations under a single reviewable transaction ID).</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The human+agent concurrent editing flow below is an original architectural blueprint showing how CRDT session IDs, Lamport clocks, and batched suggestion groups unify human, offline, and AI agent edits.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Unified Human, Offline Client, and AI Agent Collaboration over One CRDT Protocol</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>A user types live in Block A while an AI writing agent takes 8 seconds to propose a multi-phrase rewrite and a mobile device reconnects after 2 hours offline—all targeting the same document.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Assign the AI agent its own CRDT session ID (e.g., <code>Agent42</code>), emit its proposed edits as a tagged suggestion batch referencing the exact text-instance ID, search label, and origins it read 8 seconds earlier, and let the server merge all three streams deterministically without blocking the human.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-production-scale-offline-and-agent-collab">Copy</button>
+                </div>
+                <pre id="ex-production-scale-offline-and-agent-collab"><code>LIVE WORKSPACE CONCURRENCY OVER SHARED CRDT SUBSTRATE
+-----------------------------------------------------
+[Human Browser  | session=H1]  Live typing + Enter split (A -&gt; L, R)  ─┐
+[Offline Mobile | session=M9]  2h queued ops on instance A, label ''   ├─&gt; Server CRDT Merge
+[AI Agent       | session=AG7] 8s-delayed batch (suggestion_group=sg1) ┘     (Prefix Lookup + RGA + Peritext)
+                                                                                  │
+                                                                                  v
+  1. Human's live keystrokes &amp; Enter split never freeze waiting on AI agent or offline lock.
+  2. Mobile's stale ops route via prefix match '' -&gt; {L, R} and resolve cleanly via tombstones.
+  3. Agent's batched suggestion ops attach to exact origins and can be accepted/rejected atomically.</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Eliminates 'AI agent locked your paragraph' UX and silent LWW overwrites, allowing humans, offline devices, and LLM agents to edit the exact same blocks safely in parallel.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Model AI coding/writing agents as first-class CRDT sessions with distinct session IDs rather than privileged server-side full-block overwriters.</li><li>Track CRDT transaction throughput, average blocks fetched per operation (search-label selectivity), and tombstone-to-live-text ratio in production telemetry.</li><li>Anchor real-time collaborator cursors and reviewable suggestion batches to immutable CRDT item IDs rather than brittle character indices.</li><li>Stress-test offline reconnection storms and concurrent human+agent edit bursts before enabling offline or autonomous-agent write paths.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Collaborative SaaS platforms adding Offline Mode, live AI co-editing agents, or Google-Docs-style multi-change review suggestions over shared documents.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Early MVPs with single-user workflows and zero offline or concurrent-agent requirements, where full CRDT infrastructure introduces upfront schema and migration complexity before product-market fit.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Verify under load testing that concurrent human typing + 10-second-delayed AI agent writes + offline replay produce zero lost edits and keep median database block fetches per operation close to 1.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Give AI agents CRDT-native operations vs. locking blocks while an agent generates text?</div>
+                <p class="tradeoff-a">Locking blocks during LLM generation is trivial to build but degrades UX on 5–30 second agent latency windows; CRDT-native agent sessions let humans keep editing freely while agents stream or batch proposals onto stable item origins.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Full CRDT migration on existing block-based platform vs. incremental opt-in?</div>
+                <p class="tradeoff-a">Retrofitting CRDTs onto an established multi-million-op/min relational block store requires careful migration and compact storage engineering, yet unlocks Offline Mode, agent collaboration, presence, and batched suggestions in one unified model.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Letting AI agents write back full block snapshots via LWW REST endpoints while humans are actively typing in the same document.</li><li>Shipping Offline Mode on top of an LWW backend and assuming users will rarely edit the same blocks while disconnected.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/fundamentos-arq#architecture-characteristics-defined">FSA2 · Fundamentals of Software Architecture</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms FSA2 Ch. 4: architectural characteristics like offline resilience, high-concurrency integrity, and future evolvability (agent collaboration, batched suggestions) require foundational data-model decisions, not UI patches.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Updates (2026)</span>
+                    <a href="/books/ai-engineering#ai-architecture-user-feedback">AIE · AI Engineering: Building Applications with Foundation Models</a>
+                  </div>
+                  <p class="tradeoff-a">Updates AIE Ch. 10 on human-AI collaborative product architecture: CRDTs solve the concurrency mismatch between slow asynchronous LLM edits and real-time human editing in shared documents.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+
+        
+          <section class="chapter" id="diagrams">
+            <div class="marker"><span class="marker-num">[VISUALS]</span><span class="marker-sep">·</span><span>INSPECTED FIGURES & ORIGINAL REDRAWS</span></div>
+            <h2>Diagrams & Architectural Schematics</h2>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 1 (Inspected Character Tree + Peritext Anchors) — RGA Character Tree Origin Links &amp; Peritext Extendable vs. Non-Extendable Anchors</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-0">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-0"><code>Origin pointers (both E@13 'c' and A@7 't' reference origin A@6 ' '):
+            +-----------------------(origin A@6)---------------------+
+            |                                                        v
+[start]&lt;-[A@1..A@6]&lt;-[E@13..E@17]   [A@7..A@12]&lt;-[C@13..C@20]  [end]
+  ' '     'Build '     'cool '       'things'     ' quickly'    ' '
+                       ^                   ^      ^
+                       |                   |      |
+                       |  after A@6        |      | before C@13
+                before E@13          after A@12   |
+                       |                   |      |
+   BOLD (extendable)   +-------------------|------+  &lt;- Insert after A@12 lands INSIDE bold
+   LINK (non-extend.)  +-------------------+         &lt;- Insert after A@12 lands OUTSIDE link
+
+Same-origin conflict rule (e.g., E@18 vs C@13 after A@12): highest Lamport clock first (18 &gt; 13), session ID tie-breaker.</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>The converged Version 3 RGA tree (<code>start</code> -&gt; <code>A@1..A@6</code> ['Build '] -&gt; <code>E@13..E@17</code> ['cool '] -&gt; <code>A@7..A@12</code> ['things'] -&gt; <code>C@13..C@20</code> [' quickly'] -&gt; <code>end</code>) with origin arrows (both <code>E@13</code> and <code>A@7</code> point back to <code>A@6</code>) and the exact Peritext boundary anchors distinguishing extendable <strong>bold</strong> (<code>before C@13</code>) from non-extendable <strong>hyperlink</strong> (<code>after A@12</code>).</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Read left-to-right for rendered text order and follow top arrows backward to see each node's immutable origin parent. Compare the two lower span brackets at the right edge of <code>'s'</code> (<code>A@12</code>): a new character inserted after <code>A@12</code> falls inside <code>[before E@13 .. before C@13]</code> (inherits bold) but outside <code>[before E@13 .. after A@12]</code> (does not extend hyperlink). — <strong>Moving one anchor from <code>before C@13</code> to <code>after A@12</code> cleanly separates extendable formatting (bold) from non-extendable annotations (hyperlinks) under arbitrary concurrent insertions.</strong></dd></div>
+                </dl>
+              </div>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 2 (Cross-Block Split &amp; Search-Label Routing Architecture) — Cross-Block Concurrent Splitting with Text Instances and Prefix-Matched Search Labels</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-1">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-1"><code>               Text Instance A  (initial slice label: "")
+                     [ "Build things" ]  (Block A)
+                             |
+                    Split #1 (Emma presses Enter)
+                 +-----------+-----------+
+                 v                       v
+        label: "L"                  label: "R"
+     [ "Build" ] (Block A)      [ "things" ] (Block B)
+                                         |
+                                Split #2 (concurrent!)
+                                   +-----+-----+
+                                   v           v
+                             label: "RL"   label: "RR"
+                         [ "thing" ] (B)  [ "s" ] (Block C)
+
+  MAPPING TABLE (compact 5x Postgres encoding)        CHARLIE'S CONCURRENT OP
+  +----------+-------+----------+                     instance: A | label: "R"
+  | Instance | Label | Block ID |                     origin: A@12 ('s') + " quickly"
+  +----------+-------+----------+                            |
+  | A        | L     | Block A  | &lt;-- pruned!                v
+  | A        | RL    | Block B  | &lt;-- prefix "R*" matches -&gt; scan B &amp; C only
+  | A        | RR    | Block C  | &lt;-- origin A@12 found!  -&gt; Block C = "s quickly"
+  +----------+-------+----------+</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>How splitting Block A (<code>"Build things"</code>) twice produces slices labeled <code>L</code> (<code>"Build"</code>), <code>RL</code> (<code>"thing"</code>), and <code>RR</code> (<code>"s"</code>) across three separate database records while keeping the same <code>text_instance = A</code>, and how prefix matching (<code>starts with 'R'</code>) routes Charlie's concurrent edit cleanly without scanning unrelated slices.</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Follow top-to-bottom as splits partition the slice tree (<code>""</code> -&gt; <code>L</code>/<code>R</code> -&gt; <code>RL</code>/<code>RR</code>), then trace Charlie's concurrent operation on the right through the <code>text_instance &lt;-&gt; block</code> mapping table using a prefix query (<code>R*</code>) instead of exact equality. — <strong>Stable text instances preserve origin reachability across database records, while compact prefix-matched binary search labels eliminate the 99-split / 100-block read-amplification bottleneck.</strong></dd></div>
+                </dl>
+              </div>
+            
+          </section>
+        
+
+        
+          <section class="chapter">
+            <div class="chapter-sub">Concurrent Block-Editor Designs Compared (LWW vs. Delete+Insert CRDT vs. Notion's Text-Slice CRDT)</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Capability / Dimension</th><th>Legacy Block LWW (Pre-2025 Notion)</th><th>Per-Block CRDT (Delete + Insert Splits)</th><th>Notion CRDT (RGA + Peritext + Search-Labeled Slices)</th></tr></thead>
+                <tbody>
+                  <tr><td>Concurrent edits to same block</td><td>Silent data loss (last arrival overwrites earlier edit)</td><td>Deterministic merge via sequence CRDT</td><td>Deterministic RGA merge (Lamport clock desc, session ID tie-break)</td></tr><tr><td>Offline Mode &amp; AI agent edits</td><td>High risk of wiping out offline/agent changes on sync</td><td>Safe within unchanged blocks; fragile across splits</td><td>First-class support via tombstones, stable origins, and cross-block lineage</td></tr><tr><td>Rich-text formatting edges</td><td>Block-wide overwrites drop concurrent styles</td><td>Varies; requires Peritext/anchor semantics for extendability</td><td>Peritext anchors (<code>before</code> next = bold extendable; <code>after</code> last = link non-extendable), stored on first item only</td></tr><tr><td>Concurrent Enter split + append</td><td>Overwrites split or drops appended text</td><td>Split as delete-in-A + insert-in-B can strand concurrent edit in Block A (e.g., ProseMirror+Yjs pattern)</td><td>Text slices + immutable text instance route edit to moved Block B cleanly</td></tr><tr><td>DB read fan-out after 99 splits</td><td>1 block fetch (but corrupts/loses concurrent edits)</td><td>1 block fetch (isolated per block, no cross-block routing)</td><td>1 block fetch steady-state (or small <code>prefix*</code> subtree on concurrent split) via 5× compact Postgres search labels</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="book-bridges">
+            <div class="marker"><span class="marker-num">[2026 EVIDENCE]</span><span class="marker-sep">·</span><span>IMPACT ON FOUNDATIONAL BOOKS</span></div>
+            <h2>Where This 2026 Evidence Confirms or Updates the Books</h2>
+            <div class="tradeoff-list">
+              
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Updates (2026)</span>
+                      <a href="/books/arch-hard-parts#data-ownership-distributed-transactions">SAHP · Software Architecture: The Hard Parts</a>
+                      <span class="tag">2026-09-18</span>
+                    </div>
+                    <p class="tradeoff-a">Demonstrates at millions of ops/min (deployed July 2025) how RGA + Peritext + cross-block text-instance CRDTs replace heavyweight distributed locks and lossy Last-Write-Wins for concurrent, offline-first, and AI-agent collaborative mutations.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/arch-hard-parts#pulling-apart-operational-data">SAHP · Software Architecture: The Hard Parts</a>
+                      <span class="tag">2026-09-18</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms SAHP Ch. 6's warning that fine-grained record partitioning introduces cross-record operational complexity: storing each document block as its own database row forced Notion to invent text slices, stable text instances, and prefix-queried search labels to prevent 100-block read fan-out after 99 splits.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/philosophy-design#designing-for-performance">APOSD · A Philosophy of Software Design</a>
+                      <span class="tag">2026-09-18</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms Ousterhout's critical-path performance discipline: Notion kept its CRDT fast at millions of ops/min by fixing data-structure and index bottlenecks directly—run-length character grouping, first-item-only annotation storage, binary prefix search labels, and a 5× more compact Postgres label encoding.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Updates (2026)</span>
+                      <a href="/books/pragmatic-programmer#concurrency">PRAG · The Pragmatic Programmer</a>
+                      <span class="tag">2026-09-18</span>
+                    </div>
+                    <p class="tradeoff-a">Updates classic shared-state concurrency advice with modern optimistic replication: combining unique session IDs, Lamport clocks, tombstones, and prefix-matched split paths achieves deterministic lock-free convergence across humans, offline devices, and concurrent AI agents.</p>
+                  </div>
+                
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="verification">
+            <div class="marker"><span class="marker-num">[STEP 4 PROOF]</span><span class="marker-sep">·</span><span>INDEPENDENT VERIFICATION AUDIT</span></div>
+            <h2>Nothing-Lost Proof Report</h2>
+            <div class="apply-grid">
+              <div class="apply-box">
+                <strong>Source Inventory Ledger</strong>
+                15 items mapped: 12 extracted, 0 merged, 3 skipped with explicit reasons.
+              </div>
+              <div class="apply-box">
+                <strong>Independent 10-Question Test</strong>
+                Final score: 10/10 (verified 2026-12-31, pass 1: 10/10 -> remediated).
+              </div>
+            </div>
+            
+          </section>
+        
+      </div>
+
+      <aside class="reader-right" aria-label="Article metadata and skills">
+        
+          <div class="rail-box">
+            <div class="rail-title">Verification Proof</div>
+            <div class="rail-link">
+              <strong>10/10 Q&A Test Passed</strong>
+              <small>12/15 ledger items extracted</small>
+            </div>
+          </div>
+        
+        
+          <div class="rail-box">
+            <div class="rail-title">Agent Skills (1)</div>
+            
+              <a class="rail-link" href="/skills/crdt-block-editor-architecture">
+                <strong>Block-Based CRDT Rich-Text &amp; Cross-Block Split Architecture</strong>
+                <small>crdt-block-editor-architecture</small>
+              </a>
+            
+          </div>
+        
+        <div class="rail-box">
+          <div class="rail-title">LLM & Raw Exports</div>
+          <a class="rail-link" href="/articles/notion-concurrent-editing-crdts.md"><strong>notion-concurrent-editing-crdts.md</strong><small>Clean Markdown twin</small></a>
+          <a class="rail-link" href="https://www.notion.com/blog/how-notion-handles-concurrent-editing-with-crdts" target="_blank" rel="noopener"><strong>Original Source ↗</strong><small>Notion · 2026-09-18</small></a>
+          <a class="rail-link" href="/articles"><strong>All 50 Articles (2026)</strong><small>Back to field reports hub</small></a>
+        </div>
+      </aside>
+    </div>
+  
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h4>SE·BRAIN</h4>
+        <p>Bilingual software engineering knowledge brain built for both humans and LLMs — distilled from 6 foundational books with inspected diagrams, worked examples, HyperFrames explainers, and agentskills.io skills.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Books</h4>
+        <ul>
+          <li><a href="/books/fundamentos-arq">FSA2 · Fundamentals of Software Architecture 2e</a></li>
+          <li><a href="/books/arch-hard-parts">SAHP · Software Architecture: The Hard Parts</a></li>
+          <li><a href="/books/ai-engineering">AIE · AI Engineering</a></li>
+          <li><a href="/books/philosophy-design">APOSD · A Philosophy of Software Design 2e</a></li>
+          <li><a href="/books/pragmatic-programmer">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
+          <li><a href="/books/legacy-code">WELC · Working Effectively with Legacy Code</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Workbench</h4>
+        <ul>
+          <li><a href="/articles">2026 Engineering Articles (Top 50)</a></li>
+          <li><a href="/concepts">Principles & Concept Graph</a></li>
+          <li><a href="/skills">Installable Agent Skills</a></li>
+          <li><a href="/workbench">Interactive Decision Workbench</a></li>
+          <li><a href="/pt/articles/notion-concurrent-editing-crdts" data-lang-switch="pt">Ler em Português (PT-BR)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>For LLMs & Agents</h4>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a></li>
+          <li><a href="/skills/manifest.json">/skills/manifest.json</a></li>
+          <li><a href="/search-index.json">/search-index.json</a></li>
+          <li><a href="/knowledge/brain.json">/knowledge/brain.json</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>Synthesized original notes, diagrams & skills with exact book/page citations. MIT License.</span>
+      <span><kbd>⌘K</kbd> Search anywhere</span>
+    </div>
+  </footer>
+
+  <script src="/client.js"></script>
+  <script src="/palette.js"></script>
+  
+</body>
+</html>

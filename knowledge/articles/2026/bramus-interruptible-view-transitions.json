@@ -1,0 +1,1093 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "bramus-interruptible-view-transitions",
+    "num": 44,
+    "code": "ART-44",
+    "track": "engineering-practice",
+    "title": {
+      "en": "Making View Transitions Interruptible using Relative Additive Animations",
+      "pt": "Tornando View Transitions Interrompíveis com Animações Aditivas Relativas"
+    },
+    "subtitle": {
+      "en": "How destination-relative WAAPI additive composition, split pseudo-element geometry tracks, and hidden style-mirror clones make View Transitions smoothly retargetable today.",
+      "pt": "Como composição aditiva relativa ao destino na WAAPI, trilhas separadas de geometria em pseudo-elementos e clones ocultos de estilo tornam View Transitions redirecionáveis com fluidez hoje."
+    },
+    "author": "Bramus Van Damme",
+    "org": "Bramus Van Damme",
+    "publishedDate": "2026-12-20",
+    "sourceUrl": "https://www.bram.us/2026/12/20/retargetable-view-transitions/",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#0f766e",
+    "understanding": {
+      "problemSolved": {
+        "en": "By default, calling `document.startViewTransition()` while a previous transition is still running causes the browser to immediately snap the active transition to its final state before capturing the next snapshot, creating jarring jumps during rapid user interactions—and naive cancel-and-restart workarounds kill velocity and produce sharp directional corners.",
+        "pt": "Por padrão, chamar `document.startViewTransition()` enquanto uma transição anterior ainda está rodando faz o navegador pular imediatamente a transição ativa para o estado final antes de capturar o próximo snapshot, gerando saltos bruscos em interações rápidas — e soluções ingênuas de cancelar e reiniciar matam a velocidade e criam curvas secas e artificiais."
+      },
+      "targetAudience": {
+        "en": "Frontend engineers, UI/design-systems engineers, web platform specialists, and interaction designers building high-frequency stateful transitions with the View Transitions API and Web Animations API (WAAPI).",
+        "pt": "Engenheiros frontend, engenheiros de UI e design systems, especialistas em plataforma web e designers de interação que constroem transições de estado frequentes com a View Transitions API e a Web Animations API (WAAPI)."
+      },
+      "centralArgument": {
+        "en": "Smooth, momentum-preserving interruptible (retargetable) View Transitions can be achieved in userland today—while waiting for native browser support—by stacking destination-relative WAAPI animations with `composite: \"add\"` across split geometry pseudo-elements (`translate()` on `::view-transition-group()` and `scale()` on `::view-transition-image-pair()`), sensing mid-flight geometry via `CSSPseudoElement#getBoxQuads()` (with hidden-mirror fallback), and mirroring non-positional styles (`background-color`, `opacity`) on lightweight hidden clones committed right before snapshot capture.",
+        "pt": "View Transitions interrompíveis (redirecionáveis) que preservam momento podem ser alcançadas em userland hoje — enquanto não chega o suporte nativo nos navegadores — empilhando animações WAAPI relativas ao destino com `composite: \"add\"` em pseudo-elementos de geometria separados (`translate()` em `::view-transition-group()` e `scale()` em `::view-transition-image-pair()`), lendo a geometria em voo via `CSSPseudoElement#getBoxQuads()` (com fallback em elementos espelho ocultos) e espelhando propriedades não posicionais (`background-color`, `opacity`) em clones leves ocultos cujos valores computados são aplicados antes da captura do snapshot."
+      },
+      "progression": {
+        "en": "The article introduces the default snap-to-end limitation of `document.startViewTransition()`, traces the nearly three-year cleanup from conference demos to `view-transitions-toolkit/retargetable`, presents a four-scenario CodePen demo with ¼× slow-motion inspection, breaks down the exact additive relative-keyframe, split-geometry, `getBoxQuads()`, and hidden-clone architecture, and finishes with the concise `startRetargetableViewTransition` API.",
+        "pt": "O artigo apresenta a limitação padrão de salto instantâneo do `document.startViewTransition()`, percorre quase três anos de evolução de protótipos de palestra até o pacote `view-transitions-toolkit/retargetable`, mostra uma demo no CodePen com quatro cenários e câmera lenta em ¼×, detalha a arquitetura de keyframes aditivos relativos, geometria separada, `getBoxQuads()` e clones ocultos, e conclui com a API enxuta `startRetargetableViewTransition`."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of the View Transitions API (`document.startViewTransition()`, `::view-transition-group()`, `::view-transition-image-pair()`).",
+          "Familiarity with the Web Animations API (WAAPI), `composite: \"add\"` (CSS `animation-composition: add`), and CSS transforms.",
+          "Understanding of DOM layout bounding rectangles and computed styles (`getComputedStyle`)."
+        ],
+        "pt": [
+          "Conhecimento prático da View Transitions API (`document.startViewTransition()`, `::view-transition-group()`, `::view-transition-image-pair()`).",
+          "Familiaridade com a Web Animations API (WAAPI), `composite: \"add\"` (equivalente a `animation-composition: add` no CSS) e transformações CSS.",
+          "Entendimento de retângulos de layout do DOM e estilos computados (`getComputedStyle`)."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of steering a rolling ball rather than teleporting it. Default View Transitions teleport the ball straight to target A the instant you click target B. Canceling and restarting from mid-air makes the ball slam to a stop and pivot at a sharp angle. Additive relative animations keep the old push decaying smoothly while adding a new push from the old target to the new one—so the ball curves naturally toward B without ever losing momentum.",
+        "pt": "Pense em redirecionar uma bola rolando em vez de teletransportá-la. View Transitions padrão teletransportam a bola direto para o alvo A no instante em que você clica em B. Cancelar e recomeçar do meio do caminho freia a bola de golpe e cria uma quina seca. Animações aditivas relativas mantêm o impulso antigo desacelerando suavemente enquanto somam um novo impulso do alvo antigo até o novo — fazendo a bola curvar naturalmente para B sem perder momento."
+      },
+      "forLLMs": {
+        "en": "Apply this pattern whenever implementing rapidly interruptible View Transitions or evaluating browser transition libraries: never cancel in-flight geometry animations to restart from mid-flight; instead stack destination-relative WAAPI animations (`composite: \"add\"`, animating delta from previous discrete layout rect to new destination down to `0`), separate `transform: translate()` on `::view-transition-group()` from `transform: scale()` on `::view-transition-image-pair()`, sense live pseudo-element geometry via `CSSPseudoElement#getBoxQuads()` with hidden-mirror fallback, and mirror non-positional properties (`background-color`, `opacity`) in hidden clones committed right before snapshot capture.",
+        "pt": "Aplique este padrão sempre que implementar View Transitions rapidamente interrompíveis ou avaliar bibliotecas de transição no navegador: nunca cancele animações de geometria em andamento para reiniciar do meio; em vez disso, empilhe animações WAAPI relativas ao destino (`composite: \"add\"`, animando o delta entre o retângulo de layout discreto anterior e o novo destino até `0`), separe `transform: translate()` em `::view-transition-group()` de `transform: scale()` em `::view-transition-image-pair()`, leia a geometria viva via `CSSPseudoElement#getBoxQuads()` com fallback em espelhos ocultos e espelhe propriedades não posicionais (`background-color`, `opacity`) em clones ocultos aplicados imediatamente antes do snapshot."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Incubation Timeline", "pt": "Tempo de Maturação" },
+        "value": { "en": "~3 years (prototype -> npm package)", "pt": "~3 anos (protótipo -> pacote npm)" },
+        "context": {
+          "en": "Iterated from early View Transitions talk hacks and standalone pens to `view-transitions-toolkit/retargetable`.",
+          "pt": "Evoluiu de protótipos de palestras sobre View Transitions e pens isolados até `view-transitions-toolkit/retargetable`."
+        }
+      },
+      {
+        "label": { "en": "Core Animation Split", "pt": "Separação de Trilhas de Animação" },
+        "value": { "en": "2 geometry pseudo-elements + 1 style clone", "pt": "2 pseudo-elementos de geometria + 1 clone de estilo" },
+        "context": {
+          "en": "`translate()` on `::view-transition-group()`, `scale()` on `::view-transition-image-pair()`, plus lightweight hidden clone for `propsToMonitor`.",
+          "pt": "`translate()` em `::view-transition-group()`, `scale()` em `::view-transition-image-pair()` e clone oculto leve para `propsToMonitor`."
+        }
+      },
+      {
+        "label": { "en": "Demo Scenarios & Slow-Mo", "pt": "Cenários da Demo e Câmera Lenta" },
+        "value": { "en": "4 examples · ¼× time toggle", "pt": "4 exemplos · alternador ¼×" },
+        "context": {
+          "en": "Freely clickable dot, multi-element shuffle, retargetable entry, and retargetable exit animations with retargeting on/off toggle.",
+          "pt": "Ponto clicável livremente, embaralhamento multi-elemento, animações de entrada e saída redirecionáveis com chave liga/desliga."
+        }
+      },
+      {
+        "label": { "en": "Reference Timing Example", "pt": "Exemplo de Temporização de Referência" },
+        "value": { "en": "400 ms · cubic-bezier(0.3333, 1, 0.6667, 1)", "pt": "400 ms · cubic-bezier(0.3333, 1, 0.6667, 1)" },
+        "context": {
+          "en": "Configuration shown in the `startRetargetableViewTransition` usage snippet monitoring `background-color`.",
+          "pt": "Configuração mostrada no exemplo de uso de `startRetargetableViewTransition` monitorando `background-color`."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "retarget-not-snap-or-cancel",
+        "name": { "en": "Retarget by Adding Momentum, Never by Snapping or Canceling", "pt": "Redirecione Somando Momento, Nunca Pulando ou Cancelando" },
+        "statement": {
+          "en": "Preserving smooth motion under rapid interruptions requires keeping in-flight animations running and composing new destination-relative deltas on top with `composite: \"add\"`, rather than skipping to end state or canceling mid-flight.",
+          "pt": "Preservar movimento fluido sob interrupções rápidas exige manter as animações em andamento e compor novos deltas relativos ao destino com `composite: \"add\"`, em vez de pular para o fim ou cancelar no meio do caminho."
+        }
+      },
+      {
+        "id": "destination-relative-delta-to-zero",
+        "name": { "en": "Express Keyframes as Destination-Relative Deltas to Zero", "pt": "Expresse Keyframes como Deltas Relativos ao Destino até Zero" },
+        "statement": {
+          "en": "When every stacked additive animation runs from `(previous discrete layout rect - new destination)` down to `0`, all active animations converge cleanly to the latest layout destination with zero residual offset.",
+          "pt": "Quando cada animação aditiva empilhada vai de `(retângulo discreto anterior - novo destino)` até `0`, todas as animações ativas convergem exatamente para o último destino de layout sem deslocamento residual."
+        }
+      },
+      {
+        "id": "separate-geometry-and-visual-tracks",
+        "name": { "en": "Separate Geometry Composition from Non-Positional Style Continuity", "pt": "Separe Composição de Geometria da Continuidade de Estilos Não Posicionais" },
+        "statement": {
+          "en": "Split position (`translate` on `::view-transition-group()`) and size (`scale` on `::view-transition-image-pair()`) as additive transforms, while mirroring non-positional styles (`background-color`, `opacity`) in a hidden clone committed right before the next snapshot.",
+          "pt": "Separe posição (`translate` em `::view-transition-group()`) e tamanho (`scale` em `::view-transition-image-pair()`) como transformações aditivas, enquanto espelha estilos não posicionais (`background-color`, `opacity`) em um clone oculto aplicado logo antes do próximo snapshot."
+        }
+      },
+      {
+        "id": "progressive-sensing-with-fallback",
+        "name": { "en": "Adopt Modern Pseudo-Element Sensing with Graceful Fallback", "pt": "Adote Leitura Moderna de Pseudo-Elementos com Fallback Elegante" },
+        "statement": {
+          "en": "Read live mid-flight geometry directly via `CSSPseudoElement#getBoxQuads()` when the browser supports it, and fall back seamlessly to hidden mirror elements where it does not—hiding the complexity behind a single library entry point.",
+          "pt": "Leia a geometria viva em voo diretamente via `CSSPseudoElement#getBoxQuads()` quando o navegador suportar, e faça fallback transparente para elementos espelho ocultos onde ainda não houver suporte — escondendo a complexidade atrás de um único ponto de entrada."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "default-view-transition-snap-and-evolution",
+      "num": "1",
+      "sourceHeading": "Introduction & From hack to packaged up function",
+      "title": {
+        "en": "Why Native View Transitions Snap on Interruption and the 3-Year Path to a Packaged Workaround",
+        "pt": "Por Que View Transitions Nativas Saltam na Interrupção e os 3 Anos até um Pacote Reutilizável"
+      },
+      "plainIdea": {
+        "en": "Calling `document.startViewTransition()` while a transition is already running forces the browser to fast-forward the active animation to its end state before taking the next snapshot. After almost three years of refining conference prototypes, Bramus packaged a modern, ready-to-use workaround into `view-transitions-toolkit/retargetable`.",
+        "pt": "Chamar `document.startViewTransition()` enquanto uma transição já está acontecendo força o navegador a adiantar a animação ativa para o estado final antes do próximo snapshot. Após quase três anos refinando protótipos de palestras, Bramus empacotou uma solução moderna pronta para uso em `view-transitions-toolkit/retargetable`."
+      },
+      "fullTheory": {
+        "en": [
+          "The native View Transitions API follows a strict discrete snapshot lifecycle: when `document.startViewTransition()` is invoked while an existing transition is still in flight, the browser immediately skips the active transition straight to its final state before capturing the old snapshot for the new transition. In UIs where users click rapidly—filtering lists, tapping interactive targets, shuffling cards, or triggering overlapping entry and exit states—that immediate skip manifests as a jarring visual teleport rather than a fluid physical redirection.",
+          "Bramus highlights that making View Transitions interruptible—or more accurately, **retargetable**—has been one of the top developer feature requests since day one of the API. The distinction in terminology matters: users do not merely want an animation stopped abruptly; they want an in-flight transition redirected cleanly toward the newly requested DOM state while awaiting an eventual native platform specification and implementation.",
+          "Rather than leaving developers to copy brittle conference demos, Bramus spent nearly three years iterating on the prototype first shown in his View Transitions talks. The resulting work received a thorough cleanup and modern platform refresh—most notably adding support for the upcoming `CSSPseudoElement#getBoxQuads()` API—and graduated from scattered standalone demo pens into a dedicated package entry point: `view-transitions-toolkit/retargetable` (published on npm under `view-transitions-toolkit`, with Bramus writing from his role as a Chrome Developer Relations Engineer at Google, licensing the article under CC BY 4.0 and code samples under MIT)."
+        ],
+        "pt": [
+          "A View Transitions API nativa segue um ciclo estrito de snapshots discretos: quando `document.startViewTransition()` é chamado enquanto uma transição ainda está em execução, o navegador pula imediatamente a transição ativa direto para o estado final antes de capturar o snapshot antigo da nova transição. Em interfaces onde usuários clicam rápido — filtrando listas, clicando em alvos interativos, embaralhando cartões ou disparando entradas e saídas sobrepostas — esse salto imediato aparece como um teletransporte visual brusco em vez de um redirecionamento físico fluido.",
+          "Bramus destaca que tornar View Transitions interrompíveis — ou, de forma mais precisa, **redirecionáveis (retargetable)** — tem sido um dos principais pedidos dos desenvolvedores desde o primeiro dia da API. A distinção de termo importa: usuários não querem apenas que a animação pare abruptamente; querem que a transição em andamento mude de curso suavemente rumo ao novo estado do DOM enquanto aguardam uma implementação nativa na plataforma.",
+          "Em vez de deixar desenvolvedores copiando demos frágeis de palestras, Bramus passou quase três anos iterando sobre o protótipo mostrado originalmente em suas apresentações sobre View Transitions. O trabalho recebeu uma limpeza completa e uma atualização moderna — incluindo suporte à futura API `CSSPseudoElement#getBoxQuads()` — e saiu de pens avulsos para um ponto de entrada dedicado de pacote: `view-transitions-toolkit/retargetable` (publicado no npm em `view-transitions-toolkit`, escrito por Bramus como Chrome Developer Relations Engineer no Google, com artigo sob CC BY 4.0 e exemplos sob licença MIT)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Package Platform Workarounds Behind a Reversible Boundary", "pt": "Empacote Contornos da Plataforma Atrás de uma Fronteira Reversível" },
+        "rule": {
+          "en": "When a high-demand browser capability lacks native support, consolidate scattered prototypes into a versioned, clean-interface module that progressively adopts emerging standards (`getBoxQuads()`) and can later delegate to native APIs.",
+          "pt": "Quando uma capacidade muito demandada do navegador ainda não tem suporte nativo, consolide protótipos espalhados em um módulo versionado de interface limpa que adote padrões emergentes (`getBoxQuads()`) progressivamente e possa futuramente delegar à API nativa."
+        },
+        "rationale": {
+          "en": "Scattered copy-pasted hacks drift across codebases and lock teams into obsolete fallbacks, whereas a clean wrapper encapsulates polyfill mechanics and preserves an easy migration path.",
+          "pt": "Hacks copiados e colados divergem entre bases de código e prendem times a fallbacks obsoletos, enquanto um wrapper limpo encapsula a mecânica do polyfill e preserva um caminho fácil de migração."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "By default, calling `document.startViewTransition()` while another transition is still running makes the browser immediately skip the active transition to its final state before capturing the next snapshot.",
+            "Making View Transitions interruptible (or better said: retargetable) has been one of the top developer requests since day one.",
+            "Bramus chewed on this problem for almost three years after demoing an early hacked prototype in previous View Transitions talks.",
+            "The cleaned-up modern refresh adds support for the upcoming `CSSPseudoElement#getBoxQuads()` API and ships as `view-transitions-toolkit/retargetable` on npm instead of standalone demo pens.",
+            "Author context: Bramus Van Damme (frontend web developer from Belgium, Chrome Developer Relations Engineer at Google, discovered view-source at age 14 in 1997); post licensed CC BY 4.0, code samples MIT."
+          ],
+          "pt": [
+            "Por padrão, chamar `document.startViewTransition()` enquanto outra transição ainda está rodando faz o navegador pular imediatamente a transição ativa para o estado final antes de capturar o próximo snapshot.",
+            "Tornar View Transitions interrompíveis (ou melhor dizendo: redirecionáveis) tem sido um dos principais pedidos de desenvolvedores desde o primeiro dia.",
+            "Bramus trabalhou nesse problema por quase três anos após demonstrar um protótipo inicial hackeado em palestras anteriores sobre View Transitions.",
+            "A versão limpa e modernizada adiciona suporte à futura API `CSSPseudoElement#getBoxQuads()` e é distribuída em `view-transitions-toolkit/retargetable` no npm em vez de pens isolados.",
+            "Contexto do autor: Bramus Van Damme (desenvolvedor frontend da Bélgica, Chrome Developer Relations Engineer no Google, descobriu view-source aos 14 anos em 1997); texto sob CC BY 4.0 e códigos sob licença MIT."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Calling an adapter wrapper around DOM-mutation transitions in application code ensures that if browsers later ship native retargetable View Transitions, teams can swap the adapter implementation in one file without rewriting call sites.",
+            "The three-year gap between initial prototype and npm release underscores how subtle mid-flight pseudo-element measurement and non-positional style continuity are compared to toy single-element demos."
+          ],
+          "pt": [
+            "Usar um wrapper adaptador ao redor das transições de mutação do DOM no código da aplicação garante que, quando os navegadores entregarem suporte nativo a View Transitions redirecionáveis, os times possam trocar a implementação em um único arquivo sem reescrever os pontos de chamada.",
+            "O intervalo de três anos entre o protótipo inicial e o pacote no npm evidencia o quão sutis são a medição de pseudo-elementos em voo e a continuidade de estilos não posicionais frente a demos simples de um único elemento."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The feature-flagged transition adapter below is an original creation showing how an application wraps `startRetargetableViewTransition` cleanly for progressive enhancement and future native migration.",
+          "pt": "O adaptador de transição com feature flag abaixo é uma criação original mostrando como uma aplicação encapsula `startRetargetableViewTransition` de forma limpa para aprimoramento progressivo e futura migração nativa."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Reversible App-Level Transition Adapter with Reduced-Motion Guard",
+          "pt": "Adaptador Reversível de Transição na Aplicação com Guarda de Movimento Reduzido"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A product team wants retargetable View Transitions for rapid tab/card interactions today, while keeping reduced-motion accessibility intact and preserving a single-file swap when native retargeting arrives.",
+          "pt": "Um time de produto quer View Transitions redirecionáveis para interações rápidas de abas/cartões hoje, mantendo acessibilidade de movimento reduzido e uma troca em arquivo único quando o suporte nativo chegar."
+        },
+        "implementation": {
+          "en": "Centralize all interactive state transitions behind a thin `runStateTransition()` adapter that respects `prefers-reduced-motion`, delegates to `startRetargetableViewTransition` when available, and falls back directly to `update()` on unsupported environments.",
+          "pt": "Centralize todas as transições interativas atrás de um adaptador enxuto `runStateTransition()` que respeita `prefers-reduced-motion`, delega para `startRetargetableViewTransition` quando disponível e faz fallback direto para `update()` em ambientes sem suporte."
+        },
+        "codeOrBlueprint": "import { startRetargetableViewTransition } from \"view-transitions-toolkit/retargetable\";\n\nexport function runStateTransition({ elements, update, duration = 400 }) {\n  const prefersReduced = window.matchMedia(\"(prefers-reduced-motion: reduce)\").matches;\n  if (prefersReduced || typeof document.startViewTransition !== \"function\") {\n    update();\n    return;\n  }\n  // Single seam to swap once native retargetable View Transitions ship\n  startRetargetableViewTransition({\n    elements,\n    animation: { duration, easing: \"cubic-bezier(0.3333, 1, 0.6667, 1)\" },\n    update,\n  });\n}",
+        "outcome": {
+          "en": "Rapid clicks produce smooth retargeted motion immediately, accessibility preferences are respected, and zero application components couple directly to polyfill internals.",
+          "pt": "Cliques rápidos produzem movimento redirecionado suave imediatamente, preferências de acessibilidade são respeitadas e nenhum componente da aplicação fica acoplado aos detalhes internos do polyfill."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every `document.startViewTransition()` call site where users can trigger overlapping actions faster than the animation duration (e.g., <400 ms apart).",
+            "Wrap those interactive transitions behind one application-level helper that delegates to `view-transitions-toolkit/retargetable`.",
+            "Test overlapping rapid clicks with animation playback slowed down (e.g., ¼× speed) to verify the snap-to-final jump is eliminated.",
+            "Document the wrapper seam in an ADR so the team can remove or switch the polyfill once native retargetable View Transitions reach target browsers."
+          ],
+          "pt": [
+            "Audite cada chamada a `document.startViewTransition()` onde usuários podem disparar ações sobrepostas mais rápido que a duração da animação (ex.: <400 ms entre cliques).",
+            "Encapsule essas transições interativas atrás de um único helper na aplicação delegando para `view-transitions-toolkit/retargetable`.",
+            "Teste cliques rápidos sobrepostos com a reprodução desacelerada (ex.: ¼×) para confirmar que o salto imediato para o estado final foi eliminado.",
+            "Documente essa fronteira em um ADR para que o time possa remover ou trocar o polyfill assim que View Transitions redirecionáveis nativas chegarem aos navegadores-alvo."
+          ]
+        },
+        "whereToUse": {
+          "en": "High-frequency interactive SPA transitions (filter grids, movable indicators, draggable/clickable selectors, rapidly toggled drawers or cards) where users frequently interrupt in-flight motion.",
+          "pt": "Transições interativas de alta frequência em SPAs (grades com filtros, indicadores móveis, seletores clicáveis, gavetas ou cartões alternados rapidamente) onde o usuário interrompe animações em andamento."
+        },
+        "whenToAvoid": {
+          "en": "Cross-document MPA navigations or infrequent, blocking full-page transitions where users rarely overlap triggers and native `document.startViewTransition()` is already sufficient.",
+          "pt": "Navegações entre documentos (MPA) ou transições de página inteira pouco frequentes em que o usuário raramente sobrepõe gatilhos e o `document.startViewTransition()` nativo já basta."
+        },
+        "verificationCheck": {
+          "en": "Trigger three state mutations in rapid succession (<150 ms apart) while recording at ¼× playback speed and confirm the element never teleports to intermediate final states.",
+          "pt": "Dispare três mutações de estado em rápida sucessão (<150 ms entre si) com a reprodução em ¼× e confirme que o elemento nunca teletransporta para estados finais intermediários."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Adopt userland `view-transitions-toolkit/retargetable` today vs. wait for native browser retargeting?", "pt": "Adotar `view-transitions-toolkit/retargetable` em userland hoje vs. esperar suporte nativo dos navegadores?" },
+          "analysis": {
+            "en": "Using the toolkit delivers fluid UX immediately across current browsers, at the cost of a small runtime dependency and explicit element/property registration until a native spec ships.",
+            "pt": "Usar o toolkit entrega UX fluida imediatamente nos navegadores atuais, ao custo de uma pequena dependência em runtime e registro explícito de elementos/propriedades até que a especificação nativa chegue."
+          }
+        },
+        {
+          "decision": { "en": "Wrap all View Transitions globally vs. enable retargeting only on high-interruption interactive surfaces?", "pt": "Envolver todas as View Transitions globalmente vs. ativar redirecionamento apenas em superfícies interativas de alta interrupção?" },
+          "analysis": {
+            "en": "Targeted adoption avoids unnecessary mirror/clone overhead on static transitions while delivering maximum perceived responsiveness where rapid user clicks actually happen.",
+            "pt": "Adoção direcionada evita overhead desnecessário de espelhos/clones em transições estáticas enquanto entrega o máximo de responsividade percebida onde cliques rápidos realmente acontecem."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Leaving raw `document.startViewTransition()` on rapidly clicked controls and assuming users will wait 400 ms between clicks.",
+          "Copy-pasting ad-hoc CodePen animation hacks directly into multiple components instead of centralizing behind a single reversible module."
+        ],
+        "pt": [
+          "Deixar `document.startViewTransition()` puro em controles clicados rapidamente assumindo que o usuário vai esperar 400 ms entre cliques.",
+          "Copiar e colar hacks avulsos do CodePen diretamente em vários componentes em vez de centralizar atrás de um único módulo reversível."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "pull-complexity-downwards",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's rule of pulling complexity downwards: packaging three years of browser-quirk handling into `view-transitions-toolkit/retargetable` shields application authors from low-level snapshot math.",
+            "pt": "Confirma a regra de Ousterhout de puxar a complexidade para baixo: empacotar três anos de tratamento de peculiaridades do navegador em `view-transitions-toolkit/retargetable` protege quem escreve a aplicação da matemática de snapshots."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "bend-or-break",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 5 on reversible design: wrapping a temporary browser-platform workaround behind a clean seam lets teams adopt it now and drop it later with minimal churn.",
+            "pt": "Confirma o Cap. 5 de PRAG sobre design reversível: encapsular um contorno temporário de plataforma atrás de uma fronteira limpa permite adotá-lo agora e removê-lo depois com mínimo retrabalho."
+          }
+        }
+      ],
+      "searchTerms": "document.startViewTransition interruptible retargetable view transitions snap final state view-transitions-toolkit/retargetable Bramus Van Damme transições interrompíveis redirecionáveis"
+    },
+    {
+      "id": "relative-additive-animations-momentum",
+      "num": "2",
+      "sourceHeading": "How it works — Relative Additive Animations",
+      "title": {
+        "en": "Momentum-Preserving Retargeting via Destination-Relative Additive Animations",
+        "pt": "Redirecionamento que Preserva Momento com Animações Aditivas Relativas ao Destino"
+      },
+      "plainIdea": {
+        "en": "Canceling an in-flight animation to start a new one from the current mid-air position kills existing velocity and creates an abrupt corner turn. Instead, keeping prior animations running and stacking a new WAAPI `composite: \"add\"` animation that moves from the old-to-new destination delta down to `0` preserves smooth, curved momentum.",
+        "pt": "Cancelar uma animação em voo para iniciar outra da posição intermediária mata a velocidade existente e cria uma quina brusca. Em vez disso, manter as animações anteriores rodando e empilhar uma nova animação WAAPI com `composite: \"add\"` que vai do delta entre o destino anterior e o novo até `0` preserva um momento suave e curvo."
+      },
+      "fullTheory": {
+        "en": [
+          "The most common mistake when implementing interruptible UI animations is the cancel-and-restart approach: on interruption, read the element's mid-flight position, cancel the active animation, and launch a fresh transition from the mid-flight coordinates to the new target. As Bramus explains, canceling an in-flight animation destroys its existing velocity vector, producing sharp, jarring directional turns that feel robotic whenever a user changes targets mid-motion.",
+          "The core mechanism behind smooth, momentum-preserving retargeting is **additive animation composition**—specifically Web Animations API (WAAPI) animations configured with `composite: \"add\"`, which is the JavaScript/WAAPI counterpart to CSS's `animation-composition: add`. Rather than canceling in-flight animations on interruption, every previous animation is allowed to keep running to natural completion while a new animation is stacked additively on top of it.",
+          "The crucial mathematical trick that makes additive stacking converge accurately without drift—a technique Bramus credits to **Kevin Doughty** from their meeting at **State of the Browser 2025**, and walked through visually in Bramus's **CSS Day 2026** talk *\"Cranking View Transitions up to 11\"*—is making all generated keyframes **relative to the new destination position**. Each new animation animates from the delta between the previous discrete layout rectangle and the new destination rectangle (`prevRect - nextRect`) down to `0`. Because the underlying DOM layout sits at the new destination and every older additive animation is already decaying toward `0`, summing all active deltas starts continuously from the element's exact mid-flight position and velocity, curves organically as old vectors decay, and lands precisely at the final destination (`delta = 0`) when the newest animation finishes."
+        ],
+        "pt": [
+          "O erro mais comum ao implementar animações interrompíveis de UI é a abordagem de cancelar e reiniciar: na interrupção, lê-se a posição intermediária do elemento, cancela-se a animação ativa e dispara-se uma nova transição das coordenadas atuais até o novo alvo. Como Bramus explica, cancelar uma animação em andamento destrói o vetor de velocidade existente, produzindo mudanças de direção secas e bruscas que parecem robóticas sempre que o usuário troca de alvo no meio do movimento.",
+          "O mecanismo central por trás do redirecionamento fluido com preservação de momento é a **composição aditiva de animações** — especificamente animações da Web Animations API (WAAPI) configuradas com `composite: \"add\"`, que é o equivalente em WAAPI do `animation-composition: add` no CSS. Em vez de cancelar animações em voo durante uma interrupção, cada animação anterior continua rodando até terminar naturalmente enquanto uma nova animação é empilhada de forma aditiva sobre ela.",
+          "O truque matemático decisivo que faz esse empilhamento aditivo convergir com exatidão sem deriva — técnica que Bramus atribui a **Kevin Doughty** quando se conheceram na **State of the Browser 2025**, e explicada visualmente na palestra de Bramus na **CSS Day 2026**, *\"Cranking View Transitions up to 11\"* — é gerar todos os keyframes sempre **relativos à nova posição de destino**. Cada nova animação percorre o delta entre o retângulo de layout discreto anterior e o novo retângulo de destino (`prevRect - nextRect`) até `0`. Como o layout subjacente já está no novo destino e todas as animações aditivas antigas estão decaindo para `0`, a soma de todos os deltas ativos parte exatamente da posição e velocidade em voo do elemento, faz uma curva orgânica conforme os vetores antigos se dissipam e aterrissa com precisão no destino final (`delta = 0`) quando a animação mais recente termina."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Superpose Decaying Relative Deltas Instead of Resetting Velocity", "pt": "Superponha Deltas Relativos em Decaimento em Vez de Zerar a Velocidade" },
+        "rule": {
+          "en": "On every retarget event, leave active additive animations running and append a new `composite: \"add\"` animation from `(previous discrete destination - new destination)` to `0`.",
+          "pt": "A cada evento de redirecionamento, mantenha as animações aditivas ativas rodando e adicione uma nova animação `composite: \"add\"` de `(destino discreto anterior - novo destino)` até `0`."
+        },
+        "rationale": {
+          "en": "Superposition preserves C1 velocity continuity across arbitrary rapid clicks while guaranteeing zero final-position drift because every term decays to zero at the new layout destination.",
+          "pt": "A superposição preserva continuidade de velocidade mesmo sob cliques rápidos arbitrários, garantindo erro zero na posição final porque todos os termos decaem até zero no novo destino de layout."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Smooth, momentum-preserving retargeting relies on additive animations: Web Animations with `composite: \"add\"` (the WAAPI counterpart to CSS's `animation-composition: add`).",
+            "Canceling an in-flight animation and starting a fresh one from the mid-flight point kills velocity and produces sharp, jarring turns.",
+            "Each interruption keeps the previous animations running and stacks a new one on top.",
+            "The trick: generated keyframes are always relative to the new destination position—animating from the delta between the previous discrete layout rect and the new destination down to `0`.",
+            "Attribution: learned from Kevin Doughty at State of the Browser 2025; explained in Bramus's CSS Day 2026 talk 'Cranking View Transitions up to 11'."
+          ],
+          "pt": [
+            "O redirecionamento suave com preservação de momento baseia-se em animações aditivas: Web Animations com `composite: \"add\"` (contraparte WAAPI de `animation-composition: add` no CSS).",
+            "Cancelar uma animação em voo e iniciar uma nova a partir do ponto intermediário mata a velocidade e gera curvas secas e bruscas.",
+            "Cada interrupção mantém as animações anteriores rodando e empilha uma nova por cima.",
+            "O truque: os keyframes gerados são sempre relativos à nova posição de destino — animando do delta entre o retângulo de layout discreto anterior e o novo destino até `0`.",
+            "Atribuição: técnica aprendida com Kevin Doughty na State of the Browser 2025; explicada na palestra de Bramus na CSS Day 2026, 'Cranking View Transitions up to 11'."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Mathematically, if state jumps `A -> B` (delta `A - B`) and is interrupted by `B -> C` (delta `B - C`), at the exact instant of interruption the combined offset relative to `C` is `f_1(t)*(A - B) + 1.0*(B - C) = (B + f_1(t)*(A - B)) - C`, which equals the exact mid-flight offset from `C` with the existing velocity `f_1'(t)*(A - B)` intact.",
+            "Easing curves with zero initial acceleration jump—such as smooth ease-out curves like `cubic-bezier(0.3333, 1, 0.6667, 1)`—pair especially well with additive stacking because each new delta blends smoothly into existing decay."
+          ],
+          "pt": [
+            "Matematicamente, se o estado salta `A -> B` (delta `A - B`) e é interrompido por `B -> C` (delta `B - C`), no instante exato da interrupção o deslocamento combinado relativo a `C` é `f_1(t)*(A - B) + 1.0*(B - C) = (B + f_1(t)*(A - B)) - C`, o que coincide exatamente com a posição em voo em relação a `C` mantendo intacta a velocidade `f_1'(t)*(A - B)`.",
+            "Curvas de easing com desaceleração suave — como `cubic-bezier(0.3333, 1, 0.6667, 1)` — combinam especialmente bem com empilhamento aditivo porque cada novo delta se funde suavemente ao decaimento já em curso."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The minimal WAAPI relative additive demonstration below is an original pedagogical snippet illustrating Kevin Doughty's destination-relative delta-to-zero composition math.",
+          "pt": "A demonstração minimalista em WAAPI abaixo é um trecho pedagógico original ilustrando a matemática de composição relativa ao destino (delta até zero) de Kevin Doughty."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Minimal WAAPI Destination-Relative Additive Retargeting",
+          "pt": "Redirecionamento Aditivo Relativo ao Destino Minimalista em WAAPI"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An interactive indicator moves between layout positions whenever the user clicks anywhere on the canvas, even 3–5 times per second.",
+          "pt": "Um indicador interativo se move entre posições de layout sempre que o usuário clica em qualquer lugar da tela, mesmo de 3 a 5 vezes por segundo."
+        },
+        "implementation": {
+          "en": "Track the previous discrete destination rect, update layout to the new destination, compute `dx = prevRect.left - nextRect.left` and `dy = prevRect.top - nextRect.top`, and launch a new WAAPI animation from `translate(dx, dy)` to `translate(0, 0)` with `composite: \"add\"` without canceling earlier animations.",
+          "pt": "Guarde o retângulo discreto de destino anterior, atualize o layout para o novo destino, calcule `dx = prevRect.left - nextRect.left` e `dy = prevRect.top - nextRect.top`, e dispare uma nova animação WAAPI de `translate(dx, dy)` até `translate(0, 0)` com `composite: \"add\"` sem cancelar as animações anteriores."
+        },
+        "codeOrBlueprint": "let prevDiscreteRect = el.getBoundingClientRect();\n\nfunction retargetTo(mutateLayout) {\n  mutateLayout(); // Element now occupies new discrete destination\n  const nextDiscreteRect = el.getBoundingClientRect();\n\n  const dx = prevDiscreteRect.left - nextDiscreteRect.left;\n  const dy = prevDiscreteRect.top - nextDiscreteRect.top;\n  prevDiscreteRect = nextDiscreteRect;\n\n  // Do NOT cancel prior animations: stack destination-relative delta -> 0\n  el.animate(\n    [\n      { transform: `translate(${dx}px, ${dy}px)` },\n      { transform: \"translate(0px, 0px)\" },\n    ],\n    {\n      duration: 400,\n      easing: \"cubic-bezier(0.3333, 1, 0.6667, 1)\",\n      composite: \"add\",\n    }\n  );\n}",
+        "outcome": {
+          "en": "Even under rapid zigzag clicks, the element curves fluidly between destinations without stopping, snapping, or accumulating rounding drift at rest.",
+          "pt": "Mesmo sob cliques rápidos em zigue-zague, o elemento descreve curvas fluidas entre os destinos sem travar, saltar nem acumular deriva de posição ao parar."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Compute every new keyframe's start value as the difference between the previous discrete destination rect and the newly committed destination rect (not the visual mid-flight rect).",
+            "Always set the end keyframe to identity (`translate(0px, 0px)` or `scale(1, 1)`) so finished animations drop out cleanly with zero residual transform.",
+            "Configure `composite: \"add\"` on every stacked WAAPI animation and refrain from calling `.cancel()` on still-running additive geometry animations.",
+            "Use a monotonic ease-out curve (such as `cubic-bezier(0.3333, 1, 0.6667, 1)`) and verify smooth curved trajectories at ¼× slow-motion."
+          ],
+          "pt": [
+            "Calcule o valor inicial de cada novo keyframe como a diferença entre o retângulo de destino discreto anterior e o novo retângulo de destino (não o retângulo visual em voo).",
+            "Defina sempre o keyframe final como identidade (`translate(0px, 0px)` ou `scale(1, 1)`) para que animações concluídas saiam limpas sem transformação residual.",
+            "Configure `composite: \"add\"` em cada animação WAAPI empilhada e evite chamar `.cancel()` nas animações aditivas de geometria ainda em execução.",
+            "Use uma curva ease-out suave (como `cubic-bezier(0.3333, 1, 0.6667, 1)`) e valide trajetórias curvas suaves em câmera lenta ¼×."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any pointer-driven, keyboard-driven, or state-driven UI motion (dots, active indicators, reordered lists, expandable cards, entry/exit overlays) subject to frequent mid-flight retargeting.",
+          "pt": "Qualquer movimento de UI acionado por ponteiro, teclado ou estado (pontos móveis, indicadores ativos, listas reordenadas, cartões expansíveis, overlays de entrada/saída) sujeito a redirecionamentos frequentes em voo."
+        },
+        "whenToAvoid": {
+          "en": "Discrete non-additive properties (like `display` or discrete keyword swaps) or physics simulations that specifically require custom spring collision constraints beyond linear transform superposition.",
+          "pt": "Propriedades discretas não aditivas (como `display` ou trocas de palavras-chave) ou simulações físicas que exijam restrições específicas de colisão de mola além da superposição linear de transformações."
+        },
+        "verificationCheck": {
+          "en": "Slow animations to ¼× and click in an L-shape (`A -> B`, interrupt mid-way to `C`): confirm the path traces a smooth arc instead of a sharp 90-degree corner and settles at exact destination `C`.",
+          "pt": "Reduza a velocidade para ¼× e clique em formato de L (`A -> B`, interrompendo no meio para `C`): confirme que o caminho descreve um arco suave em vez de um canto seco de 90 graus e para exatamente no destino `C`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Additive WAAPI stacking (`composite: \"add\"`) vs. custom JS spring physics loop (`requestAnimationFrame`)?", "pt": "Empilhamento aditivo na WAAPI (`composite: \"add\"`) vs. loop manual de física de mola em JS (`requestAnimationFrame`)?" },
+          "analysis": {
+            "en": "Additive WAAPI runs on the browser compositor with standard easing curves and integrates directly with View Transition pseudo-elements, whereas custom `rAF` springs allow arbitrary velocity/damping models at the cost of main-thread work and custom pseudo-element orchestration.",
+            "pt": "WAAPI aditiva roda no compositor do navegador com curvas padrão de easing e integra-se diretamente aos pseudo-elementos de View Transition, enquanto molas em `rAF` permitem modelos arbitrários de velocidade/amortecimento ao custo de trabalho na main thread e orquestração manual."
+          }
+        },
+        {
+          "decision": { "en": "Destination-relative deltas vs. mid-flight-relative deltas?", "pt": "Deltas relativos ao destino vs. deltas relativos à posição em voo?" },
+          "analysis": {
+            "en": "Mid-flight-relative deltas require canceling active animations (killing velocity) or double-counting existing offsets; destination-relative deltas (`prevDiscrete - nextDiscrete -> 0`) automatically preserve prior velocity without double-counting.",
+            "pt": "Deltas relativos à posição em voo exigem cancelar animações ativas (matando a velocidade) ou contam duas vezes os deslocamentos ativos; deltas relativos ao destino (`prevDiscrete - nextDiscrete -> 0`) preservam automaticamente a velocidade anterior sem contagem dupla."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Calling `anim.cancel()` on every interruption and restarting from `getBoundingClientRect()` mid-flight, which destroys momentum and causes sharp directional snaps.",
+          "Using `composite: \"replace\"` (the WAAPI default) when stacking destination-relative keyframes, which immediately discards prior motion vectors."
+        ],
+        "pt": [
+          "Chamar `anim.cancel()` a cada interrupção e reiniciar a partir de `getBoundingClientRect()` em voo, destruindo o momento e gerando quebras bruscas de direção.",
+          "Usar `composite: \"replace\"` (o padrão da WAAPI) ao empilhar keyframes relativos ao destino, descartando imediatamente os vetores de movimento anteriores."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends Ousterhout's principle to interaction math: formulating keyframes as destination-relative deltas to zero defines velocity discontinuities and cancellation-state bugs out of existence.",
+            "pt": "Estende o princípio de Ousterhout para a matemática de interação: formular keyframes como deltas relativos ao destino até zero elimina por construção descontinuidades de velocidade e bugs de estado de cancelamento."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms designing around the platform's fast path: composing `transform` animations via WAAPI `composite: \"add\"` keeps motion compositor-friendly instead of forcing per-frame JS layout ticks.",
+            "pt": "Confirma projetar ao redor do caminho rápido da plataforma: compor animações de `transform` via WAAPI `composite: \"add\"` mantém o movimento amigável ao compositor em vez de forçar ticks de layout por frame em JS."
+          }
+        }
+      ],
+      "searchTerms": "composite add animation-composition add WAAPI relative additive animations momentum velocity Kevin Doughty State of the Browser 2025 CSS Day 2026 Cranking View Transitions up to 11 keyframes relativos ao destino"
+    },
+    {
+      "id": "split-geometry-and-non-positional-mirroring",
+      "num": "3",
+      "sourceHeading": "How it works — Geometry Split, getBoxQuads(), and Hidden Style Clones",
+      "title": {
+        "en": "Splitting Geometry Pseudo-Elements, Live Mid-Flight Sensing, and Hidden Style Clones",
+        "pt": "Separação de Geometria em Pseudo-Elementos, Leitura em Voo e Clones Ocultos de Estilo"
+      },
+      "plainIdea": {
+        "en": "One animation track cannot cleanly handle position, size, and visual properties like `background-color` across interruptions. Bramus splits geometry into additive `translate()` on `::view-transition-group()` and additive `scale()` on `::view-transition-image-pair()`, reads live mid-flight geometry via `CSSPseudoElement#getBoxQuads()` (falling back to hidden mirror elements), and mirrors non-positional styles in a lightweight hidden clone committed right before the next snapshot.",
+        "pt": "Uma única trilha de animação não consegue lidar de forma limpa com posição, tamanho e propriedades visuais como `background-color` em interrupções. Bramus separa a geometria em `translate()` aditivo em `::view-transition-group()` e `scale()` aditivo em `::view-transition-image-pair()`, lê a geometria viva em voo via `CSSPseudoElement#getBoxQuads()` (com fallback em elementos espelho ocultos) e espelha estilos não posicionais em um clone oculto leve aplicado logo antes do próximo snapshot."
+      },
+      "fullTheory": {
+        "en": [
+          "Applying relative additive animations inside the View Transitions pseudo-element tree requires handling both **geometry** and **non-positional visual styles** across overlapping snapshots. Bramus's architecture explicitly splits the work in two so neither concern corrupts the other when a new `startViewTransition()` interrupts an active one.",
+          "On the **geometry track**, translation and scaling are isolated onto two distinct pseudo-elements: **position** is animated with `transform: translate()` on `::view-transition-group()`, while **size** is animated with `transform: scale()` on `::view-transition-image-pair()`. Both run as accumulating additive animations. Separating translate onto the outer group pseudo-element and scale onto the inner image-pair pseudo-element keeps the two transform channels orthogonal and prevents scaling transforms from distorting translation deltas across stacked interruptions.",
+          "To bridge interruptions accurately across View Transition lifecycles—where the browser tears down the old pseudo-element tree and creates a fresh one on each call—the toolkit must know the element's live mid-flight geometry. Where supported, the code reads live mid-flight geometry directly from the pseudo-element using the upcoming **`CSSPseudoElement#getBoxQuads()`** API. In browsers that do not yet support `CSSPseudoElement#getBoxQuads()`, the implementation falls back cleanly to **hidden mirror elements** that track the active geometry animations.",
+          "On the **non-positional style track**, properties such as `background-color` or `opacity` cannot simply be re-expressed as transform deltas on `::view-transition-group()` snapshots because the browser bakes visual styles into the captured old/new snapshot bitmaps. To keep visual styles continuous across interruptions, a **lightweight hidden clone** mirrors those monitored property animations in the background. Right before the next View Transition snapshot is captured, the clone's current computed values are committed back onto the real DOM element—ensuring the newly captured old snapshot reflects the exact mid-flight color or opacity and the transition picks up smoothly from where it left off."
+        ],
+        "pt": [
+          "Aplicar animações aditivas relativas dentro da árvore de pseudo-elementos de View Transitions exige tratar tanto **geometria** quanto **estilos visuais não posicionais** através de snapshots sobrepostos. A arquitetura de Bramus divide explicitamente o trabalho em dois para que uma preocupação não corrompa a outra quando um novo `startViewTransition()` interrompe uma transição ativa.",
+          "Na **trilha de geometria**, translação e escala ficam isoladas em dois pseudo-elementos distintos: **posição** é animada com `transform: translate()` em `::view-transition-group()`, enquanto **tamanho** é animado com `transform: scale()` em `::view-transition-image-pair()`. Ambas rodam como animações aditivas acumulativas. Separar `translate` no pseudo-elemento externo de grupo e `scale` no pseudo-elemento interno do par de imagens mantém os dois canais de transformação ortogonais e impede que escalas distorçam deltas de translação em interrupções empilhadas.",
+          "Para conectar interrupções com precisão entre ciclos de View Transition — em que o navegador desmonta a árvore antiga de pseudo-elementos e cria uma nova a cada chamada — o toolkit precisa ler a geometria viva em voo. Onde houver suporte, o código lê essa geometria diretamente do pseudo-elemento usando a futura API **`CSSPseudoElement#getBoxQuads()`**. Em navegadores que ainda não suportam `CSSPseudoElement#getBoxQuads()`, a implementação faz fallback transparente para **elementos espelho ocultos** que acompanham as animações de geometria ativas.",
+          "Na **trilha de estilos não posicionais**, propriedades como `background-color` ou `opacity` não podem ser expressas como deltas de transformação no `::view-transition-group()` porque o navegador congela os estilos visuais nos bitmaps dos snapshots antigo e novo. Para manter continuidade visual em interrupções, um **clone leve oculto** espelha essas animações monitoradas em segundo plano. Imediatamente antes da captura do próximo snapshot da View Transition, os valores computados atuais do clone são aplicados de volta ao elemento real no DOM — garantindo que o snapshot antigo reflita exatamente a cor ou opacidade do meio da transição e continue suavemente de onde parou."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Decouple Transform Channels and Commit Mirrored Styles Pre-Snapshot", "pt": "Desacople Canais de Transformação e Aplique Estilos Espelhados Antes do Snapshot" },
+        "rule": {
+          "en": "Assign additive `translate()` and `scale()` to separate View Transition pseudo-element layers, sense mid-flight geometry via `CSSPseudoElement#getBoxQuads()` (or hidden mirror fallback), and commit background-mirrored computed values of non-positional properties onto the real element immediately before snapshot capture.",
+          "pt": "Atribua `translate()` e `scale()` aditivos a camadas separadas de pseudo-elementos de View Transition, leia a geometria em voo via `CSSPseudoElement#getBoxQuads()` (ou fallback em espelho oculto) e aplique os valores computados espelhados de propriedades não posicionais no elemento real imediatamente antes da captura do snapshot."
+        },
+        "rationale": {
+          "en": "Isolating translate from scale avoids matrix-coupling artifacts under additive composition, while pre-snapshot commitment bridges the bitmap boundary that native View Transitions cannot interpolate after skipping.",
+          "pt": "Isolar translação de escala evita artefatos de acoplamento matricial na composição aditiva, enquanto a aplicação pré-snapshot atravessa a fronteira de bitmap que View Transitions nativas não conseguem interpolar após pular."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "To handle both geometry and visual styles across interruptions, the animation logic splits the work in two.",
+            "Position is animated with `transform: translate()` on `::view-transition-group()`, while size uses `transform: scale()` on `::view-transition-image-pair()`, both running as accumulating additive animations.",
+            "Live mid-flight geometry is read via `CSSPseudoElement#getBoxQuads()` where available, falling back to hidden mirror elements in browsers that do not support it yet.",
+            "Non-positional properties like `background-color` or `opacity` are handled separately: a lightweight hidden clone mirrors those animations in the background, and right before the next snapshot is captured, its current computed values are committed back onto the real element so the transition picks up smoothly."
+          ],
+          "pt": [
+            "Para lidar com geometria e estilos visuais em interrupções, a lógica de animação divide o trabalho em dois.",
+            "Posição é animada com `transform: translate()` em `::view-transition-group()`, enquanto tamanho usa `transform: scale()` em `::view-transition-image-pair()`, ambos rodando como animações aditivas acumulativas.",
+            "A geometria viva em voo é lida via `CSSPseudoElement#getBoxQuads()` onde disponível, com fallback para elementos espelho ocultos em navegadores que ainda não suportam.",
+            "Propriedades não posicionais como `background-color` ou `opacity` são tratadas separadamente: um clone leve oculto espelha essas animações em segundo plano e, logo antes da captura do próximo snapshot, seus valores computados atuais são aplicados de volta no elemento real para a transição continuar suavemente."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because non-positional style mirroring commits computed styles inline onto the real element right before snapshot capture, those temporary inline overrides must be cleared once the DOM update runs so the new target state's CSS rules take effect cleanly for the new snapshot.",
+            "Listing only truly animated visual properties in `propsToMonitor` keeps the hidden clone lightweight and avoids unnecessary `getComputedStyle()` reads or redundant style recalculations during rapid clicks."
+          ],
+          "pt": [
+            "Como o espelhamento de estilos não posicionais aplica valores computados inline no elemento real logo antes do snapshot, essas sobrescritas inline temporárias precisam ser limpas quando a atualização do DOM ocorre para que as regras CSS do novo estado-alvo valham para o novo snapshot.",
+            "Listar em `propsToMonitor` apenas propriedades visuais realmente animadas mantém o clone oculto leve e evita leituras desnecessárias de `getComputedStyle()` ou recálculos de estilo redundantes em cliques rápidos."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The pre-snapshot sensing and commit sequence below is an original blueprint illustrating how `getBoxQuads()`/mirror sensing and hidden-clone style commitment coordinate around `document.startViewTransition()`.",
+          "pt": "A sequência de leitura e aplicação pré-snapshot abaixo é um blueprint original ilustrando como a leitura via `getBoxQuads()`/espelho e a aplicação do clone oculto se coordenam ao redor de `document.startViewTransition()`."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Two-Track Pre-Snapshot Sensing & Style Commitment Sequence",
+          "pt": "Sequência em Duas Trilhas de Leitura Pré-Snapshot e Aplicação de Estilos"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A card changes position, width/height, and `background-color` (from blue to green), and the user clicks again mid-transition to send it to red at a third size and location.",
+          "pt": "Um cartão muda de posição, largura/altura e `background-color` (de azul para verde), e o usuário clica novamente no meio da transição para enviá-lo a vermelho em um terceiro tamanho e posição."
+        },
+        "implementation": {
+          "en": "Before starting the interrupting View Transition, read the live mid-flight geometry (`getBoxQuads()` on the pseudo-element or fallback hidden mirror), read the hidden clone's current computed `background-color` (mid-way teal), commit that inline style onto the real card for the old snapshot, clear it inside `update()` as the new state applies, then attach additive `translate()` on `::view-transition-group()` and additive `scale()` on `::view-transition-image-pair()`.",
+          "pt": "Antes de iniciar a View Transition interruptora, leia a geometria viva em voo (`getBoxQuads()` no pseudo-elemento ou espelho oculto de fallback), leia o `background-color` computado atual do clone oculto (verde-azulado intermediário), aplique esse estilo inline no cartão real para o snapshot antigo, limpe-o dentro de `update()` ao aplicar o novo estado e anexe `translate()` aditivo em `::view-transition-group()` e `scale()` aditivo em `::view-transition-image-pair()`."
+        },
+        "codeOrBlueprint": "// Conceptual lifecycle when an interruption fires mid-transition:\n// 1. SENSE LIVE GEOMETRY (progressive enhancement)\nconst liveGeometry = hasPseudoBoxQuads()\n  ? readPseudoElementBoxQuads(viewTransitionGroupPseudo)\n  : hiddenGeometryMirror.getBoundingClientRect();\n\n// 2. COMMIT NON-POSITIONAL MIRRORED STYLES RIGHT BEFORE OLD SNAPSHOT\nconst cloneComputed = getComputedStyle(hiddenStyleClone);\nfor (const prop of propsToMonitor) {\n  realElement.style.setProperty(prop, cloneComputed.getPropertyValue(prop));\n}\n\n// 3. CAPTURE OLD SNAPSHOT (now captures mid-flight color/opacity) -> MUTATE DOM\nconst vt = document.startViewTransition(() => {\n  for (const prop of propsToMonitor) realElement.style.removeProperty(prop);\n  mutateTheDOM(); // Real element moves to new discrete layout & target CSS color\n});\n\n// 4. ONCE PSEUDO-ELEMENTS ARE READY, ATTACH SPLIT ADDITIVE ANIMATIONS\n//    - ::view-transition-group(name)      -> additive transform: translate()\n//    - ::view-transition-image-pair(name) -> additive transform: scale()\n//    - hiddenStyleClone                   -> mirror new background-color/opacity WAAPI",
+        "outcome": {
+          "en": "Position, dimensions, and `background-color` all pivot smoothly from the exact mid-flight visual frame into the third state with no flash of the skipped green end state.",
+          "pt": "Posição, dimensões e `background-color` pivotam suavemente a partir do quadro visual exato em voo para o terceiro estado, sem nenhum flash do verde final que foi interrompido."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Keep position and size animations decoupled onto `::view-transition-group()` (`translate()`) and `::view-transition-image-pair()` (`scale()`) rather than combining both transforms on one pseudo-element.",
+            "Feature-detect `CSSPseudoElement#getBoxQuads()` at runtime and maintain the hidden mirror element fallback for browsers without pseudo-element `getBoxQuads()` support.",
+            "Explicitly declare every non-positional animated property (`background-color`, `opacity`, etc.) in `propsToMonitor` so the hidden clone mirrors and commits them before the next snapshot.",
+            "Verify that hidden mirrors and style clones are excluded from accessibility trees, pointer events, and layout flow so they never interfere with user input or screen readers."
+          ],
+          "pt": [
+            "Mantenha animações de posição e tamanho desacopladas em `::view-transition-group()` (`translate()`) e `::view-transition-image-pair()` (`scale()`) em vez de misturar ambas em um único pseudo-elemento.",
+            "Faça detecção de recurso em runtime para `CSSPseudoElement#getBoxQuads()` e mantenha o fallback com elementos espelho ocultos para navegadores sem suporte.",
+            "Declare explicitamente toda propriedade animada não posicional (`background-color`, `opacity`, etc.) em `propsToMonitor` para que o clone oculto a espelhe e aplique antes do próximo snapshot.",
+            "Verifique se os espelhos e clones ocultos ficam fora da árvore de acessibilidade, sem eventos de ponteiro e fora do fluxo de layout para nunca interferir em interações ou leitores de tela."
+          ]
+        },
+        "whereToUse": {
+          "en": "Elements that simultaneously move, resize, and transition visual properties (`background-color`, `opacity`) across interruptible View Transitions across heterogeneous browser engines.",
+          "pt": "Elementos que simultaneamente se movem, mudam de tamanho e transicionam propriedades visuais (`background-color`, `opacity`) em View Transitions interrompíveis em motores de navegador heterogêneos."
+        },
+        "whenToAvoid": {
+          "en": "Monitoring dozens of non-animated CSS properties unnecessarily in `propsToMonitor`, or animating elements with heavy subtrees where hidden clones would duplicate expensive DOM structure.",
+          "pt": "Monitorar dezenas de propriedades CSS não animadas sem necessidade em `propsToMonitor`, ou animar elementos com subárvores pesadas onde clones ocultos duplicariam estrutura DOM custosa."
+        },
+        "verificationCheck": {
+          "en": "Interrupt a transition halfway through a simultaneous move, resize, and color change at ¼× speed in both a `getBoxQuads()`-capable browser and a fallback browser, confirming zero jump in position, scale, or color.",
+          "pt": "Interrompa uma transição na metade de um movimento simultâneo com redimensionamento e troca de cor em velocidade ¼× tanto em um navegador com `getBoxQuads()` quanto em um navegador em fallback, confirmando zero salto em posição, escala ou cor."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Using `CSSPseudoElement#getBoxQuads()` vs. always running hidden mirror elements?", "pt": "Usar `CSSPseudoElement#getBoxQuads()` vs. rodar sempre elementos espelho ocultos?" },
+          "analysis": {
+            "en": "`CSSPseudoElement#getBoxQuads()` reads live pseudo-element geometry directly without duplicate geometry mirror nodes, while retaining the hidden mirror fallback guarantees compatibility in browsers where `getBoxQuads()` on pseudo-elements has not shipped yet.",
+            "pt": "`CSSPseudoElement#getBoxQuads()` lê a geometria viva do pseudo-elemento diretamente sem nós espelho duplicados de geometria, enquanto manter o fallback de espelhos ocultos garante compatibilidade em navegadores onde o método ainda não chegou."
+          }
+        },
+        {
+          "decision": { "en": "Explicit `propsToMonitor` allowlist vs. automatically cloning and committing all CSS properties?", "pt": "Lista explícita `propsToMonitor` vs. clonar e aplicar automaticamente todas as propriedades CSS?" },
+          "analysis": {
+            "en": "An explicit allowlist (`propsToMonitor: [\"background-color\"]`) keeps clone animation and pre-snapshot computed-style reads minimal and predictable, at the cost of requiring developers to name each visual property they want retargeted.",
+            "pt": "Uma lista explícita (`propsToMonitor: [\"background-color\"]`) mantém a animação do clone e as leituras de estilo computado mínimas e previsíveis, ao custo de exigir que o desenvolvedor declare cada propriedade visual a redirecionar."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Forgetting to include animated visual styles like `background-color` or `opacity` in `propsToMonitor`, causing smooth geometry motion paired with a jarring snap in color or transparency.",
+          "Combining additive `translate()` and `scale()` on the same pseudo-element layer without decoupling, causing scale factors to distort stacked translation coordinates."
+        ],
+        "pt": [
+          "Esquecer de incluir estilos visuais animados como `background-color` ou `opacity` em `propsToMonitor`, causando movimento geométrico suave combinado com um salto brusco de cor ou transparência.",
+          "Combinar `translate()` e `scale()` aditivos na mesma camada de pseudo-elemento sem desacoplamento, fazendo fatores de escala distorcerem coordenadas de translação empilhadas."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "sensing-and-separation",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends Feathers' sensing-and-separation pattern to browser rendering: hidden mirror elements and lightweight style clones act as non-invasive sensing proxies that read live mid-flight state when the underlying platform hides it.",
+            "pt": "Estende o padrão de sensing e separação de Feathers para renderização no navegador: elementos espelho ocultos e clones leves de estilo atuam como proxies de leitura não invasivos quando a plataforma oculta o estado em voo."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "modularity",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2 Ch. 3 on structural modularity: splitting geometry (`translate` vs. `scale` pseudo-elements) from non-positional visual styles prevents cross-concern interference during interruptions.",
+            "pt": "Confirma o Cap. 3 de FSA2 sobre modularidade estrutural: separar geometria (pseudo-elementos de `translate` vs. `scale`) de estilos visuais não posicionais impede interferência entre preocupações durante interrupções."
+          }
+        }
+      ],
+      "searchTerms": "CSSPseudoElement getBoxQuads view-transition-group translate view-transition-image-pair scale hidden mirror elements hidden clone background-color opacity propsToMonitor computed values snapshot"
+    },
+    {
+      "id": "toolkit-api-demo-scenarios-and-adoption",
+      "num": "4",
+      "sourceHeading": "Demo & How to use",
+      "title": {
+        "en": "Applying `startRetargetableViewTransition` and Verifying Four Interruption Scenarios",
+        "pt": "Aplicando `startRetargetableViewTransition` e Validando Quatro Cenários de Interrupção"
+      },
+      "plainIdea": {
+        "en": "Using the package reduces all additive math, pseudo-element splitting, and clone management to one `startRetargetableViewTransition({ elements, animation, update })` call—and Bramus's four-part CodePen demo with a ¼× slow-motion toggle shows exactly what edge cases (moving dots, multi-element shuffles, entry, and exit) you must verify.",
+        "pt": "Usar o pacote reduz toda a matemática aditiva, separação de pseudo-elementos e gestão de clones a uma única chamada `startRetargetableViewTransition({ elements, animation, update })` — e a demo de quatro exemplos de Bramus no CodePen com alternador de ¼× mostra exatamente quais cenários de borda (ponto móvel, embaralhamento multi-elemento, entrada e saída) precisam ser verificados."
+      },
+      "fullTheory": {
+        "en": [
+          "The public API exposed at `view-transitions-toolkit/retargetable` distills the entire retargeting engine into a single declarative entry point: `startRetargetableViewTransition`. Callers pass three top-level configuration fields: `elements` (an array of descriptor objects, each specifying an `element` reference such as `$box` and its `propsToMonitor` list such as `[\"background-color\"]`), `animation` (timing parameters like `duration: 400` and `easing: \"cubic-bezier(0.3333, 1, 0.6667, 1)\"`), and `update` (the DOM mutation callback, e.g., `mutateTheDOM`).",
+          "Bramus explicitly notes a key capability beyond the minimal code snippet: the package also supports **entry and exit animation definitions**, even though those extra options are omitted from the introductory usage block. That distinction matters in production UIs because real state updates rarely only move persistent elements—items also mount (`entry`) and unmount (`exit`) mid-transition when users rapidly open, close, or filter components.",
+          "To make the behavioral difference unmistakable, Bramus published a multi-page CodePen demo (*Retargetable View Transitions* by `@bramus`) alongside the View Transitions Toolkit Demo Site and npm package (`view-transitions-toolkit`). The demo exercises four concrete interaction categories: (1) a **freely clickable dot** (rapid single-element positional retargeting), (2) a **multi-element shuffle** (simultaneous overlapping motion across multiple elements), (3) **retargetable entry animations**, and (4) **retargetable exit animations**. Two diagnostic controls—a **Retargetable View Transition** on/off toggle and a **Slow down time (¼×)** toggle—serve as a practical QA harness: turning retargeting off at ¼× speed makes native snap-to-end artifacts immediately obvious."
+        ],
+        "pt": [
+          "A API pública exposta em `view-transitions-toolkit/retargetable` destila todo o motor de redirecionamento em um único ponto de entrada declarativo: `startRetargetableViewTransition`. Quem chama passa três campos de configuração de topo: `elements` (um array de descritores, cada um com uma referência `element` como `$box` e sua lista `propsToMonitor` como `[\"background-color\"]`), `animation` (parâmetros de tempo como `duration: 400` e `easing: \"cubic-bezier(0.3333, 1, 0.6667, 1)\"`) e `update` (o callback de mutação do DOM, por exemplo `mutateTheDOM`).",
+          "Bramus destaca explicitamente uma capacidade importante além do snippet mínimo: o pacote também suporta **definições de animações de entrada (entry) e saída (exit)**, embora essas opções extras tenham sido omitidas do bloco introdutório. Essa distinção importa em interfaces de produção porque atualizações reais de estado raramente apenas movem elementos persistentes — itens também entram e saem no meio da transição quando usuários abrem, fecham ou filtram componentes rapidamente.",
+          "Para tornar a diferença de comportamento inequívoca, Bramus publicou uma demo multipágina no CodePen (*Retargetable View Transitions* por `@bramus`), além do site de demonstração do View Transitions Toolkit e do pacote no npm (`view-transitions-toolkit`). A demo exercita quatro categorias concretas de interação: (1) um **ponto clicável livremente** (redirecionamento posicional rápido de elemento único), (2) um **embaralhamento multi-elemento** (movimento sobreposto simultâneo de vários elementos), (3) **animações de entrada redirecionáveis** e (4) **animações de saída redirecionáveis**. Dois controles diagnósticos — a chave liga/desliga **Retargetable View Transition** e o alternador **Slow down time (¼×)** — funcionam como um harness prático de QA: desligar o redirecionamento em velocidade ¼× escancara imediatamente o salto brusco nativo."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Test Motion Interruptibility Across All Four Lifecycle Shapes in Slow Motion", "pt": "Teste Interrompibilidade de Movimento nos Quatro Formatos de Ciclo de Vida em Câmera Lenta" },
+        "rule": {
+          "en": "Validate retargetable UI transitions at ¼× playback speed with an A/B toggle across single-element moves, multi-element shuffles, entry animations, and exit animations—never only on happy-path single clicks.",
+          "pt": "Valide transições de UI redirecionáveis em velocidade ¼× com chave A/B cobrindo movimento de elemento único, embaralhamento multi-elemento, animações de entrada e animações de saída — nunca apenas em cliques isolados no caminho feliz."
+        },
+        "rationale": {
+          "en": "At full speed (400 ms), single-frame snaps and color flashes hide behind motion blur, whereas ¼× slow-motion with retargeting toggled on/off exposes every mid-flight discontinuity immediately.",
+          "pt": "Em velocidade normal (400 ms), saltos de um quadro e flashes de cor se escondem no borrão de movimento, enquanto câmera lenta em ¼× alternando o redirecionamento liga/desliga expõe cada descontinuidade em voo na hora."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "CodePen multi-page demo ('Retargetable View Transitions' by @bramus) includes four examples: freely clickable dot, multi-element shuffle, retargetable entry animations, and retargetable exit animations.",
+            "Demo includes 'Retargetable View Transition' and 'Slow down time (¼×)' toggles; turning retargeting off makes the difference immediately obvious.",
+            "Exact usage API: `import { startRetargetableViewTransition } from \"view-transitions-toolkit/retargetable\";` calling `startRetargetableViewTransition({ elements: [{ element: $box, propsToMonitor: [\"background-color\"] }], animation: { duration: 400, easing: \"cubic-bezier(0.3333, 1, 0.6667, 1)\" }, update: mutateTheDOM })`.",
+            "Explicit note: definitions for entry and exit animations are not shown in the snippet, though they are also supported by the package.",
+            "Published links: Retargetable View Transitions Demo on CodePen, View Transitions Toolkit Demo Site, and `view-transitions-toolkit` on npm."
+          ],
+          "pt": [
+            "Demo multipágina no CodePen ('Retargetable View Transitions' por @bramus) inclui quatro exemplos: ponto clicável livremente, embaralhamento multi-elemento, animações de entrada redirecionáveis e animações de saída redirecionáveis.",
+            "A demo inclui os alternadores 'Retargetable View Transition' e 'Slow down time (¼×)'; desligar o redirecionamento torna a diferença imediatamente óbvia.",
+            "API exata de uso: `import { startRetargetableViewTransition } from \"view-transitions-toolkit/retargetable\";` chamando `startRetargetableViewTransition({ elements: [{ element: $box, propsToMonitor: [\"background-color\"] }], animation: { duration: 400, easing: \"cubic-bezier(0.3333, 1, 0.6667, 1)\" }, update: mutateTheDOM })`.",
+            "Nota explícita: definições para animações de entrada e saída não aparecem no trecho, mas também são suportadas pelo pacote.",
+            "Links publicados: Demo Retargetable View Transitions no CodePen, View Transitions Toolkit Demo Site e `view-transitions-toolkit` no npm."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Passing an array of `{ element, propsToMonitor }` descriptors makes multi-element shuffle transitions straightforward: every participant in a reordered grid or list is registered in one `elements` array before `update` mutates the DOM.",
+            "Adding a developer-mode slow-motion multiplier (e.g., `4×` duration when a debug flag is enabled) directly into your UI component storybook or QA bar replicates Bramus's ¼× toggle for ongoing regression verification."
+          ],
+          "pt": [
+            "Passar um array de descritores `{ element, propsToMonitor }` torna transições de embaralhamento multi-elemento diretas: cada participante de uma grade ou lista reordenada entra no mesmo array `elements` antes de `update` mutar o DOM.",
+            "Adicionar um multiplicador de câmera lenta em modo de desenvolvimento (ex.: duração `4×` sob flag de debug) direto no Storybook ou barra de QA replica o alternador ¼× de Bramus para verificação contínua de regressões."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The multi-card shuffle example below is adapted from Bramus's `startRetargetableViewTransition` snippet to show multi-element registration and a QA slow-motion multiplier.",
+          "pt": "O exemplo de embaralhamento de múltiplos cartões abaixo adapta o snippet `startRetargetableViewTransition` de Bramus para mostrar registro multi-elemento e um multiplicador de câmera lenta para QA."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Multi-Element Shuffle with `startRetargetableViewTransition` & ¼× QA Toggle",
+          "pt": "Embaralhamento Multi-Elemento com `startRetargetableViewTransition` e Alternador de QA ¼×"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A filterable dashboard grid reorders cards and updates their highlight `background-color` and `opacity` whenever the user rapidly clicks sort buttons.",
+          "pt": "Uma grade filtrável de dashboard reordena cartões e atualiza seu `background-color` e `opacity` de destaque sempre que o usuário clica rapidamente nos botões de ordenação."
+        },
+        "implementation": {
+          "en": "Register every card with its animated visual properties in `elements`, keep DOM mutation synchronous inside `update`, and support an optional `slowMo` debug flag multiplying duration by 4 (¼× speed) during QA.",
+          "pt": "Registre cada cartão com suas propriedades visuais animadas em `elements`, mantenha a mutação do DOM síncrona dentro de `update` e suporte uma flag opcional de debug `slowMo` multiplicando a duração por 4 (velocidade ¼×) durante o QA."
+        },
+        "codeOrBlueprint": "import { startRetargetableViewTransition } from \"view-transitions-toolkit/retargetable\";\n\nfunction shuffleGrid($cards, mutateTheDOM, { slowMo = false } = {}) {\n  startRetargetableViewTransition({\n    elements: Array.from($cards, ($card) => ({\n      element: $card,\n      propsToMonitor: [\"background-color\", \"opacity\"],\n    })),\n    animation: {\n      duration: slowMo ? 1600 : 400, // 1/4x time in QA slow-mo mode\n      easing: \"cubic-bezier(0.3333, 1, 0.6667, 1)\",\n    },\n    update: mutateTheDOM,\n  });\n}",
+        "outcome": {
+          "en": "Rapid re-sorts smoothly redirect every moving card and its color/opacity transitions simultaneously, and QA engineers can inspect mid-flight curves at ¼× speed in one click.",
+          "pt": "Reordenações rápidas redirecionam suavemente cada cartão em movimento e suas transições de cor/opacidade ao mesmo tempo, e o QA pode inspecionar curvas em voo na velocidade ¼× com um clique."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Install `view-transitions-toolkit` from npm and import `startRetargetableViewTransition` from `view-transitions-toolkit/retargetable`.",
+            "Pass every participating DOM element in `elements`, enumerating only its animated non-positional CSS properties in `propsToMonitor` (e.g., `[\"background-color\"]`, `[\"opacity\"]`).",
+            "Configure `animation` (`duration`, `easing`) and pass the DOM state change inside `update`, adding entry/exit animation definitions from the package when elements mount or unmount mid-flight.",
+            "Add a temporary or dev-only ¼× slow-motion + retargeting on/off toggle and test all four interaction patterns: single target, multi-element shuffle, entry interruption, and exit interruption."
+          ],
+          "pt": [
+            "Instale `view-transitions-toolkit` via npm e importe `startRetargetableViewTransition` de `view-transitions-toolkit/retargetable`.",
+            "Passe cada elemento DOM participante em `elements`, listando em `propsToMonitor` apenas as propriedades CSS não posicionais realmente animadas (ex.: `[\"background-color\"]`, `[\"opacity\"]`).",
+            "Configure `animation` (`duration`, `easing`) e passe a alteração de estado do DOM dentro de `update`, adicionando definições de entrada/saída do pacote quando elementos entrarem ou saírem no meio do movimento.",
+            "Adicione um alternador de desenvolvimento de ¼× + liga/desliga de redirecionamento e teste os quatro padrões: alvo único, embaralhamento multi-elemento, interrupção de entrada e interrupção de saída."
+          ]
+        },
+        "whereToUse": {
+          "en": "Interactive lists, kanban/card shuffles, active tab/pill indicators, filter transitions, and rapidly toggled overlays or panels.",
+          "pt": "Listas interativas, embaralhamento de cartões/kanban, indicadores ativos de abas/pills, transições de filtro e overlays ou painéis alternados rapidamente."
+        },
+        "whenToAvoid": {
+          "en": "Large virtualized tables with hundreds of simultaneous DOM nodes moving every frame where animating dozens of View Transition pseudo-element groups would saturate GPU compositing.",
+          "pt": "Tabelas virtualizadas grandes com centenas de nós DOM movendo simultaneamente a cada quadro, onde animar dezenas de grupos de pseudo-elementos de View Transition saturaria a composição na GPU."
+        },
+        "verificationCheck": {
+          "en": "In ¼× slow-motion mode, toggle between retargeting ON and OFF while rapidly triggering a move, a multi-element shuffle, an entry, and an exit; confirm zero snap-to-final jumps when ON.",
+          "pt": "Em câmera lenta ¼×, alterne entre redirecionamento LIGADO e DESLIGADO enquanto dispara rapidamente um movimento, um embaralhamento multi-elemento, uma entrada e uma saída; confirme zero saltos para o estado final quando LIGADO."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Short duration (e.g., 200 ms) vs. expressive duration (e.g., 400 ms) with retargeting?", "pt": "Duração curta (ex.: 200 ms) vs. duração expressiva (ex.: 400 ms) com redirecionamento?" },
+          "analysis": {
+            "en": "Without retargeting, teams are forced to shorten durations to hide interruption snaps; with additive retargeting, a 400 ms ease-out feels both expressive and instantaneously responsive because users never wait for completion.",
+            "pt": "Sem redirecionamento, times acabam encurtando durações para disfarçar saltos na interrupção; com redirecionamento aditivo, um ease-out de 400 ms parece expressivo e instantaneamente responsivo porque o usuário nunca espera terminar."
+          }
+        },
+        {
+          "decision": { "en": "Registering all child elements in `elements` vs. transitioning only top-level card containers?", "pt": "Registrar todos os elementos filhos em `elements` vs. transicionar apenas contêineres de cartão de nível superior?" },
+          "analysis": {
+            "en": "Transitioning top-level containers minimizes pseudo-element and hidden-clone count, whereas registering inner elements gives finer visual fidelity at higher snapshot and clone cost.",
+            "pt": "Transicionar contêineres de nível superior minimiza a quantidade de pseudo-elementos e clones ocultos, enquanto registrar elementos internos aumenta a fidelidade visual ao custo de mais snapshots e clones."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Testing transitions only at 1× speed with slow, patient clicks—missing subtle mid-flight snaps, scale glitches, or color jumps that ¼× rapid-click QA exposes immediately.",
+          "Assuming the minimal snippet's persistent-element config handles mounting/unmounting elements automatically without configuring the package's entry and exit animation definitions."
+        ],
+        "pt": [
+          "Testar transições apenas em velocidade 1× com cliques lentos e pacientes — deixando passar saltos sutis em voo, falhas de escala ou trocas bruscas de cor que o QA em ¼× com cliques rápidos expõe na hora.",
+          "Assumir que a configuração mínima de elementos persistentes trata automaticamente elementos que entram e saem sem configurar as definições de animação de entrada e saída do pacote."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "modules-should-be-deep",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's deep-module ideal: a 12-line `startRetargetableViewTransition` interface conceals additive WAAPI stacking, pseudo-element split transforms, `getBoxQuads()` fallback, and hidden style-clone commitment.",
+            "pt": "Confirma o ideal de módulo profundo de Ousterhout: uma interface de 12 linhas em `startRetargetableViewTransition` oculta empilhamento aditivo WAAPI, transformações separadas em pseudo-elementos, fallback de `getBoxQuads()` e aplicação de clones de estilo."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "a-pragmatic-approach",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 2 on tracer bullets and demonstrable feedback: building a four-scenario interactive CodePen with ¼× slow-motion and an on/off toggle makes correctness immediately inspectable.",
+            "pt": "Confirma o Cap. 2 de PRAG sobre tracer bullets e feedback demonstrável: construir um CodePen interativo com quatro cenários, câmera lenta ¼× e chave liga/desliga torna a correção imediatamente verificável."
+          }
+        }
+      ],
+      "searchTerms": "startRetargetableViewTransition view-transitions-toolkit/retargetable propsToMonitor background-color cubic-bezier 400ms CodePen demo slow down time 1/4x shuffle entry exit animations"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-additive-retargeting-vs-cancel",
+      "figRef": "Figure 1 (Motion Behavior Synthesis from Demo Recording & CSS Day 2026 Talk Clip)",
+      "sourceContext": "Synthesized from Demo recording (`recording-1.mp4`) and 'How it works' comparison of native skip vs. cancel-and-restart vs. destination-relative additive composition",
+      "title": {
+        "en": "Interruption Trajectories: Native Snap-Skip vs. Cancel-and-Restart vs. Relative Additive Composition",
+        "pt": "Trajetórias de Interrupção: Salto Nativo vs. Cancelar e Reiniciar vs. Composição Aditiva Relativa"
+      },
+      "whatItShows": {
+        "en": "Side-by-side comparison of an element moving `A -> B` and interrupted mid-flight toward `C` under three strategies: default `document.startViewTransition()` snapping to `B`, naive cancel-and-restart pivoting sharply from mid-flight, and WAAPI `composite: \"add\"` curving smoothly from decaying `(A-B)->0` plus `(B-C)->0`.",
+        "pt": "Comparação lado a lado de um elemento movendo-se de `A -> B` e interrompido no meio do caminho para `C` sob três estratégias: `document.startViewTransition()` padrão pulando para `B`, cancelar-e-reiniciar virando em quina seca no meio do trajeto e WAAPI `composite: \"add\"` curvando suavemente com `(A-B)->0` mais `(B-C)->0`."
+      },
+      "howToRead": {
+        "en": "Read each panel from start `A` through the interruption mark `*` to final target `C`. Notice how only Panel 3 preserves the rightward velocity vector from `A -> B` while smoothly curving downward to land cleanly at `C` (`delta = 0`).",
+        "pt": "Leia cada painel do início `A` passando pelo ponto de interrupção `*` até o destino final `C`. Observe como apenas o Painel 3 preserva o vetor de velocidade de `A -> B` enquanto faz uma curva suave até pousar exatamente em `C` (`delta = 0`)."
+      },
+      "keyInsight": {
+        "en": "Keeping prior animations running and stacking destination-relative deltas down to `0` preserves momentum without ever snapping to `B` or killing mid-flight velocity.",
+        "pt": "Manter as animações anteriores rodando e empilhar deltas relativos ao destino até `0` preserva o momento sem nunca pular para `B` nem matar a velocidade em voo."
+      },
+      "asciiDiagram": "1) DEFAULT startViewTransition()   2) CANCEL & RESTART           3) RELATIVE ADDITIVE (composite:\"add\")\n   (Skips active transition)          (Kills mid-flight velocity)   (Stacks prev + new delta -> 0)\n\nA -----> * ===SNAP===> B           A -----> *                    A -----> *\n                       |                    | (sharp 90 deg)               \\  (smooth momentum curve:\n                       |                    |  abrupt turn                  \\  anim1 (A-B->0) decaying\n                       v                    v                                \\ + anim2 (B-C->0) stacked)\n                       C                    C                                 `---> C (sum = 0)"
+    },
+    {
+      "id": "fig-two-track-mirror-architecture",
+      "figRef": "Figure 2 (Architecture Schematic — Original Synthesis)",
+      "sourceContext": "Synthesized from 'How it works' and 'How to use' detailing split pseudo-element transforms, `CSSPseudoElement#getBoxQuads()` with hidden-mirror fallback, and hidden style-clone pre-snapshot commitment",
+      "title": {
+        "en": "Two-Track Retargetable View Transition Engine (`view-transitions-toolkit/retargetable`)",
+        "pt": "Motor em Duas Trilhas de View Transitions Redirecionáveis (`view-transitions-toolkit/retargetable`)"
+      },
+      "whatItShows": {
+        "en": "How `startRetargetableViewTransition()` orchestrates geometry (additive `translate()` on `::view-transition-group()` + additive `scale()` on `::view-transition-image-pair()`, sensed via `CSSPseudoElement#getBoxQuads()` or hidden mirror fallback) separately from non-positional visual properties (lightweight hidden clone committing computed values to the real element right before snapshot capture).",
+        "pt": "Como `startRetargetableViewTransition()` orquestra geometria (`translate()` aditivo em `::view-transition-group()` + `scale()` aditivo em `::view-transition-image-pair()`, lida via `CSSPseudoElement#getBoxQuads()` ou fallback em espelho oculto) separadamente de propriedades visuais não posicionais (clone leve oculto aplicando valores computados no elemento real logo antes do snapshot)."
+      },
+      "howToRead": {
+        "en": "Follow top-to-bottom on an interrupting call: live sensing reads mid-flight geometry and commits mirrored non-positional computed styles onto the real element, then `startViewTransition(update)` captures a continuous old snapshot and mutates the DOM, and finally the two split additive transform tracks plus background style clone launch for the new destination.",
+        "pt": "Siga de cima para baixo em uma chamada interruptora: a leitura viva captura a geometria em voo e aplica os estilos não posicionais espelhados no elemento real, depois `startViewTransition(update)` captura um snapshot antigo contínuo e muta o DOM, e por fim as duas trilhas aditivas de transformação e o clone de estilo iniciam rumo ao novo destino."
+      },
+      "keyInsight": {
+        "en": "Decoupling geometry transforms from bitmap-captured visual styles lets additive WAAPI handle smooth motion while hidden clones guarantee seamless mid-flight color and opacity snapshots.",
+        "pt": "Desacoplar transformações geométricas de estilos visuais congelados em bitmap permite que a WAAPI aditiva cuide do movimento fluido enquanto clones ocultos garantem snapshots contínuos de cor e opacidade em voo."
+      },
+      "asciiDiagram": "startRetargetableViewTransition({ elements, animation, update })\n                       |\n       +---------------+-------------------------------+\n       |                                               |\n       v  [TRACK 1: GEOMETRY]                          v  [TRACK 2: NON-POSITIONAL STYLES]\n+-----------------------------------------+    +---------------------------------------------+\n| Live Mid-Flight Geometry Sensing        |    | Lightweight Hidden Clone (propsToMonitor)   |\n|  - Primary : CSSPseudoElement#getBoxQuads()  |  - Mirrors background-color, opacity, etc.  |\n|  - Fallback: Hidden Mirror Elements     |    |  - Right before snapshot: commit computed   |\n+--------------------+--------------------+    |    values back onto the real DOM element    |\n                     |                         +----------------------+----------------------+\n                     +----------------------+-------------------------+\n                                            v\n                  document.startViewTransition(() => update())\n                  (Old snapshot captures seamless mid-flight styles)\n                                            |\n       +------------------------------------+--------------------------------+\n       v                                    v                                v\n::view-transition-group()       ::view-transition-image-pair()     Hidden Style Clone\n  transform: translate()          transform: scale()                 Mirrors next style\n  composite: \"add\" (delta->0)     composite: \"add\" (delta->1)        animation in bg"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Native Default vs. Cancel-and-Restart vs. Relative Additive Retargeting",
+      "pt": "Padrão Nativo vs. Cancelar e Reiniciar vs. Redirecionamento Aditivo Relativo"
+    },
+    "columns": {
+      "en": [
+        "Dimension",
+        "Default `document.startViewTransition()`",
+        "Cancel & Restart from Mid-Flight",
+        "Relative Additive (`view-transitions-toolkit/retargetable`)"
+      ],
+      "pt": [
+        "Dimensão",
+        "`document.startViewTransition()` Padrão",
+        "Cancelar e Reiniciar do Meio",
+        "Aditivo Relativo (`view-transitions-toolkit/retargetable`)"
+      ]
+    },
+    "rows": [
+      {
+        "en": [
+          "Behavior on mid-flight interruption",
+          "Immediately skips active transition to its final state before taking next snapshot",
+          "Cancels active animation and starts fresh from mid-flight point, killing velocity (sharp jarring turn)",
+          "Keeps prior animations running and stacks a destination-relative `composite: \"add\"` delta->0 animation"
+        ],
+        "pt": [
+          "Comportamento na interrupção em voo",
+          "Pula imediatamente a transição ativa para o estado final antes do próximo snapshot",
+          "Cancela a animação ativa e recomeça do meio, matando a velocidade (curva seca e brusca)",
+          "Mantém animações anteriores rodando e empilha animação `composite: \"add\"` com delta->0 relativo ao destino"
+        ]
+      },
+      {
+        "en": [
+          "Position & size animation split",
+          "Single native group/image-pair animation per discrete transition",
+          "Manual recalculation of combined mid-flight transform",
+          "`transform: translate()` on `::view-transition-group()` + `transform: scale()` on `::view-transition-image-pair()`"
+        ],
+        "pt": [
+          "Separação de posição e tamanho",
+          "Animação nativa única por transição discreta",
+          "Recálculo manual de transformação combinada em voo",
+          "`transform: translate()` em `::view-transition-group()` + `transform: scale()` em `::view-transition-image-pair()`"
+        ]
+      },
+      {
+        "en": [
+          "Non-positional styles (`background-color`, `opacity`)",
+          "Snaps straight to previous end value before capturing next old snapshot",
+          "Prone to abrupt color/opacity jump on snapshot replacement",
+          "Lightweight hidden clone mirrors styles in background and commits computed values onto real element pre-snapshot"
+        ],
+        "pt": [
+          "Estilos não posicionais (`background-color`, `opacity`)",
+          "Salta direto para o valor final anterior antes de capturar o próximo snapshot antigo",
+          "Sujeito a salto brusco de cor/opacidade na troca do snapshot",
+          "Clone leve oculto espelha estilos em segundo plano e aplica valores computados no elemento real pré-snapshot"
+        ]
+      },
+      {
+        "en": [
+          "Mid-flight geometry sensing & portability",
+          "None needed (skips to final layout)",
+          "Repeated main-thread DOM rect reads on cancellation",
+          "`CSSPseudoElement#getBoxQuads()` where available, falling back to hidden mirror elements"
+        ],
+        "pt": [
+          "Leitura de geometria em voo e portabilidade",
+          "Nenhuma (pula para o layout final)",
+          "Leituras repetidas de retângulo DOM na main thread ao cancelar",
+          "`CSSPseudoElement#getBoxQuads()` onde disponível, com fallback para elementos espelho ocultos"
+        ]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "modules-should-be-deep",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's deep-module principle in modern frontend engineering (Dec 2026): `startRetargetableViewTransition()` exposes a tiny declarative interface (`elements`, `animation`, `update`) while hiding additive WAAPI composition, split pseudo-element transforms, `CSSPseudoElement#getBoxQuads()` fallback, and hidden style-clone commitment.",
+        "pt": "Confirma o princípio de módulos profundos de Ousterhout na engenharia frontend moderna (dez/2026): `startRetargetableViewTransition()` expõe uma interface declarativa enxuta (`elements`, `animation`, `update`) enquanto oculta composição aditiva WAAPI, transformações separadas em pseudo-elementos, fallback de `CSSPseudoElement#getBoxQuads()` e aplicação de clones de estilo."
+      },
+      "evidenceDate": "2026-12-20"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "pull-complexity-downwards",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms pulling platform complexity downwards: after nearly three years of prototype refinement, moving retargeting mechanics into `view-transitions-toolkit/retargetable` relieves every application caller from re-implementing destination-relative delta math and browser-specific sensing fallbacks.",
+        "pt": "Confirma o princípio de puxar a complexidade de plataforma para baixo: após quase três anos refinando protótipos, mover a mecânica de redirecionamento para `view-transitions-toolkit/retargetable` poupa cada aplicação de reimplementar deltas relativos ao destino e fallbacks específicos de navegador."
+      },
+      "evidenceDate": "2026-12-20"
+    },
+    {
+      "targetBook": "legacy-code",
+      "targetChapterId": "sensing-and-separation",
+      "stance": "updates",
+      "summary": {
+        "en": "Extends Feathers' sensing-and-separation concept to browser rendering pipelines in 2026: when browsers lack direct mid-flight pseudo-element sensing (`CSSPseudoElement#getBoxQuads()`) or non-positional snapshot continuity, hidden mirror elements and background style clones act as decoupled sensing proxies committed only at the snapshot boundary.",
+        "pt": "Estende o conceito de sensing e separação de Feathers para pipelines de renderização de navegador em 2026: quando navegadores ainda não oferecem leitura direta em voo (`CSSPseudoElement#getBoxQuads()`) ou continuidade não posicional no snapshot, elementos espelho ocultos e clones de estilo atuam como proxies de leitura desacoplados aplicados apenas na fronteira do snapshot."
+      },
+      "evidenceDate": "2026-12-20"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "bend-or-break",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms PRAG's reversible-architecture advice: isolating a userland browser workaround behind a clean transition wrapper lets teams ship interruptible View Transitions today and seamlessly switch once browsers implement retargeting natively.",
+        "pt": "Confirma o conselho de arquitetura reversível de PRAG: isolar um contorno de plataforma em userland atrás de um wrapper limpo de transição permite entregar View Transitions interrompíveis hoje e migrar sem atrito quando os navegadores implementarem redirecionamento nativamente."
+      },
+      "evidenceDate": "2026-12-20"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/44-bramus-interruptible-view-transitions.ledger.json",
+    "ledgerStats": { "total": 12, "extracted": 10, "merged": 1, "skipped": 1 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Default mid-transition behavior of document.startViewTransition() and preferred term",
+        "passed": true,
+        "note": "Accurately stated immediate skip to final state before capturing the next snapshot and identified 'retargetable' as Bramus's preferred term."
+      },
+      {
+        "num": 2,
+        "question": "Why cancel-and-restart fails and exact WAAPI/CSS additive settings used",
+        "passed": true,
+        "note": "Accurately explained velocity loss and sharp, jarring turns, and cited WAAPI composite: \"add\" alongside CSS animation-composition: add."
+      },
+      {
+        "num": 3,
+        "question": "Destination-relative keyframe definition and attribution (author & event)",
+        "passed": true,
+        "note": "Accurately captured delta-to-zero keyframes relative to the new destination, credited Kevin Doughty at State of the Browser 2025, and noted the CSS Day 2026 talk."
+      },
+      {
+        "num": 4,
+        "question": "Split geometric animation across View Transition pseudo-elements and transforms",
+        "passed": true,
+        "note": "Accurately mapped transform: translate() to ::view-transition-group() for position and transform: scale() to ::view-transition-image-pair() for size."
+      },
+      {
+        "num": 5,
+        "question": "Live mid-flight geometry sensing API and browser fallback mechanism",
+        "passed": true,
+        "note": "Accurately identified CSSPseudoElement#getBoxQuads() as primary API and hidden mirror elements as fallback."
+      },
+      {
+        "num": 6,
+        "question": "Handling of non-positional properties and exact pre-snapshot commitment point",
+        "passed": true,
+        "note": "Accurately described lightweight hidden clone mirroring background-color/opacity and committing computed values back to the real element right before snapshot capture."
+      },
+      {
+        "num": 7,
+        "question": "Package name, subpath entry point, exported function, and top-level options keys",
+        "passed": true,
+        "note": "Accurately named view-transitions-toolkit, view-transitions-toolkit/retargetable, startRetargetableViewTransition, and keys elements, animation, update."
+      },
+      {
+        "num": 8,
+        "question": "Exact snippet values (propsToMonitor, duration, easing) and omitted supported capability",
+        "passed": true,
+        "note": "Accurately gave [\"background-color\"], 400, \"cubic-bezier(0.3333, 1, 0.6667, 1)\", and noted entry and exit animation definitions are omitted though supported."
+      },
+      {
+        "num": 9,
+        "question": "Four CodePen demo examples and two recommended toggles with exact slow-mo factor",
+        "passed": true,
+        "note": "Accurately listed all four examples and both toggles ('Retargetable View Transition' and 'Slow down time (¼×)')."
+      },
+      {
+        "num": 10,
+        "question": "Development timeline, positioning vs native support, and prose/code licenses",
+        "passed": true,
+        "note": "Accurately stated almost three years, framed it as a userland workaround while waiting for native support, and cited CC BY 4.0 for prose and MIT for code samples."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "retargetable-view-transitions-additive",
+      "domain": "engineering-practice",
+      "sectionIds": [
+        "default-view-transition-snap-and-evolution",
+        "relative-additive-animations-momentum",
+        "split-geometry-and-non-positional-mirroring",
+        "toolkit-api-demo-scenarios-and-adoption"
+      ],
+      "title": {
+        "en": "Interruptible / Retargetable View Transitions with Relative Additive Animations",
+        "pt": "View Transitions Interrompíveis / Redirecionáveis com Animações Aditivas Relativas"
+      },
+      "description": "Use when implementing rapidly interruptible View Transitions in web apps (moving indicators, multi-element shuffles, entry/exit panels, or color/opacity state transitions) where default `document.startViewTransition()` snaps to the final state or cancel-and-restart kills momentum. Guides adoption of `view-transitions-toolkit/retargetable`, destination-relative WAAPI `composite: \"add\"` mechanics, split pseudo-element transforms, `propsToMonitor` cloning, and ¼× slow-motion QA.",
+      "descriptionPt": "Use ao implementar View Transitions rapidamente interrompíveis em aplicações web (indicadores móveis, embaralhamento multi-elemento, painéis de entrada/saída ou transições de cor/opacidade) onde `document.startViewTransition()` padrão pula para o estado final ou cancelar-e-reiniciar mata o momento. Orienta a adoção de `view-transitions-toolkit/retargetable`, composição aditiva relativa WAAPI `composite: \"add\"`, separação de pseudo-elementos, clonagem de `propsToMonitor` e QA em câmera lenta ¼×.",
+      "defaultRule": "Never cancel in-flight View Transitions or rely on raw `document.startViewTransition()` for rapid user interactions; wrap interactive transitions with destination-relative additive composition (`composite: \"add\"`), split `translate`/`scale` pseudo-element tracks, and pre-snapshot style mirroring.",
+      "defaultRulePt": "Nunca cancele View Transitions em voo nem dependa de `document.startViewTransition()` puro em interações rápidas; envolva transições interativas com composição aditiva relativa ao destino (`composite: \"add\"`), trilhas separadas de `translate`/`scale` em pseudo-elementos e espelhamento de estilos pré-snapshot.",
+      "checklist": {
+        "en": [
+          "Identify interactive transitions where users can overlap triggers faster than the transition duration and wrap them behind a single app-level adapter calling `startRetargetableViewTransition` from `view-transitions-toolkit/retargetable` (with `prefers-reduced-motion` guard).",
+          "Keep prior additive geometry animations running on interruption using WAAPI `composite: \"add\"` with destination-relative keyframes animating from `(previous discrete layout rect - new destination)` down to `0`.",
+          "Separate geometry transforms across pseudo-elements: `transform: translate()` on `::view-transition-group()` and `transform: scale()` on `::view-transition-image-pair()`.",
+          "Ensure live mid-flight geometry sensing uses `CSSPseudoElement#getBoxQuads()` where available and falls back cleanly to hidden mirror elements in browsers lacking support.",
+          "Explicitly list every animated non-positional CSS property (such as `background-color`, `opacity`) in `propsToMonitor` so a lightweight hidden clone mirrors them and commits computed values onto the real element right before snapshot capture.",
+          "Configure entry and exit animation definitions when elements mount or unmount mid-transition, and verify all four patterns (single target, multi-element shuffle, entry, exit) at ¼× slow-motion with retargeting toggled ON vs. OFF."
+        ],
+        "pt": [
+          "Identifique transições interativas em que usuários podem sobrepor cliques mais rápido que a duração da animação e encapsule-as em um único adaptador na aplicação chamando `startRetargetableViewTransition` de `view-transitions-toolkit/retargetable` (com guarda para `prefers-reduced-motion`).",
+          "Mantenha animações aditivas de geometria anteriores rodando na interrupção usando WAAPI `composite: \"add\"` com keyframes relativos ao destino animando de `(retângulo de layout discreto anterior - novo destino)` até `0`.",
+          "Separe transformações de geometria nos pseudo-elementos: `transform: translate()` em `::view-transition-group()` e `transform: scale()` em `::view-transition-image-pair()`.",
+          "Garanta que a leitura viva de geometria em voo use `CSSPseudoElement#getBoxQuads()` onde disponível e faça fallback limpo para elementos espelho ocultos em navegadores sem suporte.",
+          "Liste explicitamente cada propriedade CSS não posicional animada (como `background-color`, `opacity`) em `propsToMonitor` para que um clone leve oculto a espelhe e aplique os valores computados no elemento real logo antes do snapshot.",
+          "Configure definições de animação de entrada e saída quando elementos entram ou saem no meio da transição, e valide os quatro padrões (alvo único, embaralhamento multi-elemento, entrada e saída) em câmera lenta ¼× alternando redirecionamento LIGADO vs. DESLIGADO."
+        ]
+      },
+      "blueprint": "App Transition Adapter (prefers-reduced-motion + future native swap seam)\n  └─> startRetargetableViewTransition({ elements, animation, update })\n        ├── Geometry Track (accumulating WAAPI composite: \"add\", delta -> 0)\n        │     ├── Position : transform: translate() on ::view-transition-group()\n        │     ├── Size     : transform: scale()     on ::view-transition-image-pair()\n        │     └── Sensing  : CSSPseudoElement#getBoxQuads() -> fallback hidden mirrors\n        ├── Style Track (non-positional propsToMonitor: background-color, opacity)\n        │     └── Lightweight hidden clone -> commit computed values pre-snapshot\n        └── QA Gate (¼× slow-mo + ON/OFF toggle): dot | shuffle | entry | exit",
+      "gotchas": {
+        "en": [
+          "Calling `anim.cancel()` and restarting from the mid-flight rect kills existing velocity and produces sharp, robotic 90-degree turns instead of smooth momentum curves.",
+          "Omitting animated visual properties like `background-color` or `opacity` from `propsToMonitor` causes geometry to curve smoothly while color or opacity snaps abruptly on interruption.",
+          "Combining additive `translate()` and `scale()` on the same pseudo-element couples the two transform spaces and introduces drift or distortion during stacked interruptions.",
+          "Testing only at 1× speed hides single-frame snaps and color flashes; always test rapid overlapping interruptions at ¼× playback speed.",
+          "Assuming `CSSPseudoElement#getBoxQuads()` is universally available without keeping the hidden mirror fallback breaks mid-flight sensing on browsers that have not shipped it yet."
+        ],
+        "pt": [
+          "Chamar `anim.cancel()` e reiniciar do retângulo em voo mata a velocidade existente e produz curvas robóticas secas de 90 graus em vez de arcos suaves com momento.",
+          "Omitir propriedades visuais animadas como `background-color` ou `opacity` de `propsToMonitor` faz a geometria curvar suavemente enquanto a cor ou opacidade salta de golpe na interrupção.",
+          "Combinar `translate()` e `scale()` aditivos no mesmo pseudo-elemento acopla os dois espaços de transformação e introduz deriva ou distorção em interrupções empilhadas.",
+          "Testar apenas em velocidade 1× esconde saltos de um quadro e flashes de cor; teste sempre interrupções rápidas sobrepostas em velocidade ¼×.",
+          "Assumir que `CSSPseudoElement#getBoxQuads()` existe em todos os navegadores sem manter o fallback de espelhos ocultos quebra a leitura em voo nos navegadores que ainda não implementaram o método."
+        ]
+      },
+      "validation": {
+        "en": "Run a ¼× slow-motion QA check triggering rapid overlapping clicks across four cases (single target move, multi-element shuffle, entry interruption, exit interruption) in both a `getBoxQuads()`-enabled browser and a fallback browser, verifying smooth curved trajectories, zero snap-to-final jumps, and continuous `background-color`/`opacity` interpolation.",
+        "pt": "Execute uma checagem de QA em câmera lenta ¼× disparando cliques rápidos sobrepostos em quatro casos (movimento de alvo único, embaralhamento multi-elemento, interrupção de entrada e interrupção de saída) tanto em navegador com `getBoxQuads()` quanto em navegador de fallback, verificando trajetórias curvas suaves, zero saltos para o estado final e interpolação contínua de `background-color`/`opacity`."
+      },
+      "aiEraTip": {
+        "en": "When prompting coding agents to build View Transitions, explicitly prohibit cancel-and-restart workarounds and require `view-transitions-toolkit/retargetable` (or destination-relative `composite: \"add\"` with split pseudo-element transforms and `propsToMonitor`), because LLMs frequently default to naive `getBoundingClientRect()` cancellation loops that kill velocity.",
+        "pt": "Ao pedir para agentes de código construírem View Transitions, proíba explicitamente contornos de cancelar-e-reiniciar e exija `view-transitions-toolkit/retargetable` (ou `composite: \"add\"` relativo ao destino com pseudo-elementos separados e `propsToMonitor`), pois LLMs frequentemente recorrem a loops ingênuos de cancelamento com `getBoundingClientRect()` que matam a velocidade."
+      }
+    }
+  ]
+}
