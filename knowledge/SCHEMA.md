@@ -174,3 +174,33 @@ Every book in `knowledge/books/<slug>.json` is a single, self-contained, bilingu
   ]
 }
 ```
+
+---
+
+## v1.1 Extension — Book Ledgers, Modular Understanding & Deep Chapter Extraction (Backwards Compatible)
+
+To support incremental, audit-grade book ingestion (Step 1 Full Book Ledger → Step 2 Book Understanding → Step 3 Deep Chapter Extraction with Visual Inspection & Original Redraws → Step 4 Strict Ledger Completeness Gate & Blind 10-Question Proof) without breaking any existing books or URLs, a book directory `knowledge/books/<slug>/` may additionally contain:
+
+1. **`knowledge/books/<slug>/ledger.json`** — Complete Step 1 inventory built directly from the source PDF before any summary:
+   - Top-level metadata: `schemaVersion` (`"1.1.0"`), `bookId`, `code`, `title`, `authors`, `publisher`, `edition`, `totalPdfPages`, `totalPrintedPages`, `pageOffset`, `pageNumberNote`, `activeChapters` (chapter numbers extracted / under validation), `completedChapters` (chapter numbers that passed independent blind Q&A), `chapters[]`, and `items[]`.
+   - Every item in `items[]` represents a single chapter element (`kind`: `"section" | "subsection" | "subheading" | "figure" | "table" | "code-listing" | "concept"`) with `id`, `chapterNum`, `ref`, `title`, `printedPage`, `pdfPage`, `summary`, `status`, `targetPath`, `mergedInto`, and `skipReason`.
+   - **Strict Step 4 Validator Rule:** For every chapter listed in `activeChapters` or `completedChapters` (or any chapter that has an extracted file in `chapters/`), **every** ledger item belonging to that chapter MUST have a valid `status`:
+     - `"extracted"` — requires non-empty `targetPath` pointing to where the item lives in the stored extraction.
+     - `"merged"` — requires non-empty `mergedInto` pointing to another valid ledger item `id` in the same ledger.
+     - `"skipped"` — requires non-empty `skipReason` (`>= 10` chars explaining why it was skipped).
+     - Any item in an active/completed chapter with `null`, missing, `"pending"`, or unknown status **fails validation**. Minimum text length alone is never accepted as proof of completeness.
+
+2. **`knowledge/books/<slug>/meta.json`** — Step 2 bilingual book-level understanding (`en` + `pt`):
+   - Compatible with v1 `book` fields (`id`, `code`, `pillar`, `title`, `subtitle`, `authors`, `publisher`, `year`, `edition`, `totalPages`, `accentColor`, `thesis`, `structureOverview`, `howToExplain.forHumans`, `howToExplain.forLLMs`, `parts`, `corePrinciples`) plus extended `understanding`: `problemSolved`, `targetAudience`, `centralArgument`, `chapterProgression`, and `learningOrder` (explicit chapter dependency graph & prerequisites).
+
+3. **`knowledge/books/<slug>/chapters/chNN-<chapter-slug>.json`** — Step 3 deep bilingual extraction for an individual chapter (`en` + `pt`):
+   - Explicitly separates provenance in every extracted section via `provenance`:
+     - `authorSays`: what the author explicitly states (facts, experiments, arguments, caveats — zero invented quotes/numbers; exact MEAP/edition page citations).
+     - `inferred`: engineering implications, generalizations, and cross-framework insights inferred during analysis.
+     - `createdExamples`: original worked examples, code, numbers, or situations created for teaching (marked `isOriginalCreation: true`).
+   - Every section includes `plainIdea`, `fullTheory`, `principle` (`name`, `rule`, `rationale`), `provenance`, `workedExample`, `howToApply` (`steps`, `whereToUse`, `whenToAvoid`, `verificationCheck`), `tradeOffs`, `antiPatterns`, `links` (related, opposing, or prerequisite ideas in this book and across existing Brain books, each with a single-sentence explanation), `searchTerms`, and `source` (`book`, `edition`, `chapter`, `section`, `printedPages`, `pdfPages`).
+   - Every chapter figure in `diagramsAndVisuals[]` records `figRef`, `printedPage`, `pdfPage`, `title`, `whatItShows`, `howToRead`, `keyInsight`, original copyable `asciiDiagram`, and optional original `svgRedraw` path under `knowledge/books/<slug>/figures/fig-N-M.svg` (matching the repo's dark-blueprint `#0f172a` vector style — never copying original raster images).
+
+4. **Valid Book Pillars (v1.1):**
+   - Existing: `architecture`, `ai-engineering`, `design-craft`, `legacy-evolution` (plus `ai-engineering` covers both LLM/foundation-model engineering and deep learning foundations).
+

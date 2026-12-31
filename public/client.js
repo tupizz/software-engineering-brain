@@ -379,4 +379,215 @@
       applyArticles();
     });
   }
+
+  // 13. DLWP3 Ch. 5 Optimization vs. Generalization Trade-Off Simulator
+  const GEN_PRESETS = {
+    underfit: { capacity: 15, decay: 0, dropout: 0, noise: 0 },
+    robust: { capacity: 50, decay: 25, dropout: 30, noise: 10 },
+    oversized: { capacity: 95, decay: 0, dropout: 0, noise: 10 },
+    noisy: { capacity: 65, decay: 10, dropout: 10, noise: 85 },
+  };
+
+  document.querySelectorAll('[data-gen-sim]').forEach(sim => {
+    const capEl = sim.querySelector('[data-sim-input="capacity"]');
+    const wdEl = sim.querySelector('[data-sim-input="decay"]');
+    const dropEl = sim.querySelector('[data-sim-input="dropout"]');
+    const noiseEl = sim.querySelector('[data-sim-input="noise"]');
+    const chartEl = sim.querySelector('[data-sim-chart]');
+    const regimeEl = sim.querySelector('[data-sim-regime]');
+    const bestEpEl = sim.querySelector('[data-sim-metric="bestEpoch"]');
+    const minValEl = sim.querySelector('[data-sim-metric="minVal"]');
+    const gapEl = sim.querySelector('[data-sim-metric="gap"]');
+    const adviceEl = sim.querySelector('[data-sim-advice]');
+    const presetBtns = [...sim.querySelectorAll('[data-sim-preset]')];
+
+    const outCap = sim.querySelector('[data-sim-out="capacity"]');
+    const outWd = sim.querySelector('[data-sim-out="decay"]');
+    const outDrop = sim.querySelector('[data-sim-out="dropout"]');
+    const outNoise = sim.querySelector('[data-sim-out="noise"]');
+
+    function simulate() {
+      const cap = Number(capEl?.value ?? 50); // 10..100
+      const wdRaw = Number(wdEl?.value ?? 25); // 0..100 -> 0..0.008
+      const dropRaw = Number(dropEl?.value ?? 30); // 0..60 -> 0.00..0.60
+      const noisePct = Number(noiseEl?.value ?? 10); // 0..100
+
+      const capN = cap / 100;
+      const wd = (wdRaw / 100) * 0.008;
+      const drop = dropRaw / 100;
+      const noiseN = noisePct / 100;
+
+      if (outCap) outCap.textContent = `${cap} / 100`;
+      if (outWd) outWd.textContent = wd.toFixed(4).replace(/0$/, '');
+      if (outDrop) outDrop.textContent = isPt ? drop.toFixed(2).replace('.', ',') : drop.toFixed(2);
+      if (outNoise) outNoise.textContent = `${noisePct}%`;
+
+      if (capEl) capEl.setAttribute('aria-valuetext', `${cap} of 100`);
+      if (wdEl) wdEl.setAttribute('aria-valuetext', wd.toFixed(4));
+      if (dropEl) dropEl.setAttribute('aria-valuetext', drop.toFixed(2));
+      if (noiseEl) noiseEl.setAttribute('aria-valuetext', `${noisePct}%`);
+
+      // Effective capacity reduced by regularization; excessive decay or low cap creates bias floor
+      const regStrength = wdRaw / 100 * 0.55 + drop * 0.85;
+      const effCap = Math.max(0.08, capN - regStrength * 0.36);
+      const biasFloor = 0.16 + Math.pow(Math.max(0, 0.44 - effCap), 1.55) * 1.65 + Math.max(0, wdRaw - 65) / 100 * 0.38;
+      const noiseFloor = noiseN * 0.24;
+      const overfitRate = Math.max(0, (capN * 1.18 + noiseN * 0.42 - regStrength * 0.92 - 0.24));
+
+      const epochs = 20;
+      const trainPts = [];
+      const valPts = [];
+      let minVal = Infinity;
+      let bestEp = 1;
+
+      for (let ep = 1; ep <= epochs; ep++) {
+        const speed = 0.22 + capN * 0.42 - drop * 0.16;
+        const trainFloor = Math.max(0.025, biasFloor * (1 - capN * 0.55) + drop * 0.08);
+        const trLoss = Math.min(1.48, trainFloor + (0.98 - trainFloor) * Math.exp(-speed * ep));
+
+        const overfitPenalty = overfitRate > 0
+          ? overfitRate * Math.pow(Math.max(0, ep - (2.2 + regStrength * 4.2)), 1.38) * 0.055
+          : 0;
+        const valLoss = Math.min(
+          1.48,
+          biasFloor + noiseFloor + (0.94 - biasFloor) * Math.exp(-(speed * 0.86) * ep) + overfitPenalty
+        );
+
+        trainPts.push({ ep, loss: trLoss });
+        valPts.push({ ep, loss: valLoss });
+        if (valLoss < minVal) {
+          minVal = valLoss;
+          bestEp = ep;
+        }
+      }
+
+      const finalGap = Math.max(0, valPts[epochs - 1].loss - trainPts[epochs - 1].loss);
+
+      // Classify regime
+      let regimeKey = 'robust';
+      if (effCap < 0.27 || (minVal > 0.48 && finalGap < 0.14)) {
+        regimeKey = 'underfit';
+      } else if (noiseN >= 0.55 && minVal > 0.38) {
+        regimeKey = 'noisy';
+      } else if (finalGap > 0.28 || bestEp <= 4) {
+        regimeKey = 'overfit';
+      }
+
+      const regimeMeta = {
+        underfit: {
+          cls: 'tag',
+          lbl: tr('Underfit (High Bias)', 'Underfit (Viés Alto)'),
+          advice: tr(
+            'Both training and validation loss plateau high with little gap (Fig. 5.14). Increase model capacity or relax excessive weight decay until you can cleanly overfit first.',
+            'Tanto a perda de treino quanto a de validação estacionam altas com pouca lacuna (Fig. 5.14). Aumente a capacidade do modelo ou alivie o weight decay até conseguir fazer overfitting primeiro.'
+          ),
+        },
+        robust: {
+          cls: 'tag tag-ok',
+          lbl: tr('Robust Fit ★', 'Ajuste Robusto ★'),
+          advice: tr(
+            `Clean generalization frontier: minimum validation loss (${minVal.toFixed(3)}) lands at epoch ${bestEp}. Lock it with EarlyStopping(restore_best_weights=True).`,
+            `Fronteira limpa de generalização: menor perda de validação (${minVal.toFixed(3)}) na época ${bestEp}. Trave com EarlyStopping(restore_best_weights=True).`
+          ),
+        },
+        overfit: {
+          cls: 'tag tag-heat',
+          lbl: tr('Overfit (High Variance)', 'Overfit (Variância Alta)'),
+          advice: tr(
+            `Validation diverges early (best epoch ${bestEp}, Ep-20 gap ${finalGap.toFixed(3)}). Apply Chollet’s ROI order: curate data/features, add EarlyStopping, right-size capacity, then add AdamW decay or Dropout(0.2–0.5).`,
+            `A validação diverge cedo (melhor época ${bestEp}, lacuna na Ep 20 de ${finalGap.toFixed(3)}). Siga a ordem de ROI de Chollet: cure dados/features, ative EarlyStopping, ajuste a capacidade e aplique AdamW ou Dropout(0,2–0,5).`
+          ),
+        },
+        noisy: {
+          cls: 'tag tag-heat',
+          lbl: tr('Noise-Floor Overfit', 'Overfit por Ruído'),
+          advice: tr(
+            `High spurious noise channels (${noisePct}%) permanently raise the validation floor (${minVal.toFixed(3)}) and accelerate memorization (Fig. 5.6). Prune zero-signal features on X_train before tuning regularizers.`,
+            `Canais de ruído espúrio altos (${noisePct}%) elevam permanentemente o piso da validação (${minVal.toFixed(3)}) e aceleram a memorização (Fig. 5.6). Remova features sem sinal em X_train antes de tunar regularizadores.`
+          ),
+        },
+      }[regimeKey];
+
+      if (regimeEl) {
+        regimeEl.className = regimeMeta.cls;
+        regimeEl.textContent = regimeMeta.lbl;
+      }
+      if (bestEpEl) bestEpEl.textContent = `${tr('Ep', 'Ep')} ${bestEp}`;
+      if (minValEl) minValEl.textContent = minVal.toFixed(3);
+      if (gapEl) gapEl.textContent = finalGap.toFixed(3);
+      if (adviceEl) adviceEl.textContent = regimeMeta.advice;
+
+      // Render crisp SVG chart
+      if (chartEl) {
+        const W = 540, H = 250, x0 = 56, x1 = 514, y0 = 26, y1 = 204;
+        const maxLoss = 1.5;
+        const sx = ep => (x0 + ((ep - 1) / (epochs - 1)) * (x1 - x0)).toFixed(1);
+        const sy = l => (y1 - (Math.min(maxLoss, Math.max(0, l)) / maxLoss) * (y1 - y0)).toFixed(1);
+
+        const trPath = trainPts.map(p => `${sx(p.ep)},${sy(p.loss)}`).join(' ');
+        const vlPath = valPts.map(p => `${sx(p.ep)},${sy(p.loss)}`).join(' ');
+        const bx = sx(bestEp);
+        const by = sy(minVal);
+
+        const yTicks = [0, 0.5, 1.0, 1.5].map(v => {
+          const yy = sy(v);
+          return `<line x1="${x0}" y1="${yy}" x2="${x1}" y2="${yy}" stroke="#1e293b" stroke-width="1"/>
+                  <text x="${x0 - 8}" y="${Number(yy) + 4}" fill="#94a3b8" font-family="JetBrains Mono,monospace" font-size="10.5" text-anchor="end">${v.toFixed(1)}</text>`;
+        }).join('');
+
+        const xTicks = [1, 5, 10, 15, 20].map(ep => {
+          const xx = sx(ep);
+          return `<text x="${xx}" y="${y1 + 17}" fill="#94a3b8" font-family="JetBrains Mono,monospace" font-size="10.5" text-anchor="middle">${ep}</text>`;
+        }).join('');
+
+        chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${tr('Simulated training vs validation loss', 'Perda simulada de treino vs validação')}">
+          <rect width="${W}" height="${H}" fill="#0f172a"/>
+          ${yTicks}
+          <line x1="${x0}" y1="${y1}" x2="${x1}" y2="${y1}" stroke="#475569" stroke-width="1.2"/>
+          <line x1="${x0}" y1="${y0}" x2="${x0}" y2="${y1}" stroke="#475569" stroke-width="1.2"/>
+          <line x1="${bx}" y1="${y0}" x2="${bx}" y2="${y1}" stroke="#34d399" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <polyline points="${trPath}" fill="none" stroke="#60a5fa" stroke-width="2.4" stroke-dasharray="6 4"/>
+          <polyline points="${vlPath}" fill="none" stroke="#fb923c" stroke-width="2.9"/>
+          <circle cx="${bx}" cy="${by}" r="5" fill="#34d399" stroke="#0f172a" stroke-width="2"/>
+          <rect x="${Math.min(410, Math.max(62, Number(bx) - 44))}" y="${Math.max(30, Number(by) - 26)}" width="88" height="19" rx="4" fill="#064e3b" stroke="#34d399" stroke-width="1"/>
+          <text x="${Math.min(454, Math.max(106, Number(bx)))}" y="${Math.max(43, Number(by) - 13)}" fill="#a7f3d0" font-family="JetBrains Mono,monospace" font-size="10" font-weight="600" text-anchor="middle">${tr('Stop', 'Parar')} Ep ${bestEp}</text>
+          ${xTicks}
+          <text x="${(x0 + x1) / 2}" y="240" fill="#94a3b8" font-family="JetBrains Mono,monospace" font-size="10.5" text-anchor="middle">${tr('Epochs (1–20)', 'Épocas (1–20)')}</text>
+          <text x="16" y="${(y0 + y1) / 2}" fill="#94a3b8" font-family="JetBrains Mono,monospace" font-size="10.5" text-anchor="middle" transform="rotate(-90 16 ${(y0 + y1) / 2})">${tr('Loss', 'Perda')}</text>
+          <g font-family="JetBrains Mono,monospace" font-size="10.5">
+            <line x1="348" y1="15" x2="368" y2="15" stroke="#60a5fa" stroke-width="2.4" stroke-dasharray="5 3"/>
+            <text x="374" y="19" fill="#93c5fd">${tr('Train', 'Treino')}</text>
+            <line x1="430" y1="15" x2="450" y2="15" stroke="#fb923c" stroke-width="2.9"/>
+            <text x="456" y="19" fill="#fdba74">${tr('Val', 'Val')}</text>
+          </g>
+        </svg>`;
+      }
+    }
+
+    [capEl, wdEl, dropEl, noiseEl].forEach(el => {
+      el?.addEventListener('input', () => {
+        presetBtns.forEach(b => { b.className = 'btn btn-ghost btn-sm'; b.setAttribute('aria-pressed', 'false'); });
+        simulate();
+      });
+    });
+
+    presetBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cfg = GEN_PRESETS[btn.dataset.simPreset];
+        if (!cfg) return;
+        if (capEl) capEl.value = String(cfg.capacity);
+        if (wdEl) wdEl.value = String(cfg.decay);
+        if (dropEl) dropEl.value = String(cfg.dropout);
+        if (noiseEl) noiseEl.value = String(cfg.noise);
+        presetBtns.forEach(b => {
+          const active = b === btn;
+          b.className = active ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm';
+          b.setAttribute('aria-pressed', String(active));
+        });
+        simulate();
+      });
+    });
+
+    simulate();
+  });
 })();

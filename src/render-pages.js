@@ -3,6 +3,7 @@
 import { ICONS } from './icons.js';
 import { renderBookCover, renderHeroBrainTopology } from './diagrams.js';
 import { PILLARS, SITE_URL, SKILL_DOMAINS } from './synthesis.js';
+import { renderGeneralizationSimulator } from './render-dlwp3.js';
 
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escAttr = s => esc(s).replace(/"/g, '&quot;');
@@ -65,7 +66,7 @@ export function layout({ lang, route, title, description, mdAlt, bodyHtml, extra
       <a class="brand" href="${locPath(lang, '/')}">
         ${ICONS.brand}
         <span>SE·BRAIN</span>
-        <span class="brand-tag">6 BOOKS · 2026 · LLMs</span>
+        <span class="brand-tag">7 BOOKS · 2026 · LLMs</span>
       </a>
       <nav class="main-nav" aria-label="${tr('Primary navigation', 'Navegação principal')}">
         ${navItems.map(it => `<a href="${locPath(lang, it.href)}"${isCurrent(it) ? ' aria-current="page"' : ''}>${it.label}</a>`).join('')}
@@ -104,6 +105,7 @@ export function layout({ lang, route, title, description, mdAlt, bodyHtml, extra
           <li><a href="${locPath(lang, '/books/philosophy-design')}">APOSD · A Philosophy of Software Design 2e</a></li>
           <li><a href="${locPath(lang, '/books/pragmatic-programmer')}">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
           <li><a href="${locPath(lang, '/books/legacy-code')}">WELC · Working Effectively with Legacy Code</a></li>
+          <li><a href="${locPath(lang, '/books/deep-learning-python-3e')}">DLWP3 · ${tr('Deep Learning with Python 3e (Pilot Ch. 5)', 'Deep Learning com Python 3ª Ed. (Cap. 5 Piloto)')}</a></li>
         </ul>
       </div>
       <div class="footer-col">
@@ -159,8 +161,8 @@ export function renderHomePage(brain, lang) {
   const firstEx = brain.explainers[0];
 
   const quickQueries = isPt
-    ? ['módulo profundo', 'saga', 'RAG', 'seam', 'monólito modular', 'fitness function', 'DRY']
-    : ['deep module', 'saga', 'RAG', 'seam', 'modular monolith', 'fitness function', 'DRY'];
+    ? ['overfitting', 'módulo profundo', 'saga', 'RAG', 'seam', 'manifold', 'fitness function']
+    : ['overfitting', 'deep module', 'saga', 'RAG', 'seam', 'manifold', 'fitness function'];
 
   const bodyHtml = `
     <!-- Hero Split: Search-First Utility + Live Interactive Brain Topology -->
@@ -189,7 +191,8 @@ export function renderHomePage(brain, lang) {
           </div>
 
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#books">${ICONS.book} ${tr('Browse 6 Books', 'Explorar 6 Livros')}</a>
+            <a class="btn btn-primary" href="#books">${ICONS.book} ${tr('Browse Books', 'Explorar Livros')}</a>
+            <a class="btn btn-secondary" href="${locPath(lang, '/books/deep-learning-python-3e/ch05-fundamentals-of-ml')}">${tr('DLWP3 Pilot Ch. 5', 'DLWP3 Cap. 5 Piloto')}</a>
             <a class="btn btn-secondary" href="${locPath(lang, '/articles')}">${tr(`2026 Articles (${st.articles}/${st.articlesPlanned})`, `Artigos 2026 (${st.articles}/${st.articlesPlanned})`)}</a>
             <a class="btn btn-secondary" href="${locPath(lang, '/skills')}">${ICONS.terminal} ${st.skills} Agent Skills</a>
             <a class="btn btn-secondary" href="${locPath(lang, '/workbench')}">${ICONS.sliders} ${tr('Decision Workbench', 'Bancada de Decisão')}</a>
@@ -239,24 +242,29 @@ export function renderHomePage(brain, lang) {
     <!-- HyperFrames Animated Concept Explainers Theater -->
     <section class="band" id="explainers">
       <div class="marker"><span class="marker-num">[01 / MOTION]</span><span class="marker-sep">·</span><span>${tr('HYPERFRAMES ANIMATED CONCEPT EXPLAINERS', 'EXPLAINERS ANIMADOS EM HYPERFRAMES')}</span></div>
-      <h2 style="margin-bottom:8px">${tr('Watch the 6 core mental models in motion', 'Veja os 6 modelos mentais centrais em movimento')}</h2>
+      <h2 style="margin-bottom:8px">${tr(`Watch the ${brain.explainers.length} core mental models in motion`, `Veja os ${brain.explainers.length} modelos mentais centrais em movimento`)}</h2>
       <p style="color:var(--ink-muted);max-width:68ch;margin-bottom:22px">${tr(
-        'Each big idea is animated with HyperFrames so you can see how deep modules, architecture quanta, AI pipelines, architecture styles, tracer bullets, and legacy seams actually operate.',
-        'Cada grande ideia foi animada com HyperFrames para mostrar na prática como módulos profundos, quanta arquiteturais, pipelines de IA, estilos, balas traçantes e seams funcionam.'
+        'Each big idea is animated with HyperFrames so you can see how deep modules, architecture quanta, AI pipelines, architecture styles, tracer bullets, legacy seams, and neural-network generalization actually operate.',
+        'Cada grande ideia foi animada com HyperFrames para mostrar na prática como módulos profundos, quanta arquiteturais, pipelines de IA, estilos, balas traçantes, seams e generalização em redes neurais funcionam.'
       )}</p>
 
       <div class="theater-grid" data-explainer-theater>
         <div class="theater-list" role="tablist" aria-label="${tr('Animated explainers', 'Explainers animados')}">
-          ${brain.explainers.map((ex, i) => `
+          ${brain.explainers.map((ex, i) => {
+            const exRoute = ex.bookId === 'deep-learning-python-3e'
+              ? `/books/${ex.bookId}/ch05-fundamentals-of-ml`
+              : `/books/${ex.bookId}`;
+            return `
             <button class="theater-btn" type="button" role="tab" aria-selected="${i === 0}"
               data-video="${ex.video}" data-poster="${ex.poster}"
               data-title="${escAttr(t(ex.title))}" data-desc="${escAttr(t(ex.desc))}"
-              data-href="${locPath(lang, `/books/${ex.bookId}`)}">
+              data-href="${locPath(lang, exRoute)}">
               <span class="theater-btn-code">[${ex.code}]</span>
               <span class="theater-btn-title">${esc(t(ex.title))}</span>
               <span class="theater-btn-sub">${esc(t(ex.desc))}</span>
             </button>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
         <div class="theater-stage">
           <div class="video-frame">
@@ -273,14 +281,14 @@ export function renderHomePage(brain, lang) {
       </div>
     </section>
 
-    <!-- 6-Book Architectural Library Shelf -->
+    <!-- Architectural & Deep Learning Library Shelf -->
     <section class="band-flush" id="books">
       <div class="band-tight" style="border-bottom:0">
-        <div class="marker"><span class="marker-num">[02 / LIBRARY]</span><span class="marker-sep">·</span><span>${tr('COMPLETE BOOK EXTRACTIONS', 'EXTRAÇÕES COMPLETAS DOS LIVROS')}</span></div>
-        <h2 style="margin-bottom:6px">${tr('Six complete books, chapter by chapter', 'Seis livros completos, capítulo por capítulo')}</h2>
+        <div class="marker"><span class="marker-num">[02 / LIBRARY]</span><span class="marker-sep">·</span><span>${tr('FOUNDATIONAL BOOK EXTRACTIONS + MODULAR LEDGER PILOT', 'EXTRAÇÕES DOS LIVROS FUNDAMENTAIS + PILOTO COM LEDGER')}</span></div>
+        <h2 style="margin-bottom:6px">${tr('Seven foundational books, chapter by chapter', 'Sete livros fundamentais, capítulo por capítulo')}</h2>
         <p style="color:var(--ink-muted);max-width:68ch">${tr(
-          'Every book includes theory, section maps, inspected PDF diagrams with ASCII schematics, practical code examples, trade-off decisions, comparison matrices, anti-patterns, and raw Markdown mirrors.',
-          'Cada livro traz teoria, mapa de seções, diagramas inspecionados do PDF com esquemas ASCII, exemplos práticos com código, trade-offs, matrizes comparativas, anti-padrões e espelho Markdown puro.'
+          'Six complete engineering books plus Deep Learning with Python 3e (full 19-chapter ledger + verified 10/10 pilot Chapter 5 with 22 original vector SVGs, interactive simulator, and separate 2025–2026 research updates).',
+          'Seis livros completos de engenharia mais Deep Learning com Python 3ª Ed. (ledger completo de 19 capítulos + Capítulo 5 piloto verificado 10/10 com 22 SVGs vetoriais originais, simulador interativo e atualizações primárias de 2025–2026).'
         )}</p>
       </div>
 
@@ -310,6 +318,36 @@ export function renderHomePage(brain, lang) {
               <div class="book-links">
                 <a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}`)}">${tr('Open reader', 'Abrir leitor')}</a>
                 <a class="btn btn-ghost btn-sm" href="${mdHref}">${tr('Markdown .md', 'Markdown .md')}</a>
+              </div>
+            </div>
+          </article>`;
+        }).join('')}
+        ${(brain.modularBooks || []).map(entry => {
+          const b = entry.book;
+          const pilot = entry.extractedChapters[0];
+          const figCount = entry.extractedChapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
+          const mdHref = isPt ? `/pt/books/${b.id}.md` : `/books/${b.id}.md`;
+          return `<article class="book-cell">
+            <a class="book-cover" href="${locPath(lang, `/books/${b.id}`)}">${renderBookCover(b.id)}</a>
+            <div class="book-body">
+              <div class="book-meta">
+                <span class="tag tag-accent">${b.code}</span>
+                <span class="tag tag-ok">${tr('Pilot Ch. 5 · 10/10', 'Cap. 5 Piloto · 10/10')}</span>
+                <span class="tag">${b.year}</span>
+              </div>
+              <h3><a href="${locPath(lang, `/books/${b.id}`)}">${esc(t(b.title))}</a></h3>
+              <p class="book-authors">${esc((b.authors || []).join(', '))} · ${esc(t(b.edition))}</p>
+              <p class="book-thesis">${esc(t(b.thesis))}</p>
+              <div class="book-stats">
+                <span>${(entry.ledger?.chapters || []).length} ${tr('ledger ch.', 'caps. ledger')}</span>
+                <span>${figCount} ${tr('SVG figs', 'SVGs')}</span>
+                <span>${(entry.updates2025?.updates || []).length} ${tr('2025–26 updates', 'updates 25–26')}</span>
+                <span>${entry.skills.length} skills</span>
+              </div>
+              <div class="book-links">
+                ${pilot ? `<a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}/${pilot.slug}`)}">${tr('Open Pilot Ch. 5', 'Abrir Cap. 5 Piloto')}</a>` : ''}
+                <a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${b.id}`)}">${tr('Book & Ledger', 'Livro e Ledger')}</a>
+                <a class="btn btn-ghost btn-sm" href="${mdHref}">.md</a>
               </div>
             </div>
           </article>`;
@@ -376,8 +414,9 @@ export function renderHomePage(brain, lang) {
             <h3>${esc(t(tk.title))}</h3>
             <p>${esc(t(tk.summary))}</p>
             <div class="track-links">
+              ${tk.directHref ? `<a class="quick-chip" style="border-color:var(--accent);color:var(--accent-ink);font-weight:600" href="${locPath(lang, tk.directHref)}">${tr('Open Ch. 5 Deep Guide →', 'Abrir Guia Profundo Cap. 5 →')}</a>` : ''}
               ${tk.books.map(bid => {
-                const bk = brain.bookMap[bid]?.book;
+                const bk = brain.bookMap[bid]?.book || brain.modularBookMap?.[bid]?.book;
                 return bk ? `<a class="quick-chip" href="${locPath(lang, `/books/${bid}`)}">${bk.code} · ${esc(t(bk.title))}</a>` : '';
               }).join('')}
             </div>
@@ -807,15 +846,18 @@ export function renderConceptsPage(brain, lang) {
   const tr = (en, pt) => (isPt ? pt : en);
   const t = o => (o && typeof o === 'object' ? (o[lang] || o.en || '') : String(o || ''));
 
+  const clusters = brain.crossBookMap?.clusters || [];
+  const totalBooksCount = brain.books.length + (brain.modularBooks?.length || 0);
+
   const bodyHtml = `
     <section class="band">
-      <div class="marker"><span class="marker-num">[CONCEPTS &amp; PRINCIPLES]</span><span class="marker-sep">·</span><span>${brain.allConcepts.length} ${tr('ENDURING LAWS ACROSS 6 BOOKS', 'PRINCÍPIOS DURADOUROS EM 6 LIVROS')}</span></div>
+      <div class="marker"><span class="marker-num">[CONCEPTS &amp; PRINCIPLES]</span><span class="marker-sep">·</span><span>${brain.allConcepts.length} ${tr(`ENDURING LAWS ACROSS ${totalBooksCount} BOOKS`, `PRINCÍPIOS DURADOUROS EM ${totalBooksCount} LIVROS`)}</span></div>
       <div class="book-header-row" style="border-bottom:0;padding-bottom:0;margin-bottom:16px">
         <div>
-          <h1>${tr('Principles & Concept Graph', 'Grafo de Princípios e Conceitos')}</h1>
-          <p style="margin-top:8px;color:var(--ink-muted);max-width:66ch">${tr(
-            'Filter every core law, theorem, and engineering heuristic across all six books — linked directly to the exact chapters that teach and prove it.',
-            'Filtre cada lei fundamental, teorema e heurística de engenharia nos seis livros — ligados diretamente aos capítulos exatos que os ensinam e provam.'
+          <h1>${tr('Principles & Unified Cross-Book Concept Map', 'Princípios e Mapa Unificado Entre Livros')}</h1>
+          <p style="margin-top:8px;color:var(--ink-muted);max-width:68ch">${tr(
+            'Compare where authors agree, where they disagree, and in which engineering context each author is right — plus filter every enduring law across all books with exact citations.',
+            'Compare onde os autores concordam, onde divergem e em qual contexto de engenharia cada autor está certo — e filtre cada lei fundamental em todos os livros com citações exatas.'
           )}</p>
         </div>
         <div class="copy-bar">
@@ -823,8 +865,42 @@ export function renderConceptsPage(brain, lang) {
         </div>
       </div>
 
+      ${clusters.length ? `
+        <div style="margin-bottom:28px">
+          <div class="chapter-sub" style="margin-top:8px">${tr(`Cross-Book Synthesis (${clusters.length} Merged Concept Clusters · Step 5)`, `Síntese Entre Livros (${clusters.length} Clusters Mesclados · Etapa 5)`)}</div>
+          ${clusters.map(cl => `
+            <article class="crossbook-card" id="cluster-${escAttr(cl.id)}">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px">
+                <span class="tag tag-accent">CROSS-BOOK</span>
+                <span class="tag">${esc(PILLARS[cl.pillar]?.[lang] || cl.pillar)}</span>
+              </div>
+              <h3>${esc(t(cl.title))}</h3>
+              <div class="track-links" style="margin:8px 0 12px">
+                ${(cl.mergedSources || []).map(ms => `<a class="quick-chip" href="${locPath(lang, ms.url)}">${esc(ms.code)} · ${esc(ms.chapterRef)}</a>`).join('')}
+              </div>
+              <div class="provenance-grid">
+                <div class="prov-col">
+                  <div class="prov-head"><span class="tag tag-ok">${tr('Where Authors Agree', 'Onde os Autores Concordam')}</span></div>
+                  <p style="margin:6px 0 0;font-size:13.8px">${fmtInline(t(cl.whereAuthorsAgree))}</p>
+                </div>
+                <div class="prov-col">
+                  <div class="prov-head"><span class="tag tag-heat">${tr('Where Authors Disagree', 'Onde os Autores Divergem')}</span></div>
+                  <p style="margin:6px 0 0;font-size:13.8px">${fmtInline(t(cl.whereAuthorsDisagree))}</p>
+                </div>
+              </div>
+              <div class="apply-box" style="margin-top:10px">
+                <strong>${tr('In Which Context Each Author Is Right', 'Em Qual Contexto Cada Autor Está Certo')}</strong>
+                <ul style="margin:6px 0 0;padding-left:18px;font-size:13.6px">
+                  ${(cl.whenEachAuthorIsRight || []).map(item => `<li><strong>${esc(item.authorBook)}:</strong> ${fmtInline(t(item.context))}</li>`).join('')}
+                </ul>
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      ` : ''}
+
       <div class="filter-bar">
-        <input type="search" data-concept-search class="toc-filter" style="max-width:340px;margin:0" placeholder="${tr('Filter principles (e.g. coupling, eval, seam, deep)…', 'Filtrar princípios (ex.: acoplamento, eval, seam, profundo)…')}">
+        <input type="search" data-concept-search class="toc-filter" style="max-width:340px;margin:0" placeholder="${tr('Filter principles (e.g. manifold, overfitting, coupling, eval, seam)…', 'Filtrar princípios (ex.: manifold, overfitting, acoplamento, eval, seam)…')}">
         <button class="filter-pill" type="button" data-pillar-filter="all" aria-pressed="true">${tr('All pillars', 'Todos os pilares')}</button>
         ${Object.entries(PILLARS).map(([k, v]) => `<button class="filter-pill" type="button" data-pillar-filter="${k}" aria-pressed="false">${esc(v[lang])}</button>`).join('')}
       </div>
@@ -839,7 +915,11 @@ export function renderConceptsPage(brain, lang) {
             <h3>${esc(t(c.name))}</h3>
             <p>${fmtInline(t(c.statement))}</p>
             <div class="track-links">
-              ${(c.chapterIds || []).map(cid => {
+              ${c.isModularBook ? (() => {
+                const mod = brain.modularBookMap?.[c.bookId];
+                const pilot = mod?.extractedChapters?.[0];
+                return `<a class="quick-chip" href="${locPath(lang, pilot ? `/books/${c.bookId}/${pilot.slug}` : `/books/${c.bookId}`)}">${c.bookCode} · ${pilot ? `${tr('Ch.', 'Cap.')} ${pilot.chapter.num} · ${esc(t(pilot.chapter.title))}` : tr('Overview', 'Visão Geral')}</a>`;
+              })() : (c.chapterIds || []).map(cid => {
                 const bk = brain.bookMap[c.bookId];
                 const ch = bk?.chapters.find(x => x.id === cid);
                 return ch ? `<a class="quick-chip" href="${locPath(lang, `/books/${c.bookId}#${cid}`)}">${tr('Ch.', 'Cap.')} ${ch.num} · ${esc(t(ch.title))}</a>` : '';
@@ -957,10 +1037,26 @@ export function renderSkillDetailPage(brain, skill, rawSkillMd, lang) {
   const refFile = isArticle ? 'article.md' : 'chapter.md';
 
   let sourceLinksHtml = '';
+  let benchmarkHtml = '';
   if (isArticle) {
     const artEntry = brain.articleMap[skill.articleId];
     const secs = (skill.sectionIds || []).map(sid => artEntry?.sections.find(s => s.id === sid)).filter(Boolean);
     sourceLinksHtml = secs.map(s => `<a class="btn btn-secondary btn-sm" href="${locPath(lang, `/articles/${skill.articleId}#${s.id}`)}">${skill.bookCode} §${s.num} · ${esc(t(s.title))} →</a>`).join('');
+  } else if (skill.sourceType === 'modular-book') {
+    const modEntry = brain.modularBookMap?.[skill.bookId];
+    const chs = (skill.chapterIds || []).map(cid => modEntry?.extractedChapters.find(c => c.chapter?.id === cid || c.slug === cid)).filter(Boolean);
+    sourceLinksHtml = chs.map(c => `<a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${skill.bookId}/${c.slug}`)}">${skill.bookCode} ${tr('Ch.', 'Cap.')} ${c.chapter.num} · ${esc(t(c.chapter.title))} →</a>`).join('');
+    const bm = (modEntry?.skillBenchmarks?.results || []).find(r => r.skill === skill.name);
+    if (bm) {
+      benchmarkHtml = `
+        <div class="chapter-sub">${tr('Controlled Before-vs-After Skill Benchmark (US$ 0 Local Proof)', 'Benchmark Controlado Antes vs. Depois da Skill (Prova Local US$ 0)')}</div>
+        <div class="apply-grid">
+          <div class="apply-box"><strong>${tr('Without Skill (Baseline)', 'Sem a Skill (Baseline)')}</strong>${esc(bm.withoutSkill)}</div>
+          <div class="apply-box" style="border-color:var(--ok)"><strong>${tr('With Skill Applied', 'Com a Skill Aplicada')}</strong>${esc(bm.withSkill)}</div>
+        </div>
+        <p style="font-size:13px;color:var(--ink-muted);margin-top:8px"><strong>${tr('Task:', 'Tarefa:')}</strong> ${esc(bm.task)} · <code>${esc(modEntry.skillBenchmarks.command)}</code></p>
+      `;
+    }
   } else {
     const entry = brain.bookMap[skill.bookId];
     const chs = (skill.chapterIds || []).map(cid => entry?.chapters.find(c => c.id === cid)).filter(Boolean);
@@ -1025,6 +1121,8 @@ export function renderSkillDetailPage(brain, skill, rawSkillMd, lang) {
         <div class="apply-box"><strong>${tr('Why This Matters in the AI Era', 'Por Que Importa na Era da IA')}</strong>${fmtInline(t(skill.aiEraTip))}</div>
       </div>
 
+      ${benchmarkHtml}
+
       <div class="chapter-sub">${isArticle ? tr('Grounded 2026 Article Sections', 'Seções de Origem no Artigo 2026') : tr('Grounded Source Chapters', 'Capítulos de Origem')}</div>
       <div class="track-links">
         ${sourceLinksHtml}
@@ -1066,7 +1164,7 @@ export function renderWorkbenchPage(brain, lang) {
 
   const bodyHtml = `
     <section class="band" data-workbench data-tabs>
-      <div class="marker"><span class="marker-num">[INTERACTIVE WORKBENCH]</span><span class="marker-sep">·</span><span>${tr('TRADE-OFF SIMULATORS GROUNDED IN ALL 6 BOOKS', 'SIMULADORES DE TRADE-OFF BASEADOS NOS 6 LIVROS')}</span></div>
+      <div class="marker"><span class="marker-num">[INTERACTIVE WORKBENCH]</span><span class="marker-sep">·</span><span>${tr('TRADE-OFF SIMULATORS GROUNDED IN ALL 7 BOOKS', 'SIMULADORES DE TRADE-OFF BASEADOS NOS 7 LIVROS')}</span></div>
       <h1 style="margin-bottom:8px">${tr('Engineering Decision Workbench', 'Bancada Interativa de Decisões')}</h1>
       <p style="color:var(--ink-muted);max-width:68ch;margin-bottom:22px">${tr(
         'Move the constraints below — the diagrams, architecture rankings, AI stack layers, and rescue sequence react in real time.',
@@ -1077,6 +1175,7 @@ export function renderWorkbenchPage(brain, lang) {
         <button class="filter-pill" type="button" role="tab" aria-selected="true">${tr('01 · Architecture Style Radar (FSA2 + SAHP)', '01 · Radar de Estilos Arquiteturais (FSA2 + SAHP)')}</button>
         <button class="filter-pill" type="button" role="tab" aria-selected="false">${tr('02 · AI Adaptation Stack Picker (AIE)', '02 · Seletor de Stack de IA (AIE)')}</button>
         <button class="filter-pill" type="button" role="tab" aria-selected="false">${tr('03 · Legacy & Complexity Rescue (WELC + APOSD + PRAG)', '03 · Resgate de Legado e Complexidade (WELC + APOSD + PRAG)')}</button>
+        <button class="filter-pill" type="button" role="tab" aria-selected="false">${tr('04 · Optimization vs. Generalization (DLWP3 Ch. 5)', '04 · Otimização vs. Generalização (DLWP3 Cap. 5)')}</button>
       </div>
 
       <!-- Simulator 1: Architecture Radar -->
@@ -1140,6 +1239,11 @@ export function renderWorkbenchPage(brain, lang) {
           <p style="font-size:13.5px;color:var(--ink-muted)">${tr('Synthesizes Michael Feathers (WELC), John Ousterhout (APOSD), and Thomas & Hunt (PRAG) into a zero-regression rescue sequence.', 'Sintetiza Michael Feathers (WELC), John Ousterhout (APOSD) e Thomas & Hunt (PRAG) em uma sequência de resgate sem regressões.')}</p>
         </div>
         <div class="wb-output" data-legacy-out></div>
+      </div>
+
+      <!-- Simulator 4: DLWP3 Optimization vs. Generalization Trade-Off -->
+      <div role="tabpanel" hidden>
+        ${renderGeneralizationSimulator(lang, 'wbsim')}
       </div>
     </section>
   `;

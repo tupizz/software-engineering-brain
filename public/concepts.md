@@ -1,6 +1,45 @@
 # Software Engineering Core Principles & Concepts
 
-> 56 enduring principles extracted across 6 foundational books.
+> 64 enduring principles extracted across 7 foundational books.
+
+## Unified Cross-Book Concept Map (Agreements, Disagreements & Contexts)
+
+### Evaluation Harnesses, Fitness Functions & Characterization Tests
+- **Merged sources:** DLWP3 Ch. 5 (§5.2–5.2.3, pp. 179–185, MEAP V03) · AIE Ch. 3–4 (pp. 113–210) · FSA2 Ch. 6 (pp. 144–162) · WELC Ch. 13 (pp. 185–196)
+- **Where authors agree:** All four books converge on one invariant: you cannot safely improve a complex system you cannot objectively measure. Chollet ('You can only control what you can observe', DLWP3 p. 179), Huyen (Evaluation-Driven Development, AIE Ch. 3–4), Richards & Ford (automated Fitness Functions, FSA2 Ch. 6), and Feathers (Characterization Tests before refactoring, WELC Ch. 13) all forbid changing behavior before locking down an automated feedback loop.
+- **Where authors disagree:** They differ sharply on what 'passing' means and how brittle the oracle is. Feathers and Richards/Ford rely on deterministic pass/fail assertions (exact output preservation or threshold gates) that never leak information by being re-run 100 times in CI. Chollet emphasizes that in supervised ML, repeatedly checking validation metrics leaks bits into hyperparameters and causes validation overfitting—requiring a strictly untouched test set—while Huyen argues that for open-ended generative LLMs, exact ground-truth splits are often unavailable, forcing rubric-based AI-as-a-Judge and live production feedback loops.
+  - **Chollet (DLWP3 Ch. 5):** Right whenever training or fine-tuning supervised models on fixed labeled datasets (tabular, vision, timeseries, classification), where hold-out/K-fold discipline, temporal split hygiene, and an untouched test set are non-negotiable.
+  - **Huyen (AIE Ch. 3–4):** Right when evaluating open-ended generative foundation-model applications (chatbots, RAG, agents) where multiple phrasing answers are valid and rubric-based judges plus production slicing must supplement static metrics.
+  - **Feathers (WELC Ch. 13) & Richards/Ford (FSA2 Ch. 6):** Right for deterministic software behavior and structural architecture invariants (latency budgets, dependency cycles, contract safety) where CI assertions can run repeatedly without leaking held-out statistical data.
+
+### Data-First Manifold Sampling vs. Product-First Foundation-Model Inversion
+- **Merged sources:** DLWP3 Ch. 5 (§5.1.2 & §5.4.1, pp. 178–179, 192–193, MEAP V03) · AIE Ch. 1 & Ch. 8 (pp. 1–48, 363–404) · PRAG Ch. 2 Tracer Bullets (pp. 73–142)
+- **Where authors agree:** Both Chollet and Huyen agree that when you DO train or fine-tune model weights, dataset quality, deduplication, and label cleanliness deliver dramatically higher ROI than tweaking architectures (DLWP3 §5.4.1 p. 193; AIE Ch. 8). Both also agree with Hunt & Thomas's Tracer Bullet ethos: ship a minimal end-to-end working loop early to verify feasibility before heavy investment.
+- **Where authors disagree:** They invert the Day-1 project sequence. Chollet (DLWP3 Ch. 5) teaches the classical supervised ML order (Data -> Model -> Product): you must first assemble a dense, clean training manifold because a model trained from scratch contains only what you put into its data and priors. Huyen (AIE Ch. 1) argues that off-the-shelf foundation models inverted the sequence to Product -> Data -> Model: build and validate the product via prompting/RAG first, and invest in proprietary datasets and fine-tuning only after user traction proves the use case.
+  - **Chollet (DLWP3 Ch. 5):** Right when building domain-specific predictive models from scratch (sensor timeseries, industrial vision, fraud/churn tabular models, edge classifiers) where no off-the-shelf foundation model already knows your specialized mapping.
+  - **Huyen (AIE Ch. 1 & Ch. 8):** Right when building language, code, or multimodal user products where frontier APIs already cover 80%+ of the latent manifold out of the box—letting you validate product value before curating custom fine-tuning datasets.
+
+### Overfit-First Exploration & Occam's Razor vs. Strategic Simplicity & No Best Practices
+- **Merged sources:** DLWP3 Ch. 5 (§5.3 & §5.4.4, pp. 185, 196–201, MEAP V03) · APOSD Ch. 3 & Ch. 4 (pp. 27–43) · SAHP Ch. 1 & Ch. 15 (pp. 1–22, 399–418)
+- **Where authors agree:** All three endorse disciplined simplicity guided by evidence: Chollet's Occam's razor regularization (lower-entropy, smoother models generalize better, DLWP3 p. 200) parallels Ousterhout's crusade against unnecessary complexity (APOSD Ch. 2–4) and Ford & Richards' insistence on explicit trade-off analysis over blind cargo-culting (SAHP Ch. 1).
+- **Where authors disagree:** Chollet intentionally violates 'start minimal and never overshoot' during Phase 1 of modeling: 'To achieve the perfect fit, you must first overfit' (DLWP3 p. 185) and routinely uses vastly over-parameterized networks pared back by early stopping and dropout. Ousterhout warns against tactical overshooting ('working code isn't enough', APOSD Ch. 3) because accidental code complexity compounds permanently, while Ford & Richards reject universal 'best practices' (SAHP Ch. 1) in favor of contextual trade-off matrices—whereas Chollet explicitly offers prescriptive best-practice recipes for ML fitting and regularization.
+  - **Chollet (DLWP3 Ch. 5):** Right inside disposable statistical model experiments where capacity boundaries are unknown a priori and overshooting in a 10-minute training run costs almost nothing while immediately revealing the true boundary.
+  - **Ousterhout (APOSD Ch. 3–4):** Right for long-lived production codebases (including the ML data pipelines, feature stores, and serving APIs around the model), where tactical shortcuts harden into permanent maintenance drag.
+  - **Ford, Richards, Sadalage & Dehghani (SAHP Ch. 1 & 15):** Right for distributed architecture decisions (deployment topology, data ownership, model serving latency vs. consistency) where no single recipe dominates and every gain trades off another quality attribute.
+
+### Feature Engineering (Coordinate Change) & Architecture Priors vs. Deep Modules & Orthogonality
+- **Merged sources:** DLWP3 Ch. 5 (§5.3.2 & §5.4.2, pp. 187, 193–195, MEAP V03) · APOSD Ch. 4 & Ch. 7 (pp. 34–43, 65–74) · PRAG Ch. 2 Orthogonality & Ch. 5 Transforming Programming (pp. 73–142, 226–288)
+- **Where authors agree:** All three prove that choosing the right representation collapses problem difficulty by an order of magnitude. Transforming clock pixels into polar angles (DLWP3 Fig. 5.17, p. 194) eliminates an entire CNN just as a Deep Module hides complex internal state behind a minimal interface (APOSD Ch. 4) and Transforming Programming turns tangled state mutations into clean data pipelines (PRAG Ch. 5).
+- **Where authors disagree:** In software engineering (APOSD/PRAG), humans ALWAYS author explicit abstractions and orthogonal pipelines—never delegating representation design to statistical optimization. In deep learning (DLWP3 §5.4.2), Chollet shows that manual feature engineering is valuable primarily under small data or strict compute limits, whereas with massive unstructured datasets (images, raw language), end-to-end learned representations surpass hand-crafted features.
+  - **Chollet (DLWP3 §5.4.2 — Learned Representations):** Right for high-dimensional perceptual domains (vision, audio, natural language) with abundant data or strong pretrained backbones, where manual heuristics cannot capture subtle statistical regularities.
+  - **Chollet (DLWP3 §5.4.2 — Clock Rule), Ousterhout (APOSD) & Hunt/Thomas (PRAG):** Right when exact geometric, physical, cyclical, or business invariants are known upfront—encoding them explicitly as clean coordinate transforms or deterministic code beats asking a neural net to approximate known math from scarce samples.
+
+### Local Manifold Interpolation Limits vs. Defensive Production AI Architecture
+- **Merged sources:** DLWP3 Ch. 5 (§5.1.2, pp. 175–178, MEAP V03) · AIE Ch. 2, Ch. 6 & Ch. 10 (pp. 49–112, 253–306, 449–494) · PRAG Ch. 4 Design by Contract & Dead Programs Tell No Lies (pp. 188–225)
+- **Where authors agree:** Chollet and Huyen agree that neural networks are probabilistic statistical machines—never infallible reasoners—and fail abruptly outside their training distribution. Hunt & Thomas's Pragmatic Paranoia ('You can't write perfect software') directly reinforces designing defensive boundaries around fallible components.
+- **Where authors disagree:** Chollet frames the limitation epistemologically (DLWP3 §5.1.2 p. 176: deep learning gives local interpolative intuition, not extreme reasoning—requiring neuro-symbolic hybrids in Ch. 19), whereas Huyen focuses pragmatically on system-level containment TODAY (AIE Ch. 6 & 10: wrap probabilistic models inside Hybrid RAG, input/output guardrails, deterministic tools, routers, and human fallback loops).
+  - **Chollet (DLWP3 §5.1.2):** Right when deciding whether a task should even be delegated to a neural network (avoiding pure DL on discrete symbolic logic like sorting or novel multi-step proofs) and when diagnosing out-of-distribution failures.
+  - **Huyen (AIE Ch. 6 & 10) & Hunt/Thomas (PRAG Ch. 4):** Right when shipping real AI features to users today: accept local interpolation limits as a permanent design constraint and enforce deterministic schemas, guardrails, tool verification, and fallback paths around every model call.
 
 ## First Law: Everything Is a Trade-Off (+ Corollaries 1 & 2) (FSA2)
 
@@ -225,3 +264,35 @@ Pre-test dependency-breaking edits must prioritize compiler-verifiable safety ov
 ## Grow Tested Islands into Continents (WELC)
 
 Never attempt a big-bang rewrite of a legacy system; deliver incremental business changes while expanding tested, cleaner clusters around active change areas until ease of change becomes the norm.
+
+## The Optimization vs. Generalization Tension (DLWP3)
+
+You can only directly optimize training loss, yet the sole goal of machine learning is generalization to unseen data; every practical ML technique exists to navigate the inevitable crossover from underfitting into overfitting.
+
+## Manifold Hypothesis & Local Interpolation (DLWP3)
+
+Deep networks generalize because natural data lies on smooth, low-dimensional latent manifolds; networks learn continuous curves that interpolate locally between densely sampled training points—not abstract reasoning.
+
+## Leak-Free Evaluation & Common-Sense Baselines (DLWP3)
+
+Always measure generalization against a non-ML baseline on a representative, deduplicated, temporally valid validation split, and lock away an untouched test set to detect validation information leaks.
+
+## Overfit First, Then Regularize (DLWP3)
+
+Because you cannot know the optimal capacity boundary in advance, cross it intentionally first—tune gradient descent, pick strong architecture priors, and add capacity until overfitting appears—then pull back with better data, early stopping, capacity pruning, weight decay, and dropout.
+
+## Data Curation & Feature Engineering Beat Model Tweaking (DLWP3)
+
+Denser manifold sampling, cleaner labels, removal of noisy spurious features, and domain-informed coordinate transformations consistently deliver higher generalization ROI than chasing complex model tweaks.
+
+## Modularity-Hierarchy-Reuse & Modality Priors (DLWP3)
+
+Match network inductive biases to the geometry of the data—translation-invariant hierarchical convolutions for vision, recurrent/causal dynamics for sequences, and self-attention with residual blocks for arbitrary token graphs.
+
+## Progressive Disclosure of Framework Complexity (DLWP3)
+
+Use the simplest abstraction that cleanly expresses your model (Sequential -> Functional API -> Subclassing; built-in fit() -> custom train_step() -> full loop) while preserving multi-backend portability across TF, PyTorch, and JAX.
+
+## Scale Improves Interpolation, Not Extreme Generalization (DLWP3)
+
+Scaling parameters and datasets densifies local manifold interpolation, but resisting phrasing distractors and adapting to out-of-distribution novelty requires combining value-centric neural networks with program-centric symbolic synthesis.
