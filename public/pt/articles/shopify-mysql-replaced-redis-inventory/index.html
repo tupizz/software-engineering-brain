@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ART-35 · Substituímos o Redis pelo MySQL nas reservas de estoque — e escalou · Cérebro de Engenharia de Software</title>
+  <meta name="description" content="Como a Shopify migrou a proteção contra venda acima do estoque do Redis para o MySQL 8 usando pools limitados com SKIP LOCKED, chaves primárias compostas, isolamento READ COMMITTED e atribuição de retenção de conexões no ProxySQL.">
+  <link rel="canonical" href="https://software-engineering-brain.vercel.app/pt/articles/shopify-mysql-replaced-redis-inventory">
+  <link rel="alternate" hreflang="en" href="https://software-engineering-brain.vercel.app/articles/shopify-mysql-replaced-redis-inventory">
+  <link rel="alternate" hreflang="pt-BR" href="https://software-engineering-brain.vercel.app/pt/articles/shopify-mysql-replaced-redis-inventory">
+  <link rel="alternate" hreflang="x-default" href="https://software-engineering-brain.vercel.app/articles/shopify-mysql-replaced-redis-inventory">
+  <link rel="alternate" type="text/markdown" href="https://software-engineering-brain.vercel.app/pt/articles/shopify-mysql-replaced-redis-inventory.md">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M8 9.5h12M8 14h8M8 18.5h12' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='19.5' cy='14' r='2.4' fill='%23fb923c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <div class="reading-rail" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/pt/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="24" height="24" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <path d="M8 9.5h12M8 14h8M8 18.5h12" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="19.5" cy="14" r="2.2" fill="#fb923c"/>
+  </svg>
+        <span>SE·BRAIN</span>
+        <span class="brand-tag">6 BOOKS · 2026 · LLMs</span>
+      </a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="/pt/">Cérebro</a><a href="/pt/books/fundamentos-arq">Livros</a><a href="/pt/articles" aria-current="page">Artigos 2026</a><a href="/pt/concepts">Princípios</a><a href="/pt/skills">Agent Skills</a><a href="/pt/workbench">Bancada</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cmd-trigger" type="button" data-open-palette aria-label="Abrir busca rápida">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+          <span class="cmd-label">Buscar…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="icon-btn" href="/articles/shopify-mysql-replaced-redis-inventory" data-lang-switch="en" aria-label="Switch to English">EN</a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Alternar tema claro/escuro"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <nav class="mobile-nav" aria-label="Navegação mobile">
+    <a href="/pt/">Cérebro</a><a href="/pt/books/fundamentos-arq">Livros</a><a href="/pt/articles" aria-current="page">Artigos 2026</a><a href="/pt/concepts">Princípios</a><a href="/pt/skills">Agent Skills</a><a href="/pt/workbench">Bancada</a>
+  </nav>
+
+  <main class="shell">
+    
+    <div class="reader-layout">
+      <aside class="reader-left" aria-label="Seções do artigo">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
+          <span>ART-35</span>
+          <span data-chapter-count>5 / 5</span>
+        </div>
+        <input class="toc-filter" type="search" data-toc-filter placeholder="Filtrar seções…" aria-label="Filtrar seções deste artigo">
+        <nav><div class="toc-part-lbl">ART-35 · Seções</div><a class="toc-link" href="#oversell-protection-and-redis-limits"><span class="toc-num">01</span><span>Proteção Contra Overselling em Escala de Black Friday e Por Que Redis + MySQL Quebra a Atomicidade</span></a><a class="toc-link" href="#bounded-skip-locked-unit-pool"><span class="toc-num">02</span><span>Uma Linha por Unidade com MySQL 8 SKIP LOCKED e Pool Limitado de 1.000 Linhas</span></a><a class="toc-link" href="#innodb-locking-isolation-and-batching"><span class="toc-num">03</span><span>Quatro Decisões Técnicas no InnoDB: PK Composta, READ COMMITTED, Ordem de Locks e UNION ALL</span></a><a class="toc-link" href="#connection-attribution-and-pool-bottleneck"><span class="toc-num">04</span><span>O Gargalo Oculto: Atribuição de Retenção de Conexão no ProxySQL, Limpeza do Checkout e Concorrência do InnoDB</span></a><a class="toc-link" href="#shadow-cutover-and-safe-neighbors"><span class="toc-num">05</span><span>Cutover em Shadow Mode Sem Migração, Protótipos Mínimos e o Princípio de Bons Vizinhos</span></a><a class="toc-link" href="#diagrams"><span class="toc-num">VG</span><span>Diagramas e Visuais</span></a><a class="toc-link" href="#book-bridges"><span class="toc-num">26</span><span>Pontes com Livros</span></a><a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>Prova de Verificação</span></a></nav>
+      </aside>
+
+      <div class="reader-main">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/pt/">Cérebro</a><span>/</span>
+          <a href="/pt/articles">Artigos 2026</a><span>/</span>
+          <span>ART-35</span>
+        </nav>
+
+        <div class="book-header-row">
+          <div>
+            <div class="book-meta" style="margin-bottom:10px">
+              <span class="tag tag-accent">ART-35</span>
+              <span class="tag">Shopify</span>
+              <span class="tag">Confiabilidade de Sistemas</span>
+              <span class="tag">2026-05-12</span>
+              <span class="tag tag-ok">Verificado 10/10</span>
+            </div>
+            <h1>Substituímos o Redis pelo MySQL nas reservas de estoque — e escalou</h1>
+            <p style="margin:8px 0 0;font-size:16.5px;color:var(--ink-muted)">Como a Shopify migrou a proteção contra venda acima do estoque do Redis para o MySQL 8 usando pools limitados com SKIP LOCKED, chaves primárias compostas, isolamento READ COMMITTED e atribuição de retenção de conexões no ProxySQL.</p>
+            <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-faint)">
+              Emilie Noel · <a href="https://shopify.engineering/scaling-inventory-reservations" target="_blank" rel="noopener">Ler fonte primária original ↗</a>
+            </p>
+          </div>
+          <div class="copy-bar">
+            <button class="btn btn-secondary btn-sm" type="button" data-copy-url="/pt/articles/shopify-mysql-replaced-redis-inventory.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg> Copiar .md</button>
+            <a class="btn btn-ghost btn-sm" href="/pt/articles/shopify-mysql-replaced-redis-inventory.md" download="shopify-mysql-replaced-redis-inventory-pt.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/></svg> Baixar .md</a>
+          </div>
+        </div>
+
+        
+          <div class="metrics-strip" style="border:1px solid var(--rule);border-radius:var(--r-md);margin-bottom:22px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">US$ 5,1M / min (+11% ano a ano)</span>
+                <span class="metric-lbl">Pico de Vendas na Black Friday 2025</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">1.000 linhas / item-localização</span>
+                <span class="metric-lbl">Limite do Pool de Unidades</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">-50% leituras · -33% transações</span>
+                <span class="metric-lbl">Redução no Banco Primário do Checkout</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">&lt;50% CPU writer · &lt;16% CPU reader</span>
+                <span class="metric-lbl">Folga de CPU do Banco em Flash Sales</span>
+              </div>
+            
+          </div>
+        
+
+        <!-- Step 2 Understanding & Pedagogy Tabs -->
+        <div class="pedagogy-tabs" data-tabs>
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn" type="button" role="tab" aria-selected="true">Argumento Central e Problema</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">Como Explicar para Humanos</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">Como LLMs Devem Usar</button>
+          </div>
+          <div class="tab-panel" role="tabpanel">
+            <p><strong>Problema resolvido:</strong> Manter reservas curtas de estoque do checkout no Redis enquanto o livro-razão (ledger) de estoque ficava no MySQL quebrava a atomicidade na etapa de baixa após o pagamento — gerando janelas de overselling ou underselling, impedindo suporte multi-localização e exigindo outro cluster para operar — enquanto designs ingênuos de uma linha por item no MySQL falhavam sob contenção de Black Friday.</p>
+            <p><strong>Argumento central:</strong> Primitivas relacionais modernas — especificamente MySQL 8 SKIP LOCKED sobre um pool limitado de uma linha por unidade, chaves primárias compostas, isolamento READ COMMITTED e ordem determinística de locks — permitem que um banco SQL substitua camadas especializadas como o Redis com garantias ACID completas; contudo, escalar em um banco compartilhado depende no fim da visibilidade do encanamento (tempo de retenção de conexão por chamador) e de ser um bom vizinho para os demais fluxos, não apenas de otimizar queries.</p>
+            <p style="margin-bottom:0"><strong>Público-alvo:</strong> Engenheiros de backend e staff, engenheiros de confiabilidade de banco de dados (DBRE), arquitetos de ecommerce e fintech lidando com exclusão mútua sob alta contenção e times de plataforma depurando esgotamento de conexões em bancos compartilhados.</p>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>Pense em uma bilheteria lotada. Deixar um contador no Redis e o livro oficial no MySQL significa poder rasgar um ingresso sem atualizar o livro (ou o contrário). Colocar uma única linha por produto no MySQL faz todo mundo disputar o mesmo atendente. Em vez disso, a Shopify colocou até 1.000 ingressos individuais na mesa para cada atendente pegar qualquer um destravado via SKIP LOCKED — e então descobriu que a fila travava não porque os atendentes de estoque eram lentos, mas porque outros processos do checkout seguravam os guichês (conexões) por tempo demais.</div>
+          <div class="tab-panel" role="tabpanel" hidden>Aplique esta arquitetura sempre que um sistema precisar de exclusão mútua de alta vazão acoplada atomicamente a um ledger relacional: substitua contadores em linha única ou modelos divididos Redis+SQL por uma tabela limitada de linhas por unidade consultada com SELECT ... FOR UPDATE SKIP LOCKED; inclua as colunas de filtro na PK composta clusterizada para cortar os row locks do InnoDB pela metade; use READ COMMITTED por transação para evitar gap/supremum locks em pools vazios; padronize a ordem de locks entre tabelas; agrupe múltiplos itens com UNION ALL; e, se a vazão travar com CPU baixa, atribua o tempo de retenção de conexão via comentários SQL no proxy antes de micro-otimizar queries.</div>
+        </div>
+
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>mysql-skip-locked-bounded-reservations</code>
+            <a href="/pt/skills/mysql-skip-locked-bounded-reservations">Abrir Agent Skill →</a>
+            <a href="/skills/mysql-skip-locked-bounded-reservations/SKILL.md">SKILL.md</a>
+            <a href="/skills/mysql-skip-locked-bounded-reservations/references/article.md">article.md</a>
+          </div>
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>db-connection-hold-time-attribution</code>
+            <a href="/pt/skills/db-connection-hold-time-attribution">Abrir Agent Skill →</a>
+            <a href="/skills/db-connection-hold-time-attribution/SKILL.md">SKILL.md</a>
+            <a href="/skills/db-connection-hold-time-attribution/references/article.md">article.md</a>
+          </div>
+        
+
+        <div class="chapter-sub">Princípios Centrais (5)</div>
+        <div class="principles-list" style="margin-bottom:28px">
+          
+            <div class="principle-row">
+              <div class="principle-name">Coloque a Exclusão Mútua no Mesmo Banco do Ledger</div>
+              <div class="principle-rule">Quando reservas temporárias precisam virar baixas permanentes no ledger de forma atômica, manter ambos no mesmo banco ACID elimina por construção as falhas de overselling e underselling entre dois sistemas.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Decomponha Contadores Contendidos em Pools Limitados de Unidades</div>
+              <div class="principle-rule">Representar unidades vendáveis como linhas individuais permite que o SKIP LOCKED elimine a contenção de linha, desde que o pool ativo tenha teto rígido e reposição serializada.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Minimize a Superfície de Locks com Índice, Isolamento e Ordem</div>
+              <div class="principle-rule">Sob altas taxas de transação, o layout da chave primária clusterizada, a supressão de gap locks via READ COMMITTED e a ordem canônica de locks entre tabelas determinam diretamente o custo de locks e a ausência de deadlocks.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Instrumente o Tempo de Retenção de Conexão por Chamador, Não Só Queries Lentas</div>
+              <div class="principle-rule">Quando a vazão trava com CPU baixa e latência de query saudável, marque o SQL na aplicação e agregue o tempo total de retenção de conexão no proxy para revelar transações longas drenando o pool compartilhado.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Projete Workloads Compartilhados como Bons Vizinhos e Revise Limites Antigos</div>
+              <div class="principle-rule">Sucesso em um banco OLTP compartilhado significa sustentar o pico sem sufocar outros fluxos do checkout, revalidando continuamente premissas antigas de engine e configuração com protótipos mínimos.</div>
+            </div>
+          
+        </div>
+
+        
+      <article class="chapter" id="oversell-protection-and-redis-limits" data-search="1 Oversell Protection at Black Friday Scale and Why Split Redis + MySQL Breaks Atomicity Proteção Contra Overselling em Escala de Black Friday e Por Que Redis + MySQL Quebra a Atomicidade Checkout reservations must guarantee an item is still available during payment processing without overselling (angry buyers and canceled orders) or underselling (lost sales). Keeping reservations in Redis and the authoritative inventory ledger in MySQL split the claim step across two datastores, making atomic handoff impossible. As reservas no checkout precisam garantir que o item continua disponível durante o pagamento sem vender acima do estoque (clientes frustrados e pedidos cancelados) nem bloquear vendas válidas (receita perdida). Manter reservas no Redis e o ledger de estoque no MySQL dividia a baixa em dois bancos, impossibilitando uma transição atômica. oversell protection inventory reservations Redis DECR INCR MySQL ACID claim reserve multi-location Black Friday 5.1M per minute dual-write inconsistency estoque reserva">
+        <div class="marker">
+          <span class="marker-num">[SEÇÃO 01 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>Introduction &amp; The challenge (What is oversell protection?, Scale and correctness requirements, The Redis model and its limits)</span>
+        </div>
+        <h2>Proteção Contra Overselling em Escala de Black Friday e Por Que Redis + MySQL Quebra a Atomicidade</h2>
+        <div class="chapter-core">As reservas no checkout precisam garantir que o item continua disponível durante o pagamento sem vender acima do estoque (clientes frustrados e pedidos cancelados) nem bloquear vendas válidas (receita perdida). Manter reservas no Redis e o ledger de estoque no MySQL dividia a baixa em dois bancos, impossibilitando uma transição atômica.</div>
+
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Durante o checkout, o clique em 'Complete purchase' aciona um ciclo de proteção contra overselling baseado em duas operações centrais: Reserve (criar uma retenção curta, por exemplo de vários minutos, quando o pagamento começa para impedir que dois checkouts concorrentes peguem a mesma unidade) e Claim (deduzir permanentemente a quantidade do ledger de estoque, fonte de verdade, quando o pagamento é aprovado). Errar para qualquer lado custa caro ao lojista: vender acima do estoque obriga cancelar pedidos, enviar e-mails de desculpas e arcar com suporte; acusar indisponibilidade falsa faz o lojista perder vendas reais. Reservas lentas também disparam throttling e pioram a experiência de compra.</p><p>Na escala da Shopify, essas garantias precisam resistir a rajadas extremas. A Shopify movimenta mais de 14% do ecommerce dos EUA e, na Black Friday 2025, os lojistas bateram o recorde de US$ 5,1 milhões em vendas por minuto no pico — um crescimento de 11% ano a ano no pico por minuto. Como toda compra que toca estoque passa por reservas, o sistema tinha quatro requisitos rígidos: atingir a vazão de pico sem descartar requisições, respeitar estoque multi-localização (reservando apenas de locais aptos a atender o pedido), manter garantias ACID entre reservas e o ledger de estoque e priorizar correção absoluta (zero overselling e zero reservas perdidas).</p><p>Por anos, a Shopify rodou essa proteção no Redis com uma chave de quantidade por item usando <code>DECR</code> para reservar e <code>INCR</code> para liberar. Embora o Redis lidasse bem com a concorrência, a arquitetura sofria de uma fronteira estrutural entre dois sistemas: as reservas viviam no Redis e o ledger no MySQL. O passo de Claim exigia atualizar o MySQL e limpar o Redis, sem possibilidade de envolver ambos em uma única transação atômica. Dependendo da ordem ou de qual lado falhasse, ocorria overselling (item vendido sem baixa no ledger) ou underselling (item baixado no ledger e ainda preso como reservado no Redis). Além disso, o modelo em Redis não tinha consciência de múltiplas localizações e impunha o custo operacional de manter um cluster separado — impulsionando a estratégia de banco unificado para consolidar reservas no mesmo MySQL do ledger.</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Elimine Divisões de Estado Entre Dois Bancos em Transições Atômicas</div>
+              <div class="principle-rule">Quando um lock temporário ou reserva precisa se converter atomicamente em atualização permanente no ledger, mantenha ambas as tabelas no mesmo banco transacional a menos que limites físicos comprovem que a colocalização é inviável.</div>
+              <div class="principle-why">Nenhuma ordenação de duas escritas independentes entre Redis e MySQL garante atomicidade sob quedas ou timeouts; a colocalização transforma recuperação distribuída em commit/rollback ACID padrão.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Separação de Proveniência da Fonte</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (Fato Primário)</span></div>
+              <ul><li>A proteção contra overselling tem duas operações principais: Reserve (retenção curta, ex.: vários minutos, no início do pagamento) e Claim (dedução permanente no ledger de estoque quando o pagamento é aprovado).</li><li>A Shopify sustenta mais de 14% do ecommerce dos EUA; na Black Friday 2025 atingiu o recorde de US$ 5,1 milhões em vendas por minuto no pico, alta de 11% sobre o ano anterior.</li><li>O modelo legado em Redis guardava uma chave de quantidade por item (<code>DECR</code> para reservar, <code>INCR</code> para liberar); o Claim atualizava o MySQL e limpava o Redis sem atomicidade, permitindo overselling (vendido sem baixa) ou underselling (baixado mas ainda reservado).</li><li>O modelo em Redis não suportava múltiplas localizações e trazia o custo operacional de manter um cluster separado; tentativas anteriores em MySQL com uma linha e coluna de quantidade falharam sob contenção.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">Inferência de Engenharia</span></div>
+              <ul><li>Jobs periódicos de reconciliação entre Redis e MySQL apenas estreitam a janela de inconsistência; em minutos milionários de flash sale, até segundos de estado defasado causam centenas de recusas indevidas ou vendas sem estoque.</li><li>A consolidação operacional em um banco unificado também reduz a carga cognitiva e de plantão em eventos de pico porque o time depura um único domínio de consistência em vez de divergência entre clusters.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">O trace de modos de falha abaixo é uma criação original ilustrando exatamente as condições de corrida do Claim entre dois bancos descritas em 'The Redis model and its limits'.</p>
+        
+
+        
+          <div class="chapter-sub">Exemplo Prático · Exemplo Criado para Ensino</div>
+          <div class="example-box">
+            <h4>Matriz de Falhas no Claim Redis + MySQL vs. Claim ACID Colocalizado</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Uma flash sale vende as últimas 2 unidades de um SKU de um lojista com múltiplos depósitos enquanto um pod worker reinicia no meio do claim.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Compare as duas ordens possíveis de escrita entre Redis e MySQL contra uma única transação no MySQL colocalizado que remove a reserva e deduz do ledger atomicamente.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Operacional</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-oversell-protection-and-redis-limits">Copiar</button>
+                </div>
+                <pre id="ex-oversell-protection-and-redis-limits"><code>-- FAILURE ORDER A (Redis cleanup first, then MySQL ledger deduction):
+-- 1. Redis INCR/DEL succeeds -&gt; reservation gone
+-- 2. Worker crashes before MySQL UPDATE -&gt; payment succeeded, ledger NOT deducted -&gt; OVERSELL!
+
+-- FAILURE ORDER B (MySQL ledger deduction first, then Redis cleanup):
+-- 1. MySQL UPDATE ledger = ledger - 1 commits
+-- 2. Network timeout before Redis cleanup -&gt; unit deducted AND still held -&gt; UNDERSELL!
+
+-- CO-LOCATED MYSQL ACID CLAIM (single commit boundary):
+BEGIN;
+  DELETE FROM reserved_quantities
+   WHERE shop_id = ? AND checkout_id = ? AND inventory_item_id = ? AND location_id = ?;
+  -- Verify expected row count before committing deduction
+  UPDATE inventory_ledger
+     SET available = available - ?
+   WHERE shop_id = ? AND inventory_item_id = ? AND location_id = ?;
+COMMIT;</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> Colocalizar o estado de reserva e o ledger de estoque transforma ambas as janelas de falha em uma fronteira atômica de commit ou rollback, aplicando nativamente as restrições por localização.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Audite todo fluxo em que uma retenção efêmera (Redis, Memcached, lock em memória) precisa virar escrita permanente em um ledger relacional.</li><li>Mapeie os dois modos de falha por ordem de queda (retenção limpa antes do commit no ledger vs. ledger commitado antes de limpar a retenção) e quantifique o custo de negócio.</li><li>Verifique se restrições multidimensionais (como estoque multi-localização) já estão modeladas no banco relacional.</li><li>Avalie primitivas transacionais modernas do seu banco SQL primário antes de manter um cluster de coordenação separado.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde usar</strong>Reservas de estoque, bloqueio de assentos/ingressos, travas de saldo pendente em carteiras e consumo de cotas onde a exatidão contra um ledger relacional é crítica para o negócio.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Rate limiting best-effort, caches efêmeros de interface ou locks consultivos onde divergência ocasional após queda é aceitável e não altera um ledger financeiro ou de estoque.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Critério de verificação</strong>Injete um kill de processo entre a liberação da reserva e a atualização do ledger em teste de caos em staging; confirme zero overselling e zero retenções vazadas após recuperação.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Colocalizar reservas no MySQL vs. manter Redis + jobs de reconciliação?</div>
+                <p class="tradeoff-a">A colocalização entrega Claims ACID reais, suporte multi-localização e um cluster a menos para operar, mas transfere a carga de alta concorrência para o banco OLTP primário compartilhado, exigindo engenharia cuidadosa de conexões e locks.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Priorizar zero overselling vs. latência ultrabaixa sob contenção extrema?</div>
+                <p class="tradeoff-a">Aceitar consistência eventual frouxa reduz trivialmente a latência p50, mas a Shopify prioriza explicitamente correção (sem overselling nem reservas perdidas) porque qualquer erro se multiplica rápido a US$ 5,1M/min.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Atualizar uma única linha de <code>quantity</code> por SKU no MySQL com <code>SELECT ... FOR UPDATE</code> sob concorrência de flash sale, gerando filas catastróficas de espera por lock.</li><li>Assumir que <code>DECR</code>/<code>INCR</code> no Redis garante correção ponta a ponta do estoque quando o ledger autoritativo continua em um banco SQL separado.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Conexões com Livros e Artigos de 2026</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/arch-hard-parts#data-ownership-distributed-transactions">SAHP · Arquitetura de Software: As Partes Difíceis</a>
+                  </div>
+                  <p class="tradeoff-a">Confirma o Cap. 9 de SAHP: dividir invariantes transacionais fortemente acoplados entre bancos heterogêneos elimina a atomicidade ACID e impõe fluxos compensatórios frágeis.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Atualiza (2026)</span>
+                    <a href="/pt/books/arch-hard-parts#pulling-apart-operational-data">SAHP · Arquitetura de Software: As Partes Difíceis</a>
+                  </div>
+                  <p class="tradeoff-a">Ilustra o movimento inverso de consolidação de dados: trazer dados efêmeros de reserva de volta ao banco do ledger quando primitivas SQL modernas viabilizam a colocalização.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="bounded-skip-locked-unit-pool" data-search="2 One Row Per Unit with MySQL 8 SKIP LOCKED and a Bounded 1,000-Row Pool Uma Linha por Unidade com MySQL 8 SKIP LOCKED e Pool Limitado de 1.000 Linhas Instead of contending on one row per product, Shopify represents each sellable unit as its own row so concurrent checkouts skip locked rows and claim free ones immediately—while capping the active pool at 1,000 rows per item/location and serializing inline replenishment to avoid both table bloat and thundering herds. Em vez de disputar uma única linha por produto, a Shopify representa cada unidade vendável como uma linha própria para que checkouts concorrentes pulem linhas travadas e peguem unidades livres na hora — limitando o pool ativo a 1.000 linhas por item/localização e serializando a reposição inline para evitar inchaço da tabela e thundering herd. MySQL 8 SKIP LOCKED one row per unit bounded pool 1000 rows replenishment inline lock thundering herd 37signals 500000 rows flash sale estoque">
+        <div class="marker">
+          <span class="marker-num">[SEÇÃO 02 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>The solution: SKIP LOCKED (Core idea: one row per unit, bounded by design)</span>
+        </div>
+        <h2>Uma Linha por Unidade com MySQL 8 SKIP LOCKED e Pool Limitado de 1.000 Linhas</h2>
+        <div class="chapter-core">Em vez de disputar uma única linha por produto, a Shopify representa cada unidade vendável como uma linha própria para que checkouts concorrentes pulem linhas travadas e peguem unidades livres na hora — limitando o pool ativo a 1.000 linhas por item/localização e serializando a reposição inline para evitar inchaço da tabela e thundering herd.</div>
+
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Tentativas anteriores de levar reservas para o MySQL falharam porque uma única linha por item com coluna <code>quantity</code> serializava todos os checkouts concorrentes no mesmo row lock. Inspirada na abordagem da 37signals para distribuição de carga apoiada em banco de dados, a Shopify inverteu o modelo usando o <code>SKIP LOCKED</code> do MySQL 8: uma linha por unidade vendável em vez de uma linha por item. Um item com 10 unidades tem 10 linhas; reservar 3 unidades seleciona e move 3 linhas disponíveis em uma única transação ACID. Se outro checkout já travou algumas linhas, o <code>SKIP LOCKED</code> instrui o InnoDB a pulá-las imediatamente e retornar outras linhas livres — eliminando filas no mesmo lock enquanto mantém reservas e ledger no mesmo banco.</p><p>Porém, manter uma linha por unidade para todo o estoque quebraria em escala: um item com 50.000 unidades em 10 localizações geraria 500.000 linhas, deixando a varredura de reserva lenta. A Shopify resolveu isso criando um pool limitado por design, com teto de 1.000 linhas disponíveis por combinação de item/localização. As reservas consomem linhas desse pool compacto enquanto um processo de reposição o reabastece a partir do ledger de estoque. O limite de 1.000 foi dimensionado com base nas taxas de pico observadas por item/localização durante flash sales: grande o suficiente para absorver rajadas sem secar enquanto a reposição acompanha a carga sustentada, e pequeno o bastante para manter a tabela enxuta e o scan de <code>SKIP LOCKED</code> veloz.</p><p>Ainda assim, durante uma flash sale extrema, o pool de um item muito quente pode esvaziar temporariamente. Em vez de retornar erro falso de esgotado, o próprio fluxo de reserva dispara a reposição inline. Para evitar um efeito manada (thundering herd) em que dezenas de transações concorrentes disputam a inserção de novas linhas, um lock garante que apenas uma transação faça a reposição por vez; as demais reservas concorrentes do mesmo item aguardam essa reposição terminar e seguem com o pool cheio. O comprador nunca vê o item como indisponível se houver estoque real — aceitando latência adicional naquele instante específico em troca de correção absoluta.</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Distribua a Contenção Entre Linhas e Limite o Conjunto de Trabalho</div>
+              <div class="principle-rule">Substitua contadores quentes de linha única por linhas individuais consumidas via <code>SKIP LOCKED</code>, limite o pool ativo à folga de pico e serialize o reabastecimento inline com um único lock de reposição.</div>
+              <div class="principle-why">A decomposição em linhas remove a serialização da exclusão mútua, o teto evita inchaço de B-tree e scans lentos, e a reposição inline serializada preserva correção sem tempestades de inserts concorrentes.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Separação de Proveniência da Fonte</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (Fato Primário)</span></div>
+              <ul><li>Inspirada na abordagem da 37signals para distribuição de carga em banco de dados, a Shopify reconstruiu reservas com MySQL 8 <code>SKIP LOCKED</code> usando uma linha por unidade vendável (ex.: 10 unidades = 10 linhas; reservar 3 unidades seleciona e move 3 linhas em uma transação).</li><li>Uma linha por unidade sem limite falha em escala: um item com 50.000 unidades em 10 localizações geraria 500.000 linhas, tornando lento o scan de reserva.</li><li>A Shopify mantém um pool limitado com teto de 1.000 linhas por combinação item/localização, dimensionado pelas taxas de pico observadas em flash sales, reabastecido por um processo de reposição a partir do ledger.</li><li>Se uma flash sale extrema esvaziar o pool, o caminho de reserva dispara reposição inline protegida por um lock para que apenas uma transação reabasteça por vez enquanto reservas concorrentes aguardam (evitando thundering herd) — somando latência naquela reserva, mas preservando correção para nunca recusar um comprador com estoque real.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">Inferência de Engenharia</span></div>
+              <ul><li>Como o <code>SKIP LOCKED</code> pula linhas travadas sem bloquear, alta concorrência exige tamanho do pool N &gt;&gt; checkouts_concorrentes * qtd_media_por_checkout; caso contrário transações percorrem prefixos travados e disparam reposição inline cedo demais.</li><li>Reservas expiradas (checkouts abandonados após a janela de vários minutos) também precisam ser devolvidas ao ledger ou pool para que retenções abandonadas não vazem estoque permanentemente.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">O bloco SQL original de reserva foi omitido no snapshot markdown local; o SQL/pseudocódigo abaixo é uma criação original ilustrando o fluxo documentado pela Shopify de pool limitado com SKIP LOCKED e reposição inline serializada.</p>
+        
+
+        
+          <div class="chapter-sub">Exemplo Prático · Exemplo Criado para Ensino</div>
+          <div class="example-box">
+            <h4>Fluxo de Reserva em Pool Limitado de 1.000 Linhas e Reposição Inline Serializada</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Um SKU em flash sale tem 20.000 unidades no ledger em um depósito, um pool limitado a 1.000 linhas de unidade e 80 compradores solicitando 2 unidades cada simultaneamente.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Selecione a quantidade desejada com <code>FOR UPDATE SKIP LOCKED</code>; se vierem menos linhas que o pedido e o ledger ainda tiver estoque disponível, adquira um lock único de reposição por item/localização para reabastecer até 1.000 linhas antes de tentar novamente.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Operacional</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-bounded-skip-locked-unit-pool">Copiar</button>
+                </div>
+                <pre id="ex-bounded-skip-locked-unit-pool"><code>-- Step 1: Try consuming `qty` unlocked unit rows from bounded pool (max 1,000 rows)
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+BEGIN;
+  SELECT id
+    FROM reservation_units
+   WHERE shop_id = :shop_id
+     AND inventory_item_id = :item_id
+     AND inventory_group_id = :group_id
+   LIMIT :qty
+     FOR UPDATE SKIP LOCKED;
+
+  -- If found_rows == :qty:
+  --   1) DELETE those exact unit rows from reservation_units
+  --   2) INSERT reservation record into reserved_quantities
+  --   3) COMMIT
+
+  -- Step 2 (Pool Exhausted on Flash Sale): Inline Serialized Replenishment
+  -- Acquire per-(shop, item, group) replenishment lock so ONLY ONE tx refills:
+  --   * Other concurrent reserves wait briefly on this lock (no thundering herd)
+  --   * Lock holder checks ledger remaining stock, inserts min(remaining, 1000 - current_pool) rows
+  --   * Releases lock; waiting reserves retry Step 1 against full 1,000-row pool
+COMMIT;</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> Compradores concorrentes pegam linhas livres distintas em paralelo sem esperar em um contador único por SKU, o tamanho da tabela permanece limitado mesmo com 50.000 unidades em estoque e o esgotamento em flash sale se recupera sem tempestade de inserts.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Modele estoques reserváveis sob alta contenção como linhas individuais de unidade em uma tabela de pool dedicada, escopada por tenant, item e localização/grupo de atendimento.</li><li>Meça a taxa de consumo de pico observada por item/localização em flash sales para escolher o teto do pool (ex.: 1.000 linhas) equilibrando folga de pico e scans compactos.</li><li>Execute reposição assíncrona em segundo plano a partir do ledger de estoque sempre que o pool cair abaixo da marca de reabastecimento.</li><li>Implemente fallback de reposição inline protegido por um lock único por item para que picos extremos troquem um pouco de latência por zero respostas falsas de esgotado sem thundering herd.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde usar</strong>Alocação de recursos fungíveis sob alta contenção em SQL (unidades de estoque, lotes de ingressos, cupons, tokens de pool) onde atualizações em linha única serializam sob picos.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>SKUs de baixa contenção ou quantidades fracionárias contínuas (ex.: peso/volume em gramas ou litros) onde linhas discretas de unidade inteira não representam bem o domínio.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Critério de verificação</strong>Faça teste de carga em um único item quente com 50.000 unidades no ledger sob compradores concorrentes; confirme que o pool nunca excede 1.000 linhas por item/localização, ocorre zero overselling e o esgotamento aciona exatamente um repositor por vez.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Pool limitado de 1.000 linhas vs. materializar todas as 50.000+ unidades como linhas?</div>
+                <p class="tradeoff-a">Materializar todas as unidades dispensa reposição mas explode a tabela (500.000 linhas para um único SKU de 50k x 10 locais) e degrada scans; o teto de 1.000 linhas mantém scans rápidos ao custo de operar reposição assíncrona + inline.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Reposição inline com lock vs. falhar rápido quando o pool esvazia?</div>
+                <p class="tradeoff-a">Falhar rápido mantém a latência de cauda plana, mas causa underselling falso em flash sales extremas; a reposição inline serializada adiciona latência só durante o esgotamento momentâneo garantindo que nenhum comprador com estoque real seja barrado.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Materializar linhas de unidade sem limite para SKUs volumosos (ex.: 50.000 unidades x 10 localizações), transformando scans de <code>SKIP LOCKED</code> em lentidão de partição inteira.</li><li>Disparar reposição inline sem lock a partir de todo checkout que encontrar o pool vazio, causando efeito manada de transações de inserção duplicadas.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Conexões com Livros e Artigos de 2026</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/pragmatic-programmer#concurrency">PRAG · O Programador Pragmático</a>
+                  </div>
+                  <p class="tradeoff-a">Confirma o Cap. 6 de PRAG sobre quebrar gargalos de concorrência redesenhando a granularidade do estado compartilhado (muitas linhas independentes em vez de um contador único).</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/philosophy-design#designing-for-performance">APOSD · Uma Filosofia de Design de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Aplica o princípio de Ousterhout de projetar o caminho crítico de forma limpa para o caso comum enquanto limita o crescimento de pior caso da tabela.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="innodb-locking-isolation-and-batching" data-search="3 Four InnoDB Engineering Decisions: Composite PKs, READ COMMITTED, Lock Ordering, and UNION ALL Quatro Decisões Técnicas no InnoDB: PK Composta, READ COMMITTED, Ordem de Locks e UNION ALL Making SKIP LOCKED survive peak production required tuning four low-level InnoDB mechanics: folding filter columns into a composite clustered PK to halve row locks, switching to READ COMMITTED to stop empty-table supremum gap locks from deadlocking replenishment, enforcing one cross-table lock order, and batching multi-item carts with UNION ALL. Fazer o SKIP LOCKED sobreviver ao pico de produção exigiu ajustar quatro mecânicas de baixo nível do InnoDB: incluir as colunas de filtro em uma PK composta clusterizada para cortar os row locks pela metade, usar READ COMMITTED para evitar que gap/supremum locks em tabela vazia travassem a reposição, padronizar a ordem de locks entre tabelas e agrupar carrinhos multi-item com UNION ALL. composite primary key InnoDB SHOW ENGINE INNODB STATUS secondary index clustered index READ COMMITTED REPEATABLE READ gap lock supremum pseudo-record deadlock lock ordering UNION ALL Jahfer Husain">
+        <div class="marker">
+          <span class="marker-num">[SEÇÃO 03 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>Key technical decisions (1. Composite primary key, 2. READ COMMITTED, 3. Consistent lock ordering, 4. Batching with UNION ALL)</span>
+        </div>
+        <h2>Quatro Decisões Técnicas no InnoDB: PK Composta, READ COMMITTED, Ordem de Locks e UNION ALL</h2>
+        <div class="chapter-core">Fazer o SKIP LOCKED sobreviver ao pico de produção exigiu ajustar quatro mecânicas de baixo nível do InnoDB: incluir as colunas de filtro em uma PK composta clusterizada para cortar os row locks pela metade, usar READ COMMITTED para evitar que gap/supremum locks em tabela vazia travassem a reposição, padronizar a ordem de locks entre tabelas e agrupar carrinhos multi-item com UNION ALL.</div>
+
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Decisão 1 — Chave primária composta para reduzir os locks pela metade: o primeiro protótipo da Shopify usava um <code>id</code> auto-increment como chave primária. Inspecionando o comportamento real de locks com <code>SHOW ENGINE INNODB STATUS</code>, o time viu dois row locks por reserva em vez de um: o InnoDB travava tanto o índice secundário usado na cláusula <code>WHERE</code> quanto o índice clusterizado (chave primária). Trocar para a chave primária composta <code>(shop_id, inventory_item_id, inventory_group_id, id)</code> colocou as colunas de filtro diretamente na chave primária, reduzindo para um único lock por linha — ganho crucial em altas taxas de reserva por segundo.</p><p>Decisão 2 — <code>READ COMMITTED</code> para evitar gap locks (incluindo supremum): ao rodar <code>SELECT ... FOR UPDATE SKIP LOCKED</code> em uma tabela vazia que precisava de reposição, surgiram gap locks — incluindo no pseudo-registro <code>supremum</code> — sob o isolamento padrão <code>REPEATABLE READ</code> do MySQL. Esses locks bloqueavam a inserção de novas linhas pela transação de reposição e podiam causar deadlocks. Apoiada no guia de locking do InnoDB de Jahfer Husain, a Shopify mudou o isolamento dessas transações para <code>READ COMMITTED</code>, no qual o InnoDB não adquire gap locks da mesma forma, liberando a reposição. Foi o primeiro uso de nível de isolamento não padrão naquela base de código, exigindo pequeno suporte no framework para definir isolamento por transação.</p><p>Decisão 3 — Ordem consistente de locks para zerar deadlocks: ocorreram deadlocks quando <code>reserve</code> e <code>claim</code> tocavam duas tabelas em ordens conflitantes. Antes, <code>reserve</code> fazia <code>INSERT</code> em <code>reserved_quantities</code> e depois <code>DELETE</code> em <code>reservation_units</code>, enquanto <code>claim</code> fazia <code>DELETE</code> em <code>reserved_quantities</code>, permitindo ciclos de espera entre transações concorrentes. A correção padronizou a ordem: <code>reserve</code> sempre faz <code>DELETE</code> primeiro em <code>reservation_units</code> e só depois <code>INSERT</code> em <code>reserved_quantities</code>, enquanto <code>claim</code> toca apenas <code>reserved_quantities</code>. Com a mesma direção de aquisição de locks, nenhum caminho segura um lock que o outro aguarda.</p><p>Decisão 4 — Batching de múltiplos itens com <code>UNION ALL</code>: como cada ida e volta (round trip) ao banco tem custo, carrinhos com vários itens passaram a agrupar as consultas de reserva em uma única query com <code>UNION ALL</code>, buscando todas as unidades necessárias em um só round trip — reduzindo viagens de rede e melhorando a latência sob carga.</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Verifique a Mecânica de Locks do InnoDB Diretamente na Saída Real da Engine</div>
+              <div class="principle-rule">Projete tabelas MySQL de alta vazão inspecionando os locks reais do InnoDB (<code>SHOW ENGINE INNODB STATUS</code>) para alinhar PKs clusterizadas aos filtros, usar <code>READ COMMITTED</code> contra gap locks em tabelas vazias, impor uma única ordem global de locks entre tabelas e agrupar leituras multi-item via <code>UNION ALL</code>.</div>
+              <div class="principle-why">Amplificação de locks no InnoDB (secundário + clusterizado), gap locks de supremum sob REPEATABLE READ e ordens invertidas entre tabelas são invisíveis no ORM, mas dominam a vazão e os deadlocks sob carga de pico.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Separação de Proveniência da Fonte</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (Fato Primário)</span></div>
+              <ul><li>A PK auto-increment fazia o InnoDB adquirir dois row locks por reserva (índice secundário do WHERE + índice clusterizado da PK), observado via <code>SHOW ENGINE INNODB STATUS</code>; mudar para a PK composta <code>(shop_id, inventory_item_id, inventory_group_id, id)</code> reduziu para um lock por linha.</li><li><code>SELECT ... FOR UPDATE SKIP LOCKED</code> em tabela vazia precisando de reposição gerava gap locks incluindo no pseudo-registro 'supremum' sob o padrão <code>REPEATABLE READ</code>, bloqueando inserts da reposição e gerando risco de deadlocks.</li><li>Trocar essas transações para <code>READ COMMITTED</code> eliminou o bloqueio por gap lock (citando o guia de locking do InnoDB de Jahfer Husain); foi o primeiro isolamento não padrão na base de código e exigiu pequeno suporte no framework por transação.</li><li>Ocorreram deadlocks quando reserve fazia <code>INSERT</code> em <code>reserved_quantities</code> e depois <code>DELETE</code> em <code>reservation_units</code> enquanto claim fazia <code>DELETE</code> em <code>reserved_quantities</code>; corrigido fazendo reserve sempre dar <code>DELETE</code> em <code>reservation_units</code> primeiro e depois <code>INSERT</code> em <code>reserved_quantities</code> (claim só toca <code>reserved_quantities</code>).</li><li>Carrinhos com múltiplos itens agrupam consultas de reserva usando <code>UNION ALL</code> para buscar todas as unidades necessárias em um único round trip.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">Inferência de Engenharia</span></div>
+              <ul><li>Ao agrupar múltiplos ramos <code>SELECT ... FOR UPDATE SKIP LOCKED</code> em um <code>UNION ALL</code>, ordenar os itens do carrinho deterministicamente (ex.: por <code>(inventory_item_id, inventory_group_id)</code>) também evita inversão de lock entre itens quando dois carrinhos disputam os mesmos SKUs.</li><li>Como chaves primárias clusterizadas no InnoDB ordenam fisicamente as linhas em disco, começar por <code>(shop_id, inventory_item_id, inventory_group_id, id)</code> melhora tanto a contagem de locks quanto a localidade de página B-tree para o pool de 1.000 linhas de cada item.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">O trecho SQL original do UNION ALL foi omitido no snapshot markdown local; o schema e o SQL em lote abaixo são criações originais combinando fielmente as colunas exatas da PK composta, o isolamento READ COMMITTED, a ordem canônica de locks e o batching com UNION ALL documentados pela Shopify.</p>
+        
+
+        
+          <div class="chapter-sub">Exemplo Prático · Exemplo Criado para Ensino</div>
+          <div class="example-box">
+            <h4>Schema de PK Composta + READ COMMITTED + Ordem Canônica de Locks + Lote UNION ALL</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Um carrinho de checkout contém dois SKUs (2 unidades do item 101 e 1 unidade do item 205) para a loja 42 no grupo de atendimento 7.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Defina <code>reservation_units</code> com a PK composta clusterizada, abra transação em <code>READ COMMITTED</code>, busque os dois SKUs em um único round trip com <code>UNION ALL</code> e sempre execute <code>DELETE</code> em <code>reservation_units</code> antes de <code>INSERT</code> em <code>reserved_quantities</code>.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Operacional</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-innodb-locking-isolation-and-batching">Copiar</button>
+                </div>
+                <pre id="ex-innodb-locking-isolation-and-batching"><code>CREATE TABLE reservation_units (
+  shop_id BIGINT NOT NULL,
+  inventory_item_id BIGINT NOT NULL,
+  inventory_group_id BIGINT NOT NULL,
+  id BIGINT NOT NULL,
+  PRIMARY KEY (shop_id, inventory_item_id, inventory_group_id, id)
+) ENGINE=InnoDB;
+
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+BEGIN;
+  -- Single round trip for multi-line-item cart (1 clustered lock per row, no gap/supremum locks):
+  (SELECT shop_id, inventory_item_id, inventory_group_id, id
+     FROM reservation_units
+    WHERE shop_id = 42 AND inventory_item_id = 101 AND inventory_group_id = 7
+    LIMIT 2 FOR UPDATE SKIP LOCKED)
+  UNION ALL
+  (SELECT shop_id, inventory_item_id, inventory_group_id, id
+     FROM reservation_units
+    WHERE shop_id = 42 AND inventory_item_id = 205 AND inventory_group_id = 7
+    LIMIT 1 FOR UPDATE SKIP LOCKED);
+
+  -- Canonical lock order: ALWAYS (1) DELETE reservation_units -&gt; (2) INSERT reserved_quantities
+  DELETE FROM reservation_units
+   WHERE (shop_id, inventory_item_id, inventory_group_id, id) IN (...);
+  INSERT INTO reserved_quantities (shop_id, checkout_id, inventory_item_id, inventory_group_id, qty)
+  VALUES (42, 9001, 101, 7, 2), (42, 9001, 205, 7, 1);
+COMMIT;</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> A contagem cai de 2 para 1 lock por linha, inserts de reposição em tabela vazia não travam em gap locks de supremum, deadlocks entre reserve e claim desaparecem e carrinhos multi-item pagam um único round trip.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Execute um teste mínimo de concorrência em dois terminais e inspecione <code>SHOW ENGINE INNODB STATUS</code> (e <code>performance_schema.data_locks</code>) para contar exatamente quantos locks são adquiridos por linha.</li><li>Coloque as colunas de filtro <code>WHERE</code> de alta frequência no prefixo da chave primária composta clusterizada para que consultas com lock atinjam direto o índice clusterizado.</li><li>Teste <code>SELECT ... FOR UPDATE SKIP LOCKED</code> especificamente em tabela vazia enquanto roda <code>INSERT</code>s concorrentes; mude o isolamento da transação para <code>READ COMMITTED</code> se surgirem gap/supremum locks.</li><li>Documente uma ordem canônica de acesso às tabelas para todas as transações que as compartilham (ex.: sempre <code>reservation_units</code> antes de <code>reserved_quantities</code>) e agrupe buscas multi-item com <code>UNION ALL</code>.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde usar</strong>Qualquer fila, pool ou tabela de reservas de alta concorrência em MySQL/InnoDB usando <code>FOR UPDATE SKIP LOCKED</code> junto com inserts concorrentes em segundo plano e transições entre múltiplas tabelas.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Transações que realmente dependem de snapshots consistentes de <code>REPEATABLE READ</code> entre múltiplas leituras do mesmo intervalo na mesma transação — mantenha <code>READ COMMITTED</code> escopado por transação em vez de mudar o banco inteiro sem análise.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Critério de verificação</strong>Confirme no <code>SHOW ENGINE INNODB STATUS</code> que cada reserva segura exatamente 1 record lock no índice clusterizado por unidade, zero gap/supremum locks surgem com pool vazio e testes de estresse reserve+claim geram zero deadlocks.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">PK composta clusterizada <code>(shop_id, item_id, group_id, id)</code> vs. PK substituta <code>id</code> auto-increment?</div>
+                <p class="tradeoff-a">PKs compostas alargam eventuais índices secundários (pois o InnoDB anexa a PK a cada índice secundário) e exigem atenção à localidade de inserção, mas em uma tabela enxuta de pool sem índices secundários extras cortam os row locks pela metade.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q"><code>READ COMMITTED</code> por transação vs. mudança global de isolamento ou permanecer em <code>REPEATABLE READ</code>?</div>
+                <p class="tradeoff-a">Ficar em <code>REPEATABLE READ</code> causa deadlocks na reposição de pool vazio por supremum locks, enquanto uma troca global arrisca mudanças sutis no código legado; adicionar pequeno suporte por transação no framework isola a mudança com segurança.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Manter a PK padrão auto-increment <code>id</code> do ORM em uma tabela de fila/pool InnoDB sob alta contenção sem verificar se o filtro <code>WHERE</code> trava tanto o índice secundário quanto o clusterizado.</li><li>Testar <code>SKIP LOCKED</code> apenas em tabelas previamente populadas, deixando o gap lock de <code>supremum</code> em tabela vazia oculto até uma flash sale drenar o pool.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Conexões com Livros e Artigos de 2026</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/philosophy-design#define-errors-out-of-existence">APOSD · Uma Filosofia de Design de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Padronizar a ordem de locks entre reserve/claim e eliminar gap locks em tabela vazia define classes inteiras de deadlocks fora de existência em vez de depender de loops de retry.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/pragmatic-programmer#concurrency">PRAG · O Programador Pragmático</a>
+                  </div>
+                  <p class="tradeoff-a">Reforça a ordem canônica de aquisição de locks como prevenção fundamental contra deadlocks de espera circular em sistemas concorrentes.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="connection-attribution-and-pool-bottleneck" data-search="4 The Hidden Bottleneck: ProxySQL Connection Hold-Time Attribution, Checkout Cleanup, and InnoDB Concurrency O Gargalo Oculto: Atribuição de Retenção de Conexão no ProxySQL, Limpeza do Checkout e Concorrência do InnoDB After weeks optimizing queries and locks, production still hit a throughput ceiling even though CPU was low and P90 latency looked fine. Tagging SQL statements at the app layer and aggregating connection hold time in ProxySQL revealed the real culprit: adjacent checkout code draining the finite connection pool and a stale legacy InnoDB thread concurrency cap. Após semanas otimizando queries e locks, a produção ainda batia em um teto de vazão mesmo com CPU baixa e latência P90 boa. Marcar instruções SQL na aplicação e agregar o tempo de retenção de conexão no ProxySQL revelou o verdadeiro culpado: código adjacente do checkout drenando o pool finito de conexões e um limite antigo de concorrência de threads do InnoDB. connection exhaustion ProxySQL conn_tag checkout_completion connection hold time low CPU thread queuing innodb_thread_concurrency 50% reads 33% transactions writer CPU 50% reader CPU 16% esgotamento conexões">
+        <div class="marker">
+          <span class="marker-num">[SEÇÃO 04 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>The real bottleneck: connections, not CPU (Following the symptoms, What we found)</span>
+        </div>
+        <h2>O Gargalo Oculto: Atribuição de Retenção de Conexão no ProxySQL, Limpeza do Checkout e Concorrência do InnoDB</h2>
+        <div class="chapter-core">Após semanas otimizando queries e locks, a produção ainda batia em um teto de vazão mesmo com CPU baixa e latência P90 boa. Marcar instruções SQL na aplicação e agregar o tempo de retenção de conexão no ProxySQL revelou o verdadeiro culpado: código adjacente do checkout drenando o pool finito de conexões e um limite antigo de concorrência de threads do InnoDB.</div>
+
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Em produção, a Shopify encarou um paradoxo frustrante: a vazão estagnava bem abaixo da meta mesmo com latência P90 das reservas aceitável, CPU do banco longe do limite e queries já otimizadas. Tentativas iniciais perseguiram hipóteses plausíveis — agrupar reservas de múltiplos checkouts em uma única query <code>SKIP LOCKED</code> para usar menos conexões (ajudou em testes de carga, mas adicionou complexidade) e mover parte das leituras para réplicas — mas a conta continuava não fechando.</p><p>Testes de carga revelaram três pistas claras: filas de threads no MySQL, picos de CPU quando o trabalho enfileirado executava e esgotamento de conexões para os backends MySQL na camada do ProxySQL. Crucialmente, saber que o pool esgotou não diz quem está segurando as conexões. A Shopify resolveu essa lacuna com um padrão direto de atribuição em duas camadas: na aplicação, toda instrução SQL recebeu um comentário identificando o processo de negócio (como <code>/* conn_tag:checkout_completion */</code>); no ProxySQL, um rastreamento lia essa tag e media quanto tempo cada chamador retinha uma conexão. Agregar o tempo total de retenção por processo de negócio mostrou não quais queries isoladas eram lentas, mas quais fluxos seguravam conexões ao longo de transações longas.</p><p>O diagnóstico mudou tudo. Reservas não eram o único consumidor pesado: outras partes do fluxo de checkout seguravam conexões por tempo demais — nunca otimizadas antes porque não haviam sido as primeiras a bater no limite. Como conexões são finitas e alta vazão exige muitas transações curtas por segundo, as reservas foram apenas 'a gota d'água' em um pool já quase esgotado. A limpeza do caminho de checkout removeu 50% das leituras e 33% das transações no banco primário. Olhar métricas de conexão e CPU lado a lado também expôs um segundo gargalo oculto: a concorrência de threads do InnoDB fora configurada de forma conservadora anos antes e nunca reavaliada. Aumentar essa concorrência onde havia folga, somado à limpeza do checkout, removeu o teto — em flash sales de alto volume, a CPU do writer ficou abaixo de 50% e a do reader abaixo de 16%, com folga de sobra.</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Meça a Atribuição de Tempo de Retenção de Conexão Antes de Otimizar Mais Queries</div>
+              <div class="principle-rule">Quando um banco bate no teto de vazão com CPU baixa e latência P90 saudável, instrumente comentários SQL por processo de negócio e agregue o tempo de retenção de conexão no proxy para revelar transações longas e limites antigos de concorrência.</div>
+              <div class="principle-why">Logs de queries lentas ignoram queries rápidas dentro de transações longas ou trabalho fora do banco com conexão aberta; segundos totais de conexão por chamador revelam diretamente o que esgota um pool finito.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Separação de Proveniência da Fonte</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (Fato Primário)</span></div>
+              <ul><li>A produção bateu em um teto de vazão bem abaixo da meta com latência de reserva (ex.: P90) aceitável, CPU sem saturação e queries já otimizadas.</li><li>Tentaram agrupar reservas de múltiplos checkouts em uma única query <code>SKIP LOCKED</code> (ajudou nos testes de carga, mas aumentou a complexidade) e mover parte das leituras para réplicas.</li><li>Sintomas nos testes de carga: threads enfileirando no MySQL, picos de CPU quando o trabalho enfileirado rodava e esgotamento de conexões de backend na camada ProxySQL.</li><li>Padrão de atribuição: anotar cada SQL na aplicação com <code>/* conn_tag:checkout_completion */</code> e ler/rastrear no ProxySQL quanto tempo cada chamador segura uma conexão, gerando tempo total de retenção por processo de negócio.</li><li>A limpeza do caminho de checkout removeu 50% das leituras e 33% das transações no banco primário; revisar a concorrência de threads do InnoDB configurada de forma conservadora anos antes destravou o resto; em flash sales de alto volume, a CPU do writer ficou abaixo de 50% e a do reader abaixo de 16%.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">Inferência de Engenharia</span></div>
+              <ul><li>A atribuição de retenção por chamador aplica diretamente a Lei de Little (<code>Conexões Ativas = Taxa de Chegada x Tempo Médio de Retenção</code>): cortar o tempo de retenção ou o número de transações de chamadores vizinhos multiplica a capacidade do pool para todos os serviços co-residentes.</li><li>Padronizar tags em comentários (no estilo SQLCommenter) torna a atribuição portável entre ProxySQL, PgBouncer ou middleware de ORM sem mexer em schema nem em planos de execução.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">O blueprint de tagueamento na aplicação e diagnóstico de atribuição no ProxySQL abaixo é uma criação original implementando o padrão <code>/* conn_tag:... */</code> e agregação de retenção no proxy descrito pela Shopify.</p>
+        
+
+        
+          <div class="chapter-sub">Exemplo Prático · Exemplo Criado para Ensino</div>
+          <div class="example-box">
+            <h4>Blueprint de Anotação `conn_tag` na Aplicação + Quebra de Retenção no ProxySQL</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Um primário MySQL compartilhado satura o pool de conexões backend do ProxySQL com 45% de CPU durante testes de carga de flash sale enquanto o slow-query log parece limpo.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Injete um prefixo estruturado <code>/* conn_tag:&lt;processo_de_negocio&gt; */</code> em cada SQL no middleware do adaptador de banco, leia a tag no ProxySQL no início/fim da transação para somar milissegundos de retenção por chamador e ranqueie os maiores consumidores.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Operacional</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-connection-attribution-and-pool-bottleneck">Copiar</button>
+                </div>
+                <pre id="ex-connection-attribution-and-pool-bottleneck"><code># 1. Application DB Middleware (tag every statement with business process)
+def execute_with_tag(sql, process_name)
+  tagged_sql = "/* conn_tag:#{process_name} */ #{sql}"
+  connection.exec_query(tagged_sql)
+end
+
+# Example emitted SQL:
+# /* conn_tag:checkout_completion */ SELECT id FROM reservation_units ... FOR UPDATE SKIP LOCKED;
+# /* conn_tag:checkout_pricing_tax */ SELECT * FROM tax_rules WHERE shop_id = ?;
+
+# 2. ProxySQL Telemetry Output (Total Connection Hold Time by Caller over 60s window)
+# conn_tag                      | tx_count | avg_hold_ms | total_conn_sec | share
+# ------------------------------+----------+-------------+----------------+------
+# checkout_pricing_tax          |   42,000 |       18.5  |        777.0s  | 46.2%  &lt;-- primary culprit!
+# checkout_order_audit          |   28,000 |       14.2  |        397.6s  | 23.6%
+# checkout_inventory_reserve    |   60,000 |        4.1  |        246.0s  | 14.6%  &lt;-- already fast!
+# checkout_cart_sync            |   31,000 |        8.4  |        260.4s  | 15.5%
+
+# 3. Also audit legacy MySQL concurrency caps side by side with CPU headroom:
+# SHOW VARIABLES LIKE 'innodb_thread_concurrency';</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> Em vez de adicionar complexidade arriscada de batching entre checkouts a um fluxo de reserva já rápido, o time ataca os maiores retentores de conexão fora das reservas e limites antigos de concorrência — cortando drasticamente leituras e transações no primário.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Adicione middleware leve na camada de banco da aplicação para anexar <code>/* conn_tag:&lt;processo_de_negocio&gt; */</code> a toda instrução SQL.</li><li>Instrumente o proxy de conexões (ProxySQL ou equivalente) para ler <code>conn_tag</code> e medir a duração total de retenção da conexão (abertura ao commit), não apenas o tempo de execução da query.</li><li>Ranqueie os chamadores por segundos totais de conexão consumidos em testes de carga; elimine leituras desnecessárias no primário, transações redundantes e chamadas externas dentro de transações nos maiores ofensores.</li><li>Plote a fila de conexões do ProxySQL lado a lado com a CPU do MySQL e audite parâmetros antigos da engine como <code>innodb_thread_concurrency</code> para garantir que tetos obsoletos não estejam estrangulando a folga de hardware.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde usar</strong>Qualquer banco OLTP compartilhado de alta vazão apresentando filas, esgotamento do pool de conexões ou estagnação de vazão enquanto a utilização de CPU permanece bem abaixo da saturação.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Nunca coloque IDs de cardinalidade ilimitada (como <code>user_id</code> ou <code>request_uuid</code>) dentro de <code>conn_tag</code> — isso explode a cardinalidade das métricas no proxy e quebra o agrupamento de digests de query.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Critério de verificação</strong>Confirme que 100% do SQL do caminho de pico carrega um <code>conn_tag</code> de processo de negócio com cardinalidade limitada, valide queda nas leituras/transações no primário após a limpeza e verifique zero esgotamento de conexões no ProxySQL com boa folga de CPU.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Instrumentar retenção por chamador vs. fazer batching de requisições entre checkouts?</div>
+                <p class="tradeoff-a">Agrupar múltiplos checkouts em uma única query <code>SKIP LOCKED</code> reduz conexões localmente com alta complexidade arquitetural; atribuir retenção em todo o caminho do checkout resolve a causa raiz do pool enquanto simplifica o sistema.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Aumentar <code>innodb_thread_concurrency</code> vs. manter limites históricos conservadores?</div>
+                <p class="tradeoff-a">Limites conservadores protegem hardware antigo contra thrashing, mas em servidores modernos com CPU &lt;50% criam filas artificiais; elevá-los gradualmente sob telemetria de testes de carga libera com segurança a capacidade ociosa de CPU.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Olhar apenas para logs de queries lentas e latência P90 das reservas ignorando o tempo de retenção de conexão em transações longas de código adjacente.</li><li>Adicionar contornos complexos de batching entre requisições sobre um pool saturado antes de medir quais chamadores realmente estão segurando as conexões.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Conexões com Livros e Artigos de 2026</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/philosophy-design#designing-for-performance">APOSD · Uma Filosofia de Design de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Confirma a disciplina central de performance de Ousterhout: meça o gargalo completo ponta a ponta antes de otimizar — semanas otimizando locks e queries não tocaram o gargalo real do encanamento.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/fundamentos-arq#measuring-and-governing-architecture-characteristics">FSA2 · Fundamentos da Arquitetura de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Mostra por que governança arquitetural exige telemetria por chamador (retenção de conexão por processo de negócio) em vez de médias agregadas de cluster.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="shadow-cutover-and-safe-neighbors" data-search="5 Zero-Migration Shadow Cutover, Minimal Prototypes, and the Safe-Neighbors Principle Cutover em Shadow Mode Sem Migração, Protótipos Mínimos e o Princípio de Bons Vizinhos Shopify migrated off Redis without a big-bang switch or in-flight data migration by dual-writing in shadow mode, keeping a kill switch back to Redis, and rolling out pod by pod—distilling two enduring lessons: revisit five-year-old engine/config assumptions with minimal prototypes, and engineer shared-database features to be safe neighbors. A Shopify saiu do Redis sem virada brusca nem migração de reservas em voo usando escrita dupla em shadow mode, mantendo um kill switch de volta ao Redis e avançando pod a pod — consolidando duas lições duradouras: revisar premissas de 5 anos de engine/configuração com protótipos mínimos e projetar features em bancos compartilhados como bons vizinhos. shadow mode dual-write kill switch pod by pod rollout safe neighbors revisit old decisions minimal Ruby prototype Rails shared database cart updates payment processing order creation">
+        <div class="marker">
+          <span class="marker-num">[SEÇÃO 05 / 5]</span>
+          <span class="marker-sep">·</span>
+          <span>The cutover &amp; What we learned (1. Revisit old decisions, 2. Start small and observe)</span>
+        </div>
+        <h2>Cutover em Shadow Mode Sem Migração, Protótipos Mínimos e o Princípio de Bons Vizinhos</h2>
+        <div class="chapter-core">A Shopify saiu do Redis sem virada brusca nem migração de reservas em voo usando escrita dupla em shadow mode, mantendo um kill switch de volta ao Redis e avançando pod a pod — consolidando duas lições duradouras: revisar premissas de 5 anos de engine/configuração com protótipos mínimos e projetar features em bancos compartilhados como bons vizinhos.</div>
+
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Em vez de arriscar uma virada brusca do Redis para o MySQL, a Shopify executou um cutover em fases sem migração de estado em voo usando 'shadow mode'. Na primeira fase, toda reserva era gravada em escrita dupla no Redis e no MySQL enquanto o Redis continuava como fonte de verdade. Isso permitiu comparar ambos os sistemas lado a lado sob tráfego real de produção — validando correção de negócio e performance — e eliminou a necessidade de migrar reservas em andamento, já que o Redis seguia honrando retenções ativas enquanto o MySQL construía organicamente seu próprio estado.</p><p>Com correção e vazão comprovadas em shadow mode, a Shopify virou a fonte de verdade para o MySQL mantendo a escrita dupla ativa junto com um kill switch imediato. Como o Redis continuava recebendo todas as gravações de reserva, ele mantinha uma visão completa das reservas ativas a todo momento, permitindo reversão instantânea em caso de anomalia. O rollout avançou gradualmente pod a pod, começando pelos pods de baixo tráfego até chegar aos lojistas de maior volume.</p><p>Ao refletir sobre o projeto, Emilie Noel destaca duas lições centrais. Primeiro, revise decisões antigas: restrições válidas cinco anos atrás — como o MySQL não aguentar exclusão mútua de alta vazão — mudam quando engines ganham recursos como <code>SKIP LOCKED</code>, assim como configurações antigas de 'regra de bolso' (como limites de threads) ficam defasadas diante de novas cargas e hardwares. Segundo, comece pequeno e observe: um protótipo mínimo com um pequeno script Ruby e MySQL — sem framework completo como Rails — somado à observação de locks em tempo real em um segundo terminal ensinou muito mais do que teoria ou sistemas grandes e opacos.</p><p>Por fim, o projeto consolida três princípios estratégicos para times de infraestrutura: (1) antes de adotar Redis, Kafka ou uma camada customizada de coordenação para exclusão mútua de alta vazão, verifique se seu banco relacional atual já resolve; (2) quando os números não fecham (CPU baixa com filas altas), instrumente o caminho completo porque 'a resposta muitas vezes está no encanamento, não no motor'; e (3) em um banco compartilhado, a barra real não é apenas deixar sua feature rápida, mas torná-la uma boa vizinha — como reservas dividem o banco com atualizações de carrinho, processamento de pagamentos e criação de pedidos, saturar conexões ou segurar locks demais coloca todos os outros fluxos em risco.</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Migre via Shadow Mode com Escrita Dupla e Otimize para Convivência de Bons Vizinhos</div>
+              <div class="principle-rule">Valide substituições de armazenamento com estado em shadow mode com escrita dupla, kill switch ativo de reversão e avanço pod a pod, verificando que o novo workload nunca degrada a saúde do banco para os fluxos vizinhos.</div>
+              <div class="principle-why">Retenções curtas expiram naturalmente durante a escrita dupla em shadow mode sem migrações arriscadas de estado, e avaliar a saúde dos co-residentes impede que uma feature localmente rápida desestabilize a plataforma compartilhada.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Separação de Proveniência da Fonte</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (Fato Primário)</span></div>
+              <ul><li>O shadow mode gravava cada reserva em escrita dupla no Redis e no MySQL com o Redis como fonte de verdade, permitindo validação lado a lado em tráfego real sem precisar migrar reservas em voo.</li><li>Após virar a fonte de verdade para o MySQL, a escrita dupla continuou ativa com um kill switch para que o Redis mantivesse visão completa para rollback imediato; o rollout avançou pod a pod dos pods de baixo tráfego até os lojistas de maior volume.</li><li>Lição 1 (Revisar decisões antigas): o que não era possível há cinco anos (MySQL para essa carga) pode ser hoje com <code>SKIP LOCKED</code>; reavalie regras de bolso como limites de threads conforme carga e hardware evoluem.</li><li>Lição 2 (Começar pequeno e observar): um script Ruby mínimo + MySQL (sem Rails) observando locks em um segundo terminal ensinou mais que teoria e frameworks opacos.</li><li>Conclusões estratégicas: o banco atual pode dispensar Redis, Kafka ou coordenação customizada para exclusão mútua; 'a resposta costuma estar no encanamento, não no motor'; reservas precisam ser 'boas vizinhas' dividindo o banco com atualizações de carrinho, processamento de pagamentos e criação de pedidos.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">Inferência de Engenharia</span></div>
+              <ul><li>O shadow mode sem migração funciona tão bem aqui justamente porque reservas têm vida curta (vários minutos); após rodar escrita dupla por mais tempo que o TTL máximo de reserva, o novo banco atinge paridade naturalmente sem script de backfill.</li><li>Manter o script mínimo sem framework versionado no repositório como harness de teste de locks preserva memória institucional para futuras atualizações do MySQL que alterem detalhes internos do InnoDB.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">A máquina de estados de cutover em 4 estágios e o checklist de protótipo mínimo abaixo são criações originais codificando as fases de cutover e o loop de observação em dois terminais documentados pela Shopify.</p>
+        
+
+        
+          <div class="chapter-sub">Exemplo Prático · Exemplo Criado para Ensino</div>
+          <div class="example-box">
+            <h4>Playbook de Cutover em 4 Estágios com Shadow Mode Sem Migração (Estado de Vida Curta)</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Substituir um cluster ativo de reservas/leases em Redis por uma tabela MySQL em pods particionados de produção sem derrubar checkouts em andamento.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Avance cada pod por quatro barreiras explícitas: Shadow Dual-Write (aguardar &gt; TTL máximo de retenção para o estado convergir organicamente), Verificação de Paridade, Virada do Primário com Kill Switch Ativo (escrita dupla mantida) e Desativação do Redis.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Operacional</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-shadow-cutover-and-safe-neighbors">Copiar</button>
+                </div>
+                <pre id="ex-shadow-cutover-and-safe-neighbors"><code>STAGE 1 — SHADOW DUAL-WRITE (Source of Truth: Redis)
+  Write: Redis + MySQL | Read/Enforce: Redis | Wait &gt;= 2x max_reservation_ttl
+  Gate : Zero in-flight migration needed; diff outcomes &amp; P90/pool metrics on live traffic.
+
+STAGE 2 — PRIMARY FLIP WITH KILL SWITCH (Source of Truth: MySQL)
+  Write: MySQL + Redis (dual-write ON) | Read/Enforce: MySQL
+  Rollout: Pod-by-pod (low-traffic pods -&gt; mid-tier -&gt; highest-volume flash-sale merchants)
+  Kill Switch: Instant flag revert back to Redis (Redis has full active state at all times).
+
+STAGE 3 — CO-TENANT 'SAFE NEIGHBOR' SOAK
+  Verify: Primary writer CPU &lt;50%, reader CPU &lt;16%, zero ProxySQL connection exhaustion,
+          zero latency regression on co-tenants (cart updates, payments, order creation).
+
+STAGE 4 — DECOMMISSION LEGACY STORE
+  Turn off Redis dual-writes only after peak-event soak passes -&gt; retire Redis cluster.</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> Elimina scripts arriscados de migração de estado em voo, garante rollback instantâneo durante todo o rollout pod a pod e valida a saúde dos fluxos vizinhos antes de desligar o cluster antigo.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Antes de escrever código no framework de produção, construa um script mínimo (ex.: pequeno script Ruby/Python + MySQL puro) e observe os locks ao vivo em um segundo terminal para expor a mecânica da engine cedo.</li><li>Projete o cutover de retenções curtas em torno de shadow mode com escrita dupla para que retenções antigas expirem naturalmente no sistema legado enquanto o novo aquece sem script de migração.</li><li>Mantenha a escrita dupla para o sistema legado após virar a fonte de verdade para que um único kill switch via feature flag restaure o serviço imediatamente.</li><li>Faça rollout pod a pod dos shards de menor tráfego até os maiores clientes, condicionando cada avanço à saúde dos vizinhos (carrinho, pagamentos, pedidos) além das métricas da própria feature.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde usar</strong>Substituição de infraestrutura com estado (Redis, filas, stores de coordenação) em plataformas ativas de alta receita onde indisponibilidade, perda de retenções ou degradação de fluxos vizinhos são inaceitáveis.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Estado permanente ou de longa duração (registros históricos de anos) onde escrita dupla em shadow mode sozinha não converge sem um backfill histórico explícito.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Critério de verificação</strong>Acione o kill switch em staging e em um pod canário de baixo tráfego para confirmar retorno imediato ao Redis sem perder reservas, e valide que os SLAs de latência dos fluxos vizinhos permaneçam estáveis entre promoções de pods.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Manter escrita dupla ativa após virar a fonte de verdade vs. desligar escritas no legado na hora?</div>
+                <p class="tradeoff-a">Manter a escrita dupla temporariamente soma um pequeno custo de escrita e complexidade, mas preserva uma visão completa e quente no Redis para que o kill switch reverta o tráfego instantaneamente sem perda de dados.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Protótipo mínimo em script puro vs. prototipar direto no monólito completo de produção (Rails)?</div>
+                <p class="tradeoff-a">Prototipar no framework completo esconde isolamento SQL, contagem de locks e comportamento de conexão atrás do ORM; um script mínimo isolado oferece ciclo de feedback curto e transparente que expõe detalhes do InnoDB em minutos.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Confiar em conhecimento tribal de cinco anos atrás ('MySQL não aguenta reservas de alta vazão') ou configurações legadas sem rodar um benchmark mínimo moderno.</li><li>Avaliar uma nova feature em banco compartilhado apenas pela própria latência P90 ignorando a pressão no pool de conexões imposta a fluxos vizinhos como carrinho, pagamentos e criação de pedidos.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Conexões com Livros e Artigos de 2026</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/fundamentos-arq#architecture-decisions">FSA2 · Fundamentos da Arquitetura de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Confirma a orientação de FSA2 de que ADRs e escolhas de infraestrutura têm prazo de validade e devem ser revisitadas quando engines, cargas ou hardwares evoluem.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirma</span>
+                    <a href="/pt/books/pragmatic-programmer#a-pragmatic-approach">PRAG · O Programador Pragmático</a>
+                  </div>
+                  <p class="tradeoff-a">Confirma a disciplina de Protótipos e Tracer Bullets de PRAG: um pequeno protótipo Ruby+MySQL sem Rails validou rapidamente as premissas de lock antes de comprometer código no framework.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+
+        
+          <section class="chapter" id="diagrams">
+            <div class="marker"><span class="marker-num">[VISUALS]</span><span class="marker-sep">·</span><span>FIGURAS INSPECIONADAS E REDESENHOS ORIGINAIS</span></div>
+            <h2>Diagramas e Esquemas Arquiteturais</h2>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 1 (Hero Visual + Bounded Pool Architecture) — Pool Limitado de 1.000 Unidades com SKIP LOCKED, PK Composta e Reposição Serializada</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-0">Copiar ASCII</button>
+                </div>
+                <pre id="art-diag-0"><code>  +--------------------+    SELECT ... LIMIT N FOR UPDATE SKIP LOCKED
+  | Concurrent Buyers  |    (READ COMMITTED + UNION ALL for multi-item carts)
+  +---------+----------+    PK: (shop_id, inventory_item_id, inventory_group_id, id)
+            |
+            v   [1 clustered-index lock/row; skips locked rows immediately]
+  +---------+--------------------------------------------------------------+
+  | MySQL: reservation_units  (Bounded Pool &lt;= 1,000 rows / item-location) |
+  |   [ ]  [L]  [L]  [L]  [L]  [ ]  [ ]  ... up to 1,000 unit slots        |
+  |    ^    ^----skipped----^   ^--claimed without waiting                 |
+  +----+------------------------------------+------------------------------+
+       | (1) ALWAYS DELETE units first      ^ (Pool empty in flash sale?)
+       v                                    | Single-replenisher LOCK
+  +----+-------------------------------+    | refills &lt;=1,000 rows from:
+  | (2) INSERT into reserved_quantities|  +--------------------------------+
+  |     (Claim: DELETE + deduct ledger)|&lt;-| MySQL: inventory_ledger (ACID) |
+  +------------------------------------+  +--------------------------------+</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>O que mostra</dt><dd>A ilustração principal mostra um cilindro de banco conectado a slots discretos de unidade onde quatro linhas travadas são puladas enquanto slots vizinhos permanecem livres; o esquema estende isso para o fluxo completo da Shopify em MySQL 8 (pool limitado de 1.000 linhas, PK composta, READ COMMITTED, ordem canônica de locks e reposição inline com lock único).</dd></div>
+                  <div><dt>Como ler e insight central</dt><dd>Leia de cima para baixo: checkouts concorrentes consultam <code>reservation_units</code> em <code>READ COMMITTED</code> via <code>SKIP LOCKED</code>, pulando slots travados <code>[L]</code> e pegando slots livres <code>[ ]</code> com 1 lock de PK clusterizada por linha, deletando antes de inserir em <code>reserved_quantities</code>. Se uma flash sale esvaziar os 1.000 slots, um único repositor com lock reabastece a partir do <code>inventory_ledger</code> enquanto os pares aguardam sem efeito manada. — <strong>Decompor um contador quente de SKU em até 1.000 linhas traváveis individualmente elimina a contenção de linha mantendo reserve e claim no mesmo banco ACID.</strong></dd></div>
+                </dl>
+              </div>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 2 (Architecture Schematic — Connection Visibility &amp; Shadow Cutover) — Atribuição de Retenção `conn_tag` no ProxySQL e Fluxo de Cutover em Shadow Mode</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-1">Copiar ASCII</button>
+                </div>
+                <pre id="art-diag-1"><code>  [Checkout Flows: Cart | Payments | Orders | Reservations]
+         |  Attach SQL comment: /* conn_tag:&lt;business_process&gt; */
+         v
+  +----------------------------------------------------------------+
+  | ProxySQL Layer: Parse conn_tag -&gt; Sum Connection Hold Time     |
+  |  * Exposed adjacent checkout callers draining shared pool      |
+  |  * Cleanup: -50% primary reads, -33% primary transactions      |
+  +------------------------------+---------------------------------+
+                                 |  (+ raised legacy InnoDB thread concurrency)
+                                 v
+  +----------------------------------------------------------------+
+  | MySQL Primary &amp; Replicas  (Flash sales: Writer &lt;50%, Reader &lt;16%)|
+  +----------------------------------------------------------------+
+
+  ZERO-MIGRATION CUTOVER (Pod by Pod: Low-Traffic -&gt; Top Merchants)
+  Phase 1 Shadow Mode : Dual-Write [Redis + MySQL] | Truth = Redis
+  Phase 2 Primary Flip: Dual-Write [MySQL + Redis] | Truth = MySQL
+                        └─&gt; Instant Kill Switch back to Redis anytime</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>O que mostra</dt><dd>A parte superior mostra como comentários SQL <code>/* conn_tag:&lt;processo&gt; */</code> passam pelo ProxySQL para expor o tempo total de retenção de conexão por chamador do checkout (revelando gargalos fora das reservas); a parte inferior mostra o cutover em shadow mode com escrita dupla do Redis para o MySQL com kill switch imediato.</dd></div>
+                  <div><dt>Como ler e insight central</dt><dd>Acompanhe cada processo do checkout marcando suas queries até o ProxySQL, onde o tempo de retenção é agregado por chamador (guiando a limpeza de -50% leituras / -33% transações no primário) junto à CPU e <code>innodb_thread_concurrency</code>. Abaixo, acompanhe o cutover de Shadow Dual-Write (Redis = verdade) para MySQL = verdade com kill switch ativo pod a pod. — <strong>A atribuição de retenção de conexão por chamador transforma esgotamento opaco de pool em um ranking acionável, viabilizando &lt;50% de CPU no writer e &lt;16% no reader em flash sales.</strong></dd></div>
+                </dl>
+              </div>
+            
+          </section>
+        
+
+        
+          <section class="chapter">
+            <div class="chapter-sub">Comparação de Arquiteturas de Reserva de Estoque: Redis vs. MySQL Ingênuo vs. SKIP LOCKED Limitado da Shopify</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Dimensão</th><th>Redis Legado (DECR/INCR)</th><th>MySQL Ingênuo (1 Linha Qty ou Unidades Sem Limite)</th><th>MySQL 8 SKIP LOCKED Limitado (Shopify)</th></tr></thead>
+                <tbody>
+                  <tr><td>Atomicidade com o Ledger</td><td>Nenhuma: Claim cruza MySQL + Redis -&gt; oversell ou undersell em falha parcial</td><td>ACID possível, mas colapsa sob contenção de lock ou inchaço de tabela</td><td>Transação ACID completa entre reserve, claim e ledger de estoque</td></tr><tr><td>Concorrência e Comportamento de Locks</td><td>Concorrência rápida via DECR/INCR em chave única</td><td>1 linha qty serializa checkouts; PK auto-inc usa 2 locks/linha; REPEATABLE READ gera gap locks de supremum</td><td>SKIP LOCKED pula linhas travadas; PK composta = 1 lock/linha; READ COMMITTED remove gap locks; ordem canônica evita deadlocks</td></tr><tr><td>Escala e Suporte Multi-Localização</td><td>Sem suporte multi-localização; exige cluster separado para operar</td><td>50.000 unidades x 10 locais = 500.000 linhas -&gt; scans lentos</td><td>Multi-localização nativa; pool limitado a 1.000 linhas/item-local + reposição inline com lock único</td></tr><tr><td>Risco Dominante em Produção</td><td>Oversell/undersell por split-brain e operação de cluster extra</td><td>Filas de row lock, deadlocks e scans sem limite</td><td>Esgotamento do pool de conexões compartilhado (resolvido via atribuição conn_tag no ProxySQL + limpeza do checkout + ajuste de concorrência InnoDB)</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="book-bridges">
+            <div class="marker"><span class="marker-num">[2026 EVIDENCE]</span><span class="marker-sep">·</span><span>IMPACTO NOS LIVROS FUNDAMENTAIS</span></div>
+            <h2>Onde Esta Evidência de 2026 Confirma ou Atualiza os Livros</h2>
+            <div class="tradeoff-list">
+              
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirma</span>
+                      <a href="/pt/books/arch-hard-parts#data-ownership-distributed-transactions">SAHP · Arquitetura de Software: As Partes Difíceis</a>
+                      <span class="tag">2026-05-12</span>
+                    </div>
+                    <p class="tradeoff-a">Confirma o Cap. 9 de SAHP com evidência real da Black Friday 2025/2026 (US$ 5,1M/min): separar reservas curtas de estoque (Redis) do ledger de estoque (MySQL) criava janelas inevitáveis de Claim não atômico causando overselling ou underselling, eliminadas ao unificar ambos em um único banco ACID.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Atualiza (2026)</span>
+                      <a href="/pt/books/arch-hard-parts#pulling-apart-operational-data">SAHP · Arquitetura de Software: As Partes Difíceis</a>
+                      <span class="tag">2026-05-12</span>
+                    </div>
+                    <p class="tradeoff-a">Atualiza o cálculo de decomposição de dados operacionais: workloads historicamente separados em bancos especializados como Redis para fugir da contenção relacional agora podem ser reconsolidados no MySQL 8 via pools limitados com <code>SKIP LOCKED</code>, PKs compostas clusterizadas e <code>READ COMMITTED</code> — mudando o trade-off de consistência de dados para higiene do pool compartilhado de conexões.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirma</span>
+                      <a href="/pt/books/fundamentos-arq#architecture-decisions">FSA2 · Fundamentos da Arquitetura de Software</a>
+                      <span class="tag">2026-05-12</span>
+                    </div>
+                    <p class="tradeoff-a">Confirma que decisões arquiteturais e configurações de 'regra de bolso' (como evitar MySQL para exclusão mútua de alta vazão ou manter limites antigos conservadores de <code>innodb_thread_concurrency</code>) envelhecem em horizontes de cinco anos e devem ser revalidadas frente a engines modernas e ao tráfego atual.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirma</span>
+                      <a href="/pt/books/philosophy-design#designing-for-performance">APOSD · Uma Filosofia de Design de Software</a>
+                      <span class="tag">2026-05-12</span>
+                    </div>
+                    <p class="tradeoff-a">Confirma a regra de medir antes de otimizar de Ousterhout em sistemas distribuídos em produção: semanas otimizando SQL e locks das reservas não atingiram o teto real de vazão até a atribuição de retenção <code>conn_tag</code> no ProxySQL revelar transações adjacentes do checkout drenando o pool compartilhado.</p>
+                  </div>
+                
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="verification">
+            <div class="marker"><span class="marker-num">[STEP 4 PROOF]</span><span class="marker-sep">·</span><span>AUDITORIA INDEPENDENTE DE VERIFICAÇÃO</span></div>
+            <h2>Relatório de Prova de Completude</h2>
+            <div class="apply-grid">
+              <div class="apply-box">
+                <strong>Inventário da Fonte (Ledger)</strong>
+                21 itens mapeados: 17 extraídos, 0 mesclados, 4 pulados com justificativa explícita.
+              </div>
+              <div class="apply-box">
+                <strong>Prova Independente de 10 Perguntas</strong>
+                Nota final: 10/10 (verificado em 2026-12-31, 1ª passagem: 10/10 -> corrigido).
+              </div>
+            </div>
+            
+          </section>
+        
+      </div>
+
+      <aside class="reader-right" aria-label="Metadados e skills do artigo">
+        
+          <div class="rail-box">
+            <div class="rail-title">Prova de Qualidade</div>
+            <div class="rail-link">
+              <strong>10/10 na Prova Q&A</strong>
+              <small>17/21 itens do ledger extraídos</small>
+            </div>
+          </div>
+        
+        
+          <div class="rail-box">
+            <div class="rail-title">Agent Skills (2)</div>
+            
+              <a class="rail-link" href="/pt/skills/mysql-skip-locked-bounded-reservations">
+                <strong>Design de Pool Limitado de Reservas em MySQL 8 com SKIP LOCKED e Cutover em Shadow Mode</strong>
+                <small>mysql-skip-locked-bounded-reservations</small>
+              </a>
+            
+              <a class="rail-link" href="/pt/skills/db-connection-hold-time-attribution">
+                <strong>Atribuição de Tempo de Retenção de Conexão em Banco Compartilhado e Ajuste de Bons Vizinhos</strong>
+                <small>db-connection-hold-time-attribution</small>
+              </a>
+            
+          </div>
+        
+        <div class="rail-box">
+          <div class="rail-title">Exportação para LLMs</div>
+          <a class="rail-link" href="/pt/articles/shopify-mysql-replaced-redis-inventory.md"><strong>shopify-mysql-replaced-redis-inventory.md</strong><small>Espelho Markdown limpo</small></a>
+          <a class="rail-link" href="https://shopify.engineering/scaling-inventory-reservations" target="_blank" rel="noopener"><strong>Fonte Original ↗</strong><small>Shopify · 2026-05-12</small></a>
+          <a class="rail-link" href="/pt/articles"><strong>Todos os 50 Artigos (2026)</strong><small>Voltar ao hub de artigos</small></a>
+        </div>
+      </aside>
+    </div>
+  
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h4>SE·BRAIN</h4>
+        <p>Cérebro bilíngue de engenharia de software feito para humanos e LLMs — destilado de 6 livros fundamentais com diagramas inspecionados, exemplos práticos, explainers HyperFrames e skills agentskills.io.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Livros</h4>
+        <ul>
+          <li><a href="/pt/books/fundamentos-arq">FSA2 · Fundamentals of Software Architecture 2e</a></li>
+          <li><a href="/pt/books/arch-hard-parts">SAHP · Software Architecture: The Hard Parts</a></li>
+          <li><a href="/pt/books/ai-engineering">AIE · AI Engineering</a></li>
+          <li><a href="/pt/books/philosophy-design">APOSD · A Philosophy of Software Design 2e</a></li>
+          <li><a href="/pt/books/pragmatic-programmer">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
+          <li><a href="/pt/books/legacy-code">WELC · Working Effectively with Legacy Code</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Ferramentas</h4>
+        <ul>
+          <li><a href="/pt/articles">Artigos de Engenharia 2026 (Top 50)</a></li>
+          <li><a href="/pt/concepts">Grafo de Princípios e Conceitos</a></li>
+          <li><a href="/pt/skills">Agent Skills Instaláveis</a></li>
+          <li><a href="/pt/workbench">Bancada Interativa de Decisão</a></li>
+          <li><a href="/articles/shopify-mysql-replaced-redis-inventory" data-lang-switch="en">Read in English (EN)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Para LLMs e Agentes</h4>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a></li>
+          <li><a href="/skills/manifest.json">/skills/manifest.json</a></li>
+          <li><a href="/search-index.json">/search-index.json</a></li>
+          <li><a href="/knowledge/brain.json">/knowledge/brain.json</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>Sínteses originais, diagramas e skills com citações exatas de livro e página. Licença MIT.</span>
+      <span><kbd>⌘K</kbd> Buscar de qualquer página</span>
+    </div>
+  </footer>
+
+  <script src="/client.js"></script>
+  <script src="/palette.js"></script>
+  
+</body>
+</html>

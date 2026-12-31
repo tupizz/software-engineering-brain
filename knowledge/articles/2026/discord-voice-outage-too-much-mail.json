@@ -1,0 +1,1235 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "discord-voice-outage-too-much-mail",
+    "num": 32,
+    "code": "ART-32",
+    "track": "systems-reliability",
+    "title": {
+      "en": "You’ve Got (Too Much) Mail: Behind the Scenes of the 3/25/26 Voice Outage",
+      "pt": "Você Tem Correio (Demais): Nos Bastidores da Indisponibilidade de Voz de 25/03/26"
+    },
+    "subtitle": {
+      "en": "How a routine Kubernetes vertical-scaling change dropped 17% of Discord sessions, OOM-crashed a gateway zone, and exposed an O(N) Erlang supervisor mailbox bottleneck coupled to etcd service discovery.",
+      "pt": "Como uma mudança rotineira de escala vertical no Kubernetes derrubou 17% das sessões do Discord, esgotou a memória de uma zona do gateway e expôs um gargalo O(N) de mailbox em supervisores Erlang acoplados ao service discovery no etcd."
+    },
+    "author": "Bo Ingram & Stephen Birarda (Discord Engineering)",
+    "org": "Discord",
+    "publishedDate": "2026-04-29",
+    "sourceUrl": "https://discord.com/blog/behind-the-scenes-of-the-3-25-26-voice-outage",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#5865f2",
+    "understanding": {
+      "problemSolved": {
+        "en": "Explains how a seemingly routine Kubernetes resource-and-replica change on a stateful Elixir service triggered a multi-hop cascading outage lasting over three hours—and shows how to diagnose, recover from, and architecturally eliminate actor-mailbox bottlenecks, control-plane coupling, and cold-start thundering herds.",
+        "pt": "Explica como uma mudança aparentemente rotineira de recursos e réplicas no Kubernetes em um serviço stateful em Elixir disparou uma queda em cascata de vários saltos por mais de três horas — e mostra como diagnosticar, recuperar e eliminar arquiteturalmente gargalos de mailbox em atores, acoplamento com plano de controle e manadas de reconexão em partida a frio."
+      },
+      "targetAudience": {
+        "en": "Distributed systems engineers, SREs, Elixir/BEAM backend developers, Kubernetes platform teams operating stateful workloads, and staff engineers designing backpressure, service discovery, and incident-recovery playbooks.",
+        "pt": "Engenheiros de sistemas distribuídos, SREs, desenvolvedores backend em Elixir/BEAM, times de plataforma Kubernetes operando cargas stateful e engenheiros staff projetando contrapressão, service discovery e playbooks de recuperação de incidentes."
+      },
+      "centralArgument": {
+        "en": "In distributed systems, sudden load hurtles through previously hardened bottlenecks and uncovers novel failure modes multiple hops away. Protecting stateful systems requires enforcing drain invariants before termination, re-tuning per-host rate limits when fleet topology changes, isolating control-plane heartbeats from data-plane connection pools, eliminating single-process O(N) mailbox bottlenecks, and treating live overload strictly as a Supply-vs-Demand economics problem.",
+        "pt": "Em sistemas distribuídos, picos súbitos de carga atravessam gargalos já endurecidos e revelam novos modos de falha vários saltos adiante. Proteger sistemas stateful exige impor invariantes de drenagem antes do encerramento, recalibrar limites de taxa por host quando a topologia da frota muda, isolar heartbeats do plano de controle dos pools de conexão do plano de dados, eliminar gargalos O(N) de mailbox em processo único e tratar sobrecarga em produção estritamente como um problema econômico de Oferta vs. Demanda."
+      },
+      "progression": {
+        "en": "The postmortem traces the cascade hop by hop: (1) Kubernetes scale-down defeating stateful Elixir handoffs in us-east1-b (17% global session drop); (2) Process.monitor fan-out causing gateway OOM restarts under an un-retuned per-host rate limit; (3) voice state storms triggering O(N) selective-receive collapse in Holster and gun supervisors plus 60s etcd TTL dropouts across all 15 voice syncers; (4) iterative incident recovery moving from failed targeted and full restarts to rate limiting plus 2× VM capacity doubling; and (5) permanent engineering fixes and constraint-driven reliability principles.",
+        "pt": "O postmortem percorre a cascata salto a salto: (1) redução de réplicas no Kubernetes derrotando handoffs stateful em Elixir na zona us-east1-b (queda de 17% das sessões globais); (2) fan-out de Process.monitor causando OOM no gateway sob um rate limit por host descalibrado; (3) tempestade de voice states disparando colapso O(N) de selective receive nos supervisores Holster e gun e expiração de TTL de 60s no etcd nos 15 voice syncers; (4) recuperação iterativa saindo de reinícios falhos para limitação de taxa mais duplicação de capacidade em VMs; e (5) correções permanentes e princípios de confiabilidade guiados por restrições."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of Kubernetes pod lifecycle (replica scale-down, termination grace periods, admission webhooks).",
+          "Foundational understanding of actor-model concurrency (Elixir/Erlang GenServers, mailboxes, supervisors, process monitors).",
+          "Familiarity with consistent hash rings, TTL-based service discovery (etcd), connection pooling, and rate-limiting backpressure."
+        ],
+        "pt": [
+          "Conhecimento prático do ciclo de vida de pods no Kubernetes (redução de réplicas, termination grace period, admission webhooks).",
+          "Entendimento básico de concorrência em modelo de atores (GenServers em Elixir/Erlang, mailboxes, supervisores, monitores de processo).",
+          "Familiaridade com consistent hash rings, service discovery baseado em TTL (etcd), pools de conexão e contrapressão por rate limiting."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of a single postal clerk sorting a million-letter pile by rummaging through the entire bag from the front every time they need one specific receipt. When Discord accidentally terminated half the session pods in one zone, millions of reconnect notifications flooded the voice routing clerks—and because their own attendance check-in to etcd used the same jammed mailroom, all 15 clerks got marked absent from the directory at once.",
+        "pt": "Imagine um único carteiro tentando achar um recibo específico revirando um saco com um milhão de cartas desde o início toda vez que despacha um pacote. Quando o Discord derrubou sem querer metade dos pods de sessão de uma zona, milhões de avisos de reconexão inundaram os roteadores de voz — e como o próprio ponto eletrônico deles no etcd passava pela mesma sala de correio entupida, todos os 15 roteadores foram marcados como ausentes no diretório ao mesmo tempo."
+      },
+      "forLLMs": {
+        "en": "Apply this incident whenever auditing stateful Kubernetes migrations, Elixir/actor-model systems, HTTP connection pools, or cascading-outage playbooks: enforce pre-scale-down drain invariants via Kubernetes Validating Admission Webhooks; recalculate per-host rate limits whenever pod counts change and bound child-entity fan-out; never route control-plane discovery heartbeats (etcd TTL) through shared data-plane HTTP pools; replace single-process DynamicSupervisors on hot paths with PartitionSupervisor and direct lifecycle ownership to avoid O(N) selective-receive collapse; and resolve capacity crises by throttling demand before restarting and scaling supply.",
+        "pt": "Aplique este incidente ao auditar migrações stateful para Kubernetes, sistemas Elixir/modelo de atores, pools de conexão HTTP ou playbooks de queda em cascata: imponha invariantes de drenagem antes de scale-down via Validating Admission Webhooks no Kubernetes; recalcule rate limits por host sempre que o número de pods mudar e limite o fan-out de entidades filhas; nunca passe heartbeats de service discovery (TTL do etcd) pelos mesmos pools HTTP do plano de dados; substitua DynamicSupervisors únicos em hot paths por PartitionSupervisor e posse direta de ciclo de vida para evitar colapso O(N) de selective receive; e resolva crises de capacidade reduzindo demanda antes de reiniciar e expandindo oferta."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Outage Window & User Impact", "pt": "Janela da Queda e Impacto" },
+        "value": { "en": "12:13–15:30 PDT · 17% sessions", "pt": "12h13–15h30 PDT · 17% sessões" },
+        "context": {
+          "en": "March 25, 2026: terminating 50% of pods in 1 of 3 balanced zones dropped 17% of all Discord sessions; users saw 'Awaiting Endpoint' in voice/video calls for 3h17m.",
+          "pt": "25/03/2026: encerrar 50% dos pods em 1 de 3 zonas balanceadas derrubou 17% das sessões do Discord; usuários viram 'Awaiting Endpoint' em chamadas de voz/vídeo por 3h17."
+        }
+      },
+      {
+        "label": { "en": "Selective Receive Bottleneck", "pt": "Gargalo de Selective Receive" },
+        "value": { "en": "~1ms / 100k queue · 1M fatal", "pt": "~1ms / fila 100k · 1M fatal" },
+        "context": {
+          "en": "Postmortem testing confirmed a ~100k supervisor mailbox adds ~1ms to child spawn time; at 1M queued messages with 100/s spawns, catching up becomes impossible.",
+          "pt": "Testes de postmortem confirmaram que uma mailbox de ~100 mil mensagens adiciona ~1ms ao spawn de filhos; com 1 milhão na fila e 100 spawns/s, recuperar o atraso fica impossível."
+        }
+      },
+      {
+        "label": { "en": "Voice Control & Media Fleet", "pt": "Frota de Controle e Mídia de Voz" },
+        "value": { "en": "15 -> 30 syncers · >25,000 SFUs", "pt": "15 -> 30 syncers · >25.000 SFUs" },
+        "context": {
+          "en": "All 15 voice syncers managing >25,000 global E2EE SFUs expired their 60s etcd TTL; lone survivor 2-8 served 3/15 share until rate limits + 15 new VMs doubled capacity.",
+          "pt": "Todos os 15 voice syncers que gerenciam >25.000 SFUs globais E2EE expiraram o TTL de 60s no etcd; o único sobrevivente 2-8 assumiu 3/15 até rate limits + 15 novas VMs dobrarem a capacidade."
+        }
+      },
+      {
+        "label": { "en": "Recovery Timeline Milestones", "pt": "Marcos da Linha do Tempo de Recuperação" },
+        "value": { "en": "12:43 -> 13:05 -> 13:43 -> 14:26", "pt": "12h43 -> 13h05 -> 13h43 -> 14h26" },
+        "context": {
+          "en": "Targeted restarts (12:43/12:47) and unthrottled full restart (13:05) re-collapsed; rate-limited restart (13:43) stabilized etcd; 14:03–14:26 restarts + +15 VMs at 14:15 fully recovered cluster.",
+          "pt": "Reinícios pontuais (12h43/12h47) e restart total sem limite (13h05) voltaram a colapsar; restart com rate limit (13h43) estabilizou o etcd; reinícios de 14h03–14h26 + 15 VMs às 14h15 recuperaram o cluster."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "enforce-drain-invariants-at-admission",
+        "name": { "en": "Enforce Stateful Drain Invariants Before Termination", "pt": "Imponha Invariantes de Drenagem Stateful Antes do Encerramento" },
+        "statement": {
+          "en": "Never rely solely on termination-signal backstops to drain stateful in-memory workloads; reject scale-down updates at Kubernetes admission time until entity counts reach zero.",
+          "pt": "Nunca confie apenas em backstops de sinal de término para drenar cargas stateful em memória; rejeite atualizações de scale-down na admissão do Kubernetes até que a contagem de entidades zere."
+        }
+      },
+      {
+        "id": "recalibrate-limits-on-topology-change",
+        "name": { "en": "Recalibrate Per-Host Rate Limits When Fleet Topology Changes", "pt": "Recalibre Rate Limits por Host Quando a Topologia da Frota Mudar" },
+        "statement": {
+          "en": "Per-host rate limits silently loosen when migrating from fewer large VMs to more numerous Kubernetes pods, and coordinator-only limits fail when child entities fan out unboundedly.",
+          "pt": "Limites de taxa por host afrouxam silenciosamente ao migrar de poucas VMs grandes para muitos pods no Kubernetes, e limites só no coordenador falham quando entidades filhas proliferam sem teto."
+        }
+      },
+      {
+        "id": "decouple-control-plane-from-data-plane-pools",
+        "name": { "en": "Isolate Control-Plane Heartbeats from Data-Plane Connection Pools", "pt": "Isole Heartbeats do Plano de Controle dos Pools do Plano de Dados" },
+        "statement": {
+          "en": "Routing TTL-based service discovery refreshes (etcd) through the same connection pool supervisors as external RPC traffic turns a data-plane spike into cluster-wide hash-ring ejection.",
+          "pt": "Roteamento de renovações de service discovery baseadas em TTL (etcd) pelos mesmos supervisores de pool de conexões do tráfego RPC externo transforma um pico de dados em expulsão geral do anel de hash."
+        }
+      },
+      {
+        "id": "eliminate-single-process-hot-loop-bottlenecks",
+        "name": { "en": "Shard Single-Process Supervisors and Protect Actor Hot Loops", "pt": "Particione Supervisores de Processo Único e Proteja Hot Loops de Atores" },
+        "statement": {
+          "en": "In actor runtimes like BEAM/Elixir, a single GenServer performing O(N) selective receive on child spawns enters mathematical runaway under burst load; shard with PartitionSupervisor, drop or rate-limit excess messages, and keep busy hot loops free of blocking calls.",
+          "pt": "Em runtimes de atores como BEAM/Elixir, um único GenServer fazendo selective receive O(N) ao criar filhos entra em saturação irreversível sob rajadas; particione com PartitionSupervisor, descarte ou limite mensagens e mantenha hot loops livres de chamadas bloqueantes."
+        }
+      },
+      {
+        "id": "treat-overload-as-supply-and-demand",
+        "name": { "en": "Frame Every Capacity Crisis as Supply vs. Demand Economics", "pt": "Enquadre Toda Crise de Capacidade como Economia de Oferta vs. Demanda" },
+        "statement": {
+          "en": "Restarting overloaded services without throttling inbound demand or expanding capacity merely triggers a cold-start thundering herd; effective recovery systematically reduces demand, increases supply, or both.",
+          "pt": "Reiniciar serviços sobrecarregados sem estrangular a demanda de entrada ou expandir capacidade apenas dispara uma manada em partida a frio; a recuperação efetiva reduz demanda, aumenta oferta ou faz ambos."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "k8s-drain-failure-and-monitor-cascade",
+      "num": "1",
+      "sourceHeading": "The Buildup & Dropping Sessions",
+      "title": {
+        "en": "Kubernetes Scale-Down, Failed Stateful Handoffs, and Process Monitor Fan-Out",
+        "pt": "Scale-Down no Kubernetes, Handoffs Stateful Falhos e Fan-Out de Monitores de Processo"
+      },
+      "plainIdea": {
+        "en": "A routine Kubernetes PR to vertically scale Elixir session pods cut the replica count by 50% in one zone. Because a pre-handoff safety check delayed draining past the Kubernetes termination grace period, 17% of all Discord sessions died ungracefully at once—unleashing a massive storm of Erlang :DOWN notifications across every downstream service monitoring them.",
+        "pt": "Um PR rotineiro no Kubernetes para escalar verticalmente pods de sessão em Elixir reduziu as réplicas em 50% em uma zona. Como uma checagem de segurança pré-handoff atrasou a drenagem além do termination grace period do Kubernetes, 17% de todas as sessões do Discord morreram abruptamente de uma vez — disparando uma tempestade massiva de notificações :DOWN do Erlang para todos os serviços que as monitoravam."
+      },
+      "fullTheory": {
+        "en": [
+          "Discord's Realtime Infrastructure team was migrating stateful Elixir services—which host thousands of in-memory processes per node powering guilds (servers), presence, calls, and per-device user sessions—onto Kubernetes, the company's blessed deployment platform. Because every connected device (web, desktop, or even a hypothetical smart fridge) owns a session process carrying all WebSocket chat and presence pushes, taking any host offline safely requires handing off all in-memory entities to another node first. Standard Discord deployments enforce this by watching an entity-count metric per server and only terminating a pod or host once that count reaches zero.",
+          "Before March 25, 2026, engineers noticed weekend CPU utilization running hotter than desired on the newly migrated sessions cluster. To test whether elevated BEAM scheduler utilization stemmed from fixed per-pod overhead or scaled linearly with session count, they opened a PR to vertically scale the cluster—giving each pod more CPU and memory while proportionally reducing the total pod replica count. At 12:13 PDT, the change rolled out to the first availability zone (us-east1-b).",
+          "Applying the decreased replica count caused Kubernetes to immediately target 50% of the zone's session pods for termination. As a fallback safety net, the sessions service attempts to hand off its in-memory processes when it receives a termination signal from Kubernetes. However, an internal safety check designed to wait for other in-progress events to finish stalled the start of handoffs until the Kubernetes termination grace period elapsed, causing Kubernetes to kill the pods before draining even began. Across Discord's three equally balanced zones, losing half of one zone abruptly dropped 17% of all active sessions globally.",
+          "In Elixir's actor model, millions of single-threaded GenServer processes pull and handle one message at a time from their mailboxes, and coordinate liveness via `Process.monitor` (or Discord's more scalable `ZenMonitor`). Whenever a monitored process exits for any reason, every monitoring entity automatically receives a `{:DOWN, ...}` message in its mailbox—normally letting guilds stop sending updates when a user closes Discord. Killing 17% of sessions simultaneously multiplied that single outage into a fan-out storm: one `{:DOWN, ...}` message per dropped session for every gateway, guild, and call entity monitoring it."
+        ],
+        "pt": [
+          "O time de Infraestrutura Realtime do Discord estava migrando serviços stateful em Elixir — nos quais cada host mantém milhares de processos em memória para guilds (servidores), presença, chamadas e sessões por dispositivo — para o Kubernetes, o caminho padrão de deploy da empresa. Como cada dispositivo conectado (web, desktop ou até uma geladeira inteligente hipotética) mantém um processo de sessão pelo qual passam todas as mensagens de chat e atualizações de presença via WebSocket, tirar um host do ar sem interrupção exige transferir antes todas as entidades em memória para outro nó. Os deploys padrão do Discord verificam uma métrica de contagem de entidades por servidor e só encerram o pod ou host quando ela chega a zero.",
+          "Antes de 25 de março de 2026, os engenheiros notaram que o uso de CPU nos fins de semana estava mais alto do que o desejado no cluster de sessões recém-migrado. Para testar se a maior utilização do escalonador BEAM era um overhead fixo por pod ou escalava com o número de sessões, abriram um PR para escalar verticalmente o cluster — aumentando CPU e memória por pod enquanto reduziam proporcionalmente a contagem total de réplicas. Às 12h13 PDT, a mudança foi aplicada na primeira zona de disponibilidade (us-east1-b).",
+          "Ao aplicar a redução de réplicas, o Kubernetes imediatamente encerrou 50% dos pods de sessão daquela zona. Como linha de defesa secundária, o serviço de sessões tenta fazer handoff dos processos em memória ao receber o sinal de término do Kubernetes. Contudo, uma checagem de segurança interna feita para aguardar outros eventos em andamento travou o início dos handoffs até que o termination grace period do Kubernetes expirasse, matando os pods antes mesmo da drenagem começar. Como o serviço roda em três zonas igualmente balanceadas, perder metade de uma zona derrubou de forma abrupta 17% de todas as sessões globais do Discord.",
+          "No modelo de atores do Elixir, milhões de processos GenServer single-threaded consomem uma mensagem por vez de suas mailboxes e acompanham a saúde de outros processos via `Process.monitor` (ou a versão mais escalável do Discord, o `ZenMonitor`). Quando um processo monitorado encerra por qualquer motivo, cada entidade monitoradora recebe automaticamente uma mensagem `{:DOWN, ...}` em sua mailbox — o que normalmente faz guilds pararem de enviar atualizações quando alguém fecha o app. Derrubar 17% das sessões de uma vez multiplicou o evento em um fan-out massivo: uma mensagem `{:DOWN, ...}` por sessão caída para cada gateway, guild e chamada que a monitorava."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Gate Destructive Scale-Downs Before Termination Signals Fire", "pt": "Barre Scale-Downs Destrutivos Antes que Sinais de Término Disparem" },
+        "rule": {
+          "en": "Enforce stateful workload draining as a pre-condition in the orchestrator (e.g., a Kubernetes Validating Admission Webhook) rather than assuming SIGTERM handlers will finish inside terminationGracePeriodSeconds.",
+          "pt": "Imponha a drenagem de cargas stateful como pré-condição no orquestrador (ex.: Validating Admission Webhook no Kubernetes) em vez de presumir que handlers de SIGTERM terminarão dentro do terminationGracePeriodSeconds."
+        },
+        "rationale": {
+          "en": "Termination hooks run on a hard wall-clock deadline and can silently deadlock behind unrelated in-flight safety checks, turning a routine config tweak into a 17% fleet drop and downstream monitor storm.",
+          "pt": "Hooks de encerramento correm contra um relógio rígido e podem travar silenciosamente atrás de checagens em andamento, transformando um ajuste rotineiro de configuração na perda de 17% da frota e em tempestade de monitores."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Incident lasted March 25, 2026 from 12:13 PDT until 15:30 PDT; users mostly could not start or join calls and saw 'Awaiting Endpoint'. Authored by Bo Ingram (Senior Staff Engineer, Realtime Infrastructure) and Stephen Birarda (Senior Staff Engineer, Audio/Video infrastructure), published April 29, 2026.",
+            "Stateful Elixir hosts run thousands of in-memory processes (guilds, presence, calls, sessions); normal deployments monitor an entity count and only stop a server/pod when it reaches zero.",
+            "To test whether hot weekend CPU/scheduler utilization was fixed per-pod overhead or scaled with sessions, the team vertically scaled pods (more CPU/memory, proportionally fewer pods).",
+            "At 12:13 PDT in the first zone, Kubernetes terminated 50% of pods; a safety check waiting for other in-progress events prevented backstop handoffs from starting before Kubernetes' termination grace period elapsed, ungracefully stopping 17% of sessions across three equally balanced zones.",
+            "Elixir GenServers process one message at a time from a mailbox; Process.monitor (or ZenMonitor) delivers {:DOWN, ...} messages—firing one message per dropped session to every monitoring entity."
+          ],
+          "pt": [
+            "O incidente ocorreu em 25 de março de 2026, das 12h13 às 15h30 PDT; usuários em geral não conseguiam iniciar ou entrar em chamadas e viam 'Awaiting Endpoint'. Escrito por Bo Ingram (Senior Staff Engineer, Realtime Infrastructure) e Stephen Birarda (Senior Staff Engineer, Audio/Video infrastructure), publicado em 29 de abril de 2026.",
+            "Hosts Elixir stateful rodam milhares de processos em memória (guilds, presença, chamadas, sessões); deploys normais monitoram a contagem de entidades e só param o servidor/pod quando chega a zero.",
+            "Para testar se o uso elevado de CPU/escalonador nos fins de semana era overhead fixo por pod ou escalava com sessões, o time escalou pods verticalmente (mais CPU/memória, proporcionalmente menos pods).",
+            "Às 12h13 PDT na primeira zona, o Kubernetes encerrou 50% dos pods; uma checagem de segurança aguardando outros eventos em andamento impediu que os handoffs de backstop começassem antes do fim do termination grace period, derrubando 17% das sessões nas três zonas igualmente balanceadas.",
+            "GenServers em Elixir processam uma mensagem por vez da mailbox; Process.monitor (ou ZenMonitor) entrega mensagens {:DOWN, ...} — disparando uma mensagem por sessão caída para cada entidade monitoradora."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Rolling deployments and replica-count reductions follow different Kubernetes execution paths: even if a rolling-update controller respects drain gates, a direct spec.replicas decrease immediately selects pods for deletion unless intercepted by an admission webhook or PodDisruptionBudget-aware operator.",
+            "Whenever a single actor is monitored by N downstream actors (e.g., 1 session monitored by gateway + dozens of guilds + active calls), ungraceful termination acts as an N× message amplifier across the distributed cluster."
+          ],
+          "pt": [
+            "Rolling deploys e reduções diretas de réplicas seguem caminhos diferentes no Kubernetes: mesmo que um controlador de rollout respeite gates de drenagem, diminuir spec.replicas seleciona pods para exclusão imediata a menos que seja interceptado por um admission webhook ou operador consciente de drenagem.",
+            "Sempre que um único ator é monitorado por N atores downstream (ex.: 1 sessão monitorada por gateway + dezenas de guilds + chamadas ativas), o encerramento abrupto atua como um amplificador de N× mensagens pelo cluster distribuído."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Kubernetes Validating Admission Webhook snippet below is an original blueprint illustrating Discord's postmortem safeguard blocking stateful scale-downs until per-pod entity counts reach zero.",
+          "pt": "O trecho de Validating Admission Webhook no Kubernetes abaixo é um blueprint original ilustrando a salvaguarda de postmortem do Discord que bloqueia scale-downs stateful até que a contagem de entidades por pod chegue a zero."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Kubernetes Validating Admission Webhook for Stateful Drain Verification",
+          "pt": "Validating Admission Webhook no Kubernetes para Verificação de Drenagem Stateful"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An engineer submits a PR scaling a stateful Elixir Deployment from 60 pods down to 30 larger pods in one zone. Without admission gating, Kubernetes immediately sends SIGTERM to 30 pods holding live sessions.",
+          "pt": "Um engenheiro abre um PR reduzindo um Deployment Elixir stateful de 60 pods para 30 pods maiores em uma zona. Sem barreira de admissão, o Kubernetes envia SIGTERM imediatamente para 30 pods com sessões ativas."
+        },
+        "implementation": {
+          "en": "Intercept UPDATE requests on labeled stateful workloads when `new.spec.replicas < old.spec.replicas`, query live entity counts on candidate pods to be terminated, and reject the scale-down with an actionable message if any target pod still reports `entity_count > 0`.",
+          "pt": "Intercepte requisições UPDATE em workloads stateful rotulados quando `new.spec.replicas < old.spec.replicas`, consulte a contagem viva de entidades nos pods candidatos ao encerramento e rejeite o scale-down com mensagem clara se qualquer pod alvo ainda reportar `entity_count > 0`."
+        },
+        "codeOrBlueprint": "// ValidatingAdmissionWebhook handler (pseudocode)\nfunc validateScaleDown(oldDeploy, newDeploy Deployment) AdmissionResponse {\n  if newDeploy.Spec.Replicas >= oldDeploy.Spec.Replicas {\n    return Allow()\n  }\n  targetPods := selectScaleDownCandidates(oldDeploy, oldDeploy.Spec.Replicas - newDeploy.Spec.Replicas)\n  for _, pod := range targetPods {\n    count, err := queryElixirEntityCount(pod.IP) // e.g., /internal/drain_status\n    if err != nil || count > 0 {\n      return Deny(fmt.Sprintf(\n        \"scale-down blocked: pod %s still hosts %d active entities; drain to 0 first\", pod.Name, count,\n      ))\n    }\n  }\n  return Allow()\n}",
+        "outcome": {
+          "en": "Unsafe replica reductions fail fast at admission time before a single pod receives SIGTERM, turning a silent termination-grace-period race into an explicit, safe operational workflow.",
+          "pt": "Reduções inseguras de réplicas falham rápido no momento da admissão antes que um único pod receba SIGTERM, transformando uma corrida silenciosa de termination grace period em um fluxo operacional explícito e seguro."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Inventory every stateful workload migrated to Kubernetes whose in-memory state requires graceful handoff before pod exit.",
+            "Expose an authoritative per-pod `entity_count` endpoint and deploy a Validating Admission Webhook that rejects any replica scale-down while target pods have `entity_count > 0`.",
+            "Audit SIGTERM/PreStop backstop hooks for internal wait loops or safety checks that could exceed `terminationGracePeriodSeconds` and block draining from starting.",
+            "Test scale-down PRs in a canary zone with simulated live sessions and verify zero ungraceful `:DOWN` spikes before rolling out vertical-scaling experiments."
+          ],
+          "pt": [
+            "Inventarie toda carga stateful migrada para Kubernetes cujo estado em memória exija handoff gracioso antes do encerramento do pod.",
+            "Exponha um endpoint autoritativo de `entity_count` por pod e implante um Validating Admission Webhook que rejeite qualquer scale-down enquanto pods alvo tiverem `entity_count > 0`.",
+            "Audite hooks de backstop SIGTERM/PreStop procurando loops de espera ou checagens de segurança internas que possam exceder `terminationGracePeriodSeconds` e impedir o início da drenagem.",
+            "Teste PRs de scale-down em uma zona canário com sessões simuladas e confirme zero picos abruptos de `:DOWN` antes de aplicar experimentos de escala vertical."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any Kubernetes-hosted stateful service holding in-memory sessions, actors, shards, or WebSocket state that must hand off cleanly before node removal.",
+          "pt": "Qualquer serviço stateful em Kubernetes mantendo sessões em memória, atores, shards ou estado WebSocket que precise fazer handoff limpo antes da remoção do nó."
+        },
+        "whenToAvoid": {
+          "en": "Strictly stateless request-response APIs where dropping a pod mid-flight only requires normal readiness-probe removal and connection draining.",
+          "pt": "APIs estritamente stateless de requisição-resposta onde remover um pod só exige retirada do readiness probe e drenagem comum de conexões."
+        },
+        "verificationCheck": {
+          "en": "Attempt a synthetic `kubectl scale --replicas` reduction on a staging pod with 1 active session and confirm the admission webhook rejects the request until the pod drains to 0 entities.",
+          "pt": "Execute uma redução sintética via `kubectl scale --replicas` em um pod de staging com 1 sessão ativa e confirme que o admission webhook rejeita a operação até o pod drenar para 0 entidades."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Admission-time scale-down rejection vs. relying on PreStop/SIGTERM handoff hooks?", "pt": "Rejeição de scale-down na admissão vs. confiar em hooks PreStop/SIGTERM?" },
+          "analysis": {
+            "en": "Admission webhooks add an explicit drain step before shrinking clusters, slightly slowing rare scale-downs, but guarantee that no race with `terminationGracePeriodSeconds` can silently drop live state.",
+            "pt": "Admission webhooks adicionam um passo explícito de drenagem antes de encolher clusters, deixando scale-downs raros um pouco mais lentos, mas garantem que nenhuma corrida com `terminationGracePeriodSeconds` derrube estado vivo silenciosamente."
+          }
+        },
+        {
+          "decision": { "en": "Vertical scaling via simultaneous pod replacement vs. blue-green/canary pool swap?", "pt": "Escala vertical via substituição simultânea de pods vs. troca blue-green/canário?" },
+          "analysis": {
+            "en": "Modifying resources and shrinking replicas in one Deployment PR is simpler to author, whereas adding a separate larger-pod pool and draining the old pool avoids abrupt replica-count cuts altogether.",
+            "pt": "Alterar recursos e reduzir réplicas em um único PR de Deployment é mais simples de escrever, enquanto subir um pool separado de pods maiores e drenar o antigo evita cortes bruscos de réplicas por completo."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming a rolling-deploy drain safeguard also protects direct replica scale-downs in Kubernetes.",
+          "Nesting blocking pre-handoff safety checks inside a SIGTERM handler without bounding their wait time well below `terminationGracePeriodSeconds`."
+        ],
+        "pt": [
+          "Presumir que uma salvaguarda de drenagem em rolling deploy também protege reduções diretas de réplicas no Kubernetes.",
+          "Aninhar checagens de segurança bloqueantes antes do handoff dentro de um handler SIGTERM sem limitar o tempo de espera muito abaixo de `terminationGracePeriodSeconds`."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Shows how a critical availability invariant (zero-entity drain before pod removal) becomes an automated runtime fitness function enforced by a Kubernetes Validating Admission Webhook.",
+            "pt": "Mostra como um invariante crítico de disponibilidade (drenagem até zero entidades antes da remoção do pod) vira uma função de aptidão automatizada aplicada por um Validating Admission Webhook no Kubernetes."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Enforcing drained state at admission time defines the ungraceful scale-down error out of existence rather than relying on fragile runtime cleanup under a tight grace timeout.",
+            "pt": "Exigir estado drenado na admissão elimina o erro de scale-down abrupto por construção em vez de depender de limpeza frágil em tempo de execução sob um timeout apertado."
+          }
+        }
+      ],
+      "searchTerms": "Kubernetes scale-down terminationGracePeriodSeconds Validating Admission Webhook Elixir GenServer Process.monitor ZenMonitor stateful drain entity count 17% sessions us-east1-b"
+    },
+    {
+      "id": "zonal-gateway-oom-and-rate-limit-drift",
+      "num": "2",
+      "sourceHeading": "Reconnecting Users",
+      "title": {
+        "en": "Zonal Gateway OOM and Per-Host Rate-Limit Drift After Migration",
+        "pt": "OOM Zonal no Gateway e Deriva de Rate Limit por Host Após Migração"
+      },
+      "plainIdea": {
+        "en": "When 17% of sessions died in us-east1-b, co-located gateways told those clients to reconnect immediately. Because the start-session rate limit was still configured per-host from an older, fewer-node VM architecture, the larger Kubernetes pod count let far too many concurrent session starts through—OOM-crashing every gateway in us-east1-b and disconnecting the remaining healthy users in that zone too.",
+        "pt": "Quando 17% das sessões caíram em us-east1-b, os gateways colocalizados mandaram esses clientes reconectarem na hora. Como o rate limit de início de sessão ainda estava calibrado por host da arquitetura antiga com menos VMs, o número maior de pods no Kubernetes deixou passar sessões concorrentes demais — esgotando a memória de todos os gateways de us-east1-b e derrubando também os usuários saudáveis restantes naquela zona."
+      },
+      "fullTheory": {
+        "en": [
+          "Discord's gateway service is the WebSocket ingress and egress layer for every connected client. On startup, a client connects to a gateway, which calls the sessions service to create a session and loads the servers, channels, DMs, and profile data needed to populate the app, then keeps the socket open to dispatch real-time events. Because surprise session exits happen routinely (cloud hardware issues, network glitches, tunnels on a train, bugs), each gateway monitors its users' sessions and immediately instructs clients to reconnect upon receiving a `:DOWN` message—optimistically trying to resume on a gateway in the same zone as the session, or starting a brand-new session if the old one is gone.",
+          "At 12:13 PDT, all 17% of dropped sessions resided in `us-east1-b`, and because Discord co-locates gateway connections in the same zone as sessions for locality, the initial `:DOWN` flood slammed `us-east1-b` gateways simultaneously. Normally, Discord's start-session rate limit applies backpressure against reconnection floods. However, that rate limit had not been re-tuned after migrating from VMs to Kubernetes.",
+          "Because the Kubernetes deployment ran a significantly higher pod count than the older VM fleet, keeping the old per-host rate limit silently raised the aggregate cluster-wide admission ceiling. More concurrent session starts poured through at once, increasing serialization pressure and spiking memory consumption across all gateway nodes in `us-east1-b`. Telemetry charts (`System Memory Capacity`) show memory shooting to nearly 100% capacity just before 12:15 PDT, triggering OOM crashes and restarts across the zone, while `Gateway identifies over time` shows a sharp peak at 12:15 dropping to ~40% of peak and tapering back to baseline just after 12:30.",
+          "The zonal gateway OOM amplified the blast radius a second time: it severed WebSocket connections for the remaining users in `us-east1-b` whose sessions were still completely healthy. Both cohorts—users with intact sessions and users with dropped sessions—then failed over to `us-east1-c` and `us-east1-d` gateways. Healthy-session users resumed immediately, while dropped-session users began creating fresh sessions, feeding a massive wave of disconnect-and-reconnect events directly into Discord's Audio/Video infrastructure."
+        ],
+        "pt": [
+          "O serviço de gateway do Discord é a camada de entrada e saída WebSocket para todo cliente conectado. Ao abrir o app, o cliente se conecta ao gateway, que aciona o serviço de sessões para criar uma sessão e carrega servidores, canais, DMs e avatares necessários, mantendo o socket aberto para despachar eventos em tempo real. Como quedas inesperadas de sessão são rotineiras (hardware degradado na nuvem, falhas de rede, trens em túneis, bugs), cada gateway monitora a sessão do usuário e instrui o cliente a reconectar imediatamente ao receber `:DOWN` — tentando otimisticamente retomar em um gateway da mesma zona ou iniciando uma nova sessão se a anterior sumiu.",
+          "Às 12h13 PDT, todos os 17% de sessões derrubadas estavam em `us-east1-b`, e como o Discord colocaliza conexões de gateway na mesma zona das sessões, a enxurrada de `:DOWN` atingiu em cheio os gateways de `us-east1-b`. Normalmente, o rate limit de início de sessão do Discord aplica contrapressão contra avalanches de reconexão. Porém, esse limite não havia sido recalibrado após a migração de VMs para Kubernetes.",
+          "Como o deployment em Kubernetes rodava um número bem maior de pods do que a frota antiga de VMs, manter o mesmo limite por host elevou silenciosamente o teto agregado de admissão do cluster. Mais inícios de sessão concorrentes passaram ao mesmo tempo, aumentando a serialização e disparando o uso de memória em todos os nós de gateway de `us-east1-b`. Os gráficos de telemetria (`System Memory Capacity`) mostram a memória batendo quase 100% logo antes das 12h15 PDT, causando OOM e reinícios na zona, enquanto `Gateway identifies over time` exibe um pico agudo às 12h15 caindo para ~40% do pico e recuando lentamente ao normal logo após 12h30.",
+          "O OOM zonal dos gateways amplificou o raio de impacto uma segunda vez: derrubou as conexões WebSocket dos demais usuários em `us-east1-b` cujas sessões ainda estavam intactas. Os dois grupos — usuários com sessão viva e usuários com sessão perdida — fizeram failover para os gateways de `us-east1-c` e `us-east1-d`. Quem manteve a sessão reconectou imediatamente, enquanto quem perdeu a sessão começou a criar sessões novas, empurrando uma onda massiva de eventos de desconexão e reconexão diretamente para a infraestrutura de Áudio/Vídeo."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Express Backpressure as Cluster Budgets, Not Static Per-Host Constants", "pt": "Expresse Contrapressão como Orçamentos de Cluster, Não Constantes Fixas por Host" },
+        "rule": {
+          "en": "Derive per-instance rate limits dynamically from a global or zonal concurrency budget divided by active replica count, and re-verify every limit whenever migrating between VM and Kubernetes pod topologies.",
+          "pt": "Derive rate limits por instância dinamicamente de um orçamento global ou zonal dividido pela contagem ativa de réplicas, e revalide todo limite ao migrar entre topologias de VM e pods Kubernetes."
+        },
+        "rationale": {
+          "en": "A fixed per-host rate limit silently multiplies total allowed throughput whenever horizontal replica count grows, turning a protective backpressure mechanism into a memory-exhaustion trigger during reconnect storms.",
+          "pt": "Um rate limit fixo por host multiplica silenciosamente a vazão total permitida sempre que a contagem de réplicas cresce, transformando um mecanismo de proteção em gatilho de exaustão de memória durante tempestades de reconexão."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Gateway is the WebSocket ingress/egress point; it monitors each user's session and tells the client to reconnect on :DOWN, optimistically resuming in the same zone or starting a new session.",
+            "All affected sessions were in us-east1-b with co-located gateway connections in us-east1-b.",
+            "The start-session rate limit hadn't been re-tuned after migration; running a higher pod count than the previous VM architecture meant the per-host rate limit allowed more aggregate capacity through, increasing serialization from more concurrent session starts.",
+            "Memory usage on us-east1-b gateway nodes spiked to nearly 100% just before 12:15 (OOM restarts); Gateway identifies spiked at 12:15, dropped to ~40% of peak, and tapered to normal just after 12:30.",
+            "The OOM terminated gateway connections for the remainder of us-east1-b users (whose sessions stayed alive); both groups failed over to us-east1-c and us-east1-d."
+          ],
+          "pt": [
+            "O gateway é o ponto de entrada/saída WebSocket; ele monitora a sessão de cada usuário e manda o cliente reconectar ao receber :DOWN, tentando retomar na mesma zona ou iniciar nova sessão.",
+            "Todas as sessões afetadas estavam em us-east1-b com conexões de gateway colocalizadas em us-east1-b.",
+            "O rate limit de início de sessão não havia sido recalibrado após a migração; rodar mais pods do que na arquitetura anterior em VMs fez com que o limite por host deixasse passar mais capacidade agregada, aumentando a serialização por mais inícios concorrentes.",
+            "A memória nos nós de gateway de us-east1-b disparou perto de 100% logo antes das 12h15 (reinícios por OOM); os identifies do gateway tiveram pico às 12h15, caíram para ~40% do pico e normalizaram logo após 12h30.",
+            "O OOM derrubou as conexões de gateway do restante dos usuários em us-east1-b (cujas sessões permaneceram vivas); ambos os grupos fizeram failover para us-east1-c e us-east1-d."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Co-locating gateways and sessions in the same availability zone optimizes steady-state latency and cross-AZ network cost, but creates correlated zonal blast radius unless zonal rate limits and fast cross-AZ failover are load-tested together.",
+            "Any VM-to-Kubernetes migration checklist must explicitly audit static per-host tunables—not only rate limits, but also connection pool sizes, retry budgets, and memory ceilings—because changing pod density alters aggregate cluster math."
+          ],
+          "pt": [
+            "Colocalizar gateways e sessões na mesma zona de disponibilidade otimiza latência e custo de rede entre AZs no regime normal, mas cria raio de impacto zonal correlacionado a menos que limites zonais e failover rápido entre AZs sejam testados juntos sob carga.",
+            "Todo checklist de migração VM-para-Kubernetes precisa auditar explicitamente parâmetros estáticos por host — não só rate limits, mas também tamanhos de pool de conexões, orçamentos de retry e tetos de memória — porque mudar a densidade de pods altera a matemática agregada do cluster."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The topology-aware rate-limit configuration calculation below is an original creation showing how to prevent silent limit drift across VM-to-Kubernetes migrations.",
+          "pt": "O cálculo de configuração de rate limit consciente de topologia abaixo é uma criação original mostrando como evitar deriva silenciosa de limites em migrações de VM para Kubernetes."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Topology-Aware Rate Limit Budgeting Across VM-to-K8s Migrations",
+          "pt": "Orçamento de Rate Limit Consciente de Topologia em Migrações VM-para-K8s"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A service previously ran on 20 large VMs with a safe per-host session-start cap of 500/sec (10,000/sec zonal budget). Migrating to 80 smaller Kubernetes pods while keeping `per_host_limit = 500` silently turns the zonal ceiling into 40,000/sec—4× higher than downstream serialization and pod memory can survive.",
+          "pt": "Um serviço rodava antes em 20 VMs grandes com limite seguro por host de 500 inícios/s (orçamento zonal de 10.000/s). Migrar para 80 pods Kubernetes menores mantendo `per_host_limit = 500` transforma silenciosamente o teto zonal em 40.000/s — 4× acima do que a serialização e a memória dos pods aguentam."
+        },
+        "implementation": {
+          "en": "Store the invariant as `zonal_budget_rps` + `per_pod_memory_safe_rps`, and compute each pod's effective limit at startup/reconcile as `min(zonal_budget_rps / active_pods_in_zone, per_pod_memory_safe_rps)`.",
+          "pt": "Armazene o invariante como `zonal_budget_rps` + `per_pod_memory_safe_rps` e calcule o limite efetivo de cada pod na inicialização/reconciliação como `min(zonal_budget_rps / active_pods_in_zone, per_pod_memory_safe_rps)`."
+        },
+        "codeOrBlueprint": "# Declarative backpressure config (safe across VM <-> K8s migrations)\nrate_limits:\n  session_start:\n    zonal_budget_rps: 10000          # Global/zonal serialization & downstream ceiling\n    per_pod_memory_safe_rps: 150     # Verified under pod RAM limit (e.g., 8 GiB)\n    effective_pod_rps: \"min(zonal_budget_rps / max(zone_replicas, 1), per_pod_memory_safe_rps)\"\n# 20 VMs  -> min(10000/20=500, 500) = 500/s per VM  (10k/s zone)\n# 80 Pods -> min(10000/80=125, 150) = 125/s per Pod (10k/s zone, zero OOM)",
+        "outcome": {
+          "en": "Changing replica counts or vertical pod sizing automatically preserves both per-pod memory safety and aggregate downstream protection, preventing silent 4× limit inflation during migrations.",
+          "pt": "Alterar o número de réplicas ou o tamanho vertical dos pods preserva automaticamente tanto a segurança de memória por pod quanto a proteção agregada downstream, evitando inflação silenciosa de 4× nos limites durante migrações."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every per-host rate limit, semaphore, and connection pool multiplier before migrating a service from VMs to Kubernetes.",
+            "Replace static per-host constants with a dual bound: an aggregate zonal/cluster budget divided by active replicas, capped by a load-tested per-pod memory/CPU ceiling.",
+            "Simulate a 20% single-zone session loss in load testing to verify gateway memory stays bounded and healthy-session users in the same zone are not knocked offline by OOM restarts.",
+            "Verify cross-zone failover paths (`us-east1-b` -> `c`/`d`) preserve live sessions cleanly while applying backpressure to new session creation."
+          ],
+          "pt": [
+            "Audite cada rate limit por host, semáforo e multiplicador de pool de conexões antes de migrar um serviço de VMs para Kubernetes.",
+            "Substitua constantes estáticas por host por um teto duplo: um orçamento agregado zonal/cluster dividido pelas réplicas ativas, limitado por um teto de memória/CPU por pod testado sob carga.",
+            "Simule uma perda de 20% das sessões em uma única zona em teste de carga para verificar que a memória do gateway permanece controlada e usuários saudáveis da mesma zona não caem por OOM.",
+            "Valide que caminhos de failover entre zonas (`us-east1-b` -> `c`/`d`) preservam sessões vivas enquanto aplicam contrapressão na criação de novas sessões."
+          ]
+        },
+        "whereToUse": {
+          "en": "Stateful edge gateways, WebSocket brokers, auth/session services, and any tier undergoing VM-to-container or horizontal replica-count changes.",
+          "pt": "Gateways stateful de borda, brokers WebSocket, serviços de autenticação/sessão e qualquer camada passando por migração VM-para-contêiner ou mudança de número de réplicas."
+        },
+        "whenToAvoid": {
+          "en": "Tiny single-node internal tools where aggregate throughput never approaches memory or downstream serialization bounds.",
+          "pt": "Ferramentas internas pequenas de nó único onde a vazão agregada nunca se aproxima dos limites de memória ou serialização downstream."
+        },
+        "verificationCheck": {
+          "en": "Double the staging pod count and assert that aggregate admitted session-start RPS across the zone remains <= `zonal_budget_rps` and peak pod memory stays below 75% under a reconnect storm.",
+          "pt": "Dobre a contagem de pods em staging e valide que o RPS agregado admitido de início de sessão na zona permanece <= `zonal_budget_rps` e o pico de memória por pod fica abaixo de 75% sob tempestade de reconexão."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Tighter start-session backpressure vs. faster post-incident user reconnect?", "pt": "Contrapressão mais rígida no início de sessão vs. reconexão mais rápida dos usuários?" },
+          "analysis": {
+            "en": "Tighter limits lengthen the reconnect tail slightly for already-dropped users, but prevent gateway OOMs that would disconnect the remaining 83% of healthy users in the same zone and hammer downstream services.",
+            "pt": "Limites mais rígidos alongam um pouco a cauda de reconexão para usuários já desconectados, mas impedem OOMs no gateway que derrubariam os demais usuários saudáveis na mesma zona e massacrariam serviços downstream."
+          }
+        },
+        {
+          "decision": { "en": "Same-zone gateway/session affinity vs. zone-agnostic routing?", "pt": "Afinidade na mesma zona entre gateway e sessão vs. roteamento agnóstico de zona?" },
+          "analysis": {
+            "en": "Same-zone affinity lowers latency and cross-AZ egress cost during normal operation, but concentrates reconnect storms into one zone unless failover to peer zones (`c`/`d`) triggers smoothly before memory exhaustion.",
+            "pt": "Afinidade na mesma zona reduz latência e custo de tráfego entre AZs no regime normal, mas concentra tempestades de reconexão em uma zona a menos que o failover para zonas pares (`c`/`d`) atue antes da exaustão de memória."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Copying VM-era per-host rate limits verbatim into Kubernetes manifests with 2×–5× more pods without re-checking aggregate cluster throughput.",
+          "Allowing reconnect storms for dropped users to OOM-crash shared gateway nodes and knock offline adjacent users whose backend sessions are still healthy."
+        ],
+        "pt": [
+          "Copiar literalmente rate limits por host da era de VMs para manifestos Kubernetes com 2×–5× mais pods sem recalcular a vazão agregada do cluster.",
+          "Permitir que tempestades de reconexão de usuários derrubados causem OOM nos nós de gateway e desconectem usuários vizinhos cujas sessões no backend ainda estão saudáveis."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "managing-distributed-workflows",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates how uncalibrated backpressure at an ingress hop converts a localized upstream fault into an amplified secondary failure and downstream traffic wave.",
+            "pt": "Ilustra como contrapressão descalibrada em um ponto de entrada converte uma falha localizada upstream em uma falha secundária amplificada e em onda de carga downstream."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "analyzing-architecture-risk",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Demonstrates a classic migration risk: moving an unchanged operational parameter (per-host rate limit) into a denser deployment topology introduces a latent elasticity failure mode.",
+            "pt": "Demonstra um risco clássico de migração: levar um parâmetro operacional inalterado (rate limit por host) para uma topologia mais densa introduz um modo de falha latente de elasticidade."
+          }
+        }
+      ],
+      "searchTerms": "gateway OOM us-east1-b us-east1-c us-east1-d WebSocket reconnect storm start session rate limit VM to Kubernetes pod count migration serialization identifies over time"
+    },
+    {
+      "id": "supervisor-selective-receive-and-etcd-coupling",
+      "num": "3",
+      "sourceHeading": "Overloading Voice Syncers",
+      "title": {
+        "en": "The O(N) Selective-Receive Supervisor Bottleneck and Fatal etcd Coupling",
+        "pt": "O Gargalo O(N) de Selective Receive nos Supervisores e o Acoplamento Fatal com o etcd"
+      },
+      "plainIdea": {
+        "en": "When millions of voice disconnects and reconnects flooded Discord's 15 voice syncers, every outbound HTTPS call to the 25,000+ SFU fleet funneled through two single-process Erlang supervisors (Holster.Pool and gun) that scanned their entire mailbox on every child spawn. Worse, etcd service-discovery heartbeats used the exact same jammed pools—so every voice syncer missed its 60-second TTL and dropped out of the cluster hash ring.",
+        "pt": "Quando milhões de desconexões e reconexões de voz inundaram os 15 voice syncers do Discord, toda chamada HTTPS de saída para a frota de mais de 25.000 SFUs afunilou por dois supervisores Erlang de processo único (Holster.Pool e gun) que varriam a mailbox inteira a cada spawn de filho. Pior: os heartbeats de service discovery do etcd usavam exatamente os mesmos pools entupidos — fazendo todos os voice syncers estourarem o TTL de 60 segundos e caírem fora do anel de hash do cluster."
+      },
+      "fullTheory": {
+        "en": [
+          "Every session in a Discord call holds a 'voice state' tracked by call-owning services (`discord_guilds` for guild channels, `discord_calls` for DM/Group DM calls). Those services forward voice state updates to the **voice syncers** service (15 instances at the time), which places and manages active calls by sending continuous HTTPS RPCs to Discord's global fleet of **more than 25,000 external Selective Forwarding Units (SFUs)** that proxy end-to-end-encrypted media near call participants. When process monitors notified call owners of dropped sessions, they sent disconnecting voice state updates to voice syncers, and each syncer sent a **disconnect RPC** to the relevant SFU notifying it that the session was disconnecting; whenever the last session disconnected from an active call, the syncer issued a **blocking stop RPC** to the SFU before cleaning up its own state. As users reconnected, syncers dispatched RPCs to recreate calls and reconnect sessions—producing an abrupt multi-fold spike in Voice State Updates just before 12:14 and a massive flood of outbound HTTPS connections.",
+          "Outbound HTTPS calls in voice syncers passed through Discord's internal **Holster** library, which pools connections from the Erlang HTTP client **gun**. Critically, spawning a new connection traversed **two single-process Erlang supervisors**: one `Holster.Pool DynamicSupervisor` for anything using a pool, and one global `gun` connection supervisor for all gun connections. Because each supervisor is a single GenServer, spawning a child triggers a **selective receive**—linearly scanning the supervisor's mailbox queue to find the child's startup ACK. Postmortem testing proved that a **~100k-message mailbox adds ~1ms** to process spawn time; once queues grow toward **1M messages with 100/s spawn requests** (including the 1ms+ selective-receive overhead), throughput collapses and catching up becomes mathematically impossible.",
+          "The two supervisors failed with distinct severity. When the global `gun` connection supervisor backed up, **new** outbound connections timed out, but existing pooled connections could still be checked out. When `Holster.Pool DynamicSupervisor` backed up, **both new and existing connections** timed out because callers could not even check out an existing connection from the pool within the request timeout. Starting at 12:13, aggregate mailbox length across all 15 voice syncers climbed steadily from 0M past 1M, and `Endpoint Select/Create Success` plummeted to near zero at 12:14.",
+          "The catastrophic multiplier was hidden control-plane coupling: voice syncers place processes on a consistent hash ring backed by **etcd**, periodically refreshing health registrations before a **60-second TTL** expires—and the **etcd HTTP client went through the exact same Holster and gun supervisors**. Once `Holster.Pool` backed up, instances could not refresh etcd and dropped completely out of the hash ring. Using **Recon** (featured in Fred Hebert's *Erlang in Anger*) to sort live BEAM processes by mailbox length immediately pinpointed `Holster.Pool`'s `DynamicSupervisor` at #1. Only a single lucky instance, **`2-8`**, caught up, drained its mailbox, and re-announced in etcd; because each entity has primary, secondary, and tertiary ring placements, `2-8` alone handled a **3/15** share of global syncer traffic, causing the brief endpoint-creation recovery spike just before 12:17."
+        ],
+        "pt": [
+          "Cada sessão em uma chamada no Discord mantém um 'voice state' gerenciado por serviços donos de chamada (`discord_guilds` para canais de guild e `discord_calls` para chamadas de DM/Grupo). Esses serviços encaminham atualizações de voice state para o serviço **voice syncers** (15 instâncias na época), que decide onde hospedar e gerenciar chamadas ativas enviando RPCs HTTPS contínuos para a frota global de **mais de 25.000 Selective Forwarding Units (SFUs)** externas que fazem proxy de mídia criptografada ponta a ponta perto dos participantes. Quando os monitores de processo avisaram os donos de chamada sobre as sessões caídas, eles enviaram atualizações de desconexão de voice state aos voice syncers, e o syncer enviou um **RPC de desconexão** ao SFU relevante avisando que a sessão estava saindo; quando a última sessão desconectava de uma chamada ativa, o syncer enviava um **stop RPC bloqueante** ao SFU antes de limpar seu próprio estado. Com a reconexão em massa, os syncers dispararam RPCs para recriar chamadas e reconectar sessões — gerando um pico abrupto de várias vezes em Voice State Updates logo antes de 12h14 e uma enxurrada de conexões HTTPS de saída.",
+          "As chamadas HTTPS de saída nos voice syncers passavam pela biblioteca interna **Holster**, que faz pool de conexões do cliente HTTP Erlang **gun**. Criticamente, criar uma nova conexão atravessava **dois supervisores Erlang de processo único**: um `Holster.Pool DynamicSupervisor` para qualquer uso de pool e um supervisor global do `gun` para todas as conexões gun. Como cada supervisor é um único GenServer, criar um filho executa um **selective receive** — varrendo linearmente a fila da mailbox para achar o ACK do filho. Testes no postmortem provaram que uma **mailbox de ~100 mil mensagens adiciona ~1ms** ao tempo de spawn; quando a fila cresce rumo a **1 milhão de mensagens com 100 spawns/s** (incluindo o atraso de 1ms+), a vazão colapsa e recuperar o atraso torna-se matematicamente impossível.",
+          "Os dois supervisores falhavam com gravidades distintas. Quando o supervisor global de conexões `gun` acumulava fila, **novas** conexões estouravam timeout, mas conexões já presentes no pool ainda podiam ser emprestadas. Quando o `Holster.Pool DynamicSupervisor` entupia, **tanto conexões novas quanto existentes** ficavam bloqueadas porque o checkout do pool não completava dentro do timeout da requisição. A partir de 12h13, o tamanho agregado de mailbox nos 15 voice syncers subiu continuamente de 0M passando de 1M, e `Endpoint Select/Create Success` despencou para perto de zero às 12h14.",
+          "O multiplicador catastrófico foi o acoplamento oculto com o plano de controle: os voice syncers distribuem processos em um consistent hash ring mantido no **etcd**, renovando registros de saúde periodicamente antes de um **TTL de 60 segundos** — e a **conexão HTTP com o etcd passava exatamente pelos mesmos supervisores Holster e gun**. Assim que o `Holster.Pool` entupiu, as instâncias não conseguiram renovar o etcd e caíram fora do anel de hash. Usar o **Recon** (do clássico *Erlang in Anger*) para ordenar processos BEAM vivos pelo tamanho da mailbox apontou imediatamente o `DynamicSupervisor` do `Holster.Pool` em #1. Apenas uma única instância sortuda, a **`2-8`**, conseguiu esvaziar a mailbox e se reanunciar no etcd; como cada entidade tem instâncias primária, secundária e terciária no anel, a `2-8` sozinha absorveu **3/15** do tráfego global de syncers, produzindo o pequeno pico de recuperação de endpoints logo antes de 12h17."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Eliminate Shared Single-Actor Bottlenecks and Separate Discovery Transport", "pt": "Elimine Gargalos Compartilhados de Ator Único e Separe o Transporte de Discovery" },
+        "rule": {
+          "en": "Never funnel high-churn connection creation through a single unsharded supervisor performing selective receive, and never share that pool with TTL-based service discovery heartbeats.",
+          "pt": "Nunca afunile criação de conexões em alta rotatividade por um único supervisor sem particionamento que faz selective receive, e nunca compartilhe esse pool com heartbeats de service discovery baseados em TTL."
+        },
+        "rationale": {
+          "en": "Selective receive turns mailbox backlog into O(N) per-spawn latency (positive feedback runaway), and sharing the pool with etcd heartbeats converts transient overload into total cluster membership loss.",
+          "pt": "Selective receive transforma acúmulo na mailbox em latência O(N) por spawn (realimentação positiva irreversível), e compartilhar o pool com heartbeats do etcd converte sobrecarga transitória em perda total de pertencimento ao cluster."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Call-owning services (discord_guilds, discord_calls) forward voice state updates to 15 voice syncers, which send HTTPS RPCs to >25,000 external E2EE SFU instances; when a session exits, the call owner sends a disconnecting voice state update and the syncer sends a disconnect RPC to the SFU, and when the last session leaves an active call, the syncer sends a blocking stop RPC to the SFU before cleaning up its own state.",
+            "Outbound HTTPS calls go through Holster (internal library) pooling Erlang gun connections, passing through two single-GenServer supervisors: Holster.Pool DynamicSupervisor and the global gun connection supervisor.",
+            "Spawning a child performs a selective receive scanning the mailbox for a child ACK; postmortem testing confirmed ~100k mailbox adds ~1ms to spawn time, and at 1M queue with 100/s spawn requests (including 1ms spawn delay) catching up becomes impossible.",
+            "gun supervisor backup blocks new connections; Holster.Pool DynamicSupervisor backup blocks both new and existing pooled checkouts.",
+            "etcd service discovery (consistent hash ring with 60s TTL) shared the exact same supervisors, causing all 15 voice syncers to drop out of etcd starting at 12:13 (mailbox climbing 0M -> 1M+, Endpoint Select/Create Success dropping near zero at 12:14).",
+            "Recon (referenced with Erlang in Anger) sorted live processes by mailbox length and proved Holster.Pool DynamicSupervisor was #1; lone survivor instance 2-8 recovered and handled 3/15 of global syncer traffic (primary/secondary/tertiary ring), causing the brief spike before 12:17."
+          ],
+          "pt": [
+            "Serviços donos de chamada (discord_guilds, discord_calls) enviam atualizações de voice state para 15 voice syncers, que enviam RPCs HTTPS para >25.000 SFUs externas E2EE; quando uma sessão encerra, o dono da chamada envia uma atualização de desconexão e o syncer manda um RPC de desconexão ao SFU, e quando a última sessão sai de uma chamada ativa, o syncer envia um stop RPC bloqueante ao SFU antes de limpar seu próprio estado.",
+            "Chamadas HTTPS de saída passam pela Holster (biblioteca interna) fazendo pool de conexões Erlang gun, atravessando dois supervisores GenServer únicos: Holster.Pool DynamicSupervisor e o supervisor global de conexões gun.",
+            "Criar um filho faz selective receive varrendo a mailbox pelo ACK do filho; testes de postmortem confirmaram que ~100k mensagens na mailbox adicionam ~1ms ao spawn, e com fila de 1M e 100 spawns/s (com atraso de 1ms) alcançar a fila fica impossível.",
+            "O acúmulo no supervisor do gun bloqueia conexões novas; o acúmulo no Holster.Pool DynamicSupervisor bloqueia tanto conexões novas quanto checkouts de conexões existentes.",
+            "O service discovery via etcd (consistent hash ring com TTL de 60s) compartilhava os mesmos supervisores, derrubando todos os 15 voice syncers do etcd a partir de 12h13 (mailbox subindo de 0M para 1M+, Endpoint Select/Create Success caindo perto de zero às 12h14).",
+            "O Recon (citado junto de Erlang in Anger) ordenou processos vivos por tamanho de mailbox e confirmou o Holster.Pool DynamicSupervisor em #1; a única sobrevivente 2-8 recuperou e atendeu 3/15 do tráfego global (primária/secundária/terciária no anel), causando o pico breve antes das 12h17."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The selective-receive failure mode is a classic metastable superlinear collapse: as queue length Q grows, service time per spawn scales linearly with Q (~1ms per 100k), so once arrival rate × service time >= 1, even dropping external traffic back to moderate levels cannot drain the queue without restarting or shedding.",
+            "Even after sharding a data-plane connection pool with PartitionSupervisor, keeping a dedicated lightweight client/supervisor tree exclusively for control-plane heartbeats (etcd, Consul, ZooKeeper, health checks) provides defense-in-depth bulkhead isolation."
+          ],
+          "pt": [
+            "O modo de falha de selective receive é um colapso metaestável superlinear clássico: conforme o tamanho Q da fila cresce, o tempo de serviço por spawn escala linearmente com Q (~1ms a cada 100k), de modo que quando taxa de chegada × tempo de serviço >= 1, nem reduzir o tráfego externo a níveis moderados esvazia a fila sem reinício ou descarte.",
+            "Mesmo após particionar um pool de conexões do plano de dados com PartitionSupervisor, manter uma árvore de supervisão e cliente dedicada exclusivamente para heartbeats do plano de controle (etcd, Consul, ZooKeeper, health checks) garante isolamento bulkhead em profundidade."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Elixir supervision tree refactoring below is an original blueprint illustrating Discord's postmortem replacement of a single DynamicSupervisor + global gun supervisor with PartitionSupervisor plus dedicated etcd pool isolation.",
+          "pt": "A refatoração da árvore de supervisão em Elixir abaixo é um blueprint original ilustrando a substituição feita no postmortem do Discord de um único DynamicSupervisor + supervisor global do gun por PartitionSupervisor mais isolamento dedicado para o pool do etcd."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Sharding Elixir Connection Pools with PartitionSupervisor and Control-Plane Bulkheads",
+          "pt": "Particionando Pools de Conexão em Elixir com PartitionSupervisor e Bulkhead do Plano de Controle"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An Elixir service makes thousands of concurrent outbound HTTPS RPCs to external endpoints while also sending periodic 60s TTL keepalives to etcd over HTTP. Under load spikes, a single DynamicSupervisor mailbox stalls both RPCs and etcd.",
+          "pt": "Um serviço Elixir faz milhares de RPCs HTTPS concorrentes para endpoints externos enquanto também envia keepalives periódicos com TTL de 60s ao etcd via HTTP. Sob picos de carga, a mailbox de um único DynamicSupervisor trava tanto os RPCs quanto o etcd."
+        },
+        "implementation": {
+          "en": "Shard data-plane connection pools across `PartitionSupervisor` (one `DynamicSupervisor` per scheduler/partition), have each pool directly supervise/link its own `gun` connection process (bypassing `gun_sup`), and dedicate a completely separate pool for etcd discovery.",
+          "pt": "Particione os pools de conexão do plano de dados com `PartitionSupervisor` (um `DynamicSupervisor` por partição/escalonador), faça cada pool supervisionar/vincular diretamente seu próprio processo `gun` (eliminando o `gun_sup` global) e dedique um pool totalmente separado para o discovery no etcd."
+        },
+        "codeOrBlueprint": "# application.ex — Sharded data-plane pools + isolated etcd control-plane pool\nchildren = [\n  # 1. Isolated control-plane HTTP pool: SFU spikes can NEVER block etcd 60s TTL\n  {Holster.Pool, name: :etcd_control_pool, pool_size: 8},\n\n  # 2. Sharded data-plane supervisors: eliminates single-GenServer selective-receive bottleneck\n  {PartitionSupervisor,\n   child_spec: DynamicSupervisor,\n   name: VoiceSyncer.HolsterPoolSupervisors}\n]\n\n# Checkout / spawn routes by hash of target SFU endpoint:\nDynamicSupervisor.start_child(\n  {:via, PartitionSupervisor, {VoiceSyncer.HolsterPoolSupervisors, sfu_host}},\n  {Holster.Pool, [host: sfu_host, manage_gun_lifecycle: :inline]}\n)",
+        "outcome": {
+          "en": "Pool checkouts and connection spawns parallelize across independent supervisors, eliminating global `gun` supervisor contention while guaranteeing etcd heartbeats stay healthy during outbound SFU RPC storms.",
+          "pt": "Checkouts de pool e criação de conexões paralelizam entre supervisores independentes, eliminando a contenção do supervisor global do `gun` e garantindo que os heartbeats do etcd permaneçam saudáveis durante tempestades de RPCs para SFUs."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Profile production BEAM/Elixir services with `:recon.proc_count(:message_queue_len, 20)` during load tests to detect any singleton GenServer or DynamicSupervisor accumulating queues under burst spawns.",
+            "Replace singleton hot-path `DynamicSupervisor` bottlenecks with `PartitionSupervisor`, and remove nested global library supervisors (such as Erlang's `gun` supervisor) by owning connection lifecycles inside each pool.",
+            "Audit every control-plane dependency (etcd, Consul, DNS, telemetry, health probes) and move its HTTP/RPC client onto an isolated bulkhead pool completely decoupled from user/data-plane traffic.",
+            "Add explicit alerting on per-pool and critical-process mailbox queue lengths instead of relying solely on node-wide aggregate mailbox metrics."
+          ],
+          "pt": [
+            "Faça profiling de serviços BEAM/Elixir em testes de carga com `:recon.proc_count(:message_queue_len, 20)` para detectar qualquer GenServer singleton ou DynamicSupervisor acumulando fila sob rajadas de spawn.",
+            "Substitua `DynamicSupervisor` único em hot paths por `PartitionSupervisor` e remova supervisores globais aninhados de bibliotecas (como o supervisor do `gun`) gerenciando o ciclo de vida da conexão dentro de cada pool.",
+            "Audite toda dependência do plano de controle (etcd, Consul, DNS, telemetria, health probes) e mova seu cliente HTTP/RPC para um pool bulkhead isolado e desacoplado do tráfego de dados.",
+            "Adicione alertas explícitos para o tamanho da mailbox por pool e por processo crítico em vez de depender apenas de métricas agregadas do nó."
+          ]
+        },
+        "whereToUse": {
+          "en": "High-fan-out Elixir/Erlang services (and analogous actor-model systems in Akka, Orleans, Go channels) managing thousands of outbound connections alongside TTL-based service discovery.",
+          "pt": "Serviços Elixir/Erlang de alto fan-out (e sistemas análogos de atores em Akka, Orleans, canais Go) gerenciando milhares de conexões de saída junto de service discovery baseado em TTL."
+        },
+        "whenToAvoid": {
+          "en": "Low-throughput batch workers making a handful of outbound requests per second where a single supervisor never builds meaningful mailbox depth.",
+          "pt": "Workers em lote de baixa vazão fazendo poucas requisições de saída por segundo onde um supervisor único nunca acumula fila relevante."
+        },
+        "verificationCheck": {
+          "en": "Inject a synthetic 10× outbound HTTP spike to unreachable endpoints in staging and verify that (1) etcd TTL refreshes succeed with zero misses and (2) no single supervisor process exceeds 1,000 queued messages.",
+          "pt": "Injete um pico sintético de 10× em chamadas HTTP de saída para endpoints lentos em staging e verifique que (1) renovações de TTL do etcd completam sem falhas e (2) nenhum processo supervisor ultrapassa 1.000 mensagens na fila."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Shared HTTP client library across all traffic vs. dedicated control-plane bulkhead pools?", "pt": "Biblioteca HTTP compartilhada para todo tráfego vs. pools bulkhead dedicados ao plano de controle?" },
+          "analysis": {
+            "en": "A single shared pool maximizes connection reuse and reduces configuration surface, but couples fate between external RPC storms and internal cluster health; a tiny dedicated control-plane pool costs negligible RAM while preventing hash-ring collapse.",
+            "pt": "Um único pool compartilhado maximiza reuso de conexões e reduz configuração, mas acopla o destino entre tempestades de RPC externo e saúde interna do cluster; um pequeno pool dedicado ao plano de controle custa memória desprezível e impede colapso do anel de hash."
+          }
+        },
+        {
+          "decision": { "en": "Global library supervisor (`gun_sup`) vs. inline connection lifecycle inside `Holster.Pool`?", "pt": "Supervisor global de biblioteca (`gun_sup`) vs. ciclo de vida inline dentro do `Holster.Pool`?" },
+          "analysis": {
+            "en": "Using the library's default global supervisor keeps integration trivial out of the box, whereas managing `gun` process lifecycles directly inside each pool requires deeper ownership of crash/cleanup semantics in exchange for eliminating the global serialization bottleneck.",
+            "pt": "Usar o supervisor global padrão da biblioteca simplifica a integração inicial, enquanto gerenciar o ciclo de vida dos processos `gun` diretamente dentro de cada pool exige domínio mais fundo da semântica de falhas/limpeza em troca de eliminar o gargalo global de serialização."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Routing etcd/Consul heartbeats or Kubernetes health probes through the same connection pool or supervisor tree as high-churn external user RPCs.",
+          "Treating Erlang/Elixir supervisors as infinitely scalable free wrappers without accounting for single-GenServer mailbox serialization and O(N) selective receive during child startup."
+        ],
+        "pt": [
+          "Passar heartbeats do etcd/Consul ou health probes do Kubernetes pelo mesmo pool de conexões ou árvore de supervisão de RPCs externos em alta rotatividade.",
+          "Tratar supervisores Erlang/Elixir como wrappers gratuitos de escala infinita sem considerar a serialização da mailbox de um GenServer único e o selective receive O(N) ao iniciar filhos."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "discerning-coupling",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Exposes hidden operational coupling: seemingly independent concerns (SFU media routing vs. etcd service registration) became fate-shared through a shared internal HTTP pooling library.",
+            "pt": "Expõe acoplamento operacional oculto: responsabilidades aparentemente independentes (roteamento de mídia SFU vs. registro no etcd) passaram a compartilhar destino por meio de uma biblioteca interna de pooling HTTP."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Adds a real-world BEAM/actor caveat to concurrency guidance: message-passing eliminates shared-memory locks, yet a single shared actor/supervisor performing selective receive recreates a lethal serial bottleneck.",
+            "pt": "Adiciona uma ressalva real de BEAM/atores às diretrizes de concorrência: troca de mensagens elimina locks de memória compartilhada, mas um único ator/supervisor compartilhado fazendo selective receive recria um gargalo serial letal."
+          }
+        }
+      ],
+      "searchTerms": "Holster.Pool DynamicSupervisor gun supervisor selective receive O(N) 100k mailbox 1ms 1M queue etcd 60s TTL consistent hash ring Recon Erlang in Anger SFU 25000 voice syncers 2-8"
+    },
+    {
+      "id": "supply-demand-incident-recovery",
+      "num": "4",
+      "sourceHeading": "Hook, Line, & Syncer: Bringing Voice Back Online",
+      "title": {
+        "en": "Incident Recovery Choreography: Why Restarts Failed Until Demand Dropped and Supply Doubled",
+        "pt": "Coreografia de Recuperação: Por que Reinícios Falharam Até a Demanda Cair e a Oferta Dobrar"
+      },
+      "plainIdea": {
+        "en": "Restarting one sick voice syncer at a time failed because healthy nodes got crushed by failover traffic; restarting the entire cluster at once also failed under a cold-start thundering herd. Full recovery only succeeded when Discord attacked both sides of the economics equation—clamping down upstream spawn rate limits (including an unbounded child-syncer loophole in guilds) and doubling the cluster from 15 to 30 instances.",
+        "pt": "Reiniciar um voice syncer doente por vez falhou porque os nós saudáveis eram esmagados pelo tráfego de failover; reiniciar o cluster inteiro de uma vez também falhou sob uma manada de partida a frio. A recuperação completa só funcionou quando o Discord atacou os dois lados da equação econômica — apertando rate limits upstream de criação (incluindo uma brecha de syncers filhos sem limite em guilds) e dobrando o cluster de 15 para 30 instâncias."
+      },
+      "fullTheory": {
+        "en": [
+          "Querying etcd revealed that most voice syncer instances were out of the hash ring (not accepting new syncers) while still holding pre-impact calls. Hoping to preserve ongoing calls, engineers first tried **targeted recovery** of individual nodes: at **12:43**, they restarted the voice syncers application on instance `2-13`, and at **12:47**, after `recon` confirmed mailbox backup, they killed and restarted only the `Holster.Pool DynamicSupervisor` on instance `2-1`. Both recovered momentarily, re-announced in etcd, and dispatched some SFU RPCs—then immediately re-entered mailbox runaway. Because most peers were absent from the ring, newly healthy nodes absorbed oversized secondary and tertiary failover traffic (and `2-1` also absorbed pending RPC retries for its pre-existing syncers).",
+          "Next, at **13:05**, engineers attempted a **full cluster restart** to maximize the number of concurrent healthy instances sharing load—effectively 'restarting the Discord' for A/V and triggering recreation of millions of active calls. Initial RPCs succeeded and moved some calls past 'Awaiting Endpoint', but the **cold-start thundering herd** overwhelmed every node again; by **13:09**, all restarted instances had ever-growing mailboxes with split failure modes (some hitting `Holster.Pool`, others `gun`), leaving the cluster unable to open new connections.",
+          "With restarts alone proving metastable, responders switched to two parallel levers: **reducing inbound demand** and **increasing cluster supply**. Auditing upstream call-owner services (`calls`, `streams`, and `guilds`) revealed that syncer creation rate limits were outdated or unset—and the `guilds` limit had a subtle structural flaw: it only rate-limited spawning the **coordinator** voice syncer per guild while allowing **unbounded spawning of child syncers** for every voice channel in that guild (each needing at least one SFU connection). Meanwhile, increasing supply was painfully slow because A/V infrastructure had not yet migrated to Kubernetes: adding 15 new voice syncer nodes required provisioning GCP VMs via **Terraform**, configuring them with **Salt**, and manually registering them as ring candidates in **etcd**.",
+          "The demand-side limits shipped first. By **13:43**, `calls`, `streams`, and `guilds` enforced low syncer spawn limits and engineers executed another full cluster restart. Mailboxes still grew, **but with a decisive structural shift**: the backed-up supervisor was now consistently the `gun` supervisor rather than `Holster.Pool`. Because `Holster.Pool` stayed responsive, nodes checked out already-pooled connections, **remained announced in etcd**, balanced their syncer counts (restoring to near-equal values at 13:44–13:45), and served a subset of SFU RPCs. That partial stability unlocked targeted 'whack-a-mole' restarts: at **14:03**, restarting instance `2-3` produced a clean full recovery (aided by lower limits, off-peak/incident attrition reducing global syncers, and fewer secondary/tertiary failovers). By **14:15**, 4 of 5 restarted instances were fully healthy just as the **15 new Salt-provisioned VMs** came online—doubling cluster capacity to 30 and halving per-instance syncer load with zero mailbox queuing. By **14:26**, the final backed-up node restarted and the doubled cluster was completely healthy (user-facing incident closed at 15:30 PDT)."
+        ],
+        "pt": [
+          "Consultando o etcd, os engenheiros viram que a maioria dos voice syncers estava fora do anel de hash (sem aceitar novos syncers), mas ainda mantendo chamadas anteriores ao impacto. Para não derrubar chamadas em andamento, tentaram primeiro **recuperação pontual**: às **12h43** reiniciaram a aplicação de voice syncers na instância `2-13`, e às **12h47**, após o `recon` confirmar o acúmulo na mailbox, mataram e reiniciaram apenas o `Holster.Pool DynamicSupervisor` na instância `2-1`. Ambas recuperaram brevemente, se reanunciaram no etcd e enviaram alguns RPCs aos SFUs — mas voltaram imediatamente a entupir. Como quase todos os pares estavam fora do anel, nós recém-saudáveis absorviam tráfego desproporcional de failover secundário e terciário (e a `2-1` ainda recebia retries pendentes de RPCs dos seus syncers já existentes).",
+          "Em seguida, às **13h05**, tentaram um **reinício total do cluster** para maximizar o número de instâncias saudáveis simultâneas dividindo a carga — efetivamente 'reiniciando o Discord' para Áudio/Vídeo e recriando milhões de chamadas ativas. Os primeiros RPCs funcionaram e tiraram algumas chamadas de 'Awaiting Endpoint', mas a **manada em partida a frio (cold-start thundering herd)** esmagou todos os nós de novo; às **13h09**, todas as instâncias tinham mailboxes em crescimento contínuo com modos de falha divididos (ora `Holster.Pool`, ora `gun`), ficando incapazes de abrir novas conexões.",
+          "Com reinícios puros presos em falha metaestável, o time atacou duas frentes paralelas: **reduzir demanda de entrada** e **aumentar oferta do cluster**. A auditoria nos serviços donos de chamada (`calls`, `streams` e `guilds`) revelou que os rate limits de criação de syncers estavam desatualizados ou ausentes — e o limite em `guilds` tinha uma brecha estrutural sutil: limitava apenas o spawn do syncer **coordenador** de cada guild, permitindo **spawn ilimitado de syncers filhos** para cada canal de voz da guild (cada um precisando de ao menos uma conexão com SFU). Enquanto isso, ampliar a oferta foi lento porque a infraestrutura de A/V ainda não estava no Kubernetes: subir 15 novas instâncias exigiu provisionar VMs no GCP via **Terraform**, configurar com **Salt** e registrar manualmente como candidatas no anel do **etcd**.",
+          "Os limites de demanda ficaram prontos primeiro. Às **13h43**, `calls`, `streams` e `guilds` já aplicavam limites baixos de spawn e o time executou novo reinício total do cluster. As mailboxes ainda cresceram, **mas com uma mudança decisiva**: o supervisor entupido agora era consistentemente o do `gun`, e não o `Holster.Pool`. Com o `Holster.Pool` responsivo, as instâncias conseguiram emprestar conexões já abertas no pool, **permaneceram anunciadas no etcd**, equilibraram seus syncers (restaurando valores quase iguais em 13h44–13h45) e atenderam parte dos RPCs. Essa estabilidade parcial destravou reinícios pontuais: às **14h03**, reiniciar a `2-3` trouxe recuperação completa (ajudada pelos limites menores, menos syncers globais fora do pico/por atrito do incidente e menos failovers secundários/terciários). Às **14h15**, 4 de 5 instâncias reiniciadas estavam saudáveis bem na hora em que as **15 novas VMs provisionadas via Salt** entraram no ar — dobrando a capacidade para 30 e cortando pela metade a carga por instância sem nenhum acúmulo de mailbox. Às **14h26**, a última instância atrasada foi reiniciada e o cluster dobrado ficou totalmente saudável (encerrando a janela geral às 15h30 PDT)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Throttle Demand Before Restarting a Metastable Cluster", "pt": "Estrangule a Demanda Antes de Reiniciar um Cluster Metaestável" },
+        "rule": {
+          "en": "When restarting a degraded cluster triggers immediate re-saturation, stop repeating bare restarts; apply strict upstream admission limits (covering child fan-out) and expand capacity before cycling nodes.",
+          "pt": "Quando reiniciar um cluster degradado causa resaturação imediata, pare de repetir reinícios puros; aplique limites estritos de admissão upstream (cobrindo fan-out de filhos) e expanda a capacidade antes de reciclar nós."
+        },
+        "rationale": {
+          "en": "In a consistent hash ring under failover, restarting single nodes exposes them to 3× failover surges and restarting all nodes triggers a cold-start thundering herd; only lowering arrival rate below recovery throughput breaks the metastable loop.",
+          "pt": "Em um consistent hash ring sob failover, reiniciar nós isolados os expõe a surtos de failover de 3× e reiniciar todos dispara uma manada em partida a frio; apenas reduzir a taxa de chegada abaixo da vazão de recuperação quebra o loop metaestável."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "12:43: full app restart on 2-13; 12:47: killed/restarted only Holster.Pool DynamicSupervisor on 2-1 after recon confirmed backup; both briefly recovered then re-collapsed due to secondary/tertiary failover overload and (on 2-1) pending RPC retries.",
+            "13:05: full voice syncers cluster restart ('restarts the Discord' for A/V, recreating millions of calls); overwhelmed by cold-start thundering herd by 13:09 with split failure modes across instances.",
+            "Upstream rate limits on call-owner services (calls, streams, guilds) were outdated or unset; guilds only limited spawning the coordinator syncer per guild while allowing unbounded child syncers for each voice channel.",
+            "Scaling voice syncers was manual and slow (GCP VMs in Terraform, configured by Salt, manually added to etcd ring) because A/V had not yet migrated to Kubernetes.",
+            "13:43: low syncer spawn limits live on calls, streams, and guilds + full cluster restart -> backed-up supervisor shifted consistently to gun (not Holster.Pool), keeping pooled connections usable and all instances announced in etcd.",
+            "14:03: targeted restart of 2-3 fully recovered (lower limits, fewer global syncers, healthier ring); 14:15: 4 of 5 restarted instances fully recovered AND 15 new Salt-provisioned instances doubled capacity (halving per-instance syncer count); 14:26: final backed-up instance restarted and doubled cluster fully healthy."
+          ],
+          "pt": [
+            "12h43: reinício completo da aplicação na 2-13; 12h47: reinício apenas do Holster.Pool DynamicSupervisor na 2-1 após o recon confirmar fila; ambas recuperaram brevemente e colapsaram de novo por sobrecarga de failover secundário/terciário e (na 2-1) retries pendentes de RPC.",
+            "13h05: reinício total do cluster de voice syncers ('reinicia o Discord' para A/V, recriando milhões de chamadas); vencido pela manada em partida a frio às 13h09 com modos de falha divididos entre instâncias.",
+            "Rate limits upstream nos donos de chamada (calls, streams, guilds) estavam desatualizados ou ausentes; guilds limitava apenas o syncer coordenador por guild permitindo syncers filhos ilimitados por canal de voz.",
+            "Escalar voice syncers era manual e lento (VMs GCP em Terraform, configuradas por Salt, adicionadas manualmente ao anel do etcd) porque A/V ainda não havia migrado para Kubernetes.",
+            "13h43: limites baixos de spawn ativos em calls, streams e guilds + reinício total -> supervisor entupido passou a ser consistentemente o do gun (não Holster.Pool), mantendo conexões em pool utilizáveis e todas as instâncias anunciadas no etcd.",
+            "14h03: reinício pontual da 2-3 recuperou totalmente (limites menores, menos syncers globais, anel mais saudável); 14h15: 4 de 5 instâncias reiniciadas recuperadas E 15 novas instâncias provisionadas via Salt dobraram a capacidade (cortando pela metade os syncers por instância); 14h26: última instância atrasada reiniciada e cluster dobrado totalmente saudável."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The shift at 13:43 from `Holster.Pool` failure to `gun`-only failure illustrates a valuable incident-response principle: even a partial mitigation that preserves control-plane membership (staying in etcd) eliminates failover amplification and makes subsequent targeted node restarts succeed.",
+            "Slow manual capacity provisioning (Terraform + Salt + manual etcd registration) turns a 5-minute elasticity operation into a 45+ minute recovery tax during a SEV—making Kubernetes migration a direct MTTR multiplier, not just a developer-experience upgrade."
+          ],
+          "pt": [
+            "A virada das 13h43 da falha em `Holster.Pool` para falha apenas no `gun` ilustra um princípio valioso de resposta a incidentes: mesmo uma mitigação parcial que preserva a presença no plano de controle (permanecer no etcd) elimina a amplificação de failover e faz os reinícios pontuais seguintes funcionarem.",
+            "Provisionamento manual lento de capacidade (Terraform + Salt + registro manual no etcd) transforma uma operação elástica de 5 minutos em uma taxa de mais de 45 minutos no MTTR durante um incidente crítico — tornando a migração para Kubernetes um multiplicador direto de velocidade de recuperação, não apenas ganho de DX."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The two-level hierarchical rate limiter and recovery runbook below are original creations capturing Discord's guilds coordinator-vs-child loophole fix and staged supply/demand recovery sequence.",
+          "pt": "O rate limiter hierárquico em dois níveis e o runbook de recuperação abaixo são criações originais capturando a correção da brecha coordenador-vs-filhos em guilds e a sequência faseada de oferta/demanda."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Hierarchical Fan-Out Rate Limiter + Metastable Recovery Runbook",
+          "pt": "Rate Limiter Hierárquico contra Fan-Out + Runbook de Recuperação Metaestável"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A call-owning service spawns one coordinator per guild and K child workers per active voice channel, where a single huge guild can fan out into 50+ outbound SFU endpoint selections despite a coordinator-level rate limit.",
+          "pt": "Um serviço dono de chamadas cria um coordenador por guild e K workers filhos por canal de voz ativo, onde uma única guild grande pode disparar mais de 50 seleções de endpoint SFU apesar de existir um rate limit no coordenador."
+        },
+        "implementation": {
+          "en": "Enforce token buckets at BOTH the leaf action (child syncer / endpoint selection) and upstream caller, and script incident recovery in strict order: (1) clamp leaf demand, (2) pre-provision extra supply, (3) stabilize ring membership, (4) cycle remaining saturated nodes.",
+          "pt": "Aplique token buckets TANTO na ação folha (syncer filho / seleção de endpoint) quanto no chamador upstream, e conduza a recuperação em ordem estrita: (1) estrangular demanda nas folhas, (2) provisionar oferta extra, (3) estabilizar o anel, (4) reciclar nós restantes."
+        },
+        "codeOrBlueprint": "# 1. Bound leaf fan-out, NOT just parent coordinator creation\ndef spawn_channel_syncer(guild_id, channel_id) do\n  with :ok <- RateLimiter.allow?(:upstream_channel_syncer_spawn),\n       :ok <- RateLimiter.allow?(:voice_syncer_endpoint_select) do\n    VoiceSyncers.start_channel(guild_id, channel_id)\n  else\n    :rate_limited -> {:error, :shed_retry_with_jitter}\n  end\nend\n\n# 2. Metastable Ring Recovery Order:\n# Step A: Lower leaf spawn + endpoint-selection limits (break Holster/etcd collapse)\n# Step B: Trigger parallel capacity expansion (+100% nodes)\n# Step C: Restart cluster gently so all nodes stay registered in etcd\n# Step D: Roll targeted restarts on any lagging nodes once ring is balanced",
+        "outcome": {
+          "en": "Large guilds cannot bypass backpressure via child fan-out, and incident responders break metastable overload systematically instead of cycling through doomed cold-start restarts.",
+          "pt": "Guilds grandes não conseguem furar a contrapressão via fan-out de filhos, e quem responde ao incidente quebra a sobrecarga metaestável sistematicamente em vez de repetir reinícios condenados em partida a frio."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit all rate limits on hierarchical entities (e.g., guild -> channels, tenant -> workers) to ensure limits apply at the actual leaf resource unit that consumes downstream RPCs or connections.",
+            "Verify every service's rate-limit and load-shedding switches are configured, tested, and toggleable in seconds during an incident (not outdated or unset).",
+            "Maintain a fast, automated scale-out path (such as Kubernetes horizontal scaling) for critical stateful control planes so adding 2× supply takes minutes rather than an hour of manual VM/etcd work.",
+            "During a hash-ring outage, treat repeated post-restart collapse as a metastable signal: throttle demand and stabilize service-discovery membership before attempting targeted node restarts."
+          ],
+          "pt": [
+            "Audite todos os rate limits em entidades hierárquicas (ex.: guild -> canais, tenant -> workers) para garantir que os limites incidam sobre a unidade folha real que consome RPCs ou conexões downstream.",
+            "Verifique se as chaves de rate limit e load shedding de cada serviço estão configuradas, testadas e acionáveis em segundos durante um incidente (não obsoletas ou vazias).",
+            "Mantenha um caminho rápido e automatizado de expansão horizontal (como escala no Kubernetes) para planos de controle stateful críticos para que dobrar a oferta leve minutos em vez de uma hora de trabalho manual com VMs/etcd.",
+            "Durante uma queda em anel de hash, trate o recolapso pós-reinício como sinal metaestável: reduza a demanda e estabilize o pertencimento ao service discovery antes de tentar reinícios pontuais."
+          ]
+        },
+        "whereToUse": {
+          "en": "Live incident response on consistent-hash clusters, stateful routing control planes, and any system susceptible to cold-start thundering herds or failover amplification.",
+          "pt": "Resposta a incidentes em clusters de consistent hash, planos de controle stateful de roteamento e qualquer sistema sujeito a manadas em partida a frio ou amplificação de failover."
+        },
+        "whenToAvoid": {
+          "en": "Isolated single-node hardware crashes where peers have abundant headroom and a simple restart immediately clears the fault.",
+          "pt": "Falhas isoladas de hardware em nó único onde os pares têm folga abundante e um reinício simples resolve o problema de imediato."
+        },
+        "verificationCheck": {
+          "en": "Run a chaos drill dropping 50% of ring nodes under synthetic call load; confirm upstream leaf rate limits engage cleanly, etcd registration holds, and scaling out restores normal latency without manual VM steps.",
+          "pt": "Execute um exercício de caos derrubando 50% dos nós do anel sob carga sintética de chamadas; confirme que os rate limits de folha upstream atuam, o registro no etcd se mantém e a escala horizontal restaura a latência sem passos manuais de VM."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Targeted node restarts (preserving live calls) vs. full cluster restart?", "pt": "Reinícios pontuais de nós (preservando chamadas vivas) vs. reinício total do cluster?" },
+          "analysis": {
+            "en": "Targeted restarts protect active sessions when the ring is mostly healthy, but fail catastrophically when most peers are absent from etcd because each restarted node absorbs 3× failover load; full restart only works once upstream demand is throttled.",
+            "pt": "Reinícios pontuais protegem sessões ativas quando o anel está quase todo saudável, mas falham catastroficamente quando a maioria dos pares saiu do etcd porque cada nó reiniciado absorve carga de failover 3×; o reinício total só funciona depois que a demanda upstream é estrangulada."
+          }
+        },
+        {
+          "decision": { "en": "Aggressive load shedding during recovery vs. attempting 100% call restoration immediately?", "pt": "Load shedding agressivo na recuperação vs. tentar restaurar 100% das chamadas de imediato?" },
+          "analysis": {
+            "en": "Shedding/throttling slows initial reconnection for some callers, but prevents the cold-start thundering herd that otherwise leaves nearly 100% of new calls stuck in 'Awaiting Endpoint' indefinitely.",
+            "pt": "Descartar/limitar desacelera a reconexão inicial de parte dos usuários, mas impede a manada em partida a frio que de outra forma deixa quase 100% das novas chamadas presas indefinidamente em 'Awaiting Endpoint'."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Rate-limiting only a parent coordinator object while leaving child-entity fan-out completely unbounded.",
+          "Repeating full cluster restarts on a metastable system without first lowering inbound demand or adding supply, repeatedly recreating the same cold-start thundering herd."
+        ],
+        "pt": [
+          "Aplicar rate limit apenas ao objeto coordenador pai deixando o fan-out de entidades filhas completamente sem limite.",
+          "Repetir reinícios totais em um sistema metaestável sem antes reduzir a demanda de entrada ou adicionar oferta, recriando repetidamente a mesma manada em partida a frio."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "managing-distributed-workflows",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Shows how distributed failover choreography (primary/secondary/tertiary consistent hashing) creates severe overload amplification during partial outages unless paired with leaf-level admission control.",
+            "pt": "Mostra como coreografia de failover distribuído (consistent hashing primário/secundário/terciário) gera forte amplificação de sobrecarga em quedas parciais sem controle de admissão nas folhas."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms that dormant safety mechanisms (outdated/unset rate limits) fail right when needed unless actively verified and exercised.",
+            "pt": "Confirma que mecanismos de segurança adormecidos (rate limits desatualizados ou ausentes) falham exatamente na hora em que são necessários se não forem verificados e exercitados."
+          }
+        }
+      ],
+      "searchTerms": "cold-start thundering herd targeted restart 2-13 2-1 2-3 12:43 13:05 13:43 14:03 14:15 14:26 Terraform Salt etcd guilds coordinator child syncer rate limit supply demand"
+    },
+    {
+      "id": "postmortem-hardening-and-constraint-principles",
+      "num": "5",
+      "sourceHeading": "Making Improvements & Guided by Constraints",
+      "title": {
+        "en": "Postmortem Hardening, Bottleneck Migration, and Actor Hot-Loop Discipline",
+        "pt": "Endurecimento Pós-Incidente, Migração de Gargalos e Disciplina de Hot Loop em Atores"
+      },
+      "plainIdea": {
+        "en": "Fixing yesterday's bottleneck (like Discord's ScyllaDB databases via API circuit breaking) just lets the next traffic spike expose a deeper bottleneck downstream. Discord turned the 3/25/26 outage into six concrete architectural upgrades—from Kubernetes admission webhooks and PartitionSupervisor to multi-region A/V re-architecture—and distilled four durable reliability rules for actor-based distributed systems.",
+        "pt": "Consertar o gargalo de ontem (como os bancos ScyllaDB do Discord via circuit breaking na API) apenas permite que o próximo pico de tráfego exponha um gargalo mais fundo downstream. O Discord transformou a queda de 25/03/26 em seis melhorias arquiteturais concretas — de admission webhooks no Kubernetes e PartitionSupervisor até re-arquitetura multi-região de A/V — e destilou quatro regras duráveis de confiabilidade para sistemas distribuídos baseados em atores."
+      },
+      "fullTheory": {
+        "en": [
+          "Discord translated its postmortem into six layered improvements spanning prevention, blast-radius reduction, observability, and long-term architecture: (1) a **Kubernetes Validating Admission Webhook** for Elixir workloads that rejects scale-down updates until every targeted pod has drained its entities; (2) load-tested **concurrency hardening in Holster/gun**—replacing `Holster.Pool`'s single supervisor with a **`PartitionSupervisor`** to spread pool operations across independent supervisors, and moving **`gun` connection lifecycle management directly into `Holster.Pool`** to eliminate the global `gun` supervisor entirely; (3) **defense-in-depth rate limiting**, tuning upstream voice-syncer limits (with optional load-shedding tooling to enforce recreation limits) and adding new **endpoint-selection rate limits** inside voice syncers to bound outbound connections.",
+          "To shrink Mean Time to Resolution (MTTR) even during unrelated future failures, Discord also overhauled telemetry and platform velocity: (4) **targeted pooling & RPC observability**, adding dedicated monitoring on HTTP connection-pool mailboxes plus exhaustive instrumentation/logging of etcd service-discovery announcements and voice-syncer-to-SFU RPC traffic; (5) **generic critical-process Elixir monitoring and Kubernetes convergence**, moving away from coarse aggregate proxy metrics (like whole-node mailbox health) toward generic monitoring of the most critical processes across all Elixir services, while continuing to migrate VM workloads onto Kubernetes so scaling takes a single command; and (6) **long-term A/V control-plane re-architecture**, horizontally scaling control-plane services across **multiple regions** for regional fault tolerance and smoother worldwide distribution of outbound connection spikes.",
+          "Stepping back in *Guided by Constraints*, the authors highlight a humbling truth of reliability engineering: **bottlenecks migrate**. In prior large-load incidents at Discord, recovery was historically limited by **ScyllaDB** databases. A project from the previous year added automatic **circuit breaking** to surgically cut API demand under overload—so during 3/25/26, ScyllaDB performed admirably, and the traffic surge hurtled onward until it uncovered the novel supervisor bottleneck in voice syncers.",
+          "Finally, Discord synthesizes three operational disciplines that apply far beyond one outage: (a) frame every capacity constraint explicitly as an **economics problem—increase supply or reduce demand**—to guide both live mitigation and postmortem action items; (b) **master your runtime toolbox**—Elixir and the BEAM VM let engineers inspect any process's state/mailbox via `recon`, restart a targeted supervisor, or even **hotpatch** a live process for extra observability; and (c) **design around single-threaded 'hot loop' failure modes** in message-passing systems using rate limiting, dropping inbound messages, aggressive timeouts, disallowing synchronous calls in the busiest processes, and upstream semaphores that aid recovery even when they cannot fix the root bug directly."
+        ],
+        "pt": [
+          "O Discord traduziu o postmortem em seis melhorias em camadas cobrindo prevenção, redução de raio de impacto, observabilidade e arquitetura de longo prazo: (1) um **Validating Admission Webhook no Kubernetes** para workloads Elixir que rejeita atualizações de scale-down até que cada pod alvo drene suas entidades; (2) **endurecimento de concorrência em Holster/gun** validado por testes de carga — substituindo o supervisor único do `Holster.Pool` por um **`PartitionSupervisor`** para distribuir operações entre supervisores independentes, e movendo a **gestão do ciclo de vida das conexões `gun` diretamente para o `Holster.Pool`** para eliminar de vez o supervisor global do `gun`; (3) **rate limiting em profundidade**, calibrando limites upstream para voice syncers (com ferramenta opcional de load shedding para forçar a recriação controlada) e adicionando novos **rate limits de seleção de endpoint** dentro dos voice syncers para limitar conexões de saída.",
+          "Para encurtar o tempo médio de resolução (MTTR) mesmo em falhas futuras não relacionadas, o Discord também reformou telemetria e velocidade de plataforma: (4) **observabilidade focada em pooling e RPC**, adicionando monitoramento dedicado às mailboxes de pools HTTP e revisando exaustivamente a instrumentação/logs dos anúncios no etcd e do tráfego RPC de voice syncers para SFUs; (5) **monitoramento genérico de processos críticos em Elixir e convergência para Kubernetes**, saindo de métricas proxy agregadas grosseiras (como saúde geral de mailbox do nó) para monitoramento genérico dos processos mais críticos em todos os serviços Elixir, enquanto migra mais cargas VM para Kubernetes para escalar com um único comando; e (6) **re-arquitetura de longo prazo do plano de controle de A/V**, escalando horizontalmente o plano de controle em **múltiplas regiões** para tolerância a falhas regionais e distribuição mais suave de picos globais de conexões de saída.",
+          "Dando um passo atrás em *Guided by Constraints*, os autores destacam uma verdade fundamental da engenharia de confiabilidade: **gargalos migram**. Em incidentes anteriores de alta carga no Discord, a recuperação era historicamente limitada pelos bancos **ScyllaDB**. Um projeto do ano anterior adicionou **circuit breaking** automático para reduzir cirurgicamente a demanda da API sob sobrecarga — assim, em 25/03/26, o ScyllaDB se comportou muito bem, e a onda de carga avançou até descobrir o gargalo inédito de supervisores nos voice syncers.",
+          "Por fim, o Discord sintetiza três disciplinas operacionais válidas muito além desse incidente: (a) enquadrar toda restrição de capacidade explicitamente como um **problema econômico — aumentar oferta ou reduzir demanda** — orientando tanto a mitigação ao vivo quanto os itens do postmortem; (b) **dominar a caixa de ferramentas do runtime** — Elixir e a BEAM VM permitem inspecionar o estado/mailbox de qualquer processo com `recon`, reiniciar um supervisor isolado ou até fazer **hotpatch** em produção para adicionar observabilidade; e (c) **projetar em torno de modos de falha de 'hot loop' single-threaded** em sistemas de troca de mensagens usando rate limiting, descarte de mensagens de entrada, timeouts agressivos, proibição de chamadas síncronas nos processos mais ocupados e semáforos upstream que ajudam na recuperação mesmo sem tocar diretamente na causa raiz."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Harden the Hot Loop, Observe Critical Processes, and Expect Bottlenecks to Migrate", "pt": "Endureça o Hot Loop, Observe Processos Críticos e Espere a Migração de Gargalos" },
+        "rule": {
+          "en": "Treat every fixed bottleneck as an invitation for load to hit the next downstream hot loop; protect busy single-threaded actors with bounded queues, non-blocking calls, per-process mailbox metrics, and multi-region horizontal scale.",
+          "pt": "Trate cada gargalo corrigido como convite para a carga atingir o próximo hot loop downstream; proteja atores single-threaded ocupados com filas limitadas, chamadas não bloqueantes, métricas de mailbox por processo e escala horizontal multi-região."
+        },
+        "rationale": {
+          "en": "Aggregate host metrics hide lethal per-process queue pileups until collapse, and fixing upstream layers (like ScyllaDB circuit breaking) inevitably increases peak load reaching downstream control planes.",
+          "pt": "Métricas agregadas por host escondem acúmulos letais em processos específicos até o colapso, e endurecer camadas upstream (como circuit breaking no ScyllaDB) inevitavelmente aumenta o pico de carga que chega aos planos de controle downstream."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Six postmortem improvements: (1) Kubernetes validating admission webhook asserting drained pods before scale-down; (2) PartitionSupervisor replacing Holster.Pool's single supervisor + moving gun lifecycle into Holster.Pool (removing global gun supervisor); (3) tuned upstream rate limits with optional load shedding + new endpoint-selection rate limits in voice syncers; (4) HTTP connection-pool mailbox monitors + expanded etcd announcement and SFU RPC logging/instrumentation; (5) generic critical-process Elixir monitoring (replacing coarse aggregate mailbox proxy metrics) + migrating more workloads to Kubernetes for single-command scaling; (6) multi-region horizontal re-architecture of A/V control plane.",
+            "Bottleneck migration: historically ScyllaDB databases limited recovery during large-load incidents; after adding automatic surgical API circuit breaking the prior year, ScyllaDB performed admirably and the bottleneck shifted to voice services.",
+            "Supply vs. Demand framing: every capacity constraint is an economics problem—increase supply (add services) or reduce demand (rate limit inbound traffic).",
+            "BEAM/Elixir toolbox: engineers can inspect any process's state/mailbox, do targeted supervisor restarts, or hotpatch live processes for observability.",
+            "Single-threaded hot-loop mitigations: rate limiting, dropping inbound messages, aggressive timeouts, disallowing synchronous calls in busiest processes, and upstream semaphores."
+          ],
+          "pt": [
+            "Seis melhorias de postmortem: (1) validating admission webhook no Kubernetes exigindo pods drenados antes de scale-down; (2) PartitionSupervisor substituindo o supervisor único do Holster.Pool + mover ciclo de vida do gun para o Holster.Pool (removendo supervisor global do gun); (3) rate limits upstream calibrados com load shedding opcional + novos rate limits de seleção de endpoint nos voice syncers; (4) monitores de mailbox nos pools HTTP + expansão de logs/instrumentação de anúncios no etcd e RPCs para SFUs; (5) monitoramento genérico de processos críticos em Elixir (substituindo métricas agregadas grosseiras de mailbox) + migração de mais cargas para Kubernetes para escalar com um comando; (6) re-arquitetura horizontal multi-região do plano de controle de A/V.",
+            "Migração de gargalos: historicamente os bancos ScyllaDB limitavam a recuperação em incidentes de alta carga; após adicionar circuit breaking cirúrgico automático na API no ano anterior, o ScyllaDB foi muito bem e o gargalo migrou para os serviços de voz.",
+            "Enquadramento Oferta vs. Demanda: toda restrição de capacidade é um problema econômico — aumentar oferta (adicionar serviços) ou reduzir demanda (limitar tráfego de entrada).",
+            "Caixa de ferramentas BEAM/Elixir: engenheiros podem inspecionar o estado/mailbox de qualquer processo, fazer reinícios pontuais de supervisor ou hotpatch em processos vivos para ganhar observabilidade.",
+            "Mitigações para hot loop single-threaded: rate limiting, descarte de mensagens de entrada, timeouts agressivos, proibir chamadas síncronas nos processos mais ocupados e semáforos upstream."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Aggregate node-level queue metrics suffer from dilution: one fatally backed-up singleton supervisor at 1M messages can look benign when averaged across 50,000 idle session processes, whereas max/p99 per-process mailbox telemetry catches runaway queues in seconds.",
+            "Postmortem fixes should deliberately pair prevention (admission webhook) with blast-radius containment (PartitionSupervisor, endpoint-selection limits, multi-region) and faster diagnosis (generic critical-process telemetry), because unrelated triggers will inevitably recreate sudden load again."
+          ],
+          "pt": [
+            "Métricas agregadas de fila por nó sofrem diluição: um único supervisor singleton com 1 milhão de mensagens pode parecer inofensivo na média de 50.000 processos ociosos, enquanto telemetria de máximo/p99 por processo detecta filas em disparada em segundos.",
+            "Correções de postmortem devem combinar deliberadamente prevenção (admission webhook), contenção de raio de impacto (PartitionSupervisor, limites de seleção de endpoint, multi-região) e diagnóstico mais rápido (telemetria genérica de processos críticos), pois gatilhos diferentes inevitavelmente recriarão picos súbitos."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The generic Elixir critical-process mailbox monitor and hot-loop design audit checklist below are original creations operationalizing Discord's postmortem observability and actor-loop rules.",
+          "pt": "O monitor genérico de mailbox para processos críticos em Elixir e o checklist de auditoria de hot loop abaixo são criações originais operacionalizando as regras de observabilidade e loop de atores do postmortem do Discord."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Generic Critical-Process Mailbox Telemetry & Hot-Loop Guard (Elixir/BEAM)",
+          "pt": "Telemetria Genérica de Mailbox de Processos Críticos e Guarda de Hot Loop (Elixir/BEAM)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An Elixir fleet tracks only total mailbox size per host, missing early buildup in a single critical pool supervisor or service-discovery worker until the node drops out of etcd.",
+          "pt": "Uma frota Elixir acompanha apenas o tamanho total de mailbox por host, perdendo o início do acúmulo em um único supervisor de pool crítico ou worker de discovery até o nó cair fora do etcd."
+        },
+        "implementation": {
+          "en": "Run a lightweight periodic telemetry poller sampling `message_queue_len` on explicitly registered critical processes (supervisors, pools, etcd announcers) plus top-N mailbox offenders via `Process.info/2`, and enforce bounded hot-loop policies (shedding/timeouts, zero blocking sync calls).",
+          "pt": "Execute um poller leve de telemetria amostrando `message_queue_len` em processos críticos explicitamente registrados (supervisores, pools, anunciadores do etcd) mais os top-N ofensores via `Process.info/2`, e imponha políticas de hot loop limitado (descarte/timeouts, zero chamadas síncronas bloqueantes)."
+        },
+        "codeOrBlueprint": "defmodule CriticalMailboxPoller do\n  @critical_names [Holster.Pool, :etcd_announcer, VoiceSyncer.Coordinator]\n\n  def emit_metrics do\n    for name <- @critical_names, pid when is_pid(pid) <- [Process.whereis(name)] do\n      case Process.info(pid, [:message_queue_len, :reductions]) do\n        [message_queue_len: qlen, reductions: reds] ->\n          :telemetry.execute([:beam, :critical_process], %{queue_len: qlen, reductions: reds}, %{name: name})\n        nil -> :ok\n      end\n    end\n  end\nend\n# Hot-loop rules for busy GenServers:\n# 1. Disallow blocking GenServer.call/3 inside hot loops -> use cast/async + aggressive timeouts\n# 2. Drop or shed excess inbound messages when queue_len > threshold\n# 3. Alert on critical_process.queue_len > 1_000 (not node-wide average!)",
+        "outcome": {
+          "en": "Engineers spot runaway mailbox buildup in any critical supervisor across every Elixir service within seconds—long before queues reach 100k or 60s service-discovery TTLs expire.",
+          "pt": "Engenheiros detectam acúmulo descontrolado de mailbox em qualquer supervisor crítico de todos os serviços Elixir em segundos — muito antes de a fila chegar a 100k ou o TTL de 60s do service discovery expirar."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "After fixing any major bottleneck (like database circuit breaking), immediately load-test downstream services to discover where the next migrating bottleneck lives before production traffic finds it.",
+            "Instrument critical singletons, supervisors, and connection-pool coordinators individually for queue depth and latency across all services using a shared generic telemetry module.",
+            "Audit your busiest single-threaded processes/event loops against the five hot-loop defenses: rate limits, load shedding/message dropping, aggressive timeouts, zero blocking synchronous calls, and upstream semaphores.",
+            "Write a short runtime-introspection cheat sheet for on-call engineers (e.g., `recon` commands on BEAM, `pprof`/`jstack`/async-profiler on other runtimes) and practice using it in game days."
+          ],
+          "pt": [
+            "Após corrigir qualquer grande gargalo (como circuit breaking em banco de dados), faça teste de carga imediato nos serviços downstream para descobrir onde está o próximo gargalo antes que o tráfego de produção o encontre.",
+            "Instrumente singletons críticos, supervisores e coordenadores de pool individualmente para profundidade de fila e latência em todos os serviços usando um módulo genérico compartilhado de telemetria.",
+            "Audite seus processos single-threaded/event loops mais ocupados contra as cinco defesas de hot loop: rate limits, load shedding/descarte de mensagens, timeouts agressivos, zero chamadas síncronas bloqueantes e semáforos upstream.",
+            "Mantenha uma folha de cola curta de introspecção de runtime para engenheiros de plantão (ex.: comandos `recon` na BEAM, `pprof`/`jstack`/async-profiler em outros runtimes) e pratique seu uso em game days."
+          ]
+        },
+        "whereToUse": {
+          "en": "Postmortem remediation design, reliability roadmap prioritization, and architectural reviews of actor-model or event-loop-based distributed backends.",
+          "pt": "Design de ações de postmortem, priorização de roadmap de confiabilidade e revisões arquiteturais de backends distribuídos baseados em atores ou event loops."
+        },
+        "whenToAvoid": {
+          "en": "Never hotpatch live production processes casually outside high-severity incident debugging without strict post-incident cleanup and reproducible code commits.",
+          "pt": "Nunca faça hotpatch casual em processos vivos de produção fora de depuração de incidentes graves sem limpeza pós-incidente rigorosa e commits reproduzíveis."
+        },
+        "verificationCheck": {
+          "en": "Verify every critical service exports per-process queue-depth metrics for its top supervisors/pools, has an explicit Supply-and-Demand playbook lever, and passes a synthetic burst test without blocking hot loops.",
+          "pt": "Verifique se todo serviço crítico exporta métricas de profundidade de fila por processo para seus principais supervisores/pools, possui alavancas explícitas de Oferta e Demanda no playbook e passa em teste sintético de rajada sem travar hot loops."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Generic per-process critical telemetry vs. coarse node-wide aggregate metrics?", "pt": "Telemetria genérica por processo crítico vs. métricas agregadas grosseiras por nó?" },
+          "analysis": {
+            "en": "Per-process critical telemetry increases metric cardinality slightly, but eliminates diagnostic blind spots and dramatically cuts MTTR when a single supervisor quietly backs up to 1M messages.",
+            "pt": "Telemetria por processo crítico aumenta ligeiramente a cardinalidade de métricas, mas elimina pontos cegos de diagnóstico e reduz drasticamente o MTTR quando um único supervisor acumula silenciosamente 1 milhão de mensagens."
+          }
+        },
+        {
+          "decision": { "en": "Multi-region control plane vs. single-region control plane with global SFU edge?", "pt": "Plano de controle multi-região vs. plano de controle em região única com borda SFU global?" },
+          "analysis": {
+            "en": "Multi-region control planes add cross-region coordination and architectural complexity, but provide regional fault tolerance and smooth out worldwide spikes in outbound SFU RPC connections.",
+            "pt": "Planos de controle multi-região adicionam coordenação inter-regional e complexidade arquitetural, mas entregam tolerância a falhas regionais e suavizam picos mundiais de conexões RPC de saída para SFUs."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Stopping reliability testing after fixing yesterday's bottleneck (e.g., ScyllaDB), assuming downstream layers can absorb the higher traffic wave that now survives upstream.",
+          "Relying exclusively on aggregate host-level mailbox or CPU averages that mask a single saturated hot-loop actor."
+        ],
+        "pt": [
+          "Parar testes de confiabilidade após corrigir o gargalo de ontem (ex.: ScyllaDB), presumindo que camadas downstream aguentam a onda maior de tráfego que agora sobrevive upstream.",
+          "Depender exclusivamente de médias agregadas de CPU ou mailbox por host que mascaram um único ator saturado em hot loop."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "event-driven-architecture",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms that asynchronous message-passing architectures still collapse under unbounded queue growth unless backpressure, shedding, and per-queue observability are built in.",
+            "pt": "Confirma que arquiteturas assíncronas orientadas a mensagens ainda colapsam sob filas ilimitadas sem contrapressão, descarte e observabilidade por fila."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "designing-for-performance",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Echoes Ousterhout's critical-path focus: identify and keep the hot loop lean and non-blocking rather than optimizing cold code while leaving a serial O(N) bottleneck on the critical path.",
+            "pt": "Ecoa o foco de Ousterhout no caminho crítico: mantenha o hot loop enxuto e não bloqueante em vez de otimizar código frio deixando um gargalo serial O(N) no caminho crítico."
+          }
+        }
+      ],
+      "searchTerms": "PartitionSupervisor Validating Admission Webhook ScyllaDB circuit breaking bottleneck migration supply demand economics BEAM hotpatch recon hot loop synchronous calls upstream semaphores multi-region"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-incident-cascade-topology",
+      "figRef": "Figure 1 (Inspected Incident Architecture Flowchart)",
+      "sourceContext": "Redrawn and annotated from Discord's inspected flowchart (L98, 681aac80.png) combined with the 3/25/26 cascade timeline",
+      "title": {
+        "en": "Multi-Hop Cascade Topology of the 3/25/26 Discord Voice Outage",
+        "pt": "Topologia da Cascata em Múltiplos Saltos da Queda de Voz do Discord (25/03/26)"
+      },
+      "whatItShows": {
+        "en": "Maps the exact Elixir service graph from Discord's inspected diagram—Client -> Gateway -> Sessions Cluster -> Process.monitor -> discord_guilds & discord_calls -> Voice Syncers -> SFU Fleet & etcd—annotated with how the 12:13 PDT 50% zonal pod scale-down cascaded through every hop.",
+        "pt": "Mapeia o grafo exato de serviços Elixir do diagrama inspecionado do Discord — Client -> Gateway -> Sessions Cluster -> Process.monitor -> discord_guilds & discord_calls -> Voice Syncers -> SFU Fleet & etcd — anotado com a propagação em cascata da redução de 50% dos pods às 12h13 PDT em cada salto."
+      },
+      "howToRead": {
+        "en": "Read left-to-right from the trigger in `us-east1-b` Sessions Cluster (17% global drop) along two parallel failure paths: back left to Gateway (un-retuned per-host rate limit -> OOM -> failover to `c`/`d`), and right through `Process.monitor` `:DOWN` fan-out into call owners and Voice Syncers, where shared Holster/gun supervisor queues severed both SFU HTTPS RPCs and etcd 60s TTL service registration.",
+        "pt": "Leia da esquerda para a direita a partir do gatilho no Sessions Cluster em `us-east1-b` (queda global de 17%) em dois caminhos paralelos: de volta à esquerda para o Gateway (rate limit por host descalibrado -> OOM -> failover para `c`/`d`), e à direita via fan-out de `:DOWN` do `Process.monitor` para os donos de chamada e Voice Syncers, onde as filas compartilhadas dos supervisores Holster/gun cortaram tanto os RPCs HTTPS aos SFUs quanto o registro de 60s no etcd."
+      },
+      "keyInsight": {
+        "en": "One ungraceful scale-down four hops upstream knocked out global voice routing because every hop lacked calibrated isolation—un-gated K8s drain, un-retuned gateway rate limits, unbounded guild child-syncer fan-out, and fate-shared etcd/SFU HTTP supervisors.",
+        "pt": "Um único scale-down abrupto quatro saltos upstream derrubou o roteamento global de voz porque cada salto carecia de isolamento calibrado — drenagem K8s sem barreira, rate limit descalibrado no gateway, fan-out ilimitado de syncers filhos em guilds e supervisores HTTP compartilhados entre etcd e SFUs."
+      },
+      "asciiDiagram": "  [Trigger 12:13 PDT: K8s vertical-scale PR cuts 50% pods in us-east1-b -> grace period expires -> 17% sessions dropped]\n                                                      |\n  +---------------------------------------------------+------------------------------------------+\n  |                                     ELIXIR REALTIME CLUSTER                                  |\n  |                                                                                              |\n  |  +-----------+   WebSocket   +-----------+  Create/Resume  +------------------+              |\n  |  |  Discord  | ------------> |  Gateway  | --------------> | Sessions Cluster |              |\n  |  |  Client   | <------------ | (us-e1-b) | <-- :DOWN ----- |  (-17% global)   |              |\n  |  +-----------+  Reconnect    +-----------+                 +--------+---------+              |\n  |                 flood -> OOM ~12:15                                 |                        |\n  |                 Failover -> us-east1-c/d       Process.monitor :DOWN|                        |\n  |                                                +--------------------+--------------------+   |\n  |                                                v                                         v   |\n  |                                       +----------------+                        +---------------+   |\n  |                                       | discord_guilds |                        | discord_calls |   |\n  |                                       +-------+--------+                        +-------+-------+   |\n  |                                               |   Voice State Updates (spike ~12:14)    |           |\n  |                                               +--------------------+--------------------+           |\n  |                                                                    v                                |\n  |                                                          +--------------------+                     |\n  |                                                          |   Voice Syncers    | (15 instances)      |\n  |                                                          | [Holster + gun     |                     |\n  |                                                          |  mailboxes -> 1M+] |                     |\n  |                                                          +----+----------+----+                     |\n  +---------------------------------------------------------------|----------+--------------------------+\n                                                   HTTPS RPC      |          | Service Registration (60s TTL)\n                                                   (blocked!)     v          v (blocked -> all 15 dropped!)\n                                                        +------------+    +------+\n                                                        | SFU Fleet  |    | etcd |\n                                                        | (>25,000)  |    | Ring |\n                                                        +------------+    +------+"
+    },
+    {
+      "id": "fig-supervisor-bottleneck-before-after",
+      "figRef": "Figure 2 (Original Postmortem Architecture Comparison)",
+      "sourceContext": "Synthesized from Sections 'Overloading Voice Syncers' and 'Making Improvements'",
+      "title": {
+        "en": "Voice Syncers Outbound Pool Architecture: Before vs. After Postmortem Fixes",
+        "pt": "Arquitetura do Pool de Saída dos Voice Syncers: Antes vs. Depois das Correções do Postmortem"
+      },
+      "whatItShows": {
+        "en": "Contrasts the pre-incident dual single-GenServer supervisor funnel (shared by SFU RPCs and etcd heartbeats) against Discord's postmortem design using PartitionSupervisor, inline gun lifecycle ownership, endpoint-selection rate limits, and protected service-discovery flow.",
+        "pt": "Contrasta o funil pré-incidente de dois supervisores GenServer únicos (compartilhados por RPCs de SFU e heartbeats do etcd) com o design pós-postmortem do Discord usando PartitionSupervisor, ciclo de vida inline do gun, rate limits de seleção de endpoint e fluxo protegido de service discovery."
+      },
+      "howToRead": {
+        "en": "Compare top (Before) and bottom (After): in Before, both SFU RPC storms and 60s etcd heartbeats queue behind two serial O(N) selective-receive supervisors; in After, outbound work is rate-limited at endpoint selection, sharded across N independent PartitionSupervisor buckets, and spawns gun connections inline without a global gun supervisor.",
+        "pt": "Compare o topo (Antes) com a base (Depois): no Antes, tanto tempestades de RPC para SFUs quanto heartbeats de 60s do etcd enfileiram atrás de dois supervisores seriais com selective receive O(N); no Depois, o trabalho de saída tem rate limit na seleção de endpoint, é particionado em N buckets independentes via PartitionSupervisor e gerencia conexões gun inline sem supervisor global do gun."
+      },
+      "keyInsight": {
+        "en": "Replacing a singleton DynamicSupervisor with PartitionSupervisor and removing the global gun supervisor turns an O(N) serial collapse point into parallel, rate-limited pools that cannot starve etcd registration.",
+        "pt": "Substituir um DynamicSupervisor singleton por PartitionSupervisor e remover o supervisor global do gun transforma um ponto de colapso serial O(N) em pools paralelos com rate limit que não sufocam o registro no etcd."
+      },
+      "asciiDiagram": "BEFORE (3/25/26 Incident — Serial O(N) Selective-Receive Funnel + Fate-Shared etcd)\n===================================================================================\n  SFU RPC Storm (Disconnect/Stop/Reconnect) ---+\n                                               v\n  etcd 60s TTL Heartbeats -------------------> [ SINGLE Holster.Pool DynamicSupervisor ]\n                                                  (1 GenServer | O(N) selective receive:\n                                                   ~1ms @ 100k queue -> blocks NEW + EXISTING!)\n                                                               |\n                                                               v\n                                               [ SINGLE Global gun Connection Supervisor ]\n                                                  (1 GenServer | blocks NEW connections)\n                                                               |\n                                               Timeout -> SFU RPCs plummet + etcd 60s TTL expires\n\nAFTER (Postmortem Hardening — Sharded Pools + Inline gun Lifecycle + Defense-in-Depth)\n======================================================================================\n  Upstream Limits (+ Load Shedding) -> Endpoint Selection Rate Limit -> Voice Syncers\n                                                                             |\n                  +----------------------------------------------------------+\n                  v (PartitionSupervisor — N parallel supervisors)\n   +-------------------------------+   +-------------------------------+     +------------------+\n   | Holster.Pool Partition [0]    |   | Holster.Pool Partition [1..N] |     | Per-Pool Mailbox |\n   | (owns gun lifecycle inline;   |   | (owns gun lifecycle inline;   |     | & Critical-Proc  |\n   |  NO global gun supervisor!)   |   |  NO global gun supervisor!)   |     | Telemetry/Alerts |\n   +---------------+---------------+   +---------------+---------------+     +------------------+\n                   +-----------------+-----------------+\n                                     v\n                     SFU Fleet (>25k) & etcd Heartbeats Stay Responsive"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Incident Recovery Interventions on 3/25/26: Supply, Demand, and Bottleneck Outcomes",
+      "pt": "Intervenções de Recuperação em 25/03/26: Oferta, Demanda e Efeito no Gargalo"
+    },
+    "columns": {
+      "en": ["Intervention (PDT)", "Supply / Demand Action", "Dominant Bottleneck & etcd State", "Outcome & Root Explanation"],
+      "pt": ["Intervenção (PDT)", "Ação em Oferta / Demanda", "Gargalo Dominante e Estado no etcd", "Resultado e Explicação Raiz"]
+    },
+    "rows": [
+      {
+        "en": ["12:43 & 12:47 Targeted Restarts (2-13 app, 2-1 Holster.Pool)", "Neither demand throttled nor supply added (15 nodes)", "Holster.Pool DynamicSupervisor immediately re-backed up; nodes dropped back out of etcd", "Failed: healthy restarted nodes absorbed oversized secondary/tertiary failover load plus pending RPC retries."],
+        "pt": ["12h43 e 12h47 Reinícios Pontuais (app na 2-13, Holster.Pool na 2-1)", "Nem demanda reduzida nem oferta adicionada (15 nós)", "Holster.Pool DynamicSupervisor voltou a entupir na hora; nós caíram novamente do etcd", "Falhou: nós reiniciados saudáveis absorveram carga desproporcional de failover secundário/terciário mais retries pendentes de RPC."]
+      },
+      {
+        "en": ["13:05 Unthrottled Full Cluster Restart", "Maximized concurrent healthy nodes (15), but demand still unbounded", "Split failure modes (Holster.Pool & gun) by 13:09; unable to open new connections", "Failed: cold-start thundering herd recreating millions of calls re-saturated every node in 4 minutes."],
+        "pt": ["13h05 Reinício Total Sem Rate Limit", "Maximizou nós saudáveis simultâneos (15), mas demanda seguia sem limite", "Modos de falha divididos (Holster.Pool e gun) às 13h09; sem novas conexões", "Falhou: manada em partida a frio recriando milhões de chamadas resaturou todos os nós em 4 minutos."]
+      },
+      {
+        "en": ["13:43 Rate-Limited Full Cluster Restart", "Reduced demand: low syncer spawn limits set on calls, streams, and guilds", "Bottleneck shifted exclusively to gun supervisor; Holster.Pool stayed responsive -> all 15 stayed in etcd", "Partial recovery: pooled connections worked, syncer counts balanced, eliminating failover amplification."],
+        "pt": ["13h43 Reinício Total Com Rate Limit", "Reduziu demanda: limites baixos de spawn ativos em calls, streams e guilds", "Gargalo deslocou-se só para o supervisor do gun; Holster.Pool seguiu responsivo -> todos os 15 ficaram no etcd", "Recuperação parcial: conexões em pool funcionaram, syncers se equilibraram e a amplificação de failover cessou."]
+      },
+      {
+        "en": ["14:03–14:26 Targeted Restarts + Capacity Doubling (+15 VMs at 14:15)", "Lower demand + 2× supply (15 -> 30 instances via Terraform/Salt/etcd)", "Instance 2-3 recovered at 14:03; 4/5 healthy + 15 new VMs halved load -> all mailboxes drained to 0 by 14:26", "Full cluster recovery: combined demand limits, healthier ring, and halved per-node load permanently broke runaway queuing."],
+        "pt": ["14h03–14h26 Reinícios Pontuais + Duplicação de Capacidade (+15 VMs às 14h15)", "Demanda menor + 2× oferta (15 -> 30 instâncias via Terraform/Salt/etcd)", "Instância 2-3 recuperou às 14h03; 4/5 saudáveis + 15 novas VMs cortaram carga pela metade -> todas as mailboxes zeraram às 14h26", "Recuperação total do cluster: limites de demanda, anel saudável e metade da carga por nó quebraram de vez o enfileiramento."]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "discerning-coupling",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms SAHP's warning on hidden operational coupling: routing etcd service-discovery refreshes (60s TTL) through the exact same Holster/gun HTTP connection pool supervisors as external SFU RPC traffic caused a data-plane reconnect spike to eject all 15 voice syncers from the cluster hash ring.",
+        "pt": "Confirma o alerta de SAHP sobre acoplamento operacional oculto: passar renovações de service discovery do etcd (TTL de 60s) exatamente pelos mesmos supervisores de pool HTTP Holster/gun do tráfego RPC externo para SFUs fez um pico de reconexão no plano de dados expulsar todos os 15 voice syncers do anel de hash do cluster."
+      },
+      "evidenceDate": "2026-04-29"
+    },
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "managing-distributed-workflows",
+      "stance": "confirms",
+      "summary": {
+        "en": "Demonstrates how multi-hop event choreography (`Process.monitor` `:DOWN` fan-out from Sessions -> Gateway, `discord_guilds`, `discord_calls` -> Voice Syncers -> SFUs) amplifies a localized 17% session drop into zonal gateway OOMs and global voice control-plane collapse when intermediate backpressure and leaf rate limits are miscalibrated.",
+        "pt": "Demonstra como coreografia de eventos em vários saltos (fan-out `:DOWN` de `Process.monitor` de Sessions -> Gateway, `discord_guilds`, `discord_calls` -> Voice Syncers -> SFUs) amplifica uma queda localizada de 17% das sessões em OOM zonal de gateways e colapso global do plano de controle de voz quando a contrapressão intermediária e os limites nas folhas estão descalibrados."
+      },
+      "evidenceDate": "2026-04-29"
+    },
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "measuring-and-governing-architecture-characteristics",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates architectural governance with concrete 2026 Kubernetes and BEAM fitness functions: enforcing stateful pod drain-to-zero via a Kubernetes Validating Admission Webhook and replacing coarse node-level mailbox proxies with generic per-process monitoring of critical actors across all services.",
+        "pt": "Atualiza governança arquitetural com fitness functions concretas de 2026 para Kubernetes e BEAM: impor drenagem até zero de pods stateful via Validating Admission Webhook no Kubernetes e substituir métricas proxy grosseiras por nó por monitoramento genérico por processo dos atores críticos em todos os serviços."
+      },
+      "evidenceDate": "2026-04-29"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "concurrency",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates actor-model concurrency advice with a sharp production caveat from BEAM/Elixir: single-threaded GenServers eliminate shared-memory races, yet funneling child spawns through a single supervisor performing O(N) selective receive (~1ms at 100k queue) creates an unrecoverable serial bottleneck requiring PartitionSupervisor sharding and inline lifecycle ownership.",
+        "pt": "Atualiza conselhos de concorrência em modelo de atores com uma ressalva real de produção em BEAM/Elixir: GenServers single-threaded eliminam corridas de memória compartilhada, mas afunilar spawns de filhos por um único supervisor com selective receive O(N) (~1ms com fila de 100k) cria um gargalo serial irrecuperável exigindo particionamento com PartitionSupervisor e gestão inline de ciclo de vida."
+      },
+      "evidenceDate": "2026-04-29"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/32-discord-voice-outage-too-much-mail.ledger.json",
+    "ledgerStats": { "total": 17, "extracted": 14, "merged": 1, "skipped": 2 },
+    "initialScore": 9.5,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [
+      "Q6: Added the explicit per-session disconnect RPC sent by voice syncers to the relevant SFU upon receiving a disconnecting voice state update (distinct from the blocking stop RPC sent when the final session leaves an active call) in sections[2].fullTheory and sections[2].provenance.authorSays (both en and pt)."
+    ],
+    "questions": [
+      {
+        "num": 1,
+        "question": "12:13 PDT vertical-scaling trigger, handoff backstop failure, and 17% blast radius",
+        "passed": true,
+        "note": "Exact match: vertical scaling PR on sessions pods, 50% termination in us-east1-b, pre-handoff safety check exceeding K8s grace period, 17% across 3 balanced zones."
+      },
+      {
+        "num": 2,
+        "question": "Gateway start-session rate-limit drift, zonal OOM in us-east1-b, and collateral failover",
+        "passed": true,
+        "note": "Exact match: co-located us-east1-b gateways, un-retuned per-host limit under higher K8s pod count, serialization/OOM near 100% memory, collateral disconnect failing over to us-east1-c and us-east1-d."
+      },
+      {
+        "num": 3,
+        "question": "Holster/gun dual-supervisor selective receive mechanism, ~100k/1ms benchmark, and 1M catch-up threshold",
+        "passed": true,
+        "note": "Exact match: Holster pooling gun through two single-GenServer supervisors, O(N) selective receive for child ACK, ~100k adding ~1ms, impossible catch-up at 1M with 100/s spawns."
+      },
+      {
+        "num": 4,
+        "question": "gun vs Holster.Pool supervisor failure modes and behavior shift after 13:43 restart",
+        "passed": true,
+        "note": "Exact match: gun blocks new connections only while Holster.Pool blocks new and existing checkouts; 13:43 rate-limited restart shifted backup to gun so nodes stayed in etcd and served pooled RPCs."
+      },
+      {
+        "num": 5,
+        "question": "etcd hash-ring dropout cause, 60s TTL, and lone survivor 2-8 handling 3/15 traffic",
+        "passed": true,
+        "note": "Exact match: etcd refreshes shared Holster/gun supervisors, 60s TTL expiration, primary/secondary/tertiary ring placements over 15 instances gave 2-8 a 3/15 share."
+      },
+      {
+        "num": 6,
+        "question": "Call-owner/voice-syncer SFU coordination, >25,000 SFU fleet size, and final-participant stop RPC",
+        "passed": true,
+        "note": "Pass 1 scored 0.5 (missed explicit per-session disconnect RPC to SFU before the final-participant blocking stop RPC); remediated in sections[2] (en & pt) to reach 10/10."
+      },
+      {
+        "num": 7,
+        "question": "Recon diagnosis, failed 12:43/12:47 targeted restarts, and 13:05/13:09 full-restart relapse",
+        "passed": true,
+        "note": "Exact match: Recon ranked Holster.Pool DynamicSupervisor #1; 2-13 app restart (12:43) and 2-1 supervisor restart (12:47) drowned in failover/retries; 13:05 full restart relapsed by 13:09 with split failure modes."
+      },
+      {
+        "num": 8,
+        "question": "discord_guilds coordinator-only limit flaw, slow VM scaling, and 14:03–14:26 recovery factors",
+        "passed": true,
+        "note": "Exact match: guilds limited coordinator only (unbounded child channel syncers); Terraform/Salt/etcd VM scaling; 14:03 2-3 recovery, 14:15 4/5 + 15 new VMs doubling to 30, 14:26 full health."
+      },
+      {
+        "num": 9,
+        "question": "Postmortem K8s webhook, Holster/gun PartitionSupervisor fixes, and Elixir observability shift",
+        "passed": true,
+        "note": "Exact match: Validating Admission Webhook asserting pod drain, PartitionSupervisor + inline gun lifecycle removing global gun supervisor, HTTP pool/etcd/SFU telemetry, and generic per-critical-process monitoring."
+      },
+      {
+        "num": 10,
+        "question": "Bottleneck migration from ScyllaDB, Supply-vs-Demand framing, and Elixir hot-loop principles",
+        "passed": true,
+        "note": "Exact match: ScyllaDB protected by prior-year API circuit breaking shifting bottleneck to voice; economics framing (supply vs demand); BEAM introspection/hotpatching and all 5 hot-loop defenses."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "stateful-drain-and-actor-cascade-hardening",
+      "domain": "systems-reliability",
+      "sectionIds": [
+        "k8s-drain-failure-and-monitor-cascade",
+        "zonal-gateway-oom-and-rate-limit-drift",
+        "supervisor-selective-receive-and-etcd-coupling",
+        "supply-demand-incident-recovery",
+        "postmortem-hardening-and-constraint-principles"
+      ],
+      "title": {
+        "en": "Stateful Drain & Actor-Cascade Reliability Hardening",
+        "pt": "Endurecimento de Drenagem Stateful e Confiabilidade contra Cascatas em Atores"
+      },
+      "description": "Use when migrating stateful services to Kubernetes, auditing Elixir/actor-model backends for mailbox bottlenecks and cascading outages, calibrating rate limits after topology changes, or designing metastable incident-recovery playbooks. Produces admission drain guards, topology-aware leaf rate limits, control-plane pool bulkheads, PartitionSupervisor sharding, critical-process queue telemetry, and a Supply-vs-Demand recovery runbook.",
+      "descriptionPt": "Use ao migrar serviços stateful para Kubernetes, auditar backends Elixir/modelo de atores buscando gargalos de mailbox e quedas em cascata, calibrar rate limits após mudanças de topologia ou projetar playbooks de recuperação metaestável. Entrega guardas de drenagem na admissão, rate limits de folha conscientes de topologia, bulkheads de pool para plano de controle, particionamento com PartitionSupervisor, telemetria de fila por processo crítico e runbook de Oferta vs. Demanda.",
+      "defaultRule": "Gate stateful scale-downs before termination, isolate control-plane heartbeats from sharded data-plane pools, bound leaf fan-out by cluster budget, and throttle demand before restarting any metastable cluster.",
+      "defaultRulePt": "Barre scale-downs stateful antes do encerramento, isole heartbeats do plano de controle dos pools particionados de dados, limite fan-out nas folhas por orçamento de cluster e estrangule a demanda antes de reiniciar qualquer cluster metaestável.",
+      "checklist": {
+        "en": [
+          "Deploy a Kubernetes Validating Admission Webhook (or drain-aware operator) that blocks replica scale-down on stateful workloads until every target pod reports `entity_count == 0`, and verify SIGTERM backstop checks cannot stall past `terminationGracePeriodSeconds`.",
+          "Audit every VM-to-Kubernetes migration for static per-host rate limits, deriving per-pod limits from `min(zonal_budget / active_pods, per_pod_memory_safe_rps)` and enforcing limits on leaf fan-out actions (child channels/endpoints), not just parent coordinators.",
+          "Eliminate singleton hot-path supervisors/actors (`DynamicSupervisor` / global client supervisors) performing O(N) selective receive by sharding with `PartitionSupervisor` and owning connection lifecycles inline inside each pool.",
+          "Bulkhead TTL-based service discovery heartbeats (etcd/Consul) onto a dedicated HTTP/RPC pool completely separated from high-churn external data-plane traffic.",
+          "Replace reliance on coarse node-wide mailbox averages with generic per-process queue-depth telemetry and alerts on all critical supervisors, pools, and discovery workers, plus document live runtime introspection commands (`recon`).",
+          "Codify a Supply-vs-Demand recovery runbook for consistent-hash clusters: clamp leaf demand and verify service-discovery stability before restarting nodes, and maintain single-command horizontal scale-out."
+        ],
+        "pt": [
+          "Implante um Validating Admission Webhook no Kubernetes (ou operador consciente de drenagem) que bloqueie scale-down em workloads stateful até todo pod alvo reportar `entity_count == 0`, e confirme que checagens no backstop SIGTERM não travam além de `terminationGracePeriodSeconds`.",
+          "Audite toda migração VM-para-Kubernetes buscando rate limits estáticos por host, derivando limites por pod de `min(zonal_budget / active_pods, per_pod_memory_safe_rps)` e impondo limites nas ações folha de fan-out (canais filhos/endpoints), não só nos coordenadores pais.",
+          "Elimine supervisores/atores singleton em hot paths (`DynamicSupervisor` / supervisores globais de cliente) que fazem selective receive O(N), particionando com `PartitionSupervisor` e gerenciando o ciclo de vida das conexões inline dentro de cada pool.",
+          "Isole heartbeats de service discovery baseados em TTL (etcd/Consul) em um pool HTTP/RPC dedicado totalmente separado do tráfego externo de alta rotatividade do plano de dados.",
+          "Substitua a dependência de médias grosseiras de mailbox por nó por telemetria genérica de profundidade de fila por processo e alertas em todos os supervisores críticos, pools e workers de discovery, além de documentar comandos de introspecção ao vivo (`recon`).",
+          "Codifique um runbook de recuperação de Oferta vs. Demanda para clusters de consistent hash: estrangule a demanda nas folhas e estabilize o service discovery antes de reiniciar nós, mantendo expansão horizontal em um único comando."
+        ]
+      },
+      "blueprint": "1. ADMISSION GUARD    : K8s ValidatingWebhook -> deny scale-down if any target pod entity_count > 0\n2. TOPOLOGY LIMITS    : per_pod_rps = min(zonal_budget / zone_pods, pod_ram_safe_rps)\n                        + leaf-level token buckets (child syncers + endpoint selection)\n3. POOL & HOT-LOOP    : [Control-Plane Pool: etcd 60s TTL]  ||  [PartitionSupervisor -> N Pools (inline gun)]\n                        Hot-loop rules: no blocking sync calls, aggressive timeouts, drop excess msgs\n4. OBSERVABILITY      : Generic per-process queue_len alerts (top supervisors/pools) + recon runbook\n5. RECOVERY PLAYBOOK  : Clamp Demand (leaf limits) -> Stabilize Ring (etcd) -> Expand Supply (2x) -> Cycle Lagging Nodes",
+      "gotchas": {
+        "en": [
+          "Assuming rolling-update drain hooks protect manual or vertical-scaling PRs that decrease `spec.replicas` directly.",
+          "Keeping VM-era per-host rate limits unchanged after moving to a higher Kubernetes pod count, silently inflating aggregate zone throughput into gateway OOMs.",
+          "Rate-limiting only a parent coordinator entity (like a guild) while leaving child-entity spawning (voice channels -> SFU connections) completely unbounded.",
+          "Sharing one internal HTTP pooling library between external RPC storms and internal TTL-based etcd/Consul registration, turning overload into cluster-wide hash-ring ejection.",
+          "Repeating targeted or full restarts on a metastable hash ring without throttling inbound demand first, recreating failover amplification or cold-start thundering herds.",
+          "Monitoring only aggregate node mailbox depth, which hides a single 1M-message supervisor bottleneck behind tens of thousands of idle processes."
+        ],
+        "pt": [
+          "Presumir que hooks de drenagem em rolling updates protegem PRs manuais ou de escala vertical que reduzem `spec.replicas` diretamente.",
+          "Manter inalterados rate limits por host da era de VMs ao migrar para mais pods no Kubernetes, inflando silenciosamente a vazão agregada da zona até causar OOM no gateway.",
+          "Aplicar rate limit apenas na entidade coordenadora pai (como uma guild) deixando a criação de entidades filhas (canais de voz -> conexões SFU) totalmente sem limite.",
+          "Compartilhar uma mesma biblioteca interna de pool HTTP entre tempestades de RPC externo e registros internos baseados em TTL no etcd/Consul, transformando sobrecarga em expulsão geral do anel de hash.",
+          "Repetir reinícios pontuais ou totais em um anel de hash metaestável sem estrangular antes a demanda de entrada, recriando amplificação de failover ou manadas em partida a frio.",
+          "Monitorar apenas a profundidade agregada de mailbox do nó, escondendo um único supervisor com 1 milhão de mensagens atrás de dezenas de milhares de processos ociosos."
+        ]
+      },
+      "validation": {
+        "en": "Run three staging chaos checks: (1) attempt `kubectl scale` down on a pod with active entities and confirm admission rejection; (2) simulate a 20% zonal session drop and confirm gateway memory stays <75% with zero collateral disconnects; (3) inject a 10× outbound RPC burst and verify etcd TTL stays green and no single supervisor exceeds 1,000 queued messages.",
+        "pt": "Execute três checagens de caos em staging: (1) tente `kubectl scale` para baixo em um pod com entidades ativas e confirme rejeição na admissão; (2) simule queda de 20% das sessões em uma zona e confirme memória do gateway <75% sem desconexões colaterais; (3) injete rajada de 10× em RPCs de saída e confirme TTL do etcd verde e nenhum supervisor acima de 1.000 mensagens na fila."
+      },
+      "aiEraTip": {
+        "en": "When asking an AI agent to author Kubernetes scaling PRs, rate-limit configs, or Elixir supervision trees, explicitly prompt it to check (1) drain admission guards on replica decreases, (2) aggregate cluster RPS after pod-count changes, (3) leaf-level fan-out bounds, and (4) control-plane pool isolation—LLMs routinely default to static per-host limits and shared HTTP clients unless constrained.",
+        "pt": "Ao pedir a um agente de IA para criar PRs de escala no Kubernetes, configs de rate limit ou árvores de supervisão Elixir, peça explicitamente para verificar (1) guardas de drenagem na admissão ao reduzir réplicas, (2) RPS agregado do cluster após mudança de número de pods, (3) limites de fan-out nas folhas e (4) isolamento de pool do plano de controle — LLMs costumam gerar limites estáticos por host e clientes HTTP compartilhados por padrão se não forem restringidos."
+      }
+    }
+  ]
+}

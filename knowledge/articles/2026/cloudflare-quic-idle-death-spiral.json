@@ -1,0 +1,1209 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "cloudflare-quic-idle-death-spiral",
+    "num": 33,
+    "code": "ART-33",
+    "track": "systems-reliability",
+    "title": {
+      "en": "When \"idle\" isn't idle: how a Linux kernel optimization became a QUIC bug",
+      "pt": "Quando \"ocioso\" não é ocioso: como uma otimização do kernel Linux virou um bug no QUIC"
+    },
+    "subtitle": {
+      "en": "How porting Linux TCP CUBIC's after-idle epoch shift into user-space quiche trapped minimum-cwnd connections in a 999-transition recovery death spiral—and how tracking last_ack_time broke it in three lines of code.",
+      "pt": "Como portar o deslocamento de época após ociosidade do TCP CUBIC do Linux para o quiche em espaço de usuário prendeu conexões em cwnd mínimo numa espiral de 999 transições de recuperação — e como rastrear last_ack_time resolveu tudo em três linhas de código."
+    },
+    "author": "Esteban Carisimo and Antonio Vicente",
+    "org": "Cloudflare",
+    "publishedDate": "2026-05-12",
+    "sourceUrl": "https://blog.cloudflare.com/quic-death-spiral-fix/",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#f38020",
+    "understanding": {
+      "problemSolved": {
+        "en": "In Cloudflare's open-source QUIC implementation (`quiche`), HTTP/3 connections using CUBIC congestion control failed ~60% (61%) of severe early-loss recovery integration tests: even after packet loss stopped completely at T=2s, `cwnd` remained permanently pinned at its 2,700-byte (two-packet) minimum floor, oscillating between congestion avoidance and recovery every ~14 ms instead of ramping back up.",
+        "pt": "Na implementação open-source de QUIC da Cloudflare (`quiche`), conexões HTTP/3 usando controle de congestionamento CUBIC falhavam em ~60% (61%) dos testes de integração de recuperação após perda severa inicial: mesmo depois que a perda de pacotes parava totalmente em T=2s, a `cwnd` ficava presa no piso mínimo de 2.700 bytes (dois pacotes), oscilando entre congestion avoidance e recovery a cada ~14 ms em vez de voltar a crescer."
+      },
+      "targetAudience": {
+        "en": "Systems and networking engineers, protocol implementers (QUIC, TCP, HTTP/3), SREs and reliability engineers debugging state-machine livelocks, and staff engineers porting kernel algorithms into user-space runtimes.",
+        "pt": "Engenheiros de sistemas e redes, implementadores de protocolos (QUIC, TCP, HTTP/3), SREs e engenheiros de confiabilidade depurando livelocks em máquinas de estado e engenheiros staff portando algoritmos de kernel para runtimes em espaço de usuário."
+      },
+      "centralArgument": {
+        "en": "Naive cross-layer ports break when an implicit temporal invariant disappears: `bytes_in_flight == 0` at packet-send time cannot distinguish an application-idle connection from a congestion-limited connection at minimum `cwnd` whose entire two-packet pipe drains on every ACK. Measuring idle duration from `last_sent_time` rather than `max(last_ack_time, last_sent_time)` turned a valid 2017 Linux TCP optimization into a self-perpetuating recovery trap in user-space QUIC.",
+        "pt": "Portes ingênuos entre camadas quebram quando uma invariante temporal implícita desaparece: `bytes_in_flight == 0` no momento do envio não diferencia uma conexão ociosa pela aplicação de uma conexão limitada por congestionamento em `cwnd` mínimo cujo tubo inteiro de dois pacotes esvazia a cada ACK. Medir a ociosidade a partir de `last_sent_time` em vez de `max(last_ack_time, last_sent_time)` transformou uma otimização válida do TCP Linux de 2017 numa armadilha autoperpetuante de recuperação no QUIC em espaço de usuário."
+      },
+      "progression": {
+        "en": "The post moves from a brief refresher on loss-based CUBIC (RFC 9438), to a flaky integration test failing 61% of the time under 30% early loss, to `qlog` visualization revealing 999 zero-loss state transitions in ~6.7s and a Reno control proving CUBIC specificity, then traces the lineage from the 2017 Linux kernel idle-epoch patch (and its overlooked week-later follow-up) to the 2020 `quiche` port and five-step death spiral, culminating in the `last_ack_time` fix, 100% test validation, and broader systems lessons.",
+        "pt": "O artigo avança de uma revisão rápida do CUBIC baseado em perdas (RFC 9438) para um teste de integração que falha 61% das vezes sob 30% de perda inicial, passa pela visualização em `qlog` revelando 999 transições sem perda em ~6,7s e um controle com Reno provando a especificidade do CUBIC, rastreia a linhagem desde o patch de 2017 do kernel Linux (e seu follow-up ignorado da semana seguinte) até o porte de 2020 no `quiche` e a espiral de cinco passos, culminando na correção via `last_ack_time`, validação com 100% de sucesso e lições sistêmicas."
+      },
+      "prerequisites": {
+        "en": [
+          "Basic grasp of transport-layer congestion control concepts: congestion window (`cwnd`), round-trip time (`RTT`), slow start, congestion avoidance, and loss recovery.",
+          "Familiarity with self-clocking ACK loops and the distinction between application-limited (idle) and congestion-limited sending.",
+          "Working knowledge of Rust or systems-language state machines and event-trace debugging (e.g., `qlog`)."
+        ],
+        "pt": [
+          "Noção básica de controle de congestionamento na camada de transporte: janela de congestionamento (`cwnd`), tempo de ida e volta (`RTT`), slow start, congestion avoidance e recuperação de perdas.",
+          "Familiaridade com loops de ACK auto-sincronizados (ACK clock) e a diferença entre envio limitado pela aplicação (ocioso) e limitado por congestionamento.",
+          "Conhecimento prático de máquinas de estado em Rust ou linguagens de sistemas e depuração por rastros de eventos (como `qlog`)."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Imagine a warehouse clerk who only ships two boxes at a time and waits 14 ms for the delivery receipt before shipping the next two. Because the loading dock is empty right when the receipt arrives, a buggy stopwatch thinks the clerk was napping for all 14 ms and keeps extending a 'penalty freeze' into the future—so the clerk is never allowed to ship a third box. Measuring the gap from when the receipt arrived (~0.2 ms) instead of when the last box left (~14 ms) immediately shows the clerk was never idle.",
+        "pt": "Imagine um despachante que só pode enviar duas caixas por vez e espera 14 ms pelo recibo de entrega antes de mandar as próximas duas. Como a doca está vazia no instante em que o recibo chega, um cronômetro bugado acha que ele cochilou por 14 ms e continua empurrando um 'bloqueio de penalidade' para o futuro — impedindo-o de enviar uma terceira caixa. Medir o intervalo a partir da chegada do recibo (~0,2 ms) em vez da saída da caixa anterior (~14 ms) mostra na hora que ele nunca esteve ocioso."
+      },
+      "forLLMs": {
+        "en": "Apply this article whenever designing, porting, or debugging congestion controllers, rate limiters, or stateful network protocols: never infer application idleness solely from `in_flight == 0` at send time, always anchor idle durations to the latest activity timestamp `max(last_ack_time, last_sent_time)` guarded against moving boundaries into the future, test minimum-window post-collapse recovery explicitly with fault injection (not just steady-state throughput), and isolate protocol state-machine bugs via event traces (`qlog`) plus differential algorithm controls (e.g., Reno vs. CUBIC).",
+        "pt": "Aplique este artigo ao projetar, portar ou depurar controladores de congestionamento, limitadores de taxa ou protocolos com estado: nunca infira ociosidade da aplicação apenas por `in_flight == 0` no envio, ancore sempre a duração de ociosidade ao timestamp de atividade mais recente `max(last_ack_time, last_sent_time)` com guarda contra empurrar fronteiras para o futuro, teste explicitamente a recuperação pós-colapso em janela mínima com injeção de falhas (não só vazão em regime estável) e isole bugs de máquina de estado via traces de eventos (`qlog`) mais controles diferenciais (ex.: Reno vs. CUBIC)."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Integration Test Failure Rate", "pt": "Taxa de Falha no Teste de Integração" },
+        "value": { "en": "61% (~60% across 100-run batches) -> 0%", "pt": "61% (~60% em lotes de 100 execuções) -> 0%" },
+        "context": {
+          "en": "10 MB HTTP/3 localhost download (10 ms RTT, 30% loss for 2 s, 10 s timeout) failed ~60% of runs on buggy quiche CUBIC; restored to 100% pass rate (4-5 s completion) after fix.",
+          "pt": "Download HTTP/3 de 10 MB em localhost (RTT de 10 ms, 30% de perda por 2 s, timeout de 10 s) falhava em ~60% das execuções no quiche CUBIC bugado; restaurado para 100% de aprovação (4-5 s) após a correção."
+        }
+      },
+      {
+        "label": { "en": "Zero-Loss Oscillation & Floor", "pt": "Oscilação Sem Perda e Piso de cwnd" },
+        "value": { "en": "999 transitions / ~6.7 s · 2,700 B floor", "pt": "999 transições / ~6,7 s · piso de 2.700 B" },
+        "context": {
+          "en": "One congestion-avoidance/recovery flip every ~14 ms (matching 10 ms RTT + overhead) with cwnd locked at 2,700 bytes (two full-size packets) despite zero packet loss after T=2 s.",
+          "pt": "Uma alternância congestion-avoidance/recovery a cada ~14 ms (batendo com o RTT de 10 ms + overhead) com cwnd travada em 2.700 bytes (dois pacotes cheios) mesmo com zero perda após T=2 s."
+        }
+      },
+      {
+        "label": { "en": "Inflated vs. True Idle Delta", "pt": "Delta Inflado vs. Gap Real de Ociosidade" },
+        "value": { "en": "~14 ms (buggy) vs. ~0.2 ms (fixed)", "pt": "~14 ms (bugado) vs. ~0,2 ms (corrigido)" },
+        "context": {
+          "en": "Measuring from last_sent_time inflated idle delta to a full RTT (~14 ms) instead of the ~0.2 ms ACK-to-send processing gap measured from last_ack_time.",
+          "pt": "Medir a partir de last_sent_time inflava o delta de ociosidade para um RTT inteiro (~14 ms) em vez do intervalo de ~0,2 ms entre o ACK e o envio medido por last_ack_time."
+        }
+      },
+      {
+        "label": { "en": "Diagnosis vs. Patch Asymmetry", "pt": "Assimetria Diagnóstico vs. Patch" },
+        "value": { "en": "Weeks of qlog analysis · 3 lines of code", "pt": "Semanas de análise qlog · 3 linhas de código" },
+        "context": {
+          "en": "Weeks instrumenting qlogs and plotting visualizations culminated in 3 lines of Rust (essentially one line of logic: cmp::max(last_ack_time, last_sent_time)) contributed to cloudflare/quiche.",
+          "pt": "Semanas instrumentando qlogs e gerando visualizações culminaram em 3 linhas de Rust (basicamente uma linha de lógica: cmp::max(last_ack_time, last_sent_time)) contribuídas ao cloudflare/quiche."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "empty-pipe-is-not-idle",
+        "name": { "en": "An Empty Pipe at Send Time Does Not Mean Idle", "pt": "Tubo Vazio no Momento do Envio Não Significa Ocioso" },
+        "statement": {
+          "en": "At minimum congestion window, normal ACK-clocked delivery drains `bytes_in_flight` to zero every round trip; idleness must be measured from the last activity event (`max(last_ack_time, last_sent_time)`), not the last send alone.",
+          "pt": "Em janela de congestionamento mínima, a entrega normal ritmada por ACKs zera `bytes_in_flight` a cada RTT; a ociosidade precisa ser medida a partir do último evento de atividade (`max(last_ack_time, last_sent_time)`), não apenas do último envio."
+        }
+      },
+      {
+        "id": "test-post-collapse-regimes",
+        "name": { "en": "Deliberately Test Post-Collapse Recovery Regimes", "pt": "Teste Deliberadamente Regimes de Recuperação Pós-Colapso" },
+        "statement": {
+          "en": "Steady-state throughput benchmarks and static code reviews cannot surface minimum-`cwnd` livelocks; reliability suites must inject severe transient loss and assert clean recovery back to full rate within an SLA.",
+          "pt": "Benchmarks de vazão em regime estável e revisões estáticas de código não revelam livelocks em `cwnd` mínimo; suítes de confiabilidade devem injetar perda transitória severa e exigir recuperação limpa até a taxa plena dentro do SLA."
+        }
+      },
+      {
+        "id": "port-invariants-not-just-patches",
+        "name": { "en": "Port Kernel Invariants and Follow-Up Fixes Together", "pt": "Porte Invariantes de Kernel e Correções de Follow-Up Juntos" },
+        "statement": {
+          "en": "When porting an optimization across execution environments (Linux kernel TCP to user-space QUIC), verify every implicit callback guarantee and check subsequent upstream bugfix commits before assuming behavioral equivalence.",
+          "pt": "Ao portar uma otimização entre ambientes de execução (TCP no kernel Linux para QUIC em espaço de usuário), verifique toda garantia implícita de callback e revise commits posteriores de correção no upstream antes de assumir equivalência."
+        }
+      },
+      {
+        "id": "isolate-state-machines-differentially",
+        "name": { "en": "Pair Event Traces with Differential Controls", "pt": "Combine Traces de Eventos com Controles Diferenciais" },
+        "statement": {
+          "en": "Combining structured protocol traces (`qlog`) with an unchanged sibling control (Reno passing 100% under the same loss profile) rapidly separates algorithm-specific state-machine bugs from harness or transport issues.",
+          "pt": "Combinar traces estruturados de protocolo (`qlog`) com um controle irmão inalterado (Reno passando 100% sob o mesmo perfil de perda) separa rapidamente bugs de máquina de estado de um algoritmo de falhas do harness ou do transporte."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "minimum-cwnd-collapse-symptom",
+      "num": "1",
+      "sourceHeading": "CUBIC's logic in a nutshell, The symptom: a test that fails 61% of the time & The anomaly: 999 state transitions with zero loss",
+      "title": {
+        "en": "The Minimum-cwnd Recovery Anomaly and Differential Isolation via qlog + Reno",
+        "pt": "A Anomalia de Recuperação em cwnd Mínimo e o Isolamento Diferencial via qlog + Reno"
+      },
+      "plainIdea": {
+        "en": "An integration test injecting 30% packet loss for two seconds followed by zero loss failed ~60% (61%) of the time on `quiche` CUBIC: `qlog` plots revealed `cwnd` pinned at 2,700 bytes (two packets) while flipping between congestion avoidance and recovery 999 times in ~6.7 seconds—roughly once per RTT—whereas Reno passed 100% on the exact same test.",
+        "pt": "Um teste de integração injetando 30% de perda por dois segundos seguida de zero perda falhava ~60% (61%) das vezes no CUBIC do `quiche`: gráficos de `qlog` revelaram a `cwnd` travada em 2.700 bytes (dois pacotes) alternando entre congestion avoidance e recovery 999 vezes em ~6,7 segundos — cerca de uma vez por RTT — enquanto o Reno passava 100% no mesmo teste."
+      },
+      "fullTheory": {
+        "en": [
+          "CUBIC (standardized in RFC 9438) is the default congestion controller in Linux and in Cloudflare's open-source Rust QUIC/HTTP/3 implementation, `quiche`, putting it on the critical path for a large share of public Internet traffic. Like every loss-based Congestion Control Algorithm (CCA), CUBIC controls the congestion window (`cwnd`)—the sender-side cap on unacknowledged bytes in flight—under two core premises: when there is no packet loss, grow `cwnd` to utilize available bandwidth (for example, saturating a 1 Gbps subscription); when packet loss occurs, assume capacity was exceeded and back off. (The authors note these classic assumptions have been revisited over the years, setting that aside for this bug.)",
+          "The investigation began with erratic failures in Cloudflare's ingress proxy integration test pipeline. The authors emphasize why this regime matters: most CCA tests exercise steady-state throughput and normal growth phases, whereas very few deliberately drive a connection into congestion collapse at minimum `cwnd` and observe whether it climbs back out. Bugs in that corner of the state space are invisible on aggregate throughput dashboards and undetectable by static code review. The simulated localhost setup ran a `quiche` HTTP/3 client and server with a configured 10 ms RTT, downloading a 10 MB file over CUBIC with 30% random packet loss during the first 2 seconds and zero loss thereafter, against a generous 10-second timeout (normal completion expected in 4–5 seconds). Across multiple 100-run batches, roughly 60% (61% in the section title) failed to finish within 10 seconds.",
+          "Instrumenting `quiche`'s `qlog` output with packet loss events and plotting the timeline exposed a stark contradiction. After T=2,000 ms (with cumulative lost packets plateauing around ~43 after a final 5-packet loss/PTO burst near ~2,400 ms in the overview plot), packet loss ceased completely, yet `bytes_in_flight` stayed flat and `cwnd` stayed pinned at its minimum floor of 2,700 bytes—two full-size packets. Zooming into the shaded `Rec*` band revealed rapid oscillation between congestion avoidance and loss recovery: 999 state transitions in approximately 6.7 seconds, or one transition every ~14 ms. That ~14 ms period was the smoking gun: it closely tracked the 10 ms RTT and the connection's ACK clock (the self-clocking rhythm where client ACKs arrive at the server running CUBIC during the download, draining `bytes_in_flight` to zero and triggering the next two-packet burst).",
+          "To determine whether the defect lived in `quiche`'s shared QUIC recovery machinery, the test harness, or CUBIC itself, the team ran the exact same loss-injection test with Reno—another loss-based CCA with a different growth rate. Reno achieved a 100% pass rate, recovering cleanly after T=2s and completing the 10 MB download in ~5 seconds. That clean differential control proved the livelock was specific to CUBIC."
+        ],
+        "pt": [
+          "O CUBIC (padronizado na RFC 9438) é o controlador de congestionamento padrão no Linux e na implementação open-source de QUIC/HTTP/3 da Cloudflare em Rust, o `quiche`, estando no caminho crítico de grande parte do tráfego na Internet pública. Como todo Algoritmo de Controle de Congestionamento (CCA) baseado em perdas, o CUBIC ajusta a janela de congestionamento (`cwnd`) — o limite do lado do emissor para bytes em trânsito ainda não confirmados — sob duas premissas centrais: sem perda de pacotes, aumentar a taxa de envio para aproveitar a banda disponível (por exemplo, um link de 1 Gbps); com perda, assumir que a capacidade foi excedida e recuar. (Os autores observam que essas premissas clássicas vêm sendo revisitadas ao longo dos anos, deixando essa discussão para outro momento.)",
+          "A investigação começou com falhas erráticas no pipeline de testes de integração do proxy de entrada da Cloudflare. Os autores destacam por que esse regime é crucial: a maioria dos testes de CCA exercita regime estável e fases de crescimento, enquanto pouquíssimos empurram deliberadamente a conexão ao colapso em `cwnd` mínimo para verificar se ela consegue sair de lá. Bugs nesse canto do espaço de estados são invisíveis em dashboards de vazão e indetectáveis por revisão estática. O cenário simulado em localhost rodava cliente e servidor HTTP/3 `quiche` com RTT configurado em 10 ms, baixando um arquivo de 10 MB com CUBIC, sofrendo 30% de perda aleatória nos primeiros 2 segundos e zero perda depois, sob um timeout folgado de 10 segundos (quando o download deveria terminar em 4–5 segundos). Em várias baterias de 100 execuções, cerca de 60% (61% no título) estouravam o timeout de 10 segundos.",
+          "Instrumentar a saída `qlog` do `quiche` com eventos de perda e plotar a linha do tempo expôs uma contradição gritante. Após T=2.000 ms (com as perdas acumuladas estabilizando em ~43 pacotes após um pico final de 5 pacotes/PTO perto de ~2.400 ms no gráfico), a perda cessava totalmente, mas `bytes_in_flight` ficava reto e a `cwnd` continuava travada no piso mínimo de 2.700 bytes — dois pacotes cheios. Dar zoom na faixa sombreada `Rec*` revelou oscilação rápida entre congestion avoidance e recovery: 999 transições de estado em aproximadamente 6,7 segundos, ou uma transição a cada ~14 ms. Esse período de ~14 ms foi a pista decisiva: acompanhava de perto o RTT de 10 ms e o ACK clock da conexão (o ritmo auto-sincronizado em que os ACKs do cliente chegam ao servidor rodando CUBIC durante o download, zerando `bytes_in_flight` e disparando a próxima rajada de dois pacotes).",
+          "Para confirmar se o defeito estava na camada compartilhada de recuperação do QUIC, no harness de teste ou no próprio CUBIC, a equipe rodou exatamente o mesmo teste de perda com o Reno — outro CCA baseado em perdas com taxa de crescimento diferente. O Reno obteve 100% de aprovação, recuperando-se de forma limpa após T=2s e concluindo o download de 10 MB em ~5 segundos. Esse controle diferencial provou que o travamento era específico do CUBIC."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Instrument State-Transition Frequency and Run a Sibling Control", "pt": "Instrumente a Frequência de Transições de Estado e Rode um Controle Irmão" },
+        "rule": {
+          "en": "When a flaky timeout test fails after transient faults clear, log every internal state-machine transition alongside timing clocks (RTT/ACKs) and re-run the identical fault profile against a simpler baseline algorithm.",
+          "pt": "Quando um teste intermitente estoura timeout depois que falhas transitórias cessam, registre cada transição interna da máquina de estado junto aos relógios do protocolo (RTT/ACKs) e reexecute o mesmo perfil de falha contra um algoritmo baseline mais simples."
+        },
+        "rationale": {
+          "en": "Counting transitions reveals periodic livelocks tied to network round trips, while a passing sibling control immediately eliminates harness bugs, network emulators, and shared transport layers.",
+          "pt": "Contar transições revela livelocks periódicos acoplados ao RTT da rede, enquanto um controle irmão aprovado elimina imediatamente bugs de harness, emuladores de rede e camadas compartilhadas de transporte."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "CUBIC is standardized in RFC 9438 and is the default congestion controller in Linux and in Cloudflare's open-source QUIC implementation `quiche`.",
+            "Simulated test: localhost `quiche` HTTP/3 client/server, 10 ms RTT, 10 MB download, CUBIC, 30% random packet loss for the first 2 seconds then zero loss, 10-second timeout vs. 4–5 seconds expected.",
+            "Observed failure rate: heading cites 61%; prose reports ~60% failing across multiple 100-time runs.",
+            "`qlog` instrumentation showed 999 transitions between congestion avoidance and recovery in ~6.7 seconds (~14 ms period matching the 10 ms RTT / ACK clock) with `cwnd` locked at 2,700 bytes (two full-size packets) after loss stopped at T=2,000 ms.",
+            "Running the exact same test with Reno yielded a 100% pass rate, recovering cleanly after T=2s and completing in ~5s."
+          ],
+          "pt": [
+            "CUBIC é padronizado na RFC 9438 e é o controlador de congestionamento padrão no Linux e na implementação open-source de QUIC `quiche` da Cloudflare.",
+            "Teste simulado: cliente/servidor HTTP/3 `quiche` em localhost, RTT de 10 ms, download de 10 MB, CUBIC, 30% de perda aleatória nos primeiros 2 segundos e zero perda depois, timeout de 10 segundos vs. 4–5 segundos esperados.",
+            "Taxa de falha observada: o título cita 61%; o texto relata ~60% de falhas em múltiplas baterias de 100 execuções.",
+            "A instrumentação `qlog` mostrou 999 transições entre congestion avoidance e recovery em ~6,7 segundos (período de ~14 ms próximo ao RTT de 10 ms / ACK clock) com `cwnd` travada em 2.700 bytes (dois pacotes cheios) após a perda cessar em T=2.000 ms.",
+            "Rodar exatamente o mesmo teste com Reno resultou em 100% de aprovação, com recuperação limpa após T=2s e conclusão em ~5s."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "A ~60% failure rate (rather than 100%) on a deterministic-looking bug is a classic signature of a race or boundary condition whose escape depends on stochastic timing jitter and whether early loss happens to drive `cwnd` all the way to its minimum floor.",
+            "The same differential-isolation methodology (event trace + simpler control algorithm) generalizes directly to retry controllers, adaptive concurrency limiters (AIMD/Vegas), and circuit breakers stuck in half-open oscillation."
+          ],
+          "pt": [
+            "Uma taxa de falha de ~60% (em vez de 100%) em um bug aparentemente determinístico é assinatura clássica de condição de fronteira cujo escape depende de jitter estocástico de agendamento e de a perda inicial conseguir derrubar a `cwnd` até o piso mínimo.",
+            "A mesma metodologia de isolamento diferencial (trace de eventos + algoritmo de controle mais simples) generaliza diretamente para controladores de retry, limitadores adaptativos de concorrência (AIMD/Vegas) e circuit breakers presos em oscilação half-open."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The post-collapse recovery regression harness below is an original creation modeling Cloudflare's fault-injection and differential control pattern.",
+          "pt": "O harness de regressão pós-colapso abaixo é uma criação original modelando o padrão de injeção de falhas e controle diferencial da Cloudflare."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Post-Collapse Recovery Harness with qlog Transition Assertions",
+          "pt": "Harness de Recuperação Pós-Colapso com Asserções de Transições qlog"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You maintain a QUIC/HTTP/3 edge proxy or custom congestion controller and want CI to catch minimum-`cwnd` livelocks before release.",
+          "pt": "Você mantém um proxy de borda QUIC/HTTP/3 ou controlador de congestionamento customizado e quer que o CI pegue livelocks em `cwnd` mínimo antes do release."
+        },
+        "implementation": {
+          "en": "Run a deterministic burst of 30% packet loss for 2 seconds over a 10 ms RTT loopback link to force `cwnd` to its 2-packet floor, then drop loss to 0% and assert both completion within SLA and zero post-loss recovery oscillations in `qlog`.",
+          "pt": "Injete uma rajada controlada de 30% de perda por 2 segundos num link loopback de 10 ms de RTT para forçar a `cwnd` ao piso de 2 pacotes, zere a perda em seguida e valide tanto a conclusão dentro do SLA quanto zero oscilações de recovery pós-perda no `qlog`."
+        },
+        "codeOrBlueprint": "# Post-collapse recovery CI gate (modeled on Cloudflare quiche test)\n# Phase 1 (0..2000ms): 30% random packet loss on 10ms RTT loopback\n# Phase 2 (2000..10000ms): 0% packet loss; transfer 10 MB payload\n\nfor cc in reno cubic; do\n  run_h3_transfer --cc=\"$cc\" --rtt-ms=10 --size=10MB \\\n    --loss-schedule=\"0-2s:30%,2s-end:0%\" --timeout=10s \\\n    --qlog-out=\"trace_${cc}.qlog\"\n\n  # Assert no zero-loss recovery oscillation after T=2500ms\n  python3 check_qlog_invariants.py \"trace_${cc}.qlog\" \\\n    --after-ms=2500 \\\n    --max-zero-loss-recovery-flips=0 \\\n    --min-cwnd-escape-ms=500\ndone",
+        "outcome": {
+          "en": "Even if a run lucks out and finishes under the 10-second wall-clock timeout via jitter, the `qlog` invariant catches zero-loss recovery flips immediately on the first CI execution.",
+          "pt": "Mesmo que uma execução tenha sorte e termine abaixo do timeout de 10 segundos por jitter, a invariante de `qlog` captura alternâncias de recovery sem perda já na primeira execução no CI."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Add a dedicated post-collapse recovery test to CI that forces the controller to its minimum window/rate floor via severe transient loss, then removes the fault completely.",
+            "Emit structured per-event traces (such as `qlog` with loss, ACK, send, `cwnd`, and state-transition timestamps) on every failing or sampled run.",
+            "Compare the suspect controller against a simpler sibling baseline (e.g., Reno vs. CUBIC) under the exact same fault schedule to separate algorithm bugs from shared transport or harness defects.",
+            "Correlate anomaly oscillation periods directly against system clocks (RTT, heartbeat interval, retry backoff) to pinpoint which event drives the loop."
+          ],
+          "pt": [
+            "Adicione um teste dedicado de recuperação pós-colapso no CI que force o controlador ao piso mínimo de janela/taxa via perda transitória severa e depois remova a falha por completo.",
+            "Emita traces estruturados por evento (como `qlog` com timestamps de perda, ACK, envio, `cwnd` e transições de estado) em toda execução com falha ou amostrada.",
+            "Compare o controlador suspeito contra um baseline irmão mais simples (ex.: Reno vs. CUBIC) sob o mesmo perfil de falha para separar bugs do algoritmo de defeitos do transporte ou do harness.",
+            "Correlacione o período de oscilação da anomalia diretamente aos relógios do sistema (RTT, intervalo de heartbeat, backoff de retry) para identificar qual evento dirige o loop."
+          ]
+        },
+        "whereToUse": {
+          "en": "Transport protocols (QUIC, TCP), adaptive load shedders, concurrency limiters, and any feedback-loop controller whose failure mode is stagnation after severe stress.",
+          "pt": "Protocolos de transporte (QUIC, TCP), descartadores adaptativos de carga, limitadores de concorrência e qualquer controlador em malha fechada sujeito a estagnação após estresse severo."
+        },
+        "whenToAvoid": {
+          "en": "Stateless request/response services with no adaptive congestion or backoff state machine, where simple unit tests suffice.",
+          "pt": "Serviços stateless de requisição/resposta sem máquina de estado adaptativa de congestionamento ou backoff, onde testes unitários simples bastam."
+        },
+        "verificationCheck": {
+          "en": "Confirm the CI suite fails deterministically when an artificial recovery-pinning bug is introduced, and passes 100/100 runs with zero post-loss recovery oscillations on the fixed build.",
+          "pt": "Confirme que a suíte de CI falha deterministicamente ao introduzir um bug artificial de travamento em recovery, e passa 100/100 execuções com zero oscilações pós-perda na build corrigida."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Wall-clock timeout assertions vs. internal qlog state-invariant assertions?", "pt": "Asserções de timeout de relógio vs. asserções internas de invariantes em qlog?" },
+          "analysis": {
+            "en": "Wall-clock timeouts test end-user SLA but look flaky (~60% fail rate) when jitter lets some runs escape late; asserting internal state invariants (zero recovery entries without loss) catches the defect with near-100% sensitivity at the cost of maintaining trace parsers.",
+            "pt": "Timeouts de relógio validam o SLA final, mas parecem intermitentes (~60% de falha) quando o jitter permite escapes tardios; validar invariantes internos de estado (zero entradas em recovery sem perda) detecta o defeito com sensibilidade próxima a 100%, ao custo de manter parsers de trace."
+          }
+        },
+        {
+          "decision": { "en": "Always-on qlog tracing vs. failure-triggered or sampled tracing?", "pt": "Rastreamento qlog sempre ativo vs. acionado por falha ou amostrado?" },
+          "analysis": {
+            "en": "Per-packet `qlog` output is indispensable for root-causing millisecond-level oscillations in CI and targeted canary traffic, but incurs storage and serialization overhead if left enabled across 100% of production connections.",
+            "pt": "A saída `qlog` por pacote é indispensável para achar a causa raiz de oscilações em milissegundos no CI e em tráfego canário direcionado, mas gera custo de armazenamento e serialização se deixada ligada em 100% das conexões em produção."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Dismissing a 60%-failing integration test under heavy loss as 'flaky network timing' and retrying CI instead of inspecting the protocol trace.",
+          "Benchmarking congestion controllers exclusively under steady-state high-bandwidth flows while never testing recovery from the minimum `cwnd` floor."
+        ],
+        "pt": [
+          "Descartar um teste de integração que falha 60% das vezes sob perda pesada como 'instabilidade de rede' e reexecutar o CI em vez de inspecionar o trace do protocolo.",
+          "Fazer benchmarks de controladores de congestionamento apenas em fluxos estáveis de alta banda sem nunca testar a recuperação a partir do piso mínimo de `cwnd`."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 4: assertions and fault-driven testing expose impossible states (999 recovery transitions with zero loss) that happy-path testing hides.",
+            "pt": "Confirma o Cap. 4 de PRAG: asserções e testes orientados a falhas expõem estados impossíveis (999 transições de recovery sem perda) que testes de caminho feliz escondem."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "characterization-tests",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends characterization testing to protocol algorithms by pairing event-trace characterization (`qlog`) with a sibling differential baseline (Reno).",
+            "pt": "Estende testes de caracterização para algoritmos de protocolo combinando caracterização por trace de eventos (`qlog`) com um baseline diferencial irmão (Reno)."
+          }
+        }
+      ],
+      "searchTerms": "RFC 9438 CUBIC quiche HTTP/3 61% failure 999 state transitions 14ms RTT 2700 bytes minimum cwnd qlog Reno 100% pass rate ACK clock congestion collapse"
+    },
+    {
+      "id": "linux-cubic-idle-optimization-and-quiche-port",
+      "num": "2",
+      "sourceHeading": "Tracing the root cause: TCP CUBIC after idle (Linux, 2017) & The port to quiche (2020)",
+      "title": {
+        "en": "From Linux TCP CUBIC's 2017 Idle Epoch Shift to the 2020 User-Space quiche Port",
+        "pt": "Do Deslocamento de Época de 2017 do TCP CUBIC no Linux ao Porte de 2020 no quiche"
+      },
+      "plainIdea": {
+        "en": "In 2017, Linux kernel engineers fixed dangerous `cwnd` inflation after application idle by shifting CUBIC's `epoch_start` forward by the idle duration—and a week later added a follow-up guard so `epoch_start` could not be pushed into the future. When `quiche` ported the first change to user-space QUIC in 2020 without TCP's `CA_EVENT_TX_START` hook (and without the follow-up guard), it checked `bytes_in_flight == 0` inside `on_packet_sent()` using `now - last_sent_time`.",
+        "pt": "Em 2017, engenheiros do kernel Linux corrigiram uma inflação perigosa de `cwnd` após ociosidade deslocando `epoch_start` do CUBIC para frente pela duração ociosa — e uma semana depois adicionaram uma trava para não jogar `epoch_start` no futuro. Quando o `quiche` portou a primeira mudança para QUIC em espaço de usuário em 2020 sem o hook `CA_EVENT_TX_START` do TCP (e sem a trava posterior), passou a checar `bytes_in_flight == 0` dentro de `on_packet_sent()` usando `now - last_sent_time`."
+      },
+      "fullTheory": {
+        "en": [
+          "The root cause traces back nine years to a real Linux kernel TCP CUBIC bug discovered in 2017 and codified in RFC 9438 §4.2-12 (app-limited exclusion). CUBIC anchors its cubic growth curve `W_cubic(delta_t)` to a reference timestamp `epoch_start`, where `delta_t = now - epoch_start` grows monotonically with wall-clock time between loss resets. As the 2017 Linux commit message documented, if an application stops sending (goes idle) for several seconds and then resumes, `now - epoch_start` becomes arbitrarily large, making `bic_target` and the growth slope (the inverse of `ca->cnt`) enormous—lower-bounding `ca->cnt` to `2` and inducing delayed-ACK slow-start-like behavior. Especially when `slow_start_after_idle` was disabled, this caused a dangerous `cwnd` inflation (`1.5 x RTT`) right after resuming from idle.",
+          "The design of the 2017 fix itself evolved through sharp peer review. Jana Iyengar initially proposed resetting `epoch_start` when the application resumed sending. Neal Cardwell identified the subtle flaw: resetting `epoch_start` causes CUBIC to recalculate the curve and ramp steeply upward again from current `cwnd` (just as it does immediately after a loss), whereas ideally the curve should keep the exact same shape, merely shifted later in time by the idle duration. Eric Dumazet, Yuchung Cheng, and Neal Cardwell therefore implemented the clean solution: shift `epoch_start` forward by the idle gap so CUBIC picks up seamlessly where it left off.",
+          "Crucially, even that initial 2017 kernel patch carried a subtle bug that required a follow-up Linux commit about one week later: `tcp_cubic: do not set epoch_start in the future`. That second commit explained that tracking idle time inside `bictcp_cwnd_event()` is inherently imprecise because `epoch_start` is normally set at ACK processing time, not at packet send time. Reasoning that adding an extra state variable did not seem worth the trouble, the kernel authors simply clamped `epoch_start` so it could never be set in the future (preventing `bictcp_update()` from overflowing and again inflating `cwnd` too fast).",
+          "When CUBIC was ported to `quiche` in 2020, two critical things went wrong simultaneously. First, because QUIC runs in user space, `quiche` does not have TCP's kernel-level `CA_EVENT_TX_START` callback; instead, `cubic.rs` approximated the idle check inside `on_packet_sent()`, testing `if bytes_in_flight == 0` and adding `delta = now - self.last_sent_time` to `self.congestion_recovery_start_time` before updating `self.last_sent_time = now`. Second, `quiche` ported the original idle-shift logic without the week-later Linux safeguard against pushing the timestamp into the future—laying the exact trap that would fire whenever `bytes_in_flight` transiently hit zero on every round trip."
+        ],
+        "pt": [
+          "A causa raiz remonta nove anos atrás, a um bug real do TCP CUBIC no kernel Linux descoberto em 2017 e alinhado à exclusão de períodos limitados pela aplicação na RFC 9438 §4.2-12. O CUBIC ancora sua curva cúbica `W_cubic(delta_t)` em um timestamp de referência `epoch_start`, no qual `delta_t = now - epoch_start` cresce monotonicamente com o tempo de relógio entre resets por perda. Como documentou a mensagem de commit do Linux de 2017, quando uma aplicação para de enviar (fica ociosa) por alguns segundos e retoma, `now - epoch_start` fica arbitrariamente grande, tornando `bic_target` e a inclinação (o inverso de `ca->cnt`) enormes — prendendo `ca->cnt` no limite inferior `2` com comportamento de slow-start com delayed-ACK. Especialmente com `slow_start_after_idle` desativado, isso gerava uma inflação perigosa de `cwnd` (`1.5 x RTT`) logo após alguns segundos de ociosidade.",
+          "O desenho da correção de 2017 evoluiu via revisão criteriosa. Jana Iyengar propôs inicialmente resetar `epoch_start` quando a aplicação voltasse a enviar. Neal Cardwell apontou a falha sutil: resetar `epoch_start` obriga o CUBIC a recalcular a curva e voltar a crescer de forma íngreme a partir da `cwnd` atual (como ocorre logo após uma perda), quando o ideal é preservar exatamente o mesmo formato da curva, apenas deslocando-a no tempo pela duração da ociosidade. Eric Dumazet, Yuchung Cheng e Neal Cardwell implementaram então a solução elegante: avançar `epoch_start` pela duração do intervalo ocioso para que o CUBIC retome exatamente de onde parou.",
+          "De forma decisiva, até esse primeiro patch do kernel de 2017 carregava um bug sutil corrigido cerca de uma semana depois pelo commit `tcp_cubic: do not set epoch_start in the future`. Esse segundo commit explicava que rastrear ociosidade em `bictcp_cwnd_event()` é impreciso porque `epoch_start` normalmente é definido no processamento de ACK, não no momento do envio. Considerando que adicionar uma variável de estado extra não parecia valer o esforço, os autores do kernel simplesmente impediram que `epoch_start` fosse jogado no futuro (evitando overflow em `bictcp_update()` e novo crescimento excessivo de `cwnd`).",
+          "Quando o CUBIC foi portado para o `quiche` em 2020, duas coisas críticas deram errado juntas. Primeiro, como o QUIC roda em espaço de usuário, o `quiche` não dispõe do callback de kernel `CA_EVENT_TX_START` do TCP; em vez disso, `cubic.rs` aproximou a verificação de ociosidade dentro de `on_packet_sent()`, testando `if bytes_in_flight == 0` e somando `delta = now - self.last_sent_time` em `self.congestion_recovery_start_time` antes de atualizar `self.last_sent_time = now`. Segundo, o `quiche` portou a mudança original sem a trava da semana seguinte que impedia empurrar o timestamp para o futuro — armando exatamente a armadilha que dispararia sempre que `bytes_in_flight` zerasse a cada RTT."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Audit Upstream Commit Lineage and Cross-Layer Callback Semantics Before Porting", "pt": "Audite a Linhagem de Commits Upstream e a Semântica de Callbacks Antes de Portar" },
+        "rule": {
+          "en": "Whenever porting an optimization from a reference kernel or spec into a different runtime layer, trace follow-up commits on the same lines and explicitly verify which event clocks (send-time vs. ACK-time) set and mutate each shared timestamp.",
+          "pt": "Sempre que portar uma otimização de um kernel de referência ou especificação para outra camada de runtime, rastreie commits posteriores nas mesmas linhas e verifique explicitamente quais relógios de evento (tempo de envio vs. tempo de ACK) definem e alteram cada timestamp compartilhado."
+        },
+        "rationale": {
+          "en": "Copying a single commit without its follow-up fixes—or substituting a send-path check for a kernel TX-start hook—silently breaks implicit temporal ordering invariants.",
+          "pt": "Copiar um único commit sem seus follow-ups — ou substituir um hook de início de transmissão no kernel por uma checagem no caminho de envio — quebra silenciosamente invariantes implícitas de ordenação temporal."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "2017 Linux commit: `delta \"t\"` of `now - epoch_start` becomes arbitrarily large after app idle, inflating `bic_target` and slope, lower-bounding `ca->cnt` to `2` (delayed-ACK slow-start behavior), causing dangerous `1.5 x RTT` `cwnd` inflation when `slow_start_after_idle` is disabled.",
+            "Jana Iyengar proposed resetting `epoch_start`; Neal Cardwell noted that recalculates a steep upward curve; Eric Dumazet, Yuchung Cheng, and Neal Cardwell shifted `epoch_start` forward by idle duration.",
+            "Follow-up Linux commit ~1 week later (`tcp_cubic: do not set epoch_start in the future`) noted `bictcp_cwnd_event()` is imprecise because `epoch_start` is normally set at ACK processing time, not send time, and clamped it to avoid `bictcp_update()` overflow.",
+            "2020 `quiche` port runs in user space without TCP's `CA_EVENT_TX_START` callback, implementing `if bytes_in_flight == 0 { let delta = now - self.last_sent_time; self.congestion_recovery_start_time += delta; }` inside `cubic.rs::on_packet_sent()` without the follow-up future-timestamp guard."
+          ],
+          "pt": [
+            "Commit Linux de 2017: o `delta \"t\"` de `now - epoch_start` fica arbitrariamente grande após ociosidade, inflando `bic_target` e inclinação, prendendo `ca->cnt` em `2` (comportamento slow-start com delayed-ACK) e causando inflação perigosa de `1.5 x RTT` na `cwnd` com `slow_start_after_idle` desativado.",
+            "Jana Iyengar propôs resetar `epoch_start`; Neal Cardwell apontou que isso recalcula uma subida íngreme; Eric Dumazet, Yuchung Cheng e Neal Cardwell deslocaram `epoch_start` para frente pela duração ociosa.",
+            "Commit de follow-up ~1 semana depois (`tcp_cubic: do not set epoch_start in the future`) apontou que `bictcp_cwnd_event()` é impreciso porque `epoch_start` é definido no processamento de ACK, não no envio, travando-o para evitar overflow em `bictcp_update()`.",
+            "O porte de 2020 no `quiche` roda em espaço de usuário sem o callback `CA_EVENT_TX_START` do TCP, implementando `if bytes_in_flight == 0 { let delta = now - self.last_sent_time; self.congestion_recovery_start_time += delta; }` em `cubic.rs::on_packet_sent()` sem a trava contra timestamp no futuro."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Even the Linux follow-up commit's shortcut ('let's simply not set `epoch_start` in the future' rather than tracking an extra state variable) shows how technical-debt shortcuts in one stack can become major bugs when another stack copies only the first half.",
+            "Any protocol state variable written in one handler (ACK processing) and shifted in another (packet send) should carry an explicit ownership comment and monotonicity assertion."
+          ],
+          "pt": [
+            "Mesmo o atalho do commit de follow-up do Linux ('vamos simplesmente não jogar `epoch_start` no futuro' em vez de adicionar uma variável de estado) mostra como atalhos locais em uma stack viram bugs graves quando outra stack copia apenas a primeira metade.",
+            "Qualquer variável de estado de protocolo escrita em um handler (processamento de ACK) e deslocada em outro (envio de pacote) deve ter comentário explícito de posse e asserção de monotonicidade."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The cross-layer port audit checklist below is an original engineering template designed from the 2017 Linux-to-2020 `quiche` port postmortem.",
+          "pt": "O checklist de auditoria de porte entre camadas abaixo é um template original derivado do pós-morte do porte do Linux de 2017 para o `quiche` de 2020."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Kernel-to-User-Space Protocol Port Audit Checklist",
+          "pt": "Checklist de Auditoria para Porte de Protocolo de Kernel para Espaço de Usuário"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You are porting a Linux TCP congestion control heuristic (like CUBIC RFC 9438 §4.2-12 or BBRv3) into a user-space Rust QUIC library.",
+          "pt": "Você está portando uma heurística de controle de congestionamento do TCP Linux (como CUBIC RFC 9438 §4.2-12 ou BBRv3) para uma biblioteca QUIC em Rust no espaço de usuário."
+        },
+        "implementation": {
+          "en": "Before merging the port, audit the upstream git log (`git log -S` / `Fixes:` trailers), map every kernel callback to its user-space trigger conditions, and enforce timestamp domain invariants (`boundary <= now`).",
+          "pt": "Antes de fazer merge do porte, audite o histórico git upstream (`git log -S` / trailers `Fixes:`), mapeie cada callback do kernel para as condições de disparo em espaço de usuário e imponha invariantes de domínio temporal (`boundary <= now`)."
+        },
+        "codeOrBlueprint": "PORT AUDIT CARD: RFC 9438 §4.2-12 (CUBIC Idle Epoch Shift)\n1. Upstream commit history check:\n   - Original patch : shift epoch_start by idle delta\n   - Follow-up fix  : 'tcp_cubic: do not set epoch_start in the future'\n   -> Rule: NEVER port a kernel commit without scanning git log for Fixes: trailers.\n2. Callback equivalence check:\n   - Linux hook     : CA_EVENT_TX_START (fires on app-idle TX restart)\n   - User-space hook: on_packet_sent() (fires on EVERY packet, including ACK-clocked)\n   -> Gap identified: bytes_in_flight == 0 also fires when cwnd == 2 pkts!\n3. Timestamp writer/reader ownership:\n   - Writer : on_ack_received() sets congestion_recovery_start_time = ack_time\n   - Mutator: on_packet_sent() shifts boundary by idle delta\n   -> Invariant: debug_assert!(recovery_start_time <= now);",
+        "outcome": {
+          "en": "Catches missing follow-up guards and send-vs-ACK clock mismatches during design review, preventing multi-year dormant livelocks.",
+          "pt": "Captura travas faltantes de follow-up e desalinhamentos entre relógio de envio e de ACK ainda na revisão de design, evitando livelocks dormentes por anos."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Search the reference implementation's git history for all `Fixes:` or follow-up commits touching the function being ported.",
+            "Document every hook or callback that exists in the source runtime (e.g., `CA_EVENT_TX_START`) and list every extra condition under which the substitute hook in the target runtime (`on_packet_sent`) can fire.",
+            "Map which event handler sets each state timestamp (ACK time vs. send time) and verify that cross-handler arithmetic cannot violate ordering invariants (such as pushing a past boundary into the future).",
+            "Add `debug_assert!` or telemetry counters whenever a shifted boundary approaches or exceeds `now`."
+          ],
+          "pt": [
+            "Pesquise no histórico git da implementação de referência todos os commits `Fixes:` ou follow-ups que toquem a função sendo portada.",
+            "Documente cada hook ou callback existente no runtime de origem (ex.: `CA_EVENT_TX_START`) e liste toda condição extra em que o hook substituto no runtime de destino (`on_packet_sent`) pode disparar.",
+            "Mapeie qual handler define cada timestamp de estado (tempo de ACK vs. tempo de envio) e verifique que aritmética entre handlers não viola invariantes de ordem (como jogar uma fronteira passada para o futuro).",
+            "Adicione `debug_assert!` ou contadores de telemetria sempre que uma fronteira deslocada se aproximar ou ultrapassar `now`."
+          ]
+        },
+        "whereToUse": {
+          "en": "Cross-layer ports of kernel networking algorithms, storage schedulers, or consensus timers into user-space libraries (Rust, Go, C++, DPDK, QUIC).",
+          "pt": "Portes entre camadas de algoritmos de rede do kernel, escalonadores de armazenamento ou temporizadores de consenso para bibliotecas em espaço de usuário (Rust, Go, C++, DPDK, QUIC)."
+        },
+        "whenToAvoid": {
+          "en": "Greenfield algorithms derived directly from formal state machines where no legacy kernel callback assumptions are being translated.",
+          "pt": "Algoritmos construídos do zero a partir de máquinas de estado formais onde não há premissas herdadas de callbacks de kernel."
+        },
+        "verificationCheck": {
+          "en": "Confirm the port PR explicitly references both the RFC section and all upstream Linux follow-up commits, and passes unit tests exercising ACK-time vs. send-time timestamp ordering.",
+          "pt": "Confirme que o PR do porte referencia explicitamente tanto a seção da RFC quanto todos os commits de follow-up do Linux, e passa em testes unitários exercitando a ordenação entre tempo de ACK e tempo de envio."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Clamping future timestamps (Linux follow-up shortcut) vs. storing exact activity state (`last_ack_time`)?", "pt": "Travar timestamps no futuro (atalho do follow-up no Linux) vs. armazenar o estado exato de atividade (`last_ack_time`)?" },
+          "analysis": {
+            "en": "Clamping avoids adding one field to the struct and stops overflow, but leaves the underlying idle measurement inaccurate; storing `last_ack_time` adds one timestamp field while making the idle delta exact for both genuinely idle and minimum-`cwnd` flows.",
+            "pt": "Travar evita adicionar um campo na struct e impede overflow, mas mantém a medição de ociosidade imprecisa; armazenar `last_ack_time` adiciona um único campo de timestamp e torna o delta exato tanto para conexões realmente ociosas quanto em `cwnd` mínimo."
+          }
+        },
+        {
+          "decision": { "en": "Resetting `epoch_start` on resume vs. shifting `epoch_start` forward by idle duration?", "pt": "Resetar `epoch_start` na retomada vs. deslocar `epoch_start` para frente pela duração ociosa?" },
+          "analysis": {
+            "en": "Resetting is trivial to code but distorts CUBIC's concave/convex shape into a steep post-loss climb; shifting preserves the exact curve shape across idle gaps at the cost of needing an accurate idle-duration measurement.",
+            "pt": "Resetar é trivial de codar, mas distorce o formato côncavo/convexo do CUBIC em uma subida íngreme pós-perda; deslocar preserva exatamente o formato da curva através de pausas ao custo de exigir medição precisa da duração ociosa."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Porting a kernel patch verbatim from a single commit hash without checking `Fixes:` commits merged days or weeks later.",
+          "Assuming a user-space send hook (`on_packet_sent`) has the exact same trigger semantics as a kernel socket TX-start callback (`CA_EVENT_TX_START`)."
+        ],
+        "pt": [
+          "Portar um patch de kernel literalmente de um único hash de commit sem checar commits `Fixes:` mesclados dias ou semanas depois.",
+          "Assumir que um hook de envio em espaço de usuário (`on_packet_sent`) tem exatamente a mesma semântica de disparo que um callback de início de transmissão no kernel (`CA_EVENT_TX_START`)."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "information-hiding-and-leakage",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's warning on hidden assumptions leaking across boundaries: `bictcp_cwnd_event()` implicitly relied on kernel callback timing that leaked and broke when translated to user-space `on_packet_sent()`.",
+            "pt": "Confirma o alerta de Ousterhout sobre premissas ocultas vazando entre fronteiras: `bictcp_cwnd_event()` dependia implicitamente do timing de callbacks do kernel que vazou e quebrou ao ser traduzido para `on_packet_sent()` em espaço de usuário."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "while-you-are-coding",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates 'Programming by Coincidence' from PRAG Ch. 7: porting an optimization without verifying why its precondition held in Linux TCP relied on coincidence across layers.",
+            "pt": "Ilustra 'Programar por Coincidência' do Cap. 7 de PRAG: portar uma otimização sem verificar por que sua pré-condição valia no TCP Linux dependeu de coincidência entre camadas."
+          }
+        }
+      ],
+      "searchTerms": "Linux 2017 tcp_cubic epoch_start slow_start_after_idle 1.5 x RTT ca->cnt Jana Iyengar Neal Cardwell Eric Dumazet Yuchung Cheng CA_EVENT_TX_START bictcp_cwnd_event bictcp_update RFC 9438 4.2-12"
+    },
+    {
+      "id": "self-perpetuating-recovery-trap",
+      "num": "3",
+      "sourceHeading": "Where it breaks: the QUIC difference",
+      "title": {
+        "en": "Anatomy of the Self-Perpetuating Minimum-cwnd Recovery Death Spiral",
+        "pt": "Anatomia da Espiral Autoperpetuante de Recuperação em cwnd Mínimo"
+      },
+      "plainIdea": {
+        "en": "Once a real loss pushes CUBIC into congestion avoidance at the two-packet `cwnd` floor, every ACK drains `bytes_in_flight` to zero; `on_packet_sent()` mistakes this congestion-limited pause for idle time, adds a full ~14 ms RTT instead of the ~0.2 ms processing gap, shoves `congestion_recovery_start_time` into the future, blocks `cwnd` growth, and repeats until scheduler jitter finally slips past the `<=` check.",
+        "pt": "Quando uma perda real leva o CUBIC para congestion avoidance no piso de dois pacotes de `cwnd`, cada ACK zera `bytes_in_flight`; `on_packet_sent()` confunde essa pausa limitada por congestionamento com ociosidade, soma um RTT inteiro de ~14 ms em vez do gap de ~0,2 ms, empurra `congestion_recovery_start_time` para o futuro, bloqueia o crescimento da `cwnd` e repete o ciclo até o jitter do agendador finalmente escorregar pela checagem `<=`."
+      },
+      "fullTheory": {
+        "en": [
+          "Understanding why this bug stayed hidden for years in high-speed production traffic requires pinpointing its exact three simultaneous preconditions. First, a real packet loss event must occur to initialize `congestion_recovery_start_time` (the recovery boundary). Second, the connection must have exited slow start and entered congestion avoidance—this explains why the trap never fires at connection start, because during slow start `congestion_recovery_start_time` is unset and CUBIC grows via the standard Reno-style ACK-based rule shared by all loss-based CCAs. Third, `cwnd` must collapse all the way to its minimum floor (two packets, 2,700 bytes) while the application has data ready to transmit a full window immediately on each ACK. Outside this minimum-`cwnd` regime, incoming ACKs rarely drain `bytes_in_flight` all the way to zero on every send, so the buggy branch rarely loops.",
+          "When all three conditions hold, the idle-period optimization flips into a self-fulfilling five-step death spiral. Step 1 (Send and ACK packets): the server transmits the entire two-packet window; one RTT (~14 ms) later, both packets are ACKed and `bytes_in_flight` drops to zero. Step 2 (False idle detection): immediately upon receiving those ACKs, the server sends the next two-packet burst, entering `on_packet_sent()`; seeing `bytes_in_flight == 0`, the code concludes the connection was application-idle even though it was strictly congestion-limited.",
+          "Step 3 (Inflated delta): the buggy branch computes `delta = now - last_sent_time`. Because `cwnd` holds only two packets, `last_sent_time` was recorded at the start of the previous RTT cycle—making `delta` roughly ~14 ms (the full RTT plus rounding errors), whereas the true idle gap between the last ACK arriving and the next send was effectively zero (~0.2 ms in Cloudflare's trap diagram). Adding this full RTT-sized delta aggressively shifts `congestion_recovery_start_time` forward, pushing it into the future. Step 4 (Perceived recovery): because the recovery boundary is now in the future, `in_congestion_recovery()` evaluates to `true` for every incoming ACK; processing the next ACK exits recovery and updates recovery start to the ACK timestamp (which is larger than `last_sent_time`), priming the very next send to shove the boundary into the future all over again.",
+          "Step 5 (Stagnation and stochastic escape): because CUBIC skips `cwnd` growth for any packet perceived to belong to a recovery period, `cwnd` stays glued at two packets—guaranteeing the pipe drains completely to zero on the next ACK and restarting the loop. This closed feedback cycle repeats for hundreds or thousands of round trips (999 flips in ~6.7 seconds in the failing trace) until accumulated micro-deviations from OS scheduler jitter and ACK-processing variance let the `<=` boundary check inside `in_congestion_recovery()` slip behind the next packet's send time, finally breaking the lock (around ~8,900 ms in the inspected `qlog` chart, too late to beat the 10-second timeout)."
+        ],
+        "pt": [
+          "Entender por que esse bug passou anos oculto em tráfego de alta velocidade exige identificar suas exatamente três pré-condições simultâneas. Primeiro, precisa ocorrer uma perda real de pacotes para definir `congestion_recovery_start_time` (a fronteira de recuperação). Segundo, a conexão precisa ter saído de slow start e entrado em congestion avoidance — isso explica por que a armadilha nunca dispara no início da conexão, pois durante o slow start `congestion_recovery_start_time` não está definido e o CUBIC cresce pela regra padrão estilo Reno baseada em ACKs comum a todos os CCAs de perda. Terceiro, a `cwnd` precisa colapsar até o piso mínimo (dois pacotes, 2.700 bytes) enquanto a aplicação tem dados prontos para enviar uma janela cheia imediatamente a cada ACK. Fora desse regime de `cwnd` mínimo, os ACKs raramente zeram `bytes_in_flight` a cada envio, logo o desvio bugado raramente entra em loop.",
+          "Quando as três condições ocorrem juntas, a otimização de ociosidade vira uma espiral autoperpetuante de cinco passos. Passo 1 (Envio e ACK dos pacotes): o servidor transmite toda a janela de dois pacotes; um RTT (~14 ms) depois, ambos recebem ACK e `bytes_in_flight` cai para zero. Passo 2 (Falsa detecção de ociosidade): logo ao receber esses ACKs, o servidor envia a próxima rajada de dois pacotes e entra em `on_packet_sent()`; ao ver `bytes_in_flight == 0`, o código conclui que a conexão estava ociosa pela aplicação, embora estivesse estritamente limitada por congestionamento.",
+          "Passo 3 (Delta inflado): o ramo bugado calcula `delta = now - last_sent_time`. Como a `cwnd` comporta apenas dois pacotes, `last_sent_time` foi gravado no início do ciclo de RTT anterior — fazendo `delta` valer ~14 ms (o RTT inteiro mais erros de arredondamento), quando o tempo real de ociosidade entre o último ACK chegar e o próximo envio foi efetivamente zero (~0,2 ms no diagrama da Cloudflare). Somar esse delta do tamanho de um RTT inteiro empurra `congestion_recovery_start_time` agressivamente para frente, jogando-o no futuro. Passo 4 (Recuperação percebida): com a fronteira de recuperação no futuro, `in_congestion_recovery()` retorna `true` para os ACKs recebidos; processar o próximo ACK sai da recuperação e ajusta o início da recuperação para o tempo do ACK (que é maior que `last_sent_time`), deixando tudo pronto para o envio seguinte jogar a fronteira no futuro outra vez.",
+          "Passo 5 (Estagnação e escape estocástico): como o CUBIC pula o crescimento da `cwnd` para qualquer pacote percebido em recuperação, a janela continua colada em dois pacotes — garantindo que o tubo seque totalmente até zero no próximo ACK e reiniciando o ciclo. Esse laço fechado se repete por centenas ou milhares de RTTs (999 alternâncias em ~6,7 segundos no trace com falha) até que pequenos desvios acumulados por jitter do escalonador do sistema operacional e variância no processamento de ACKs deixem a comparação `<=` em `in_congestion_recovery()` escorregar para trás do tempo de envio do próximo pacote, quebrando o travamento (por volta de ~8.900 ms no gráfico `qlog` inspecionado, tarde demais para vencer o timeout de 10 segundos)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Eliminate Self-Reinforcing Boundary Feedback Loops", "pt": "Elimine Laços de Feedback Autoreforçados em Fronteiras Temporais" },
+        "rule": {
+          "en": "Never feed a cycle-length interval (`now - last_send`) into a state boundary that suppresses growth out of that cycle; verify that the condition triggering a boundary shift cannot re-trigger itself on every normal round trip.",
+          "pt": "Nunca alimente um intervalo do tamanho do ciclo inteiro (`now - last_send`) em uma fronteira de estado que suprime o crescimento para fora desse ciclo; verifique que a condição que dispara o deslocamento não consegue se autodisparar a cada RTT normal."
+        },
+        "rationale": {
+          "en": "When a guard advances a suppression deadline by one full period every period, the system locks into a stable fixed-point livelock that only random timing jitter can break.",
+          "pt": "Quando uma guarda avança um prazo de supressão em um período inteiro a cada período, o sistema trava em um ponto fixo estável de livelock que só jitter aleatório consegue quebrar."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Three simultaneous preconditions required: a real loss event setting `congestion_recovery_start_time`, congestion avoidance running (not slow start, where `congestion_recovery_start_time` is unset and CUBIC uses Reno-style ACK growth), and `cwnd` collapsed to the two-packet floor with data ready to send.",
+            "Five-step death spiral: (1) Send 2 pkts & receive ACKs after ~14 ms -> `bytes_in_flight = 0`; (2) `on_packet_sent()` misclassifies congestion-limited flow as idle; (3) `now - last_sent_time` produces ~14 ms RTT-inflated delta instead of effectively 0 (~0.2 ms in diagram), pushing `congestion_recovery_start_time` into the future; (4) `in_congestion_recovery()` returns true, ACK processing resets recovery start > `last_sent_time`; (5) CUBIC skips `cwnd` growth, keeping the 2-packet floor.",
+            "The loop repeats for thousands of cycles until scheduler jitter and ACK processing variance let the `<=` boundary in `in_congestion_recovery()` slip behind the next packet's send time."
+          ],
+          "pt": [
+            "Três pré-condições simultâneas necessárias: evento real de perda definindo `congestion_recovery_start_time`, operação em congestion avoidance (não slow start, onde `congestion_recovery_start_time` não está definido e o CUBIC usa crescimento estilo Reno por ACK) e `cwnd` colapsada no piso de dois pacotes com dados prontos para envio.",
+            "Espiral de cinco passos: (1) envia 2 pacotes e recebe ACKs após ~14 ms -> `bytes_in_flight = 0`; (2) `on_packet_sent()` classifica fluxo limitado por congestionamento como ocioso; (3) `now - last_sent_time` gera delta inflado de ~14 ms em vez de efetivamente 0 (~0,2 ms no diagrama), empurrando `congestion_recovery_start_time` para o futuro; (4) `in_congestion_recovery()` retorna true e o ACK ajusta o início da recuperação > `last_sent_time`; (5) CUBIC pula o crescimento da `cwnd`, mantendo o piso de 2 pacotes.",
+            "O loop se repete por milhares de ciclos até que o jitter do escalonador e a variância de processamento de ACKs permitam que o limite `<=` em `in_congestion_recovery()` fique atrás do tempo de envio do próximo pacote."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "This exact fixed-point failure explains why the test failed ~60% of the time rather than 100%: in ~40% of runs, either early loss didn't pin `cwnd` down to 2 packets right after slow-start exit, or scheduler jitter broke the `<=` tie early enough to complete the 10 MB transfer within 10 seconds.",
+            "Any adaptive control loop that uses `in_flight == 0` as an idle proxy (for example, HTTP connection pool scalers or RPC concurrency limiters) is vulnerable to the exact same false-idle trap whenever its minimum window is small enough to drain within one RTT."
+          ],
+          "pt": [
+            "Esse ponto fixo explica exatamente por que o teste falhava ~60% das vezes em vez de 100%: em ~40% das execuções, ou a perda inicial não derrubava a `cwnd` até 2 pacotes após sair do slow start, ou o jitter do escalonador quebrava o empate `<=` cedo o bastante para concluir os 10 MB dentro de 10 segundos.",
+            "Qualquer malha de controle adaptativa que use `in_flight == 0` como proxy de ociosidade (por exemplo, escaladores de pool HTTP ou limitadores de concorrência RPC) está vulnerável à mesma armadilha sempre que sua janela mínima for pequena o suficiente para esvaziar em um RTT."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The deterministic cycle trace below is an original numerical simulation reproducing Cloudflare's ~14 ms RTT death spiral step by step.",
+          "pt": "O trace numérico determinístico abaixo é uma simulação original reproduzindo passo a passo a espiral de RTT de ~14 ms descrita pela Cloudflare."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Timestamp Trace of One Death-Spiral Cycle at 14 ms RTT",
+          "pt": "Trace de Timestamps de Um Ciclo da Espiral a 14 ms de RTT"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You want to reproduce the exact arithmetic pushing `congestion_recovery_start_time` into the future inside a deterministic unit test without needing live network jitter.",
+          "pt": "Você quer reproduzir a aritmética exata que empurra `congestion_recovery_start_time` para o futuro dentro de um teste unitário determinístico sem depender de jitter real de rede."
+        },
+        "implementation": {
+          "en": "Drive a fake monotonic clock through one 2-packet send, an ACK 14.0 ms later, and the next send 0.2 ms after the ACK, printing `recovery_start_time` under the buggy formula vs. the fixed formula.",
+          "pt": "Avance um relógio monotônico simulado por um envio de 2 pacotes, um ACK 14,0 ms depois e o envio seguinte 0,2 ms após o ACK, imprimindo `recovery_start_time` na fórmula bugada vs. corrigida."
+        },
+        "codeOrBlueprint": "t = 1000.0 ms : Send 2 pkts (cwnd = 2700 B). last_sent_time = 1000.0 ms\n                recovery_start_time = 1000.0 ms (from prior loss)\nt = 1014.0 ms : ACKs arrive for both pkts -> bytes_in_flight = 0\n                ACK processing updates recovery_start_time = 1014.0 ms\nt = 1014.2 ms : Next 2-pkt burst enters on_packet_sent() (bytes_in_flight == 0)\n\n  [BUGGY: delta = now - last_sent_time]\n    delta = 1014.2 - 1000.0 = 14.2 ms (full RTT!)\n    recovery_start_time = 1014.0 + 14.2 = 1028.2 ms  <-- IN THE FUTURE (> 1014.2)!\n    -> Next ACK at 1028.2 ms sees sent_time <= recovery_start_time -> NO cwnd growth!\n\n  [FIXED: delta = now - max(last_ack_time, last_sent_time)]\n    idle_start = max(1014.0, 1000.0) = 1014.0 ms\n    delta = 1014.2 - 1014.0 = 0.2 ms (true processing gap)\n    recovery_start_time = 1014.0 + 0.2 = 1014.2 ms  (or < next send)\n    -> Next send lands ahead of boundary -> exits recovery -> cwnd grows!",
+        "outcome": {
+          "en": "Makes the livelock 100% reproducible in milliseconds inside a unit test with a simulated clock, eliminating reliance on flaky 10-second integration runs.",
+          "pt": "Torna o livelock 100% reproduzível em milissegundos dentro de um teste unitário com relógio simulado, eliminando dependência de testes de integração intermitentes de 10 segundos."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Write a deterministic simulated-clock unit test that sets all three preconditions: exited slow start, active `congestion_recovery_start_time`, and `cwnd` at its 2-packet floor.",
+            "Step the clock across 10 consecutive full-window send/ACK round trips with zero loss and verify `cwnd` strictly increases rather than remaining pinned.",
+            "Audit every `<=` or `>=` timestamp boundary check in recovery state machines to verify that no branch can advance a past boundary beyond `now`.",
+            "Separate 'congestion-limited pipe drained' from 'application-idle' explicitly in controller metrics so false-idle triggers are observable."
+          ],
+          "pt": [
+            "Escreva um teste unitário determinístico com relógio simulado montando as três pré-condições: saída do slow start, `congestion_recovery_start_time` ativo e `cwnd` no piso de 2 pacotes.",
+            "Avance o relógio por 10 RTTs consecutivos de envio/ACK sem perda e valide que a `cwnd` cresce estritamente em vez de permanecer travada.",
+            "Audite toda comparação temporal `<=` ou `>=` em máquinas de estado de recuperação para garantir que nenhum desvio avance uma fronteira passada para além de `now`.",
+            "Separe explicitamente 'tubo esvaziado por limite de congestionamento' de 'ocioso pela aplicação' nas métricas do controlador para observar falsos disparos."
+          ]
+        },
+        "whereToUse": {
+          "en": "Unit testing and formal review of congestion controllers, recovery state machines, token buckets, and window-based flow-control protocols.",
+          "pt": "Testes unitários e revisão formal de controladores de congestionamento, máquinas de estado de recuperação, token buckets e protocolos de controle de fluxo por janela."
+        },
+        "whenToAvoid": {
+          "en": "Systems without closed-loop window/in-flight feedback where timing thresholds cannot feed back into window suppression.",
+          "pt": "Sistemas sem feedback em malha fechada de janela/em-trânsito onde limiares temporais não retroalimentam supressão de janela."
+        },
+        "verificationCheck": {
+          "en": "Confirm the simulated-clock unit test deterministically reproduces pinned `cwnd` on the pre-fix code and shows monotonic `cwnd` growth on the fixed code.",
+          "pt": "Confirme que o teste unitário com relógio simulado reproduz deterministicamente a `cwnd` travada no código anterior e mostra crescimento monotônico da `cwnd` no código corrigido."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Deterministic fake-clock unit tests vs. live loopback fault-injection integration tests?", "pt": "Testes unitários determinísticos com relógio simulado vs. testes de integração em loopback com injeção de perda?" },
+          "analysis": {
+            "en": "Live loopback integration tests discover emergent multi-layer bugs nobody anticipated (like this 61% failure), whereas fake-clock unit tests pin the exact regression deterministically in milliseconds without jitter flakiness—mature stacks need both.",
+            "pt": "Testes de integração em loopback descobrem bugs emergentes entre camadas que ninguém antecipou (como essa falha de 61%), enquanto testes unitários com relógio simulado travam a regressão deterministicamente em milissegundos sem instabilidade de jitter — stacks maduras precisam dos dois."
+          }
+        },
+        {
+          "decision": { "en": "Allowing strict `<=` boundary comparisons vs. guarding against future boundaries at write time?", "pt": "Manter comparações estritas `<=` na leitura vs. impedir fronteiras futuras já na escrita?" },
+          "analysis": {
+            "en": "Preventing invalid future timestamps at write time eliminates an entire class of subtle equality/jitter traps in downstream `in_congestion_recovery()` checks rather than hoping comparison operators absorb drift.",
+            "pt": "Impedir timestamps futuros inválidos já na escrita elimina toda uma classe de armadilhas sutis de igualdade/jitter nas checagens posteriores de `in_congestion_recovery()` em vez de torcer para o operador de comparação absorver o desvio."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Equating `bytes_in_flight == 0` with 'application idle' without checking whether the sender was actually blocked on `cwnd` until the ACK just arrived.",
+          "Relying on OS scheduler jitter to randomly break out of a state-machine livelock instead of enforcing temporal invariants."
+        ],
+        "pt": [
+          "Equiparar `bytes_in_flight == 0` a 'ocioso pela aplicação' sem verificar se o emissor estava bloqueado pela `cwnd` até o ACK acabar de chegar.",
+          "Contar com jitter do escalonador do sistema operacional para escapar por acaso de um livelock em máquina de estado em vez de impor invariantes temporais."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's principle: measuring idle from the true transition point (`max(last_ack_time, last_sent_time)`) defines the future-boundary error out of existence instead of patching around it.",
+            "pt": "Confirma o princípio de Ousterhout: medir a ociosidade a partir do ponto real de transição (`max(last_ack_time, last_sent_time)`) elimina o erro de fronteira futura por construção em vez de remendar o sintoma."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces PRAG Ch. 6 on temporal coupling: hidden assumptions about event ordering between asynchronous sends and ACKs create Heisenbugs whose visibility depends on scheduler jitter.",
+            "pt": "Reforça o Cap. 6 de PRAG sobre acoplamento temporal: premissas ocultas sobre a ordem de eventos entre envios assíncronos e ACKs criam Heisenbugs cuja visibilidade depende de jitter do escalonador."
+          }
+        }
+      ],
+      "searchTerms": "self-perpetuating recovery trap death spiral in_congestion_recovery bytes_in_flight 0 congestion limited vs idle 0.2ms 14ms scheduler jitter slow start exit two-packet floor"
+    },
+    {
+      "id": "last-ack-time-fix-and-validation",
+      "num": "4",
+      "sourceHeading": "The fix: measuring idle from the right moment & Validation",
+      "title": {
+        "en": "Anchoring Idle Duration to last_ack_time and Validating Full Bandwidth Recovery",
+        "pt": "Ancorando a Duração de Ociosidade em last_ack_time e Validando a Recuperação Plena"
+      },
+      "plainIdea": {
+        "en": "Adding `last_ack_time` to CUBIC state and computing `idle_start = cmp::max(cubic.last_ack_time, cubic.last_sent_time)` shrinks the false ~14 ms delta to the true ~0.2 ms processing gap, preserves full epoch-shifting when a connection is genuinely idle, and restores a 100% pass rate with 4–5 second downloads.",
+        "pt": "Adicionar `last_ack_time` ao estado do CUBIC e calcular `idle_start = cmp::max(cubic.last_ack_time, cubic.last_sent_time)` reduz o falso delta de ~14 ms para o gap real de ~0,2 ms, preserva o deslocamento completo de época em conexões realmente ociosas e restaura 100% de aprovação com downloads em 4–5 segundos."
+      },
+      "fullTheory": {
+        "en": [
+          "The fix addresses the exact causal mismatch: idle time does not start when the previous packet was transmitted—it starts when `bytes_in_flight` actually transitioned to zero, which occurs when the last ACK was processed. Cloudflare's change adds a `last_ack_time` timestamp to CUBIC's state, updates it whenever ACKs arrive, and replaces `last_sent_time` in `on_packet_sent()` with `let idle_start = cmp::max(cubic.last_ack_time, cubic.last_sent_time);`. Guarded by `if idle_start < now`, the code computes `let delta = now - idle_start` and advances `r.congestion_recovery_start_time = Some(recovery_start_time + delta)`.",
+          "Using `cmp::max(last_ack_time, last_sent_time)` handles both regimes cleanly in a single expression. Under minimum-`cwnd` congestion-limited transfers, `last_ack_time` is far more recent than `last_sent_time` (the ACK just arrived ~0.2 ms ago), so `delta` reflects only the tiny host processing gap; the recovery boundary barely moves, the next sent packet lands cleanly ahead of it, `in_congestion_recovery()` exits, and `cwnd` resumes growing along the CUBIC curve. Conversely, for genuinely application-idle connections—where no data or ACKs have moved for seconds—both `last_ack_time` and `last_sent_time` lie far in the past, so the exact same expression captures the full idle gap and preserves RFC 9438 §4.2-12's epoch-shift protection against post-idle `cwnd` inflation.",
+          "Validation confirmed immediate and complete recovery. With the three-line fix applied, `quiche`'s testing suite returned to a 100% pass rate. In the post-fix `qlog` visualization, as soon as the 2-second loss window ends, `cwnd` climbs smoothly along the expected CUBIC curve and completes the 10 MB download in ~4–5 seconds instead of timing out at 10 seconds.",
+          "The authors also highlight an important interpretive detail in the validation plot: packet losses still appear near the end of the successful download, and those losses are completely expected and healthy. They happen because CUBIC has ramped up to saturate the router's allocated buffer—meaning the connection is once again utilizing 100% of available link bandwidth, the exact operational goal of a loss-based congestion controller."
+        ],
+        "pt": [
+          "A correção ataca o descompasso causal exato: o tempo ocioso não começa quando o pacote anterior foi transmitido — ele começa quando `bytes_in_flight` efetivamente caiu para zero, o que acontece no processamento do último ACK. A mudança da Cloudflare adiciona o timestamp `last_ack_time` ao estado do CUBIC, atualiza-o na chegada dos ACKs e substitui `last_sent_time` em `on_packet_sent()` por `let idle_start = cmp::max(cubic.last_ack_time, cubic.last_sent_time);`. Protegido por `if idle_start < now`, o código calcula `let delta = now - idle_start` e avança `r.congestion_recovery_start_time = Some(recovery_start_time + delta)`.",
+          "Usar `cmp::max(last_ack_time, last_sent_time)` resolve os dois regimes de forma limpa em uma única expressão. Em transferências limitadas por congestionamento com `cwnd` mínima, `last_ack_time` é muito mais recente que `last_sent_time` (o ACK acabou de chegar há ~0,2 ms), então `delta` reflete apenas a pequena lacuna de processamento local; a fronteira de recuperação mal se move, o próximo pacote enviado cai claramente à frente dela, `in_congestion_recovery()` encerra e a `cwnd` volta a crescer ao longo da curva CUBIC. Por outro lado, em conexões realmente ociosas pela aplicação — sem envio nem ACKs por segundos — ambos os timestamps ficam no passado distante, logo a mesma expressão captura toda a duração ociosa e preserva a proteção da RFC 9438 §4.2-12 contra inflação pós-ociosidade.",
+          "A validação confirmou recuperação imediata e completa. Com a correção de três linhas aplicada, a suíte de testes do `quiche` voltou a 100% de aprovação. Na visualização `qlog` pós-correção, assim que a janela de 2 segundos de perda termina, a `cwnd` sobe suavemente ao longo da curva CUBIC esperada e conclui o download de 10 MB em ~4–5 segundos em vez de estourar o timeout de 10 segundos.",
+          "Os autores também destacam um detalhe importante de leitura no gráfico de validação: perdas de pacotes ainda aparecem perto do final do download bem-sucedido, e essas perdas são totalmente esperadas e saudáveis. Elas acontecem porque o CUBIC escalou até preencher o buffer alocado do roteador — sinal de que a conexão voltou a utilizar toda a banda disponível do enlace, exatamente o objetivo de um controlador de congestionamento baseado em perdas."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Measure Idle From the Last Activity Transition, Not Only Local Sends", "pt": "Meça a Ociosidade a Partir da Última Transição de Atividade, Não Apenas do Envio Local" },
+        "rule": {
+          "en": "Compute idle gaps using `max(last_ack_time, last_sent_time)` guarded by `idle_start < now` so in-flight network wait time is never misclassified as application idleness while genuine multi-second pauses remain fully accounted for.",
+          "pt": "Calcule intervalos ociosos usando `max(last_ack_time, last_sent_time)` com guarda `idle_start < now` para que o tempo de espera em trânsito na rede nunca seja classificado como ociosidade da aplicação, mantendo pausas reais de vários segundos totalmente contabilizadas."
+        },
+        "rationale": {
+          "en": "The most recent of ACK arrival and packet send accurately timestamps when the pipe actually became empty, unifying congestion-limited and truly idle cases without extra branching.",
+          "pt": "O mais recente entre a chegada do ACK e o envio do pacote marca com precisão o instante em que o tubo realmente ficou vazio, unificando casos limitados por congestionamento e realmente ociosos sem ramificações extras."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Code change in `cubic.rs::on_packet_sent()`: add `last_ack_time` updated on ACK arrival, compute `let idle_start = cmp::max(cubic.last_ack_time, cubic.last_sent_time);`, guard with `if idle_start < now`, and shift `r.congestion_recovery_start_time = Some(recovery_start_time + delta)`.",
+            "Old code diagram: recovery boundary advances one RTT per cycle, always landing on or ahead of next send; Fix diagram: boundary barely moves, next send lands ahead of it and `cwnd` grows.",
+            "For genuinely idle connections, `last_ack_time` is far in the past, so the same expression captures the full idle duration and preserves the original epoch-shift behavior.",
+            "Validation restored a 100% pass rate on the `quiche` test suite; `cwnd` grows along the expected CUBIC curve and the 10 MB download completes in ~4–5 seconds; end-of-connection losses are expected from fully utilizing the router's allocated buffer."
+          ],
+          "pt": [
+            "Alteração de código em `cubic.rs::on_packet_sent()`: adicionar `last_ack_time` atualizado na chegada de ACKs, calcular `let idle_start = cmp::max(cubic.last_ack_time, cubic.last_sent_time);`, proteger com `if idle_start < now` e ajustar `r.congestion_recovery_start_time = Some(recovery_start_time + delta)`.",
+            "Diagrama do código antigo: a fronteira de recuperação avança um RTT por ciclo, ficando sempre sobre ou à frente do próximo envio; diagrama da correção: a fronteira mal se move, o próximo envio cai à frente e a `cwnd` cresce.",
+            "Para conexões realmente ociosas, `last_ack_time` fica muito no passado, então a mesma expressão captura toda a duração ociosa e preserva o deslocamento de época original.",
+            "A validação restaurou 100% de aprovação na suíte do `quiche`; a `cwnd` cresce pela curva CUBIC esperada e o download de 10 MB termina em ~4–5 segundos; perdas no fim da conexão são esperadas por preencher o buffer alocado do roteador."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Including `last_sent_time` inside `cmp::max(last_ack_time, last_sent_time)` rather than using `last_ack_time` alone also protects edge cases where packets were sent before any ACK was ever recorded or when a probe/retransmission occurred more recently than the last ACK.",
+            "The explicit `if idle_start < now` guard also protects against non-monotonic clock edge cases or same-tick batched packet processing where `idle_start == now`."
+          ],
+          "pt": [
+            "Incluir `last_sent_time` dentro de `cmp::max(last_ack_time, last_sent_time)` em vez de usar só `last_ack_time` também protege casos de borda em que pacotes foram enviados antes de qualquer ACK registrado ou quando uma sonda/retransmissão ocorreu mais recentemente que o último ACK.",
+            "A guarda explícita `if idle_start < now` também protege contra bordas de relógio ou processamento em lote no mesmo tick em que `idle_start == now`."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Rust state-update snippet below adapts Cloudflare's exact `cubic.rs` fix alongside both unit-test assertions (minimum-`cwnd` recovery AND genuine multi-second idle preservation).",
+          "pt": "O trecho em Rust abaixo adapta a correção exata de `cubic.rs` da Cloudflare junto com as duas asserções de teste unitário (recuperação em `cwnd` mínima E preservação de ociosidade real de vários segundos)."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Dual-Regime Verification of the `last_ack_time` Idle Delta Fix",
+          "pt": "Verificação em Dois Regimes da Correção de Delta Ocioso com `last_ack_time`"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You apply Cloudflare's `last_ack_time` patch to a QUIC CUBIC implementation and need to prove it breaks the minimum-`cwnd` trap without regressing RFC 9438 §4.2-12's protection after genuine 5-second app idle.",
+          "pt": "Você aplica o patch `last_ack_time` da Cloudflare em uma implementação QUIC CUBIC e precisa provar que ele quebra a armadilha de `cwnd` mínima sem regredir a proteção da RFC 9438 §4.2-12 após 5 segundos reais de ociosidade."
+        },
+        "implementation": {
+          "en": "Track `last_ack_time` in `on_ack_received()`, compute `idle_start = cmp::max(last_ack_time, last_sent_time)` in `on_packet_sent()`, and test both a 0.2 ms ACK-clocked send and a 5,000 ms genuine app-idle resume.",
+          "pt": "Atualize `last_ack_time` em `on_ack_received()`, calcule `idle_start = cmp::max(last_ack_time, last_sent_time)` em `on_packet_sent()` e teste tanto um envio ritmado por ACK de 0,2 ms quanto uma retomada após 5.000 ms reais de ociosidade."
+        },
+        "codeOrBlueprint": "// Adapted from Cloudflare quiche cubic.rs fix + dual-regime invariants\nfn on_ack_received(&mut self, now: Instant) {\n    self.last_ack_time = Some(now);\n}\n\nfn shift_recovery_if_idle(&mut self, bytes_in_flight: usize, now: Instant) {\n    if bytes_in_flight == 0 {\n        if let Some(recovery_start_time) = self.congestion_recovery_start_time {\n            let idle_start = std::cmp::max(self.last_ack_time, self.last_sent_time);\n            if let Some(idle_start) = idle_start {\n                if idle_start < now {\n                    let delta = now - idle_start;\n                    self.congestion_recovery_start_time = Some(recovery_start_time + delta);\n                }\n            }\n        }\n    }\n    self.last_sent_time = Some(now);\n}\n\n// Invariant A (congestion-limited 2-pkt floor, 14ms RTT, 0.2ms gap):\n//   delta == 0.2ms -> recovery boundary does NOT jump into future -> cwnd grows.\n// Invariant B (genuinely idle for 5,000ms after last ACK):\n//   delta == 5,000ms -> epoch shifts forward 5s -> no post-idle cwnd explosion.",
+        "outcome": {
+          "en": "Verifies both halves of the specification simultaneously: eliminates the recovery death spiral while keeping RFC 9438 §4.2-12 idle-inflation protection intact.",
+          "pt": "Verifica simultaneamente as duas metades da especificação: elimina a espiral de recuperação mantendo intacta a proteção contra inflação pós-ociosidade da RFC 9438 §4.2-12."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Add `last_ack_time: Option<Instant>` to the congestion controller state and update it inside the ACK-processing path.",
+            "Replace `last_sent_time` with `cmp::max(last_ack_time, last_sent_time)` whenever measuring idle duration upon `bytes_in_flight == 0`.",
+            "Guard subtraction with `if idle_start < now` to prevent negative duration panics or clock-skew artifacts.",
+            "Run both a post-collapse recovery test (expecting 100% pass rate and full link utilization) and a genuine multi-second idle-resume test (verifying no `cwnd` spike)."
+          ],
+          "pt": [
+            "Adicione `last_ack_time: Option<Instant>` ao estado do controlador de congestionamento e atualize-o no caminho de processamento de ACKs.",
+            "Substitua `last_sent_time` por `cmp::max(last_ack_time, last_sent_time)` sempre que medir duração ociosa ao encontrar `bytes_in_flight == 0`.",
+            "Proteja a subtração com `if idle_start < now` para evitar panics de duração negativa ou artefatos de clock.",
+            "Rode tanto um teste de recuperação pós-colapso (esperando 100% de aprovação e uso pleno do enlace) quanto um teste de retomada após vários segundos reais de ociosidade (garantindo ausência de pico indevido na `cwnd`)."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any user-space QUIC/TCP CUBIC implementation (e.g., `quiche` derivatives) and any network protocol computing app-limited idle intervals without kernel TX-start notifications.",
+          "pt": "Qualquer implementação CUBIC de QUIC/TCP em espaço de usuário (como derivados do `quiche`) e qualquer protocolo de rede que calcule intervalos ociosos sem notificações de início de transmissão do kernel."
+        },
+        "whenToAvoid": {
+          "en": "Non-window or model-based congestion controllers (such as pacing-driven BBR variants) that track app-limited periods explicitly via bandwidth-delivery samples rather than `epoch_start` shifting.",
+          "pt": "Controladores baseados em modelo (como variantes do BBR guiadas por pacing) que rastreiam períodos limitados pela aplicação explicitamente por amostras de taxa de entrega em vez de deslocar `epoch_start`."
+        },
+        "verificationCheck": {
+          "en": "Confirm 100/100 runs pass the 30%-loss-then-zero-loss 10 MB download in ~4–5 s AND confirm a 5-second true-idle resume shifts `epoch_start` by ~5 s without inflating `cwnd`.",
+          "pt": "Confirme 100/100 aprovações no download de 10 MB com 30% de perda seguida de zero perda em ~4–5 s E confirme que uma pausa ociosa real de 5 segundos desloca `epoch_start` em ~5 s sem inflar a `cwnd`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Minimal `last_ack_time` tracking vs. full explicit app-limited state machine?", "pt": "Rastreamento mínimo de `last_ack_time` vs. máquina de estado completa de app-limited?" },
+          "analysis": {
+            "en": "`last_ack_time` adds one `Option<Instant>` field and three lines of logic with zero runtime overhead, directly fixing the send-vs-ACK delta error; a full app-limited detector adds broader accuracy for partial-window bursts at higher state complexity.",
+            "pt": "`last_ack_time` adiciona um campo `Option<Instant>` e três linhas de lógica com overhead nulo em runtime, corrigindo diretamente o erro de delta envio vs. ACK; um detector completo de app-limited aumenta a precisão em rajadas parciais ao custo de maior complexidade de estado."
+          }
+        },
+        {
+          "decision": { "en": "Treating late-download packet loss as regression vs. expected buffer saturation?", "pt": "Tratar perdas no fim do download como regressão vs. saturação esperada de buffer?" },
+          "analysis": {
+            "en": "For loss-based CCAs like CUBIC, late-flow buffer-fill losses prove full bandwidth utilization rather than a bug—failing tests on 'any loss after T=2s' would create false alarms unless scoped to recovery-pinning or throughput regressions.",
+            "pt": "Em CCAs baseados em perdas como o CUBIC, perdas no final do fluxo por enchimento do buffer provam uso pleno da banda e não um bug — falhar testes em 'qualquer perda após T=2s' geraria falsos alarmes se não focar no travamento de recovery ou na vazão."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Deleting the idle-period epoch shift entirely to fix the death spiral—reintroducing the original 2017 post-idle `cwnd` inflation vulnerability.",
+          "Asserting 'zero packet loss after T=2s' in a CUBIC validation test without recognizing that saturating the router buffer intentionally induces tail loss."
+        ],
+        "pt": [
+          "Deletar completamente o deslocamento de época pós-ociosidade para resolver a espiral — reintroduzindo a vulnerabilidade original de 2017 de inflação de `cwnd` pós-ociosidade.",
+          "Exigir 'zero perda de pacotes após T=2s' em um teste de validação do CUBIC sem reconhecer que saturar o buffer do roteador provoca perda de cauda de forma intencional."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2 Ch. 6: validation fitness functions must measure true operational goals (recovery to full bandwidth in 4–5 s) rather than naive proxy metrics (zero late buffer-saturation losses).",
+            "pt": "Confirma o Cap. 6 de FSA2: fitness functions de validação precisam medir objetivos operacionais reais (recuperação para banda plena em 4–5 s) em vez de proxies ingênuos (zero perdas tardias por saturação de buffer)."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "modifying-existing-code",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates surgical, design-preserving modification: adding `last_ack_time` fixes the root defect in three lines while keeping RFC 9438 §4.2-12 behavior intact.",
+            "pt": "Ilustra modificação cirúrgica que preserva o design: adicionar `last_ack_time` corrige a causa raiz em três linhas mantendo intacto o comportamento da RFC 9438 §4.2-12."
+          }
+        }
+      ],
+      "searchTerms": "last_ack_time cmp::max idle_start cubic.rs on_packet_sent 100% pass rate 4-5 seconds router buffer saturation RFC 9438 epoch shift validation"
+    },
+    {
+      "id": "systems-takeaways-and-modular-cca-evolution",
+      "num": "5",
+      "sourceHeading": "Takeaways",
+      "title": {
+        "en": "Diagnostic Asymmetry, Subtle State Definitions, and Modular CCA Evolution (BBRv3)",
+        "pt": "Assimetria Diagnóstica, Definições Sutis de Estado e Evolução Modular de CCAs (BBRv3)"
+      },
+      "plainIdea": {
+        "en": "Weeks of `qlog` instrumentation and visualization yielded a three-line fix (one line of logic), underscoring three enduring systems truths: 'idle' is deceptive under small-window pipeline delays, minimum-`cwnd` corner cases hide from production averages, and modular CCA architecture lets Cloudflare harden CUBIC while simultaneously rolling out model-based BBRv3.",
+        "pt": "Semanas de instrumentação `qlog` e visualização resultaram numa correção de três linhas (uma linha de lógica), reforçando três lições duradouras de sistemas: 'ocioso' é enganoso sob atrasos de pipeline em janelas pequenas, casos de borda em `cwnd` mínimo se escondem das médias de produção e uma arquitetura modular de CCA permite endurecer o CUBIC enquanto a Cloudflare avança no BBRv3 baseado em modelo."
+      },
+      "fullTheory": {
+        "en": [
+          "Cloudflare closes the postmortem with three systems-engineering lessons that reach far beyond QUIC. First, 'idle' is far harder to define than it sounds: normal pipeline and round-trip delays at small windows look indistinguishable from idleness to simple predicates like `bytes_in_flight == 0`. Whenever an invariant depends on distinguishing 'waiting on the peer/network' from 'waiting on the application,' single-variable heuristics routinely fail at extremes.",
+          "Second, minimum-`cwnd` dynamics occupy a unique corner of the state space. At high speeds and healthy links, `bytes_in_flight` almost never hits zero between consecutive sends, rendering the bug completely invisible to throughput dashboards, load tests, and static reviews. Only deliberate stress into post-collapse recovery exposed it—a reminder that reliability engineering is disproportionately about the recovery transitions after extreme degradation, not just peak-throughput steady state.",
+          "Third, the ratio between diagnostic effort and final patch size in deep systems work is often extreme: weeks of instrumenting `qlog` traces, correlating state-machine transitions, and plotting timelines produced a three-line code change—essentially a single line of logic (`cmp::max(cubic.last_ack_time, cubic.last_sent_time)`). Evaluating debugging productivity by lines of code changed would invert reality; the real value was the observability and causal model that made a three-line fix obviously correct.",
+          "Finally, the fix was contributed upstream to `cloudflare/quiche`, and Cloudflare notes how `quiche`'s modular congestion control architecture pays strategic dividends: the same clean CCA abstraction that allowed isolating CUBIC against Reno also allows Cloudflare to experiment with, tune, and deploy its model-based BBRv3 implementation across a growing share of its production QUIC traffic."
+        ],
+        "pt": [
+          "A Cloudflare encerra o pós-morte com três lições de engenharia de sistemas que vão muito além do QUIC. Primeiro, 'ocioso' é muito mais difícil de definir do que parece: atrasos normais de pipeline e RTT em janelas pequenas parecem idênticos à ociosidade para predicados simples como `bytes_in_flight == 0`. Sempre que uma invariante precisa distinguir 'esperando o par/rede' de 'esperando a aplicação', heurísticas de uma única variável costumam falhar nos extremos.",
+          "Segundo, a dinâmica em `cwnd` mínimo ocupa um canto único do espaço de estados. Em altas velocidades e enlaces saudáveis, `bytes_in_flight` quase nunca zera entre envios consecutivos, deixando o bug totalmente invisível em dashboards de vazão, testes de carga e revisões estáticas. Só o estresse deliberado de recuperação pós-colapso expôs o problema — lembrando que confiabilidade trata desproporcionalmente das transições de recuperação após degradação extrema, não apenas do pico de vazão em regime estável.",
+          "Terceiro, a proporção entre esforço diagnóstico e tamanho do patch em sistemas profundos costuma ser extrema: semanas instrumentando traces `qlog`, correlacionando transições de estado e gerando visualizações resultaram em uma mudança de três linhas de código — basicamente uma linha de lógica (`cmp::max(cubic.last_ack_time, cubic.last_sent_time)`). Medir produtividade de depuração por linhas alteradas inverteria a realidade; o valor real estava na observabilidade e no modelo causal que tornaram o patch de três linhas obviamente correto.",
+          "Por fim, a correção foi contribuída ao repositório open-source `cloudflare/quiche`, e a Cloudflare destaca o dividendo estratégico do design modular de controle de congestionamento do `quiche`: a mesma abstração limpa de CCA que permitiu isolar o CUBIC comparando-o ao Reno também permite experimentar, calibrar e implantar sua implementação de BBRv3 baseado em modelo em uma parcela crescente do tráfego QUIC em produção."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Keep Adaptive Control Policies Behind a Modular Seam", "pt": "Mantenha Políticas de Controle Adaptativo Atrás de uma Fronteira Modular" },
+        "rule": {
+          "en": "Encapsulate congestion control and backoff algorithms behind a swappable interface so teams can run differential controls during incident triage and roll out next-generation policies (e.g., CUBIC to BBRv3) without rewriting transport plumbing.",
+          "pt": "Encapsule algoritmos de controle de congestionamento e backoff atrás de uma interface intercambiável para que o time consiga rodar controles diferenciais durante incidentes e evoluir políticas de nova geração (ex.: CUBIC para BBRv3) sem reescrever o encanamento de transporte."
+        },
+        "rationale": {
+          "en": "A clean algorithm seam accelerates both root-cause isolation (Reno vs. CUBIC in minutes) and long-term architectural evolution (gradual BBRv3 rollout).",
+          "pt": "Uma fronteira limpa de algoritmo acelera tanto o isolamento de causa raiz (Reno vs. CUBIC em minutos) quanto a evolução arquitetural de longo prazo (rollout gradual de BBRv3)."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "'Idle' is harder to define than it sounds; normal pipeline delays at small windows look like idleness to simple checks.",
+            "Minimum-`cwnd` dynamics are a unique corner case—invisible at high speeds and only triggered after severe loss.",
+            "After weeks of instrumenting `qlog`s and analyzing visualizations, the fix required just three lines of code ('basically one line of logic').",
+            "The fix was contributed to `cloudflare/quiche`; Cloudflare also uses `quiche`'s modular congestion control design to experiment with and tune its model-based BBRv3 implementation, now enabled for a growing percentage of QUIC deployments."
+          ],
+          "pt": [
+            "'Ocioso' é mais difícil de definir do que parece; atrasos normais de pipeline em janelas pequenas parecem ociosidade para checagens simples.",
+            "A dinâmica de `cwnd` mínimo é um caso de borda único — invisível em altas velocidades e disparado apenas após perda severa.",
+            "Após semanas instrumentando `qlog`s e analisando visualizações, a correção exigiu apenas três linhas de código ('basicamente uma linha de lógica').",
+            "A correção foi contribuída ao `cloudflare/quiche`; a Cloudflare também usa o design modular de controle de congestionamento do `quiche` para experimentar e calibrar sua implementação de BBRv3 baseado em modelo, hoje ativa em uma porcentagem crescente dos deployments QUIC."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Modular algorithm seams pay double ROI: they are usually justified for future extensibility (BBRv3), yet they frequently pay for themselves first during emergency debugging by enabling instant A/B control swaps (Reno vs. CUBIC).",
+            "Invest in rich domain-specific observability (like `qlog` event plots) before complex bugs strike—otherwise weeks of diagnosis stretch into months of blind guesswork."
+          ],
+          "pt": [
+            "Fronteiras modulares de algoritmo entregam retorno duplo: costumam ser justificadas por extensibilidade futura (BBRv3), mas frequentemente se pagam primeiro durante depuração de emergência ao permitir trocas instantâneas de controle A/B (Reno vs. CUBIC).",
+            "Invista em observabilidade rica específica de domínio (como gráficos de eventos `qlog`) antes de bugs complexos surgirem — caso contrário semanas de diagnóstico viram meses de tentativa e erro no escuro."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The modular CCA trait and observability hook blueprint below is an original synthesis illustrating how `quiche`-style modularity supports both differential debugging and BBRv3 rollout.",
+          "pt": "O blueprint de trait modular de CCA e hooks de observabilidade abaixo é uma síntese original ilustrando como a modularidade estilo `quiche` apoia tanto depuração diferencial quanto o rollout de BBRv3."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Modular Congestion Controller Seam with Uniform qlog Telemetry",
+          "pt": "Fronteira Modular de Controlador de Congestionamento com Telemetria qlog Uniforme"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your networking stack supports CUBIC today and plans to roll out BBRv3 while retaining Reno as a simple differential baseline for CI fault tests.",
+          "pt": "Sua stack de rede usa CUBIC hoje e planeja implantar BBRv3 mantendo o Reno como baseline diferencial simples para testes de falha no CI."
+        },
+        "implementation": {
+          "en": "Define a shared `CongestionControlOps` trait whose wrapper automatically logs every state transition, `cwnd` delta, `bytes_in_flight`, and `last_ack_time` to `qlog` regardless of whether Reno, CUBIC, or BBRv3 is active.",
+          "pt": "Defina uma trait compartilhada `CongestionControlOps` cujo wrapper registra automaticamente cada transição de estado, delta de `cwnd`, `bytes_in_flight` e `last_ack_time` no `qlog` independentemente de Reno, CUBIC ou BBRv3 estar ativo."
+        },
+        "codeOrBlueprint": "trait CongestionControlOps {\n    fn on_packet_sent(&mut self, bytes_in_flight: usize, sent_bytes: usize, now: Instant);\n    fn on_ack_received(&mut self, acked_bytes: usize, now: Instant);\n    fn on_loss_detected(&mut self, now: Instant);\n    fn cwnd(&self) -> usize;\n    fn state_name(&self) -> &'static str;\n}\n\n// Shared wrapper emits uniform qlog state-transition + cwnd telemetry across:\n// - Reno  (simple loss-based differential control in CI)\n// - CUBIC (RFC 9438 default, hardened with last_ack_time)\n// - BBRv3 (model-based canary rollout behind per-route config)",
+        "outcome": {
+          "en": "Every new algorithm inherits identical post-collapse CI gates and `qlog` plots automatically, cutting root-cause triage time and de-risking BBRv3 adoption.",
+          "pt": "Cada novo algoritmo herda automaticamente os mesmos gates de recuperação pós-colapso no CI e gráficos `qlog`, reduzindo o tempo de triagem e diminuindo o risco na adoção do BBRv3."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every predicate named `is_idle`, `is_empty`, or `is_quiescent` across latency-sensitive pipelines to confirm it cannot confuse peer/network wait with application idleness.",
+            "Keep adaptive policies (congestion control, retry, rate limiting) behind a clean runtime-selectable interface with a simple reference policy retained for differential testing.",
+            "Standardize structured event-timeline logging (`qlog` or equivalent) across all policy implementations so transitions and window floors are immediately plottable.",
+            "Protect engineering time for deep root-cause investigations even when the resulting diff is 1–3 lines; reward causal clarity and regression tests, not diff size."
+          ],
+          "pt": [
+            "Audite todo predicado chamado `is_idle`, `is_empty` ou `is_quiescent` em pipelines sensíveis à latência para confirmar que não confunde espera de rede/par com ociosidade da aplicação.",
+            "Mantenha políticas adaptativas (congestionamento, retry, rate limiting) atrás de uma interface selecionável em runtime com uma política simples de referência mantida para testes diferenciais.",
+            "Padronize logs estruturados em linha do tempo (`qlog` ou equivalente) em todas as implementações para que transições e pisos de janela sejam plotáveis na hora.",
+            "Proteja o tempo de engenharia para investigações profundas de causa raiz mesmo quando o diff final tiver 1–3 linhas; recompense clareza causal e testes de regressão, não tamanho de diff."
+          ]
+        },
+        "whereToUse": {
+          "en": "Network stacks, distributed storage engines, proxies, and platform teams evolving adaptive control algorithms in production.",
+          "pt": "Stacks de rede, motores de armazenamento distribuído, proxies e times de plataforma evoluindo algoritmos adaptativos de controle em produção."
+        },
+        "whenToAvoid": {
+          "en": "Single-use prototypes where abstracting multiple swappable control algorithms adds premature indirection.",
+          "pt": "Protótipos de uso único onde abstrair múltiplos algoritmos intercambiáveis adiciona indireção prematura."
+        },
+        "verificationCheck": {
+          "en": "Verify that switching between Reno, CUBIC, and BBRv3 requires only configuration (zero transport code edits) and produces identical `qlog` transition schemas.",
+          "pt": "Verifique que alternar entre Reno, CUBIC e BBRv3 exige apenas configuração (zero edição no código de transporte) e produz esquemas idênticos de transição `qlog`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Modular trait/interface for CCAs vs. monomorphized/inlined single controller?", "pt": "Trait/interface modular para CCAs vs. controlador único inline?" },
+          "analysis": {
+            "en": "A modular CCA seam enables instant differential triage (Reno vs. CUBIC) and gradual BBRv3 rollout with negligible runtime cost in Rust (via enum dispatch or static traits), vastly outweighing minor boilerplate.",
+            "pt": "Uma fronteira modular de CCA viabiliza triagem diferencial instantânea (Reno vs. CUBIC) e rollout gradual de BBRv3 com custo desprezível em Rust (via enum dispatch ou traits estáticas), superando de longe o pequeno boilerplate."
+          }
+        },
+        {
+          "decision": { "en": "Investing weeks in custom visualization tools vs. ad-hoc text log grepping?", "pt": "Investir semanas em visualizações customizadas vs. grep ad-hoc em logs de texto?" },
+          "analysis": {
+            "en": "Text logs obscure millisecond-scale periodic oscillations across thousands of packets; building reusable `qlog` plots costs upfront engineering time but turns invisible feedback loops into obvious visual patterns.",
+            "pt": "Logs de texto escondem oscilações periódicas em milissegundos espalhadas por milhares de pacotes; construir gráficos reutilizáveis de `qlog` custa esforço inicial, mas transforma laços invisíveis em padrões visuais óbvios."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Hardcoding a single congestion or backoff algorithm into transport framing so differential controls cannot be swapped in during an outage.",
+          "Under-investing in root-cause observability because a bug only reproduces under 'rare' collapse regimes."
+        ],
+        "pt": [
+          "Acoplar um único algoritmo de congestionamento ou backoff dentro do enquadramento de transporte, impedindo trocas diferenciais durante incidentes.",
+          "Subinvestir em observabilidade de causa raiz porque um bug só se reproduz em regimes 'raros' de colapso."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "the-seam-model",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Feathers' Seam Model: `quiche`'s modular CCA seam made swapping Reno for CUBIC effortless for differential diagnosis and powers BBRv3 evolution.",
+            "pt": "Confirma o Modelo de Seams de Feathers: a fronteira modular de CCA no `quiche` tornou trivial trocar CUBIC por Reno para diagnóstico diferencial e sustenta a evolução para BBRv3."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "modules-should-be-deep",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's deep-module ideal: hiding complex RFC 9438 / BBRv3 state machines behind a narrow transport callback interface keeps the rest of `quiche` clean.",
+            "pt": "Confirma o ideal de módulos profundos de Ousterhout: ocultar máquinas de estado complexas da RFC 9438 / BBRv3 atrás de uma interface estreita de callbacks mantém o restante do `quiche` limpo."
+          }
+        }
+      ],
+      "searchTerms": "three lines of code one line of logic qlog visualization idle definition minimum cwnd corner case cloudflare quiche modular CCA BBRv3 model-based"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-failing-qlog-overview",
+      "figRef": "Figure 1 (Inspected BLOG-3273 image10)",
+      "sourceContext": "Connection overview of a failing test (0-10000 ms qlog Packet Loss + Congestion Window subplots)",
+      "title": {
+        "en": "Zero-Loss Congestion Window Pinning and 999-Transition Rec* Band",
+        "pt": "Travamento da Janela de Congestionamento Sem Perda e Faixa Rec* de 999 Transições"
+      },
+      "whatItShows": {
+        "en": "Two stacked time-series charts from 0 to 10,000 ms: the top chart plots cumulative lost packets (rising to ~38 in 0-1,000 ms and plateauing flat at ~43 after a final 5-packet loss/PTO burst near ~2,400 ms); the bottom chart plots `cwnd`, `bytes_in_flight`, `ssthresh`, and `PTO` markers, showing a continuous pink `Rec*` recovery-oscillation band from ~2,400 ms to ~8,900 ms where `cwnd` stays flat near the 2,700-byte minimum before finally breaking free around ~8,900 ms and climbing toward ~80K bytes near ~9,800 ms.",
+        "pt": "Dois gráficos temporais empilhados de 0 a 10.000 ms: o superior plota pacotes perdidos acumulados (subindo até ~38 entre 0-1.000 ms e estabilizando reto em ~43 após um pico final de 5 pacotes/PTO perto de ~2.400 ms); o inferior plota `cwnd`, `bytes_in_flight`, `ssthresh` e marcadores `PTO`, mostrando uma faixa rosa contínua `Rec*` de ~2.400 ms a ~8.900 ms onde a `cwnd` fica reta no piso de ~2.700 bytes antes de escapar perto de ~8.900 ms e disparar para ~80K bytes em ~9.800 ms."
+      },
+      "howToRead": {
+        "en": "Read both panels vertically at the same timestamp on the x-axis (`Time (ms)`): after ~2,400 ms the top orange cumulative-loss line is completely flat (zero new losses), yet the bottom panel stays shaded pink (`Rec*`) with `cwnd` pinned at ~2.7 KB for ~6.5-6.7 seconds (999 transitions every ~14 ms) until jitter finally lets `cwnd` escape at ~8,900 ms—too late to complete the 10 MB download before 10,000 ms.",
+        "pt": "Leia os dois painéis verticalmente no mesmo instante no eixo x (`Time (ms)`): após ~2.400 ms a linha laranja de perdas acumuladas no topo fica totalmente horizontal (zero perdas novas), mas o painel inferior permanece sombreado em rosa (`Rec*`) com `cwnd` travada em ~2,7 KB por ~6,5-6,7 segundos (999 transições a cada ~14 ms) até o jitter liberar a `cwnd` em ~8.900 ms — tarde demais para terminar os 10 MB antes de 10.000 ms."
+      },
+      "keyInsight": {
+        "en": "Comparing packet loss directly above `cwnd` proves instantly that the connection is not suffering ongoing network loss—it is trapped inside a self-inflicted recovery oscillation that only random jitter breaks.",
+        "pt": "Comparar a perda de pacotes diretamente acima da `cwnd` prova na hora que a conexão não sofre mais perda de rede — ela está presa em uma oscilação de recuperação autoinfligida que só o jitter aleatório quebra."
+      },
+      "asciiDiagram": "Packet Loss (Cumulative)\n  43 |          .----[final 5-pkt loss + PTO @ ~2400ms]---------------------- (FLAT: 0 loss)\n  30 |    ___---'\n   0 +---|----------|----------|----------|----------|----------|------------> Time (ms)\n         0        2000       4000       6000       8000      10000\n\nCongestion Window (Bytes)\n 80K |                                                           /\n 40K |                                                          /  <- Escape too late\n 20K |                                                         /      (~8900ms jitter)\n2.7K |###|##########[======= Rec* : 999 flips every ~14ms =====]###############\n   0 +---|----------|----------|----------|----------|----------|------------> Time (ms)\n         0        2000       4000       6000       8000      10000\n      [30% loss ]   [cwnd pinned at 2,700B floor despite 0% loss]"
+    },
+    {
+      "id": "fig-self-perpetuating-recovery-trap",
+      "figRef": "Figure 2 (Inspected BLOG-3273 image3)",
+      "sourceContext": "The Self-Perpetuating Recovery Trap (Linux TCP vs. QUIC/quiche cycle and last_ack_time fix)",
+      "title": {
+        "en": "Linux TCP One-Shot Idle Shift vs. QUIC/quiche Endless Recovery Loop",
+        "pt": "Deslocamento Único no TCP Linux vs. Loop Infinito de Recuperação no QUIC/quiche"
+      },
+      "whatItShows": {
+        "en": "A two-column comparison diagram contrasting Linux TCP (Correct) on the left—where `Idle Start -> Idle gap -> Idle End -> Fires ONCE (delta ~ 0.2ms)`—against QUIC / `quiche` (The Trap) on the right—where `Send 2 pkts -> ACKs arrive (flight = 0) -> Idle check fires -> delta ~ 14ms (!)` loops back continuously (`Repeats forever`), anchored by a bottom banner showing `Fix: delta = now - last_ack_time (~0.2ms)`.",
+        "pt": "Um diagrama comparativo em duas colunas contrastando Linux TCP (Correto) à esquerda — onde `Idle Start -> Idle gap -> Idle End -> Fires ONCE (delta ~ 0.2ms)` — com QUIC / `quiche` (A Armadilha) à direita — onde `Send 2 pkts -> ACKs arrive (flight = 0) -> Idle check fires -> delta ~ 14ms (!)` retorna em loop contínuo (`Repeats forever`), com faixa inferior mostrando `Fix: delta = now - last_ack_time (~0.2ms)`."
+      },
+      "howToRead": {
+        "en": "Compare the left and right execution paths: Linux TCP fires the idle shift once on a real idle gap, whereas `quiche` at minimum `cwnd` re-enters the idle branch after every two-packet ACK cycle with an RTT-sized ~14 ms delta; applying the bottom formula (`now - last_ack_time`) collapses the false 14 ms delta down to the true ~0.2 ms processing gap and breaks the loop.",
+        "pt": "Compare os fluxos à esquerda e à direita: o TCP Linux dispara o ajuste uma única vez numa pausa real, enquanto o `quiche` em `cwnd` mínimo reentra no ramo ocioso a cada ciclo de ACK de dois pacotes com um delta de ~14 ms (um RTT); aplicar a fórmula inferior (`now - last_ack_time`) reduz o falso delta de 14 ms ao gap real de ~0,2 ms e quebra o ciclo."
+      },
+      "keyInsight": {
+        "en": "Replacing `last_sent_time` with `max(last_ack_time, last_sent_time)` shrinks the per-RTT boundary shift by ~70x (~14 ms down to ~0.2 ms), destroying the feedback loop in one line of logic.",
+        "pt": "Trocar `last_sent_time` por `max(last_ack_time, last_sent_time)` reduz o avanço da fronteira por RTT em ~70x (~14 ms para ~0,2 ms), destruindo o laço de feedback em uma linha de lógica."
+      },
+      "asciiDiagram": "     Linux TCP (Correct)           |            QUIC / quiche (The Trap)\n  +------------------------+       |      +-------------------------------+  <----+\n  |       Idle Start       |       |      |          Send 2 pkts          |       |\n  +-----------+------------+       |      +---------------+---------------+       |\n              | Idle gap           |                      v                       |\n              v                    |      +-------------------------------+       |\n  +------------------------+       |      |   ACKs arrive (flight = 0)    |       | Repeats\n  |        Idle End        |       |      +---------------+---------------+       | forever\n  +-----------+------------+       |                      v                       |\n              |                    |      +-------------------------------+       |\n              v                    |      |       Idle check fires        |       |\n  +------------------------+       |      +---------------+---------------+       |\n  |       Fires ONCE       |       |                      v                       |\n  +------------------------+       |      +-------------------------------+       |\n         delta ~ 0.2ms             |      |        delta ~ 14ms (!)       | ------+\n                                   |      +-------------------------------+\n  =================================================================================\n                Fix: delta = now - max(last_ack_time, last_sent_time) (~0.2ms)"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "After-Idle Handling Across Congestion Controllers Under Minimum-cwnd Recovery",
+      "pt": "Tratamento Pós-Ociosidade Entre Controladores na Recuperação em cwnd Mínimo"
+    },
+    "columns": {
+      "en": ["Implementation", "Idle Detection Trigger", "Idle Delta Formula / Guard", "Behavior After 30% Early Loss (10 MB, 10 ms RTT)"],
+      "pt": ["Implementação", "Gatilho de Detecção de Ociosidade", "Fórmula de Delta / Guarda", "Comportamento Após 30% de Perda Inicial (10 MB, RTT 10 ms)"]
+    },
+    "rows": [
+      {
+        "en": ["Linux Kernel TCP CUBIC (2017 + follow-up)", "Kernel `CA_EVENT_TX_START` / `bictcp_cwnd_event()`", "Shifts `epoch_start` by idle gap + clamped so never set in future", "Avoids post-idle `1.5 x RTT` inflation and prevents future `epoch_start` / `bictcp_update()` overflow"],
+        "pt": ["TCP CUBIC Kernel Linux (2017 + follow-up)", "`CA_EVENT_TX_START` / `bictcp_cwnd_event()` no kernel", "Desloca `epoch_start` pelo gap ocioso + trava para nunca jogar no futuro", "Evita inflação `1.5 x RTT` pós-ociosidade e impede `epoch_start` futuro / overflow em `bictcp_update()`"]
+      },
+      {
+        "en": ["quiche CUBIC (buggy 2020 port)", "`bytes_in_flight == 0` in `on_packet_sent()`", "`now - last_sent_time` (~14 ms RTT) with no future-boundary guard", "~60% (61%) fail 10 s timeout; pinned at 2,700 B floor with 999 recovery flips in ~6.7 s"],
+        "pt": ["quiche CUBIC (porte bugado de 2020)", "`bytes_in_flight == 0` em `on_packet_sent()`", "`now - last_sent_time` (~14 ms de RTT) sem trava de fronteira futura", "~60% (61%) estouram timeout de 10 s; preso no piso de 2.700 B com 999 transições em ~6,7 s"]
+      },
+      {
+        "en": ["quiche CUBIC (2026 `last_ack_time` fix)", "`bytes_in_flight == 0` in `on_packet_sent()`", "`now - max(last_ack_time, last_sent_time)` (~0.2 ms gap) with `idle_start < now`", "100% pass rate; smooth CUBIC recovery in ~4–5 s while preserving genuine idle epoch-shift"],
+        "pt": ["quiche CUBIC (correção `last_ack_time` 2026)", "`bytes_in_flight == 0` em `on_packet_sent()`", "`now - max(last_ack_time, last_sent_time)` (~0,2 ms) com `idle_start < now`", "100% de aprovação; recuperação CUBIC suave em ~4–5 s preservando o ajuste em ociosidade real"]
+      },
+      {
+        "en": ["quiche Reno (differential control)", "No CUBIC epoch-shift mechanism", "Standard Reno ACK-based additive increase", "100% pass rate; recovers cleanly after T=2 s and finishes 10 MB download in ~5 s"],
+        "pt": ["quiche Reno (controle diferencial)", "Sem mecanismo CUBIC de deslocamento de época", "Incremento aditivo padrão Reno baseado em ACKs", "100% de aprovação; recupera-se de forma limpa após T=2 s e conclui os 10 MB em ~5 s"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "information-hiding-and-leakage",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's analysis of temporal and cross-layer leakage: porting Linux CUBIC's idle optimization into user-space `quiche` broke because an implicit kernel assumption (ACK-time vs. send-time callbacks) leaked across the runtime boundary.",
+        "pt": "Confirma a análise de Ousterhout sobre vazamento temporal e entre camadas: portar a otimização de ociosidade do CUBIC do Linux para o `quiche` em espaço de usuário quebrou porque uma premissa implícita do kernel (callbacks em tempo de ACK vs. envio) vazou pela fronteira de runtime."
+      },
+      "evidenceDate": "2026-05-12"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-paranoia",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms PRAG Ch. 4: severe post-collapse fault injection (30% packet loss for 2 s), structured state-transition tracing (`qlog`), and invariant guards (`idle_start < now`) catch state-space livelocks invisible to happy-path benchmarks and static review.",
+        "pt": "Confirma o Cap. 4 de PRAG: injeção severa de falhas pós-colapso (30% de perda por 2 s), rastreamento estruturado de transições (`qlog`) e guardas de invariantes (`idle_start < now`) capturam livelocks invisíveis a benchmarks de caminho feliz e revisões estáticas."
+      },
+      "evidenceDate": "2026-05-12"
+    },
+    {
+      "targetBook": "legacy-code",
+      "targetChapterId": "characterization-tests",
+      "stance": "updates",
+      "summary": {
+        "en": "Extends Feathers' characterization approach to transport protocols in 2026: pairing a differential sibling control (Reno 100% pass rate vs. CUBIC ~60% timeout) with `qlog` transition plots rapidly isolates ported state-machine bugs.",
+        "pt": "Estende a abordagem de testes de caracterização de Feathers para protocolos de transporte em 2026: combinar um controle diferencial irmão (Reno com 100% de aprovação vs. CUBIC com ~60% de timeout) com gráficos de transição `qlog` isola rapidamente bugs portados de máquina de estado."
+      },
+      "evidenceDate": "2026-05-12"
+    },
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "measuring-and-governing-architecture-characteristics",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms FSA2 Ch. 6: aggregate throughput dashboards hide tail-recovery defects; continuous reliability fitness functions must deliberately drive controllers to their minimum floor and verify recovery within SLA.",
+        "pt": "Confirma o Cap. 6 de FSA2: dashboards agregados de vazão escondem defeitos de recuperação na cauda; fitness functions contínuas de confiabilidade precisam empurrar controladores deliberadamente ao piso mínimo e verificar a recuperação dentro do SLA."
+      },
+      "evidenceDate": "2026-05-12"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/33-cloudflare-quic-idle-death-spiral.ledger.json",
+    "ledgerStats": { "total": 20, "extracted": 14, "merged": 4, "skipped": 2 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Ingress proxy integration test parameters, failure rate, and Reno control experiment",
+        "passed": true,
+        "note": "Exact localhost quiche HTTP/3 setup (10 ms RTT, 10 MB, CUBIC, 30% loss for 2 s then 0%, 10 s timeout vs. 4-5 s expected), ~60% (61%) failure across 100-run batches, and Reno 100% pass (~5 s) control all matched."
+      },
+      {
+        "num": 2,
+        "question": "qlog post-loss oscillation count, duration, cadence, cwnd floor, and ACK-clock link",
+        "passed": true,
+        "note": "Captured 999 state transitions over ~6.7 s at ~14 ms cadence, 2,700-byte (2-packet) cwnd floor, and server-side ACK-clock coupling with client-to-server ACKs draining bytes_in_flight to zero."
+      },
+      {
+        "num": 3,
+        "question": "RFC section and Linux 2017 CUBIC internal variable mechanics causing post-idle cwnd inflation",
+        "passed": true,
+        "note": "Matched RFC 9438 §4.2-12, delta_t = now - epoch_start growth, inflated bic_target and slope (inverse of ca->cnt), ca->cnt lower-bounded to 2 (delayed-ACK slow-start behavior), and 1.5 x RTT cwnd inflation with slow_start_after_idle disabled."
+      },
+      {
+        "num": 4,
+        "question": "Neal Cardwell's objection to Jana Iyengar's reset proposal and the Dumazet/Cheng/Cardwell fix",
+        "passed": true,
+        "note": "Accurately stated that resetting epoch_start recalculates a steep post-loss curve from current cwnd, whereas shifting epoch_start forward by the idle duration preserves curve shape."
+      },
+      {
+        "num": 5,
+        "question": "2020 quiche architectural divergence from Linux CA_EVENT_TX_START and missed follow-up commit",
+        "passed": true,
+        "note": "Covered user-space absence of CA_EVENT_TX_START, cubic.rs::on_packet_sent() bytes_in_flight == 0 check with now - last_sent_time, and missed week-later Linux fix ('tcp_cubic: do not set epoch_start in the future') clamping against ACK-vs-send drift and bictcp_update() overflow."
+      },
+      {
+        "num": 6,
+        "question": "Three simultaneous preconditions for the recovery trap and immunity in slow start / high-speed steady state",
+        "passed": true,
+        "note": "Captured all three simultaneous conditions plus why initial slow start (unset congestion_recovery_start_time, Reno-style growth) and high-speed steady state (bytes_in_flight rarely drains to 0) avoid the trap."
+      },
+      {
+        "num": 7,
+        "question": "Exact per-RTT death-spiral feedback loop inside buggy on_packet_sent()",
+        "passed": true,
+        "note": "Traced all five steps accurately: 2-packet send/ACK draining bytes_in_flight to 0 after ~14 ms, false idle detection, ~14 ms RTT-inflated delta pushing recovery boundary into the future, in_congestion_recovery() returning true and ACK resetting recovery start > last_sent_time, and skipped cwnd growth."
+      },
+      {
+        "num": 8,
+        "question": "Nondeterministic breakout mechanism explaining ~39-40% passing runs",
+        "passed": true,
+        "note": "Identified accumulated timing deviations from OS scheduler jitter and ACK-processing variance allowing the <= boundary in in_congestion_recovery() to slip behind the next send time."
+      },
+      {
+        "num": 9,
+        "question": "cubic.rs state, formula, guard conditions, and dual-regime correctness of the fix",
+        "passed": true,
+        "note": "Accurately stated last_ack_time updated on ACK arrival, cmp::max(cubic.last_ack_time, cubic.last_sent_time) with idle_start < now guard, and why it handles both ~0.2 ms minimum-cwnd bursts and genuinely idle connections."
+      },
+      {
+        "num": 10,
+        "question": "Post-fix validation, benign end-of-trace losses, fix size, and Cloudflare's BBRv3 roadmap",
+        "passed": true,
+        "note": "Captured 100% pass rate (~4-5 s download), expected late buffer-saturation losses proving full bandwidth use, 3 lines of code (~1 line of logic) contributed to cloudflare/quiche, and modular CCA design powering model-based BBRv3."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "quic-congestion-recovery-audit",
+      "domain": "systems-reliability",
+      "sectionIds": [
+        "minimum-cwnd-collapse-symptom",
+        "linux-cubic-idle-optimization-and-quiche-port",
+        "self-perpetuating-recovery-trap",
+        "last-ack-time-fix-and-validation",
+        "systems-takeaways-and-modular-cca-evolution"
+      ],
+      "title": {
+        "en": "Post-Collapse Congestion Recovery & Idle-Boundary Audit",
+        "pt": "Auditoria de Recuperação Pós-Colapso e Fronteiras de Ociosidade em Transporte"
+      },
+      "description": "Use when debugging flaky post-loss recovery timeouts, porting kernel congestion controllers (CUBIC/RFC 9438, BBR) to user-space QUIC/HTTP/3 stacks, or auditing window-based controllers for false-idle livelocks. Produces post-collapse fault-injection tests, qlog + differential Reno/CUBIC isolation, and safe `max(last_ack_time, last_sent_time)` timestamp boundaries.",
+      "descriptionPt": "Use ao depurar timeouts intermitentes de recuperação pós-perda, portar controladores de congestionamento do kernel (CUBIC/RFC 9438, BBR) para stacks QUIC/HTTP/3 em espaço de usuário ou auditar controladores baseados em janela contra livelocks de falsa ociosidade. Produz testes de injeção de falha pós-colapso, isolamento via qlog + controle diferencial Reno/CUBIC e fronteiras temporais seguras com `max(last_ack_time, last_sent_time)`.",
+      "defaultRule": "Never infer application idleness from `bytes_in_flight == 0` at send time alone; anchor idle deltas to `max(last_ack_time, last_sent_time)` guarded by `idle_start < now`, and gate every congestion controller on post-collapse minimum-`cwnd` recovery tests.",
+      "defaultRulePt": "Nunca infira ociosidade da aplicação apenas por `bytes_in_flight == 0` no envio; ancore deltas ociosos em `max(last_ack_time, last_sent_time)` com guarda `idle_start < now`, e proteja todo controlador de congestionamento com testes de recuperação pós-colapso em `cwnd` mínima.",
+      "checklist": {
+        "en": [
+          "Add a CI post-collapse recovery test that injects severe early packet loss (e.g., 30% for 2 s on a 10 ms RTT link) to drive `cwnd` to its minimum floor, stops loss completely, and asserts download completion within SLA.",
+          "Instrument structured protocol traces (`qlog`) capturing packet loss, ACK arrivals, `cwnd`, `bytes_in_flight`, and congestion state transitions, and flag any zero-loss recovery oscillation whose period matches RTT.",
+          "Run the identical fault profile against a simpler sibling baseline (e.g., Reno vs. CUBIC) via a modular CCA seam to separate algorithm-specific bugs from shared transport or harness defects.",
+          "When porting kernel optimizations (like Linux `tcp_cubic`), inspect upstream git history for `Fixes:` follow-up commits and audit send-time vs. ACK-time ownership of every shifted boundary timestamp.",
+          "Measure idle duration from `let idle_start = cmp::max(last_ack_time, last_sent_time);` with an `if idle_start < now` guard so ACK-clocked minimum-window sends record only the true host gap (~0.2 ms) instead of a full RTT (~14 ms).",
+          "Add deterministic fake-clock unit tests covering both regimes: (a) 10 consecutive minimum-`cwnd` ACK cycles proving monotonic `cwnd` growth, and (b) a genuine multi-second idle pause proving epoch-shift protection remains intact."
+        ],
+        "pt": [
+          "Adicione um teste de recuperação pós-colapso no CI injetando perda inicial severa (ex.: 30% por 2 s em link de 10 ms de RTT) para derrubar a `cwnd` ao piso mínimo, zere a perda em seguida e valide a conclusão dentro do SLA.",
+          "Instrumente traces estruturados (`qlog`) registrando perdas, chegada de ACKs, `cwnd`, `bytes_in_flight` e transições de estado, sinalizando qualquer oscilação de recovery sem perda com período próximo ao RTT.",
+          "Execute o mesmo perfil de falha contra um baseline irmão mais simples (ex.: Reno vs. CUBIC) por meio de uma fronteira modular de CCA para separar bugs do algoritmo de defeitos do transporte ou do harness.",
+          "Ao portar otimizações de kernel (como `tcp_cubic` do Linux), inspecione o histórico git upstream atrás de commits `Fixes:` posteriores e audite a posse em tempo de envio vs. tempo de ACK de cada timestamp deslocado.",
+          "Meça a duração ociosa a partir de `let idle_start = cmp::max(last_ack_time, last_sent_time);` com guarda `if idle_start < now` para que envios em janela mínima ritmados por ACK registrem apenas o gap real (~0,2 ms) e não um RTT inteiro (~14 ms).",
+          "Adicione testes unitários determinísticos com relógio simulado cobrindo os dois regimes: (a) 10 ciclos consecutivos de ACK em `cwnd` mínima provando crescimento monotônico da `cwnd` e (b) uma pausa ociosa real de vários segundos provando que o deslocamento de época permanece intacto."
+        ]
+      },
+      "blueprint": "1. Fault-Injection Gate (CI)\n   0..2s: 30% loss (force cwnd -> 2-pkt floor) | 2s..end: 0% loss -> assert SLA + 0 zero-loss recovery flips\n2. Triage & Isolation\n   qlog timeline (loss vs cwnd vs state flips) + sibling control swap (Reno vs CUBIC)\n3. Timestamp Invariant Audit (on_packet_sent + on_ack_received)\n   idle_start = max(last_ack_time, last_sent_time)\n   if idle_start < now { recovery_start_time += now - idle_start }\n   assert!(recovery_start_time <= now)  // never push boundary into future\n4. Dual-Regime Fake-Clock Unit Tests\n   - Congestion-limited floor (0.2ms gap, 14ms RTT) -> cwnd grows every RTT\n   - Genuine app-idle (5,000ms gap) -> epoch shifts 5s, no post-idle cwnd spike",
+      "gotchas": {
+        "en": [
+          "Equating `bytes_in_flight == 0` at send time with application idleness—at a two-packet minimum `cwnd`, every single RTT drains the pipe to zero even under continuous backlogged downloads.",
+          "Copying an upstream Linux kernel optimization commit without checking week-later `Fixes:` commits (such as `tcp_cubic: do not set epoch_start in the future`).",
+          "Relying only on steady-state throughput tests or static code review, which never enter the minimum-`cwnd` post-collapse state space where the trap lives.",
+          "Deleting the idle epoch-shift logic entirely instead of anchoring it to `last_ack_time`, which reintroduces RFC 9438 §4.2-12 post-idle `cwnd` inflation (`1.5 x RTT`).",
+          "Failing CUBIC validation tests on expected late-connection losses caused by healthy saturation of the router's buffer at full bandwidth."
+        ],
+        "pt": [
+          "Equiparar `bytes_in_flight == 0` no envio à ociosidade da aplicação — em `cwnd` mínima de dois pacotes, todo RTT esvazia o tubo até zero mesmo sob downloads contínuos com fila cheia.",
+          "Copiar um commit de otimização do kernel Linux upstream sem checar commits `Fixes:` da semana seguinte (como `tcp_cubic: do not set epoch_start in the future`).",
+          "Confiar apenas em testes de vazão em regime estável ou revisão estática de código, que nunca entram no espaço de estados pós-colapso em `cwnd` mínima onde a armadilha vive.",
+          "Deletar toda a lógica de deslocamento de época em vez de ancorá-la em `last_ack_time`, reintroduzindo a inflação pós-ociosidade de `cwnd` (`1.5 x RTT`) da RFC 9438 §4.2-12.",
+          "Reprovar testes de validação do CUBIC por causa de perdas esperadas no fim da conexão geradas pela saturação saudável do buffer do roteador em banda plena."
+        ]
+      },
+      "validation": {
+        "en": "Run 100 consecutive post-collapse loss-injection trials confirming 100% pass rate (download completing in ~4–5 s with zero post-loss recovery oscillations in `qlog`), plus fake-clock unit tests proving both minimum-`cwnd` growth and genuine multi-second idle epoch shifting.",
+        "pt": "Execute 100 rodadas consecutivas de injeção de perda pós-colapso confirmando 100% de aprovação (download concluindo em ~4–5 s com zero oscilações de recovery pós-perda no `qlog`), além de testes unitários com relógio simulado provando tanto crescimento a partir da `cwnd` mínima quanto deslocamento correto em ociosidade real de vários segundos."
+      },
+      "aiEraTip": {
+        "en": "When asking an AI coding agent to port a Linux kernel algorithm or RFC heuristic into Rust/Go user space, explicitly require it to fetch upstream `Fixes:` commits, list every callback clock mismatch (`CA_EVENT_TX_START` vs. `on_packet_sent`), and generate a fake-clock unit test exercising the minimum-window boundary.",
+        "pt": "Ao pedir a um agente de código de IA para portar um algoritmo do kernel Linux ou heurística de RFC para espaço de usuário em Rust/Go, exija explicitamente que ele busque commits `Fixes:` no upstream, liste cada diferença de relógio de callback (`CA_EVENT_TX_START` vs. `on_packet_sent`) e gere um teste unitário com relógio simulado exercitando a fronteira de janela mínima."
+      }
+    }
+  ]
+}

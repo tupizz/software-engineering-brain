@@ -1,0 +1,1241 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "matklad-test-case-minimization",
+    "num": 39,
+    "code": "ART-39",
+    "track": "systems-reliability",
+    "title": {
+      "en": "256 Lines or Less: Test Case Minimization",
+      "pt": "Em 256 Linhas ou Menos: Minimização de Casos de Teste"
+    },
+    "subtitle": {
+      "en": "How a 256-line Finite Random Number Generator (FRNG.zig) and an out-of-process adaptive binary search turn any assertion-checked randomized simulation into a domain-agnostic counterexample minimizer—with zero structural shrinkers.",
+      "pt": "Como um Gerador Finito de Números Aleatórios de 256 linhas (FRNG.zig) e uma busca binária adaptativa em processo isolado transformam qualquer simulação aleatória com asserções em um minimizador agnóstico de contraexemplos — sem shrinkers estruturais."
+    },
+    "author": "Matklad",
+    "org": "Matklad",
+    "publishedDate": "2026-04-20",
+    "sourceUrl": "https://matklad.github.io/2026/04/20/test-case-minimization.html",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#f7a41d",
+    "understanding": {
+      "problemSolved": {
+        "en": "Property-based testing (PBT) and fuzzing frameworks are often perceived as heavy, PhD-level stacks requiring custom structural generators, type-specific shrinkers, genetic mutators, or client-server daemons. When prototyping complex stateful systems such as a consensus algorithm over a weekend, random simulations easily trigger crashes deep into a run (e.g., at the millionth step with 16 KiB of entropy), leaving engineers drowning in giant unreproducible or unminimized failure traces.",
+        "pt": "Frameworks de property-based testing (PBT) e fuzzing costumam parecer pilhas pesadas de nível acadêmico, exigindo geradores estruturais customizados, shrinkers específicos por tipo, mutadores genéticos ou daemons cliente-servidor. Ao prototipar sistemas com estado complexos como um algoritmo de consenso num fim de semana, simulações aleatórias facilmente disparam falhas muito adiante na execução (ex.: no milionésimo passo com 16 KiB de entropia), deixando engenheiros afogados em rastros gigantes e difíceis de depurar."
+      },
+      "targetAudience": {
+        "en": "Systems engineers, distributed-systems and database developers writing deterministic simulations, reliability engineers evaluating essential vs. accidental complexity in PBT/fuzzing libraries, and Zig practitioners looking for idiomatic real-world comptime and `std.Io` patterns.",
+        "pt": "Engenheiros de sistemas, desenvolvedores de sistemas distribuídos e bancos de dados escrevendo simulações determinísticas, engenheiros de confiabilidade avaliando complexidade essencial vs. acidental em bibliotecas de PBT/fuzzing e praticantes de Zig buscando padrões idiomáticos de `comptime` e `std.Io`."
+      },
+      "centralArgument": {
+        "en": "If every random decision in a simulation is drawn from a finite byte slice (`FRNG`) that raises `OutOfEntropy` when exhausted, then the byte length of that entropy slice becomes a universal, domain-agnostic measure of test complexity. Instead of building structural shrinkers or mutating failing inputs, an external driver can binary-search for the smallest entropy size that still crashes the system simply by generating fresh random slices from `(size, seed)` pairs—achieving an extraordinary power-to-weight ratio in 256 lines of code.",
+        "pt": "Se toda decisão aleatória de uma simulação vier de um slice finito de bytes (`FRNG`) que dispara `OutOfEntropy` ao se esgotar, o tamanho em bytes desse slice passa a ser uma métrica universal e agnóstica de complexidade do teste. Em vez de construir shrinkers estruturais ou mutar entradas que falharam, um driver externo pode fazer busca binária pelo menor tamanho de entropia que ainda derruba o sistema apenas gerando slices aleatórios novos a partir de pares `(size, seed)` — entregando altíssima relação potência-peso em 256 linhas de código."
+      },
+      "progression": {
+        "en": "The article starts with a weekend consensus-algorithm story motivating a 256-line DIY PBT library, builds `FRNG.zig` from a single `bytes` basis function through unbiased bounded integers and `index` helpers (~40% of the budget), layers stateful simulation with comptime `weighted` reflection and `swarm_weights` on top, reveals the core insight of binary-searching entropy size via fresh resampling, and concludes with a process-isolated `FRNG.Driver` using Zig's juicy `main`, explicit `std.Io`, doubling/halving step search, and two-number `(size, seed)` replay.",
+        "pt": "O artigo começa com a história de um fim de semana testando uma variação de consenso que motivou uma biblioteca DIY de PBT em 256 linhas, constrói o `FRNG.zig` a partir de uma única função base `bytes` até inteiros limitados sem viés e o helper `index` (~40% do orçamento), acrescenta simulação com estado usando reflexão `comptime` em `weighted` e `swarm_weights`, revela a sacada central de buscar binariamente o tamanho da entropia via reamostragem limpa e encerra com um `FRNG.Driver` em processo isolado usando a `main` moderna do Zig, `std.Io` explícito, busca com passo dobrado/dividido e replay em dois números `(size, seed)`."
+      },
+      "prerequisites": {
+        "en": [
+          "Basic understanding of pseudo-random number generators (PRNGs), seeds, and assertion-based invariant testing.",
+          "Familiarity with stateful simulation testing or property-based testing (PBT) concepts such as shrinking and counterexamples.",
+          "Comfort reading systems code (slices, error unions, child process stdin/exit codes); Zig-specific `comptime` and `std.Io` concepts are explained inline."
+        ],
+        "pt": [
+          "Entendimento básico de geradores pseudoaleatórios (PRNGs), sementes (`seeds`) e testes de invariantes baseados em asserções.",
+          "Familiaridade com simulação com estado ou conceitos de property-based testing (PBT), como shrinking e contraexemplos.",
+          "Conforto lendo código de sistemas (slices, uniões de erro, `stdin` e códigos de saída de processos); conceitos de Zig como `comptime` e `std.Io` são explicados ao longo do texto."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of random testing like giving a crash-test driver a tank of fuel: instead of trying to surgically edit a 1,000-mile trip into a shorter crash, just give the driver half as much fuel (`FRNG` entropy bytes) and let them drive random routes again. If a crash is possible on a smaller tank, there are far fewer short trips than long ones, so fresh random tries quickly stumble into the shortest possible crash—and you only need two numbers (tank size and random seed) to replay it forever.",
+        "pt": "Pense em testes aleatórios como dar um tanque de combustível a um piloto de crash-test: em vez de tentar editar cirurgicamente uma viagem de mil quilômetros para encurtar o acidente, dê metade do combustível (bytes de entropia no `FRNG`) e deixe-o dirigir rotas aleatórias novamente. Se existe um acidente possível com tanque menor, há muito menos viagens curtas do que longas, então tentativas frescas rapidamente tropeçam no menor acidente possível — e você só precisa de dois números (tamanho do tanque e seed) para reproduzi-lo para sempre."
+      },
+      "forLLMs": {
+        "en": "Operationalize this article when designing lightweight deterministic simulation tests or counterexample minimizers for stateful systems (consensus protocols, storage engines, state machines, parsers): route every random choice through a single finite byte-stream primitive (`bytes` -> `OutOfEntropy`), compose unbiased bounded integers and swarm-randomized weights lazily against live state (not pre-generated action lists), isolate assertion-crashing SUT binaries behind an out-of-process driver feeding `DefaultPrng`-expanded `(size, seed)` entropy via `stdin`, and shrink failures via adaptive doubling/halving binary search over entropy byte length with fresh cryptographic seeds rather than bespoke structural shrinkers.",
+        "pt": "Operacionalize este artigo ao projetar testes leves de simulação determinística ou minimizadores de contraexemplos para sistemas com estado (protocolos de consenso, engines de armazenamento, máquinas de estado, parsers): roteie toda escolha aleatória por uma única primitiva de stream finito de bytes (`bytes` -> `OutOfEntropy`), componha inteiros limitados sem viés e pesos de swarm aleatorizados de forma preguiçosa contra o estado vivo (não listas pré-geradas de ações), isole binários SUT que dão crash em asserções atrás de um driver externo alimentando entropia `(size, seed)` expandida por `DefaultPrng` via `stdin`, e minimize falhas por busca binária adaptativa de passo dobrado/dividido sobre o tamanho da entropia com seeds criptográficas novas em vez de shrinkers estruturais complexos."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Total Library Budget", "pt": "Orçamento Total da Biblioteca" },
+        "value": { "en": "<= 256 LOC (`FRNG.zig`)", "pt": "<= 256 LOC (`FRNG.zig`)" },
+        "context": {
+          "en": "Complete single-file PBT + counterexample minimizer built in one sitting (~40% spent on the FRNG primitives, rest on reflection, swarm weights, and process-isolated search driver).",
+          "pt": "Biblioteca completa de PBT + minimizador de contraexemplos em arquivo único escrita de uma só vez (~40% gastos nas primitivas do FRNG, restante em reflexão, swarm weights e driver de busca em processo isolado)."
+        }
+      },
+      {
+        "label": { "en": "Real-World Consensus Payoff", "pt": "Retorno Real em Consenso" },
+        "value": { "en": "Couple of hours · 12+ bugs + 1 deep flaw", "pt": "Poucas horas · 12+ bugs + 1 falha profunda" },
+        "context": {
+          "en": "Written over a weekend to test a consensus algorithm variation; caught a dozen trivial coding flaws first, then exposed a deep algorithmic flaw in the design.",
+          "pt": "Escrita num fim de semana para testar uma variação de algoritmo de consenso; pegou uma dúzia de falhas triviais de código primeiro e depois expôs uma falha algorítmica profunda na concepção."
+        }
+      },
+      {
+        "label": { "en": "Adaptive Search Defaults", "pt": "Padrões da Busca Adaptativa" },
+        "value": { "en": "size=16, step=16, 100 attempts, 4 MiB max", "pt": "size=16, step=16, 100 tentativas, máx. 4 MiB" },
+        "context": {
+          "en": "Starts at 16 B with 16 B step, probes 100 fresh cryptographic seeds per candidate size up to a 4 MiB buffer (`4 * 1024 * 1024`), bounded by a 1,024-iteration safety counter.",
+          "pt": "Inicia em 16 B com passo de 16 B, sonda 100 seeds criptográficas frescas por tamanho candidato até um buffer de 4 MiB (`4 * 1024 * 1024`), com trava de segurança de 1.024 iterações."
+        }
+      },
+      {
+        "label": { "en": "Counterexample Artifact Size", "pt": "Tamanho do Artefato de Reprodução" },
+        "value": { "en": "2 integers (`size: u32`, `seed: u64`)", "pt": "2 inteiros (`size: u32`, `seed: u64`)" },
+        "context": {
+          "en": "Any failing simulation—even a 16 KiB split-brain shrunk down via binary search—replays deterministically from just 12 bytes of metadata (`u32` + `u64`) without storing raw entropy blobs.",
+          "pt": "Qualquer simulação com falha — mesmo um split-brain de 16 KiB encolhido por busca binária — é reproduzida deterministicamente a partir de apenas 12 bytes de metadados (`u32` + `u64`), sem armazenar blobs brutos de entropia."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "entropy-budget-as-complexity",
+        "name": { "en": "Finite Entropy Length Measures Test Complexity", "pt": "O Tamanho da Entropia Finita Mede a Complexidade do Teste" },
+        "statement": {
+          "en": "Drawing all random choices from a single pre-generated byte slice that fails with `OutOfEntropy` turns byte length into a universal complexity metric across any generator or domain.",
+          "pt": "Extrair todas as escolhas aleatórias de um único slice pré-gerado de bytes que retorna `OutOfEntropy` transforma o comprimento em bytes em uma métrica universal de complexidade para qualquer gerador ou domínio."
+        }
+      },
+      {
+        "id": "fresh-resampling-beats-complex-shrinking",
+        "name": { "en": "Fresh Short Resampling Replaces Bespoke Shrinkers", "pt": "Reamostragem Curta e Fresca Substitui Shrinkers Customizados" },
+        "statement": {
+          "en": "Because smaller input spaces contain exponentially fewer states, probing fresh random slices at smaller entropy budgets reliably discovers minimal counterexamples without genetic mutators or type-aware shrinkers.",
+          "pt": "Como espaços de entrada menores contêm exponencialmente menos estados, testar slices aleatórios novos em orçamentos menores de entropia encontra contraexemplos mínimos de forma confiável sem mutadores genéticos nem shrinkers específicos por tipo."
+        }
+      },
+      {
+        "id": "state-dependent-online-generation",
+        "name": { "en": "Generate Decisions Lazily Against Live State", "pt": "Gere Decisões de Forma Preguiçosa Contra o Estado Vivo" },
+        "statement": {
+          "en": "Instead of generating an up-front list of actions, draw choices online during simulation so every step inspects current world state (e.g., excluding crashed replicas) and stops immediately on `OutOfEntropy`.",
+          "pt": "Em vez de gerar antecipadamente uma lista fixa de ações, sorteie escolhas sob demanda durante a simulação para que cada passo consulte o estado atual do mundo (ex.: ignorando réplicas caídas) e encerre imediatamente em `OutOfEntropy`."
+        }
+      },
+      {
+        "id": "isolate-crash-oracles-across-processes",
+        "name": { "en": "Isolate Crash-Early Oracles in a Child Process", "pt": "Isole Oráculos de Crash Imediato em Processo Filho" },
+        "statement": {
+          "en": "When assertions abort without unwinding, pipe entropy into a separate SUT executable over `stdin` and treat exit status `0` as pass and every error or crash as a minimizable failure.",
+          "pt": "Quando asserções abortam sem unwinding, envie a entropia por `stdin` a um executável SUT separado e trate código de saída `0` como sucesso e qualquer erro ou crash como falha minimizável."
+        }
+      },
+      {
+        "id": "randomize-weights-and-replay-by-seed",
+        "name": { "en": "Randomize Swarm Weights and Persist Only `(size, seed)`", "pt": "Aleatorize Pesos de Swarm e Persista Apenas `(size, seed)`" },
+        "statement": {
+          "en": "Eliminate manual probability tuning by sampling action weights randomly per run (`swarm_weights`) and preserve deterministic debuggability with just two integers: entropy `size` and PRNG `seed`.",
+          "pt": "Elimine o ajuste manual de probabilidades sorteando os pesos das ações no início de cada execução (`swarm_weights`) e preserve a reprodutibilidade determinística guardando apenas dois inteiros: `size` da entropia e `seed` do PRNG."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "finite-entropy-prng-design",
+      "num": "1",
+      "sourceHeading": "256 Lines or Less: Test Case Minimization & FRNG",
+      "title": {
+        "en": "The Finite Random Number Generator (`FRNG.zig`) and Unbiased Primitives",
+        "pt": "O Gerador Finito de Números Aleatórios (`FRNG.zig`) e Primitivas Sem Viés"
+      },
+      "plainIdea": {
+        "en": "Instead of wrapping an infinite PRNG, Matklad spends ~40% of a 256-line budget building a Finite Random Number Generator over a single pre-generated byte slice (`[]const u8`) with one basis function (`bytes`) and one error (`OutOfEntropy`), layering comptime-typed integers, unbiased bounded ranges, and slice indexing cleanly on top.",
+        "pt": "Em vez de encapsular um PRNG infinito, Matklad dedica ~40% de um orçamento de 256 linhas para construir um Gerador Finito de Números Aleatórios sobre um único slice pré-gerado de bytes (`[]const u8`), com uma única função base (`bytes`) e um único erro (`OutOfEntropy`), empilhando inteiros tipados em `comptime`, intervalos limitados sem viés e indexação de slices por cima."
+      },
+      "fullTheory": {
+        "en": [
+          "Matklad introduces `FRNG.zig` as a \"weird parlor-trick PBT library\" implementable in 256 lines or less in one sitting—intentionally \"Gogol rather than Hegel\" (referencing an old Soviet joke about Babel and Bebel), trading the academic machinery of PhD-level PBT daemons and client-server fuzzers for an extreme power-to-weight ratio. The motivation is concrete: over a weekend spent implementing a variation of a consensus algorithm, writing this 256-line PBT library first and then a simulation test took only a couple of hours and caught a dozen trivial coding flaws followed by a deep algorithmic flaw in the author's thinking.",
+          "The entire library lives in one Zig file (`FRNG.zig`) leveraging Zig's file-as-struct design (`const FRNG = @This();`). It holds a single instance field—`entropy: []const u8`, the pre-generated random bytes—alongside container-level (\"static\") declarations `const Error` and `fn init`, and defines a single error condition, `pub const Error = error{OutOfEntropy};`. Where a standard PRNG exposes an out-parameter API like `fill(prng: *PRNG, bytes: []u8) void`, `FRNG`'s pre-generated buffer allows its sole basis function `bytes(frng: *FRNG, size: usize) Error![]const u8` to return a zero-copy sub-slice directly (`frng.entropy[0..size]`) and advance the cursor (`frng.entropy = frng.entropy[size..]`), failing immediately with `error.OutOfEntropy` whenever `frng.entropy.len < size`. Every higher-level helper delegates to `bytes`.",
+          "Zig's `comptime` machinery keeps the layered primitives concise and type-safe. `array(frng, comptime size: usize)` slices the runtime slice with a compile-time range `(try frng.bytes(size))[0..size].*`, where `[0..size]` converts the runtime-length `[]const u8` slice into a pointer-to-array `*const [size]u8` before dereferencing into a fixed `[size]u8` value. `int(frng, Int: type)` monomorphizes over any unsigned integer type, asserts `@typeInfo(Int).int.signedness == .unsigned` and `builtin.cpu.arch.endian() == .little` at compile time, turns `@sizeOf(Int)` into a compile-time constant, and `@bitCast`s the byte array into `Int`. Rather than adding endian-conversion boilerplate or side-channel compiler flags like `--cfg`, `int` imports Zig's compiler-materialized `builtin.zig` file (`@import(\"builtin\")`, exposing `pub const cpu: std.Target.Cpu` with target constants such as `.arch = .aarch64` and `.model = &std.Target.aarch64.cpu.apple_m3`). `boolean` simply checks `(try frng.int(u8)) & 1 == 1`, intentionally consuming a full byte and sacrificing 7 bits per boolean because tracking individual bits is too much hassle.",
+          "For bounded integers, `FRNG` adopts closed ranges (`int_inclusive(frng, Int, max)`), following the \"Random Numbers Included\" principle so the API is infallible and ergonomic at call sites. Matklad explicitly highlights modulo bias: computing `frng.int(Int) % (max + 1)` skews uniformity—for `Int = u8` and `max = 64 * 3` (192), values in `0..64` become twice as likely as values in `64..(64 * 3)` because the top quarter of `[0, 255]` aliases onto the bottom quarter. To avoid both bias and `max + 1` integer overflow, `int_inclusive` asserts `@typeInfo(Int).int.signedness == .unsigned` at `comptime` and first checks `if (max == std.math.maxInt(Int)) return try frng.int(Int);`. Otherwise it sets `less_than = max + 1`, computes `m = std.math.mulWide(Int, x, less_than)` and `l: Int = @truncate(m)`, and when `l < less_than` computes `var t = -%less_than` reduced modulo `less_than` (`if (t >= less_than) { t -= less_than; if (t >= less_than) t %= less_than; }`) and rejection-samples `while (l < t)` with fresh `frng.int(Int)` draws before returning `@intCast(m >> bits)`. Matklad notes that unbiased generation can draw an arbitrary number of bytes from entropy, and explicitly cautions that he did not read the referenced PCG `bounded-rands.html` post and instead copy-pasted the implementation from Zig's standard library (\"Use at your own risk!\"). Finally, `range_inclusive(frng, Int, min, max)` adds `min` to `int_inclusive(Int, max - min)` after asserting `min <= max`, and `index(frng, slice: anytype)` returns a `usize` in `[0, slice.len - 1]`—avoiding separate `const`/`mut` pointer APIs, staying `const`-polymorphic at call sites (`xs[try frng.index(xs)]`), and working seamlessly across parallel arrays."
+        ],
+        "pt": [
+          "Matklad apresenta o `FRNG.zig` como uma biblioteca de PBT \"truque de salão\" implementável em 256 linhas ou menos de uma só vez — intencionalmente \"Gogol em vez de Hegel\" (citando uma antiga piada soviética sobre Babel e Bebel), trocando a maquinaria pesada de daemons de PBT e fuzzers cliente-servidor por uma relação potência-peso extrema. A motivação é prática: num fim de semana implementando uma variação de algoritmo de consenso, escrever primeiro essa biblioteca de 256 linhas e depois o teste levou apenas algumas horas e revelou uma dúzia de erros triviais de código seguidos por uma falha algorítmica profunda na concepção do autor.",
+          "Toda a biblioteca vive em um único arquivo Zig (`FRNG.zig`), aproveitando o modelo de arquivo-como-struct do Zig (`const FRNG = @This();`). Ela possui um único campo de instância — `entropy: []const u8`, o buffer de bytes aleatórios pré-gerados — ao lado das declarações de nível de contêiner (\"estáticas\") `const Error` e `fn init`, definindo uma única condição de erro, `pub const Error = error{OutOfEntropy};`. Enquanto um PRNG tradicional usa um parâmetro de saída mutável como `fill(prng: *PRNG, bytes: []u8) void`, a natureza pré-gerada do `FRNG` permite que sua única função base `bytes(frng: *FRNG, size: usize) Error![]const u8` devolva diretamente um sub-slice sem cópia (`frng.entropy[0..size]`) e avance o cursor (`frng.entropy = frng.entropy[size..]`), falhando imediatamente com `error.OutOfEntropy` quando `frng.entropy.len < size`. Todos os demais helpers se apoiam em `bytes`.",
+          "O `comptime` do Zig mantém as primitivas enxutas e seguras em tipo. `array(frng, comptime size: usize)` fatia o slice em tempo de execução com um intervalo conhecido em compilação `(try frng.bytes(size))[0..size].*`, onde `[0..size]` converte o slice `[]const u8` de tamanho em runtime em um ponteiro para array `*const [size]u8` antes de desreferenciá-lo para um `[size]u8` fixo. `int(frng, Int: type)` é monomorfizado para qualquer inteiro sem sinal, afirma `@typeInfo(Int).int.signedness == .unsigned` e `builtin.cpu.arch.endian() == .little` em tempo de compilação, transforma `@sizeOf(Int)` em constante de compilação e aplica `@bitCast` sobre o array de bytes. Em vez de escrever conversão de endianness ou depender de flags laterais como `--cfg`, `int` importa o arquivo `builtin.zig` materializado pelo compilador (`@import(\"builtin\")`, que expõe `pub const cpu: std.Target.Cpu` com constantes como `.arch = .aarch64` e `.model = &std.Target.aarch64.cpu.apple_m3`). `boolean` simplesmente testa `(try frng.int(u8)) & 1 == 1`, consumindo um byte inteiro e abrindo mão de 7 bits por booleano porque rastrear bits individuais dá trabalho demais.",
+          "Para inteiros limitados, o `FRNG` usa intervalos fechados (`int_inclusive(frng, Int, max)`), seguindo o princípio de \"Random Numbers Included\" para manter a API infalível e conveniente no ponto de chamada. Matklad destaca explicitamente o viés de módulo: fazer `frng.int(Int) % (max + 1)` distorce a uniformidade — com `Int = u8` e `max = 64 * 3` (192), os números em `0..64` ficam duas vezes mais prováveis que os de `64..(64 * 3)` porque o último quarto de `[0, 255]` cai por aliasing sobre o primeiro quarto. Para evitar tanto viés quanto overflow inteiro em `max + 1`, `int_inclusive` afirma `@typeInfo(Int).int.signedness == .unsigned` em `comptime` e começa com o atalho `if (max == std.math.maxInt(Int)) return try frng.int(Int);`. Caso contrário, define `less_than = max + 1`, calcula `m = std.math.mulWide(Int, x, less_than)` e `l: Int = @truncate(m)` e, quando `l < less_than`, calcula `var t = -%less_than` reduzido módulo `less_than` (`if (t >= less_than) { t -= less_than; if (t >= less_than) t %= less_than; }`) e faz amostragem por rejeição em `while (l < t)` com novos sorteios de `frng.int(Int)` antes de retornar `@intCast(m >> bits)`. Matklad alerta que a geração sem viés pode consumir quantidade arbitrária de bytes de entropia e admite explicitamente que não leu o post `bounded-rands.html` do PCG citado, tendo copiado e colado o código da biblioteca padrão do Zig (\"Use at your own risk!\"). Por fim, `range_inclusive(frng, Int, min, max)` soma `min` a `int_inclusive(Int, max - min)` após checar `min <= max`, e `index(frng, slice: anytype)` devolve um `usize` em `[0, slice.len - 1]` — evitando versões separadas `const`/`mut`, mantendo polimorfismo de `const` na chamada (`xs[try frng.index(xs)]`) e servindo para múltiplos arrays paralelos."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Single-Basis Finite Stream with Unbiased Composable Helpers", "pt": "Stream Finito de Base Única com Helpers Compostos Sem Viés" },
+        "rule": {
+          "en": "Build your test randomness layer on a single finite byte-slice consumer (`bytes` returning `OutOfEntropy`), keep every convenience helper unbiased and closed-range, and return indices instead of pointers for slice sampling.",
+          "pt": "Construa sua camada de aleatoriedade de testes sobre um único consumidor finito de bytes (`bytes` retornando `OutOfEntropy`), mantenha cada helper sem viés e em intervalo fechado, e retorne índices em vez de ponteiros ao sortear elementos de slices."
+        },
+        "rationale": {
+          "en": "Funneling all draws through one slice cursor makes entropy exhaustion exact and auditable while unbiased closed-range and index APIs eliminate subtle distribution skew, off-by-one panics, and const/mut API duplication.",
+          "pt": "Canalizar todos os sorteios por um único cursor de slice torna o esgotamento de entropia exato e auditável, enquanto APIs sem viés, de intervalo fechado e por índice eliminam distorção estatística, panics de off-by-one e duplicação `const`/`mut`."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Implemented the PBT library in <=256 lines in one sitting over a weekend to test a consensus algorithm variation; it took a couple of hours to write the library and test, catching a dozen trivial coding flaws and then a deep algorithmic flaw.",
+            "Calls the design \"Gogol rather than Hegel\" (referencing an old Soviet joke about Babel and Bebel) with one of the highest power-to-weight ratios in his toolbox; ~40% of the line budget goes into the FRNG primitives.",
+            "`FRNG.zig` uses Zig's file-as-struct idiom with one field `entropy: []const u8`, sole error `error{OutOfEntropy}`, and sole basis function `bytes(size)` returning a slice directly rather than a mutable `fill` out-parameter.",
+            "`int` asserts unsignedness and little-endianness at comptime via `@import(\"builtin\")` (compiler-materialized `builtin.zig` instead of `--cfg` flags); `boolean` consumes a full byte (`& 1 == 1`) to avoid bit-tracking hassle.",
+            "`int_inclusive` uses closed ranges (citing Random Numbers Included), asserts unsigned `Int` at `comptime`, illustrates modulo bias with `Int = u8` and `max = 64 * 3` (making `0..64` twice as likely as `64..(64*3)`), avoids `max + 1` overflow by returning `try frng.int(Int)` when `max == std.math.maxInt(Int)`, and copies Zig stdlib's `mulWide`/`@truncate`/`-%less_than` reduction + `while (l < t)` rejection loop (noting it may draw arbitrary bytes, and cautioning that he did not read the linked pcg-random `bounded-rands.html` post: \"Use at your own risk!\").",
+            "`index(slice: anytype)` asserts `slice.len > 0` and returns `usize`, avoiding separate `const`/`mut` versions and supporting parallel arrays."
+          ],
+          "pt": [
+            "Implementou a biblioteca de PBT em <=256 linhas de uma só vez num fim de semana para testar uma variação de algoritmo de consenso; levou poucas horas para escrever biblioteca e teste, pegando uma dúzia de falhas triviais de código e depois uma falha algorítmica profunda.",
+            "Descreve o design como \"Gogol em vez de Hegel\" (citando uma antiga piada soviética sobre Babel e Bebel), com uma das maiores relações potência-peso de sua caixa de ferramentas; ~40% do orçamento de linhas vai para as primitivas do FRNG.",
+            "`FRNG.zig` usa o idioma arquivo-como-struct do Zig com um campo `entropy: []const u8`, erro único `error{OutOfEntropy}` e função base única `bytes(size)` devolvendo um slice direto em vez de parâmetro mutável `fill`.",
+            "`int` valida tipo sem sinal e little-endian em `comptime` via `@import(\"builtin\")` (`builtin.zig` materializado pelo compilador em vez de flags `--cfg`); `boolean` consome um byte inteiro (`& 1 == 1`) para evitar rastrear bits.",
+            "`int_inclusive` usa intervalos fechados (citando Random Numbers Included), afirma `Int` sem sinal em `comptime`, ilustra viés de módulo com `Int = u8` e `max = 64 * 3` (tornando `0..64` duas vezes mais provável que `64..(64*3)`), evita overflow em `max + 1` retornando `try frng.int(Int)` quando `max == std.math.maxInt(Int)` e copia o laço de rejeição `mulWide`/`@truncate`/redução de `-%less_than` + `while (l < t)` da stdlib do Zig (alertando que pode consumir bytes arbitrários e admitindo que não leu o post `bounded-rands.html` do pcg-random: \"Use at your own risk!\").",
+            "`index(slice: anytype)` exige `slice.len > 0` e devolve `usize`, evitando versões `const`/`mut` separadas e atendendo arrays paralelos."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because Lemire's rejection loop can draw multiple integers on unlucky bytes, two tests that make the exact same number of logical calls to `int_inclusive` may consume slightly different byte counts—which is harmless for entropy-size minimization because the driver searches over total bytes supplied, not call counts.",
+            "Consuming 1 byte per `boolean` (and full `u64` in `weighted` or `u32` in `swarm_weights`) inflates raw byte length slightly compared to bit-packed streams, but keeps entropy alignment simple and makes byte-budget binary search fast and predictable."
+          ],
+          "pt": [
+            "Como o laço de rejeição de Lemire pode sortear mais de um inteiro em bytes azarados, dois testes com o mesmo número lógico de chamadas a `int_inclusive` podem consumir quantidades ligeiramente diferentes de bytes — o que não atrapalha a minimização porque o driver busca sobre o total de bytes fornecidos, não sobre a contagem de chamadas.",
+            "Consumir 1 byte por `boolean` (e `u64` em `weighted` ou `u32` em `swarm_weights`) aumenta um pouco o tamanho bruto em bytes frente a streams empacotados em bits, mas mantém o alinhamento simples e deixa a busca binária rápida e previsível."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The minimal Rust port below is an original creation demonstrating that Matklad's `FRNG` single-basis-function design translates cleanly to any systems language without Zig-specific syntax.",
+          "pt": "O porte mínimo em Rust abaixo é uma criação original demonstrando que o design de função base única do `FRNG` de Matklad se traduz com clareza para qualquer linguagem de sistemas."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Language-Portable `FRNG` Core with Unbiased Closed-Range Sampling",
+          "pt": "Núcleo Portável do `FRNG` com Amostragem Sem Viés em Intervalo Fechado"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You are prototyping a stateful Raft or storage-engine simulation in Rust/Go/Zig and want a <60-line zero-dependency finite entropy consumer before pulling in a full PBT framework.",
+          "pt": "Você está prototipando uma simulação com estado de Raft ou engine de armazenamento em Rust/Go/Zig e quer um consumidor finito de entropia com menos de 60 linhas e zero dependências antes de adotar um framework grande de PBT."
+        },
+        "implementation": {
+          "en": "Wrap `&[u8]` with a single `bytes(n)` primitive returning `Result<&[u8], OutOfEntropy>`, derive little-endian unsigned ints, implement Lemire's rejection loop for `u64_inclusive(max)`, and expose `index(len)` returning `usize`.",
+          "pt": "Encapsule `&[u8]` com uma única primitiva `bytes(n)` retornando `Result<&[u8], OutOfEntropy>`, derive inteiros sem sinal em little-endian, implemente o laço de rejeição de Lemire em `u64_inclusive(max)` e exponha `index(len)` retornando `usize`."
+        },
+        "codeOrBlueprint": "pub struct OutOfEntropy;\npub struct Frng<'a> { entropy: &'a [u8] }\n\nimpl<'a> Frng<'a> {\n    pub fn new(entropy: &'a [u8]) -> Self { Self { entropy } }\n    pub fn bytes(&mut self, n: usize) -> Result<&'a [u8], OutOfEntropy> {\n        if self.entropy.len() < n { return Err(OutOfEntropy); }\n        let (head, tail) = self.entropy.split_at(n);\n        self.entropy = tail;\n        Ok(head)\n    }\n    pub fn u64(&mut self) -> Result<u64, OutOfEntropy> {\n        Ok(u64::from_le_bytes(self.bytes(8)?.try_into().unwrap()))\n    }\n    pub fn u64_inclusive(&mut self, max: u64) -> Result<u64, OutOfEntropy> {\n        if max == u64::MAX { return self.u64(); }\n        let range = (max as u128) + 1;\n        let mut m = (self.u64()? as u128) * range;\n        let mut l = m as u64;\n        if (l as u128) < range {\n            let t = (range.wrapping_neg() as u64) % (range as u64);\n            while l < t {\n                m = (self.u64()? as u128) * range;\n                l = m as u64;\n            }\n        }\n        Ok((m >> 64) as u64)\n    }\n    pub fn index(&mut self, len: usize) -> Result<usize, OutOfEntropy> {\n        assert!(len > 0);\n        Ok(self.u64_inclusive((len - 1) as u64)? as usize)\n    }\n}",
+        "outcome": {
+          "en": "Every test helper shares one exhaustion boundary, avoids modulo bias across arbitrary ranges, and guarantees zero allocation while slicing pre-generated entropy.",
+          "pt": "Todo helper de teste compartilha uma única fronteira de esgotamento, evita viés de módulo em intervalos arbitrários e garante alocação zero ao fatiar a entropia pré-gerada."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Represent test randomness as a finite immutable byte slice (`[]const u8`) with a single `bytes(size)` cursor that returns `OutOfEntropy` when short.",
+            "Derive fixed-width unsigned integers, `boolean`, closed-range `int_inclusive` (using Lemire rejection sampling, not `%`), `range_inclusive`, and `index` strictly on top of `bytes`.",
+            "Encode platform assumptions (such as little-endianness) as compile-time assertions or explicit endian-clean decoders (`from_le_bytes`) so cross-architecture builds never silently diverge.",
+            "Return slice indices (`usize`) rather than element pointers so callers stay const-polymorphic and can index parallel arrays uniformly."
+          ],
+          "pt": [
+            "Represente a aleatoriedade do teste como um slice finito e imutável de bytes (`[]const u8`) com um único cursor `bytes(size)` retornando `OutOfEntropy` quando faltar entropia.",
+            "Derive inteiros sem sinal de largura fixa, `boolean`, `int_inclusive` em intervalo fechado (usando rejeição de Lemire, não `%`), `range_inclusive` e `index` estritamente sobre `bytes`.",
+            "Codifique premissas de plataforma (como little-endian) como asserções em tempo de compilação ou decodificadores explícitos (`from_le_bytes`) para evitar divergência silenciosa entre arquiteturas.",
+            "Retorne índices de slice (`usize`) em vez de ponteiros de elemento para manter polimorfismo de `const` e indexar arrays paralelos de forma uniforme."
+          ]
+        },
+        "whereToUse": {
+          "en": "Deterministic simulations, consensus/protocol verifiers, parser fuzz harnesses, and any DIY property-based test where controlling and shrinking input complexity matters.",
+          "pt": "Simulações determinísticas, verificadores de protocolos/consenso, harnesses de fuzzing de parsers e qualquer teste baseado em propriedades DIY onde controlar e reduzir a complexidade da entrada importa."
+        },
+        "whenToAvoid": {
+          "en": "Cryptographic key generation, production sampling requiring infinite streams without exhaustion errors, or workloads where you specifically want structured grammar-aware mutation (e.g., generating syntactically valid SQL ASTs from scratch).",
+          "pt": "Geração de chaves criptográficas, amostragem em produção que precisa de streams infinitos sem erro de esgotamento, ou cenários que exigem mutação guiada por gramática estrutural (ex.: gerar ASTs SQL sintaticamente válidos do zero)."
+        },
+        "verificationCheck": {
+          "en": "Run a unit test feeding `FRNG` an exact 8-byte buffer and verify `int(u64)` succeeds, a subsequent `bytes(1)` returns `error.OutOfEntropy`, and a chi-squared uniformity check on `int_inclusive(u8, 192)` shows no 2× spike in `0..64`.",
+          "pt": "Execute um teste unitário alimentando o `FRNG` com exatamente 8 bytes e confirme que `int(u64)` passa, um `bytes(1)` seguinte retorna `error.OutOfEntropy` e um teste de uniformidade em `int_inclusive(u8, 192)` não mostra pico de 2× em `0..64`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Byte-aligned consumption (`1 byte` per bool) vs. bit-packed entropy stream?", "pt": "Consumo alinhado em bytes (`1 byte` por booleano) vs. stream de entropia empacotado em bits?" },
+          "analysis": {
+            "en": "Byte alignment wastes 7 bits per boolean and makes minimal byte counts slightly larger, but removes bit-offset state and edge cases, keeping `FRNG` trivial to audit and within the 256-line budget.",
+            "pt": "O alinhamento em bytes desperdiça 7 bits por booleano e deixa a contagem mínima de bytes ligeiramente maior, mas elimina estado de offset de bit e casos de borda, mantendo o `FRNG` trivial de auditar dentro das 256 linhas."
+          }
+        },
+        {
+          "decision": { "en": "Unbiased Lemire rejection sampling vs. simple modulo `% (max + 1)`?", "pt": "Amostragem por rejeição de Lemire sem viés vs. módulo simples `% (max + 1)`?" },
+          "analysis": {
+            "en": "Modulo takes one line but biases lower outcomes up to 2× (skewing action probabilities and replica selection), whereas Lemire's loop adds ~20 lines and variable byte draw while preserving uniform coverage across every state.",
+            "pt": "O operador módulo ocupa uma linha mas enviesa resultados menores em até 2× (distorcendo probabilidades de ações e escolha de réplicas), enquanto o laço de Lemire adiciona ~20 linhas e consumo variável de bytes mantendo cobertura uniforme."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Using `rng.int(u8) % (max + 1)` for bounded test choices and silently under-exploring upper enum variants or replica IDs.",
+          "Mixing calls to a global ambient PRNG alongside `FRNG` inside the SUT, breaking `(size, seed)` determinism and destroying counterexample minimization."
+        ],
+        "pt": [
+          "Usar `rng.int(u8) % (max + 1)` para escolhas limitadas no teste e subexplorar silenciosamente variantes superiores de enums ou IDs de réplicas.",
+          "Misturar chamadas a um PRNG global implícito junto com o `FRNG` dentro do SUT, quebrando o determinismo por `(size, seed)` e destruindo a minimização de contraexemplos."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "modules-should-be-deep",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms Ousterhout's deep-module principle: a single `entropy: []const u8` field and `bytes` basis function hide unbiased rejection sampling and exhaustion control behind a minimal interface.",
+            "pt": "Confirma o princípio de módulos profundos de Ousterhout: um único campo `entropy: []const u8` e a função base `bytes` escondem amostragem por rejeição sem viés e controle de esgotamento atrás de uma interface mínima."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Closed-range `int_inclusive` (Random Numbers Included) defines invalid empty-range errors out of existence at the API boundary.",
+            "pt": "`int_inclusive` em intervalo fechado (Random Numbers Included) define erros de intervalo vazio fora de existência na fronteira da API."
+          }
+        }
+      ],
+      "searchTerms": "FRNG.zig finite random number generator OutOfEntropy modulo bias Lemire mulWide int_inclusive range_inclusive index Zig comptime builtin endianness gerador finito entropia"
+    },
+    {
+      "id": "stateful-simulation-and-swarm-weights",
+      "num": "2",
+      "sourceHeading": "Simulation & Stepping And Running",
+      "title": {
+        "en": "State-Dependent Simulation, Comptime `weighted` Dispatch, and Swarm Weights",
+        "pt": "Simulação Dependente de Estado, Despacho `weighted` em Comptime e Swarm Weights"
+      },
+      "plainIdea": {
+        "en": "Instead of pre-generating a static list of commands, the simulation loops until `OutOfEntropy`, choosing each next action online against live world state using comptime-reflected `weighted` selection and per-run randomized `swarm_weights`.",
+        "pt": "Em vez de pré-gerar uma lista estática de comandos, a simulação roda em loop até `OutOfEntropy`, escolhendo cada próxima ação sob demanda contra o estado vivo do mundo com seleção `weighted` via reflexão em `comptime` e `swarm_weights` aleatorizados a cada execução."
+      },
+      "fullTheory": {
+        "en": [
+          "Once ~40% of the 256-line budget is spent on a \"worse random number generator that can fail with `OutOfEntropy` at any point in time,\" Matklad puts it to work driving a stateful consensus simulator. The testing philosophy is deliberately direct: code the System Under Test (SUT) to assert and crash whenever any internal invariant is violated, feed it random inputs covering the state space, and treat any surviving run as clean. A `World` struct holds `*FRNG`, a slice of `Replica` instances, and `ActionWeights`, exposing operations such as `simulate_request` (picking a random replica via `frng.index(world.replicas)` and a random `u64` payload) and a central `step` method dispatching across actions like `.request = 10`, `.message = 20`, and `.crash = 1`.",
+          "To make weighted dispatch ergonomic without boilerplate enum definitions, `FRNG` adds `weighted(frng: *FRNG, weights: anytype) Error!std.meta.FieldEnum(@TypeOf(weights))`. Using Zig's compile-time duck typing (`anytype`), every distinct anonymous weight struct monomorphizes a specialized function. `std.meta.FieldEnum(@TypeOf(weights))` is a type-level function that transforms any struct type (e.g., `struct { foo: bool, bar: u32, baz: []const u8 }`) into a matching enum (`enum { foo, bar, baz }`). Inside `weighted`, `comptime std.meta.fieldNames` and `inline for` sum all weights into `total: u32` (asserting `total > 0`), draw `pick = try frng.int_inclusive(u64, total - 1)`, and in a second `inline for` walk fields with `@field` (which Matklad compares to Python's `getattr`/`setattr`, restricted to compile-time field names), subtracting `pick -= weight` until `pick < weight` and returning `@field(std.meta.FieldEnum(@TypeOf(weights)), field)`. As a practical Zig learning tip, Matklad recommends studying `std.meta` and `std.enums` in the standard library to master Zig reflection quickly.",
+          "Hand-tuning fixed weights (should `.crash` be `1` or `10`?) is notoriously brittle because a single probability profile can leave rare regimes unexplored (e.g., crash-heavy storms vs. message-reordering storms). Matklad resolves this with a 6-line helper, `swarm_weights(frng: *FRNG, Weights: type) Error!Weights`, referencing Swarm Testing Data Structures: at the start of each test inside `World.init`, it iterates over `std.meta.fieldNames(Weights)` at compile time and assigns every action a random weight in `[1, 100]` (`range_inclusive(u32, 1, 100)`). Each test run therefore explores a distinct behavioral regime without manual tuning.",
+          "The outer `run_test(gpa: Allocator, frng: *FRNG) !void` reveals two critical subtleties. First, \"innocent until proven guilty\" termination: if the supplied entropy is so tiny that `World.init` itself hits `error.OutOfEntropy` (even while sampling `swarm_weights`), `run_test` simply returns success; similarly, the `while (true)` loop breaks cleanly when `world.step()` returns `error.OutOfEntropy`, whereas any internal inconsistency crashes the whole process via an assertion failure. (Matklad pauses to wish Zig supported peeling a single error with `catch (error.OutOfEntropy) return;` instead of verbose `catch |err| switch (err)` blocks.) Second, notice what is absent: the test never constructs a full sequence of actions up front. Because choices are drawn lazily as the simulation steps, each step freely reads the live `World` state to build a valid menu of choices—for example, restricting message delivery only to replicas that are not currently crashed."
+        ],
+        "pt": [
+          "Depois de gastar ~40% do orçamento de 256 linhas em um \"gerador de números aleatórios pior, que pode falhar com `OutOfEntropy` a qualquer momento\", Matklad o coloca para dirigir um simulador de consenso com estado. A filosofia de teste é direta: escreva o Sistema Sob Teste (SUT) para disparar asserções e dar crash sempre que qualquer invariante interna for violada, alimente-o com entradas aleatórias que cubram o espaço de estados e trate execuções sobreviventes como limpas. Uma struct `World` guarda `*FRNG`, um slice de instâncias `Replica` e `ActionWeights`, expondo operações como `simulate_request` (escolhendo uma réplica via `frng.index(world.replicas)` e um payload `u64`) e um método central `step` despachando ações como `.request = 10`, `.message = 20` e `.crash = 1`.",
+          "Para tornar o despacho ponderado ergonômico sem declarar enums repetitivos, o `FRNG` adiciona `weighted(frng: *FRNG, weights: anytype) Error!std.meta.FieldEnum(@TypeOf(weights))`. Usando duck-typing em tempo de compilação (`anytype`), cada struct anônima de pesos monomorfiza uma função especializada. `std.meta.FieldEnum(@TypeOf(weights))` é uma função em nível de tipo que converte qualquer struct (ex.: `struct { foo: bool, bar: u32, baz: []const u8 }`) em um enum correspondente (`enum { foo, bar, baz }`). Dentro de `weighted`, `comptime std.meta.fieldNames` e `inline for` somam os pesos em `total: u32` (afirmando `total > 0`), sorteiam `pick = try frng.int_inclusive(u64, total - 1)` e, em um segundo `inline for`, percorrem os campos com `@field` (que Matklad compara ao `getattr`/`setattr` do Python, restrito a nomes conhecidos em `comptime`), subtraindo `pick -= weight` até `pick < weight` e retornando `@field(std.meta.FieldEnum(@TypeOf(weights)), field)`. Como dica prática de Zig, o autor recomenda estudar `std.meta` e `std.enums` na biblioteca padrão para dominar reflexão rapidamente.",
+          "Ajustar manualmente pesos fixos (`.crash` deve ser `1` ou `10`?) é sabidamente frágil porque um único perfil de probabilidades deixa regimes raros inexplorados (ex.: tempestades de quedas vs. reordenação intensa de mensagens). Matklad resolve isso com um helper de 6 linhas, `swarm_weights(frng: *FRNG, Weights: type) Error!Weights`, referenciando Swarm Testing Data Structures: no início de cada teste dentro de `World.init`, ele percorre `std.meta.fieldNames(Weights)` em tempo de compilação e atribui a cada ação um peso aleatório em `[1, 100]` (`range_inclusive(u32, 1, 100)`). Assim, cada execução explora um regime comportamental distinto sem calibração manual.",
+          "A função externa `run_test(gpa: Allocator, frng: *FRNG) !void` revela duas sutilezas essenciais. Primeira, a semântica de \"inocente até que se prove o contrário\": se a entropia fornecida for tão pequena que o próprio `World.init` esbarra em `error.OutOfEntropy` (mesmo sorteando `swarm_weights`), `run_test` apenas retorna sucesso; de forma análoga, o laço `while (true)` encerra limpo quando `world.step()` retorna `error.OutOfEntropy`, enquanto qualquer inconsistência interna derruba o processo via falha de asserção. (Matklad comenta que gostaria que o Zig tivesse sintaxe como `catch (error.OutOfEntropy) return;` em vez de blocos `catch |err| switch (err)` verbosos para descartar um único erro.) Segunda, note o que não existe: o teste nunca monta uma lista completa de ações antecipadamente. Como as escolhas são sorteadas sob demanda passo a passo, cada iteração usa livremente o estado atual de `World` para montar o menu de opções válidas — por exemplo, considerando apenas réplicas que não estão caídas ao enviar uma mensagem."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Online State-Aware Decisions + Swarm-Randomized Regimes", "pt": "Decisões Online Conscientes do Estado + Regimes Aleatorizados por Swarm" },
+        "rule": {
+          "en": "Construct valid action menus lazily from live simulation state at every step, randomize action weights per run via swarm testing, and treat `OutOfEntropy` as a clean non-failure stop.",
+          "pt": "Construa menus de ações válidas de forma preguiçosa a partir do estado vivo da simulação a cada passo, aleatorize os pesos das ações por execução via swarm testing e trate `OutOfEntropy` como parada limpa sem falha."
+        },
+        "rationale": {
+          "en": "Pre-generated action lists break whenever validity depends on prior state transitions (like crashed nodes), and fixed weights blind tests to extreme fault regimes that swarm weights uncover automatically.",
+          "pt": "Listas pré-geradas de ações quebram sempre que a validade depende de transições anteriores (como nós caídos), e pesos fixos cegam os testes para regimes extremos de falha que pesos de swarm expõem automaticamente."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "~40% of the 256-line budget is spent on FRNG; tests feed random inputs to a system coded to crash on any internal inconsistency.",
+            "Consensus example uses `World { frng: *FRNG, replicas: []Replica, weights: ActionWeights }`, `simulate_request`, and `step` choosing weighted actions (initial example `.request = 10, .message = 20, .crash = 1`).",
+            "`weighted` accepts `weights: anytype`, returns `std.meta.FieldEnum(@TypeOf(weights))`, uses `std.meta.fieldNames`, `inline for`, `@field` (analogous to compile-time Python `getattr`/`setattr`), and sums into `total: u32` (`assert(total > 0)`), picking `int_inclusive(u64, total - 1)`.",
+            "Tip: study `std.meta` and `std.enums` in Zig's standard library to quickly learn Zig reflection.",
+            "`swarm_weights` randomizes every field of `Weights` via `range_inclusive(u32, 1, 100)` at test start (referencing Swarm Testing Data Structures).",
+            "\"Innocent until proven guilty\": `OutOfEntropy` in `World.init` or `world.step()` exits cleanly as success; expresses wish for single-error `catch (error.OutOfEntropy) return;` syntax in Zig; emphasizes online state-dependent choice menus (e.g., considering only non-crashed replicas when sending a message) instead of pre-generating action lists."
+          ],
+          "pt": [
+            "~40% do orçamento de 256 linhas vai para o FRNG; os testes alimentam entradas aleatórias em um sistema programado para dar crash diante de qualquer inconsistência interna.",
+            "O exemplo de consenso usa `World { frng: *FRNG, replicas: []Replica, weights: ActionWeights }`, `simulate_request` e `step` sorteando ações ponderadas (exemplo inicial `.request = 10, .message = 20, .crash = 1`).",
+            "`weighted` aceita `weights: anytype`, retorna `std.meta.FieldEnum(@TypeOf(weights))`, usa `std.meta.fieldNames`, `inline for`, `@field` (análogo a `getattr`/`setattr` do Python em `comptime`) e soma em `total: u32` (`assert(total > 0)`), sorteando `int_inclusive(u64, total - 1)`.",
+            "Dica: estude `std.meta` e `std.enums` na biblioteca padrão do Zig para aprender reflexão rapidamente.",
+            "`swarm_weights` aleatoriza cada campo de `Weights` com `range_inclusive(u32, 1, 100)` no início do teste (referenciando Swarm Testing Data Structures).",
+            "\"Inocente até que se prove o contrário\": `OutOfEntropy` em `World.init` ou `world.step()` encerra limpo como sucesso; expressa desejo por sintaxe de captura única `catch (error.OutOfEntropy) return;` no Zig; destaca menus de escolha online dependentes de estado (ex.: considerar apenas réplicas vivas ao enviar mensagem) em vez de listas pré-geradas."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Drawing `swarm_weights` in `[1, 100]` guarantees every action stays enabled with at least ~1% relative weight; for true classic Swarm Testing (where disabling certain features/actions completely—weight `0`—exposes bugs masked by recovery actions), allowing a chance of `0` while keeping at least one action non-zero can expose even deeper corner cases.",
+            "Notice `swarm_weights` consumes `4 * num_fields` bytes up front before step 1; in very tight entropy budgets (e.g., 16 bytes), a `World` with more than 4 `u32` weight fields will immediately return `OutOfEntropy` in `World.init` until the binary search ramps `size` above the header cost."
+          ],
+          "pt": [
+            "Sortear `swarm_weights` em `[1, 100]` garante que toda ação permaneça habilitada com peso relativo mínimo; já no Swarm Testing clássico (em que desabilitar certas ações com peso `0` expõe bugs mascarados por ações de recuperação), permitir chance de `0` mantendo ao menos uma ação positiva pode revelar ainda mais casos de borda.",
+            "Note que `swarm_weights` consome `4 * num_fields` bytes antes mesmo do passo 1; em orçamentos muito apertados (ex.: 16 bytes), um `World` com mais de 4 campos `u32` de peso retornará `OutOfEntropy` ainda em `World.init` até a busca binária subir `size` acima desse custo inicial."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The state-filtered step loop below is an original creation showing how online state menus avoid invalid generated commands while honoring `OutOfEntropy` clean stops.",
+          "pt": "O loop de passo filtrado por estado abaixo é uma criação original mostrando como menus online evitam comandos inválidos enquanto respeitam paradas limpas por `OutOfEntropy`."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "State-Filtered Consensus Step Loop with Swarm Weights",
+          "pt": "Loop de Passo de Consenso Filtrado por Estado com Swarm Weights"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You are simulating a 5-node replicated state machine where crashed replicas cannot send messages and only pending in-flight network packets can be delivered or dropped.",
+          "pt": "Você está simulando uma máquina de estado replicada de 5 nós em que réplicas caídas não podem enviar mensagens e apenas pacotes em trânsito podem ser entregues ou descartados."
+        },
+        "implementation": {
+          "en": "Sample `ActionWeights` once in `World.init` using `swarm_weights`, build the eligible live-replica list dynamically inside each `step`, check global safety invariants (e.g., no two leaders committed different values at the same index) via `assert`, and exit cleanly on `OutOfEntropy`.",
+          "pt": "Sorteie `ActionWeights` uma vez em `World.init` com `swarm_weights`, monte dinamicamente a lista de réplicas vivas elegíveis dentro de cada `step`, verifique invariantes globais de segurança (ex.: nenhum par de líderes confirmou valores distintos no mesmo índice) via `assert` e saia limpo em `OutOfEntropy`."
+        },
+        "codeOrBlueprint": "fn step(world: *World) FRNG.Error!void {\n    const action = try world.frng.weighted(world.weights);\n    switch (action) {\n        .client_request => {\n            const alive = world.collect_alive_replicas(); // Live state menu!\n            if (alive.len == 0) return;\n            const target = alive[try world.frng.index(alive)];\n            const payload = try world.frng.int(u64);\n            world.submit_request(target, payload);\n        },\n        .deliver_msg => {\n            if (world.network.len == 0) return;\n            const idx = try world.frng.index(world.network);\n            world.deliver_packet(idx);\n        },\n        .crash_or_restart => {\n            const r = try world.frng.index(world.replicas);\n            world.toggle_crash(r);\n        },\n    }\n    world.assert_safety_invariants(); // Crashes process on split-brain!\n}",
+        "outcome": {
+          "en": "Every simulated transition is state-valid, swarm weights explore both calm and crash-storm workloads automatically, and any split-brain aborts immediately as a minimizable crash.",
+          "pt": "Cada transição simulada é válida no estado atual, os pesos de swarm exploram tanto cargas calmas quanto tempestades de queda automaticamente e qualquer split-brain aborta na hora como crash minimizável."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Write explicit invariant assertions inside your SUT/simulation (e.g., linearizability, log matching, conservation of balances) so violations crash loudly instead of drifting silently.",
+            "Replace hand-tuned action probabilities with a `swarm_weights` struct randomized once during `World.init` from `FRNG`.",
+            "Draw each step's target entities from the live state (e.g., only non-crashed nodes or non-empty queues) instead of pre-generating an action vector ahead of time.",
+            "Catch only `error.OutOfEntropy` at the `init` and `step` loop boundaries to return success, propagating all unexpected errors and letting assertion failures abort."
+          ],
+          "pt": [
+            "Escreva asserções explícitas de invariantes dentro do SUT/simulação (ex.: linearizabilidade, correspondência de logs, conservação de saldos) para que violações abortem alto em vez de derivarem em silêncio.",
+            "Substitua probabilidades manuais de ação por uma struct `swarm_weights` sorteada uma única vez durante `World.init` via `FRNG`.",
+            "Sorteie os alvos de cada passo a partir do estado vivo (ex.: apenas nós ativos ou filas não vazias) em vez de pré-gerar um vetor estático de ações.",
+            "Capture apenas `error.OutOfEntropy` nas fronteiras de `init` e do loop `step` para retornar sucesso, propagando erros inesperados e deixando falhas de asserção abortarem."
+          ]
+        },
+        "whereToUse": {
+          "en": "Stateful distributed protocols, databases, schedulers, lock-free data structures, and multi-actor state machines where valid next actions depend heavily on prior transitions.",
+          "pt": "Protocolos distribuídos com estado, bancos de dados, escalonadores, estruturas de dados lock-free e máquinas de estado multiator em que as ações válidas dependem fortemente de transições anteriores."
+        },
+        "whenToAvoid": {
+          "en": "Stateless pure functions (e.g., serializer/deserializer round-trips) where there is no evolving world state or action menu—though `FRNG` alone still works to generate structured inputs.",
+          "pt": "Funções puras sem estado (ex.: ida e volta de serializador/desserializador) sem estado mutável ou menu de ações — embora o `FRNG` sozinho ainda sirva para gerar entradas estruturadas."
+        },
+        "verificationCheck": {
+          "en": "Plant a deliberate single-line bug in an invariant (e.g., allowing a crashed node to vote twice) and verify that `run_test` trips the assertion within seconds while returning clean exit `0` when the bug is fixed and entropy runs out.",
+          "pt": "Plante um bug deliberado de uma linha em uma invariante (ex.: permitir que um nó caído vote duas vezes) e confirme que `run_test` dispara a asserção em segundos, retornando saída limpa `0` quando o bug é corrigido e a entropia acaba."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Swarm-randomized weights (`[1, 100]`) vs. fixed domain-tuned weights?", "pt": "Pesos aleatorizados de swarm (`[1, 100]`) vs. pesos fixos calibrados manualmente?" },
+          "analysis": {
+            "en": "Swarm weights eliminate guesswork and explore extreme corner regimes automatically, at the cost of spending extra entropy bytes during `World.init` and occasionally running low-progress regimes (e.g., 99% crashes, 1% requests).",
+            "pt": "Pesos de swarm eliminam achismo e exploram regimes extremos automaticamente, ao custo de gastar alguns bytes extras de entropia no `World.init` e rodar ocasionalmente regimes de pouco avanço (ex.: 99% quedas, 1% requisições)."
+          }
+        },
+        {
+          "decision": { "en": "Online state-dependent choices vs. pre-generated action tape?", "pt": "Escolhas online dependentes de estado vs. fita pré-gerada de ações?" },
+          "analysis": {
+            "en": "Online choices keep 100% of generated steps valid and concise without complex validity repair, whereas a pre-generated action tape allows traditional sequence-slicing shrinkers at the expense of invalid/no-op steps when state shifts.",
+            "pt": "Escolhas online mantêm 100% dos passos gerados válidos e concisos sem reparo complexo de validade, enquanto uma fita pré-gerada permite shrinkers clássicos de corte de sequência ao custo de passos inválidos ou no-ops quando o estado muda."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Swallowing all errors (not just `error.OutOfEntropy`) inside `run_test`, silently masking real runtime bugs or allocation failures as passing runs.",
+          "Hard-coding a single \"realistic\" weight vector (like `crash = 1, message = 1000`) and never testing high-churn partition or crash-recovery storms."
+        ],
+        "pt": [
+          "Engolir todos os erros (e não apenas `error.OutOfEntropy`) dentro de `run_test`, mascarando silenciosamente bugs reais de execução ou falhas de alocação como testes aprovados.",
+          "Fixar um único vetor de pesos \"realista\" (como `crash = 1, message = 1000`) e nunca testar tempestades de partição ou recuperação após quedas em série."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends 'Dead Programs Tell No Lies' and assertion-based contracts by turning crashes into the exact oracle that drives automated randomized exploration.",
+            "pt": "Estende 'Programas Mortos Não Mentem' e contratos por asserção ao transformar crashes no oráculo exato que guia a exploração aleatória automatizada."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "general-purpose-modules",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Comptime `weighted` and `swarm_weights` remain completely general-purpose via `std.meta.FieldEnum` without hard-coding consensus action types.",
+            "pt": "`weighted` e `swarm_weights` em `comptime` permanecem totalmente genéricos via `std.meta.FieldEnum` sem acoplar tipos específicos de consenso."
+          }
+        }
+      ],
+      "searchTerms": "swarm_weights weighted std.meta.FieldEnum anytype inline for @field OutOfEntropy innocent until proven guilty state-dependent simulation consensus World Replica simulação com estado"
+    },
+    {
+      "id": "entropy-size-complexity-and-resampling",
+      "num": "3",
+      "sourceHeading": "Binary Search the Answer",
+      "title": {
+        "en": "Entropy Length as Universal Complexity Metric and Fresh-Resampling Minimization",
+        "pt": "Tamanho da Entropia Como Métrica Universal de Complexidade e Minimização por Reamostragem"
+      },
+      "plainIdea": {
+        "en": "Because fewer entropy bytes force any `FRNG`-driven simulation to terminate sooner, you can binary-search the smallest failing byte count—and astonishingly, generating fresh shorter random slices beats complex genetic-algorithm mutators because smaller input spaces make stumbling onto small counterexamples easier.",
+        "pt": "Como menos bytes de entropia forçam qualquer simulação guiada por `FRNG` a terminar mais cedo, é possível fazer busca binária pelo menor número de bytes que ainda falha — e, surpreendentemente, gerar slices aleatórios novos e menores vence mutadores genéticos complexos porque espaços de entrada menores facilitam tropeçar em contraexemplos curtos."
+      },
+      "fullTheory": {
+        "en": [
+          "This short section delivers the conceptual punchline explaining why Matklad built a custom Finite PRNG instead of grabbing an off-the-shelf PRNG. In an `FRNG`-driven test, the length of the entropy slice directly defines the complexity of the test case: fewer random bytes mean fewer drawn decisions and an earlier exit from the simulation's step loop. Crucially, this property is completely domain-agnostic. It does not apply only to distributed consensus simulations—if you can write randomized code to generate any kind of input (graphs, ASTs, transactions, schedules), you automatically gain a universal complexity metric simply by measuring how many random bytes were consumed in its construction.",
+          "Consider Matklad's concrete scenario: a 16 KiB entropy slice causes a simulated cluster to enter split-brain at the millionth step. Debugging a million-step trace is miserable, so the immediate question is whether half the entropy—just 8 KiB—is enough to crash the cluster. If 8 KiB passes, try 12 KiB; if 8 KiB crashes, cut again toward 4 KiB. You can literally binary-search the minimal amount of entropy required to trigger a failure, turning a monolithic million-step failure into a tiny, inspectable counterexample with zero domain-specific shrinking rules.",
+          "Then comes what Matklad calls \"the hilarious part.\" Intuition says test-case minimization should start from the specific failing 16 KiB byte slice and apply clever genetic-algorithm mutations, delta-debugging deletions, or Hypothesis-style byte-stream shrinking to preserve the bug while shortening the slice. In practice, a radically simpler strategy works remarkably well: throw away the failing bytes and just generate fresh, shorter random entropy slices at each candidate size! The statistical intuition is crisp: if random search was able to stumble onto a failure at a large size, and a smaller failing example exists at all, there are dramatically fewer small examples than large ones—so randomly stumbling onto a failing counterexample actually gets easier as `size` decreases."
+        ],
+        "pt": [
+          "Esta seção curta entrega a sacada conceitual que explica por que Matklad escreveu um PRNG finito próprio em vez de usar um PRNG pronto de prateleira. Num teste guiado por `FRNG`, o comprimento do slice de entropia define diretamente a complexidade do caso de teste: menos bytes aleatórios significam menos decisões sorteadas e uma saída mais cedo do laço de passos da simulação. Fundamentalmente, essa propriedade é 100% agnóstica ao domínio. Ela não vale apenas para sistemas distribuídos — se você consegue escrever código aleatório para gerar qualquer entrada (grafos, ASTs, transações, escalonamentos), ganha automaticamente uma métrica universal de complexidade apenas medindo quantos bytes aleatórios foram consumidos na construção.",
+          "Considere o cenário concreto dado por Matklad: um slice de entropia de 16 KiB faz um cluster simulado entrar em split-brain no milionésimo passo. Depurar um rastro de um milhão de passos é penoso, então a pergunta óbvia é se metade da entropia — apenas 8 KiB — já basta para derrubar o cluster. Se 8 KiB não derrubarem, tenta-se 12 KiB; se 8 KiB derrubarem, corta-se novamente para 4 KiB. Você pode literalmente fazer busca binária pela quantidade mínima de entropia capaz de disparar a falha, transformando um erro monolítico de um milhão de passos em um contraexemplo minúsculo e legível sem escrever nenhuma regra de shrinking específica do domínio.",
+          "Então chega o que Matklad chama de \"a parte hilária\". A intuição sugere que minimizar a entropia exigiria partir exatamente do slice de 16 KiB que falhou e aplicar mutações de algoritmo genético, delta debugging ou shrinking sofisticado de byte-stream para preservar o bug enquanto encurta o buffer. Na prática, uma abordagem absurdamente mais simples funciona muito bem: descartar os bytes que falharam e simplesmente gerar slices aleatórios novos e menores em cada tamanho candidato! A intuição estatística é cristalina: se você tropeçou aleatoriamente em uma falha num tamanho grande, e existe um exemplo menor que também falha, há muito menos exemplos pequenos do que grandes — logo, tropeçar aleatoriamente em um contraexemplo falho fica na verdade mais fácil conforme `size` diminui."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Shrink by Binary-Searching Entropy Budget with Fresh Samples", "pt": "Minimize Fazendo Busca Binária no Orçamento de Entropia com Amostras Frescas" },
+        "rule": {
+          "en": "Before investing in structural shrinkers or evolutionary mutators, binary-search the minimal `FRNG` byte length using fresh random seeds at each candidate size.",
+          "pt": "Antes de investir em shrinkers estruturais ou mutadores evolucionários, faça busca binária pelo menor comprimento de bytes do `FRNG` usando seeds aleatórias novas em cada tamanho candidato."
+        },
+        "rationale": {
+          "en": "Smaller entropy budgets shrink the combinatorial state space exponentially, so fresh random sampling often finds minimal counterexamples cheaply with zero domain knowledge in the minimizer.",
+          "pt": "Orçamentos menores de entropia reduzem o espaço combinatório de estados exponencialmente, fazendo com que amostragem aleatória limpa encontre contraexemplos mínimos de forma barata e sem nenhum conhecimento de domínio no minimizador."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "The amount of entropy in `FRNG` defines test complexity: fewer random bytes exit the step loop faster, giving test-case minimization essentially for free.",
+            "Concrete example: a 16 KiB entropy slice triggers cluster split-brain at the millionth step -> test 8 KiB -> if 8 KiB does not crash, test 12 KiB.",
+            "Works for any test (not just distributed systems): measure complexity of any randomly generated input by counting random bytes drawn during its construction.",
+            "\"The hilarious part\": instead of mutating a failing slice with genetic algorithms, generating fresh, shorter entropy slices works in practice because there are far fewer small examples, making random discovery of a small failing case easier as `size` goes down."
+          ],
+          "pt": [
+            "A quantidade de entropia no `FRNG` define a complexidade do teste: menos bytes aleatórios encerram o laço de passos mais cedo, entregando minimização de casos de teste praticamente de graça.",
+            "Exemplo concreto: um slice de 16 KiB faz o cluster entrar em split-brain no milionésimo passo -> testar 8 KiB -> se 8 KiB não derrubarem, testar 12 KiB.",
+            "Funciona para qualquer teste (não só sistemas distribuídos): meça a complexidade de qualquer entrada gerada aleatoriamente pela quantidade de bytes aleatórios consumidos em sua construção.",
+            "\"A parte hilária\": em vez de mutar um slice falho com algoritmos genéticos, gerar slices novos e menores funciona na prática porque existem muito menos exemplos pequenos, tornando mais fácil tropeçar em um caso menor que falha conforme `size` cai."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Fresh-resampling minimization shines when a bug has a reasonably accessible small counterexample (common in algorithmic/logic bugs and state-machine invariants), but has a clear blind spot: 'needle-in-a-haystack' bugs gated by specific magic values (e.g., matching a 64-bit hash or rare 1-in-10^7 branch) will not be re-discovered within `attempts = 100` fresh tries and still benefit from coverage-guided mutation (AFL/libFuzzer) or trace-preserving shrinking (Hypothesis).",
+            "A subtle caveat: because `FRNG` minimization minimizes *entropy bytes* without pinning which bug is triggered, shrinking from 16 KiB to 48 B may uncover a *different*, easier-to-hit bug before you fix it—which is actually helpful in practice (fix shallow bugs first, then re-run search to shrink deeper ones)."
+          ],
+          "pt": [
+            "A minimização por reamostragem fresca brilha quando o bug possui um contraexemplo pequeno razoavelmente acessível (comum em falhas algorítmicas e invariantes de máquinas de estado), mas tem um ponto cego claro: bugs 'agulha no palheiro' protegidos por valores mágicos (ex.: bater um hash de 64 bits ou ramo 1-em-10^7) não serão redescobertos em `attempts = 100` tentativas limpas e continuam precisando de fuzzing guiado por cobertura (AFL/libFuzzer) ou shrinking preservador de trilha (Hypothesis).",
+            "Uma ressalva sutil: como a minimização por `FRNG` encolhe *bytes de entropia* sem fixar qual bug disparou, reduzir de 16 KiB para 48 B pode encontrar um bug *diferente* e mais fácil primeiro — o que na prática ajuda (corrija os bugs rasos antes e rode a busca de novo para minimizar os mais profundos)."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The probabilistic intuition sketch below is an original creation illustrating why fresh resampling succeeds on dense small counterexamples and when to upgrade to coverage-guided fuzzing.",
+          "pt": "O esboço probabilístico abaixo é uma criação original ilustrando por que a reamostragem limpa funciona em contraexemplos pequenos densos e quando migrar para fuzzing guiado por cobertura."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Shrinking a 16 KiB Split-Brain Trace via Entropy-Size Bisection",
+          "pt": "Encolhendo um Split-Brain de 16 KiB via Bissecção do Tamanho de Entropia"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your consensus simulator hits a dual-leader split-brain on a 16 KiB random trace containing thousands of log entries and network packets, and you need a 4-step reproducer you can trace on a whiteboard.",
+          "pt": "Seu simulador de consenso entra em split-brain de dois líderes em um rastro aleatório de 16 KiB com milhares de entradas de log e pacotes de rede, e você precisa de um reprodutor de 4 passos que caiba no quadro branco."
+        },
+        "implementation": {
+          "en": "Do not write a custom trace-pruning pass over your RPC log. Run fresh probes across binary-searched entropy budgets (16 KiB -> 8 KiB -> 4 KiB -> ... -> 44 B), stopping at the smallest byte budget where at least 1 of 100 fresh seeds still violates the single-leader invariant.",
+          "pt": "Não escreva um podador customizado sobre o log de RPCs. Rode sondas limpas ao longo dos orçamentos de entropia em busca binária (16 KiB -> 8 KiB -> 4 KiB -> ... -> 44 B), parando no menor orçamento em bytes onde ao menos 1 de 100 seeds novas ainda viola a invariante de líder único."
+        },
+        "codeOrBlueprint": "Initial failure discovered: size=16384 B (~4,000 steps, unreadable trace)\nBinary search with fresh random seeds (attempts=100 per size):\n  size= 8192 B -> fail (seed=0x8a1f...)  [cut space in half]\n  size= 4096 B -> fail (seed=0x3c91...)\n  ...\n  size=  128 B -> fail (seed=0x91e2...)  [~12 steps]\n  size=   64 B -> fail (seed=0x44ab...)  [~5 steps]\n  size=   32 B -> pass (100/100 passed)  [below minimum threshold!]\n  size=   48 B -> fail (seed=0x7f02...)  [4 steps: init -> req -> partition -> split-brain]\n  size=   40 B -> pass (100/100 passed)\nResult: Minimal counterexample = (size=44..48 B, seed=0x7f02...) — zero shrinker code written.",
+        "outcome": {
+          "en": "A million-step distributed-systems bug collapses to a 4-step minimal sequence in seconds, letting you spot the algorithmic flaw directly by reading the replayed log.",
+          "pt": "Um bug de sistemas distribuídos de um milhão de passos encolhe para uma sequência mínima de 4 passos em segundos, permitindo enxergar a falha algorítmica diretamente no log reproduzido."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit your generator so larger/deeper test structures strictly consume more `FRNG` bytes (monotonicity between entropy size and scenario complexity).",
+            "Start minimization by searching entropy byte counts with fresh random seeds (`attempts = 100`) before writing any custom shrinking logic.",
+            "If minimization collapses onto a different shallow bug, fix that shallow bug first (or filter by failure signature/exit code) and re-run the entropy search.",
+            "If a bug fails only at large sizes and never reproduces on fresh smaller slices within `attempts`, raise `attempts` or switch to coverage-guided mutation / structural shrinking."
+          ],
+          "pt": [
+            "Audite seu gerador para garantir que estruturas de teste maiores/mais profundas consumam estritamente mais bytes do `FRNG` (monotonicidade entre tamanho da entropia e complexidade do cenário).",
+            "Comece a minimização buscando o tamanho da entropia com seeds aleatórias novas (`attempts = 100`) antes de escrever qualquer lógica de shrinking customizada.",
+            "Se a minimização colapsar em um bug raso diferente, corrija o bug raso primeiro (ou filtre por assinatura de falha/código de saída) e rode a busca novamente.",
+            "Se um bug só ocorrer em tamanhos grandes e nunca reaparecer em fatias menores dentro de `attempts`, aumente `attempts` ou migre para fuzzing guiado por cobertura / shrinking estrutural."
+          ]
+        },
+        "whereToUse": {
+          "en": "Algorithmic/protocol bugs, state-machine invariant violations, data-structure corruption, and early-stage prototyping where fast counterexample shrinking unlocks rapid design iteration.",
+          "pt": "Bugs algorítmicos/de protocolo, violações de invariantes em máquinas de estado, corrupção de estruturas de dados e prototipagem inicial onde reduzir contraexemplos rápido acelera a iteração de design."
+        },
+        "whenToAvoid": {
+          "en": "Cryptographic/magic-constant parsing bugs or ultra-low-probability failure paths (`p < 1e-6`) where random resampling cannot reliably hit the same fault within 100–1,000 probes.",
+          "pt": "Bugs de parsing com constantes mágicas/criptográficas ou caminhos de probabilidade ultrabaixa (`p < 1e-6`) em que reamostragem aleatória não consegue atingir a falha em 100–1.000 tentativas."
+        },
+        "verificationCheck": {
+          "en": "Confirm that halving the entropy budget consistently reduces average simulation steps and that a planted 3-step bug minimizes down to within ~2× of its theoretical minimum byte budget.",
+          "pt": "Confirme que cortar o orçamento de entropia pela metade reduz consistentemente a média de passos simulados e que um bug plantado de 3 passos minimiza até cerca de ~2× de seu orçamento mínimo teórico em bytes."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Fresh random resampling vs. mutating/shrinking the original failing byte slice?", "pt": "Reamostragem aleatória fresca vs. mutar/encolher o slice exato que falhou?" },
+          "analysis": {
+            "en": "Fresh resampling requires ~0 lines of mutation logic and works across any stateful online generator, while trace-preserving shrinking (Hypothesis/Conjecture) handles rare magic-value failures and shrinks individual drawn integers (e.g., payload `9847291` -> `0`) as well as length.",
+            "pt": "Reamostragem fresca exige ~0 linhas de mutação e funciona com qualquer gerador online com estado, enquanto shrinking preservador de trilha (Hypothesis/Conjecture) lida com falhas raras de valor mágico e também encolhe valores sorteados individuais (ex.: payload `9847291` -> `0`) além do comprimento."
+          }
+        },
+        {
+          "decision": { "en": "Minimize any crash vs. minimize a specific assertion signature?", "pt": "Minimizar qualquer crash vs. minimizar uma assinatura específica de asserção?" },
+          "analysis": {
+            "en": "Minimizing any non-zero exit keeps the driver 100% SUT-agnostic and naturally peels off shallow bugs first; filtering by specific panic tag costs extra plumbing but lets you isolate one deep bug while known shallow bugs remain open.",
+            "pt": "Minimizar qualquer saída diferente de zero mantém o driver 100% agnóstico ao SUT e descasca bugs rasos primeiro; filtrar por tag específica de panic adiciona encanamento extra, mas permite isolar um bug profundo mesmo com bugs rasos ainda abertos."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Spending days writing custom AST/trace shrinkers for a prototype before testing whether a 50-line entropy-size binary search already shrinks your bugs to 5 steps.",
+          "Consuming large fixed entropy headers (e.g., pre-generating 4 KiB of unused random tables during setup) that inflate the minimum possible byte size and obscure true complexity."
+        ],
+        "pt": [
+          "Gastar dias escrevendo shrinkers customizados de AST/rastro num protótipo antes de testar se uma busca binária de 50 linhas no tamanho da entropia já encolhe seus bugs para 5 passos.",
+          "Consumir cabeçalhos fixos gigantes de entropia (ex.: pré-gerar 4 KiB de tabelas aleatórias não usadas no setup) que inflam o tamanho mínimo possível em bytes e mascaram a complexidade real."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "the-basic-tools",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Embodies pragmatic debugging: systematically bisecting to the smallest reproducible counterexample before reading thousands of lines of logs.",
+            "pt": "Incorpora a depuração pragmática: fazer bissecção sistemática até o menor contraexemplo reproduzível antes de ler milhares de linhas de logs."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "decide-what-matters",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Separates essential complexity (finding a small counterexample) from accidental complexity (type-aware shrinking algebras and genetic mutators).",
+            "pt": "Separa complexidade essencial (encontrar um contraexemplo pequeno) de complexidade acidental (álgebras de shrinking por tipo e mutadores genéticos)."
+          }
+        }
+      ],
+      "searchTerms": "binary search entropy size 16KiB 8KiB 12KiB split brain fresh resampling genetic algorithm mutation shrinking counterexample minimization busca binária entropia reamostragem"
+    },
+    {
+      "id": "process-isolated-driver-and-seed-replay",
+      "num": "4",
+      "sourceHeading": "The Searcher (Process Isolation, Juicy Main, Driver, run_once & run_multiple)",
+      "title": {
+        "en": "Out-of-Process Crash Isolation, Explicit `std.Io`, and Two-Number `(size, seed)` Replay",
+        "pt": "Isolamento de Crash em Processo Separado, `std.Io` Explícito e Replay por Dois Números `(size, seed)`"
+      },
+      "plainIdea": {
+        "en": "Because tripped assertions abort without unwinding in Zig, Matklad splits the SUT into a child executable reading entropy from `stdin`, driven by an external `FRNG.Driver` that expands any `(size, seed)` pair via `DefaultPrng`, detects any non-zero exit or crash, and probes `attempts` fresh cryptographic seeds per size.",
+        "pt": "Como asserções disparadas abortam sem unwinding no Zig, Matklad separa o SUT em um executável filho que lê entropia pelo `stdin`, conduzido por um `FRNG.Driver` externo que expande qualquer par `(size, seed)` via `DefaultPrng`, detecta qualquer saída diferente de zero ou crash e sonda `attempts` seeds criptográficas novas por tamanho."
+      },
+      "fullTheory": {
+        "en": [
+          "Running the minimizer inside the same process as the System Under Test hits an immediate systems-language wall: in Zig, there is no stack unwinding when an assertion fails—a tripped assertion aborts the entire process immediately. Matklad turns this constraint into a clean architectural boundary by moving the search harness into a separate driver process and compiling each test target as a standalone executable whose `main` reads raw entropy bytes from `stdin` until EOF (`std.Io.File.stdin().reader(io, &.{}).interface.allocRemaining(gpa, .unlimited)`), wraps them in `FRNG.init(entropy)`, initializes `World` (exiting cleanly on `OutOfEntropy`), and calls `world.run()`.",
+          "The SUT's `main` showcases modern Zig's \"juicy main\" signature: `pub fn main(init: std.process.Init) !void`, which injects the default general-purpose allocator (`init.gpa`), CLI arguments, and a default `std.Io` capability (`init.io`). As Matklad notes, contemporary Zig rejects global ambient I/O capabilities, requiring programs to thread an explicit `std.Io` instance into every syscall—here, reading `stdin` in the SUT, and later spawning processes and drawing OS randomness in the driver.",
+          "On the harness side, `FRNG.Driver` holds just three fields—`io: std.Io`, `sut: []const u8` (path to the SUT binary), and `buffer: []u8` (a pre-allocated reusable entropy buffer)—plus `const log = std.log`. Crucially, the driver never stores or persists raw entropy blobs. Because the search cares only about entropy size, `run_once` deterministically expands a `u64` seed into `driver.buffer[0..options.size]` using `std.Random.DefaultPrng.init(options.seed)` and `rng.random().bytes(entropy)`. Thus any single test execution—whether 16 bytes or 4 MiB—is 100% reproducible from just two numbers: `size: u32` and `seed: u64`.",
+          "`run_once` spawns the child process with `.stdin = .pipe` and `.stderr = if (options.quiet) .ignore else .inherit`, streams the exact `entropy` slice via `writeStreamingAll`, closes child `stdin` (signaling end-of-entropy EOF to the SUT), waits for termination, and checks `success(term)` (`term == .exited and term.exited == 0`). Any non-zero exit code, explicit error return, or signal/assertion abort maps cleanly to `.fail`. Above `run_once`, `run_multiple(options: { size: u32, attempts: u32 })` addresses the impossibility of proving a size bug-free in finite time: it loops `options.attempts` times, draws true cryptographic non-deterministic randomness for each `u64` seed via `driver.io.random(@ptrCast(&seed))`, executes `run_once` with `quiet = true` to avoid flooding stderr during search, and immediately short-circuits returning `.{ .fail = seed }` on the first failure or `.pass` if all attempts survive."
+        ],
+        "pt": [
+          "Rodar o minimizador no mesmo processo do Sistema Sob Teste esbarra imediatamente em uma barreira de linguagens de sistemas: no Zig não existe stack unwinding quando uma asserção falha — uma asserção disparada aborta o processo inteiro na hora. Matklad transforma essa restrição em uma fronteira arquitetural limpa movendo o harness de busca para um processo driver separado e compilando cada alvo de teste como um executável próprio cuja `main` lê bytes brutos de entropia do `stdin` até EOF (`std.Io.File.stdin().reader(io, &.{}).interface.allocRemaining(gpa, .unlimited)`), envolve-os em `FRNG.init(entropy)`, inicializa `World` (saindo limpo em `OutOfEntropy`) e chama `world.run()`.",
+          "A `main` do SUT ilustra a nova \"juicy main\" do Zig: `pub fn main(init: std.process.Init) !void`, que injeta o alocador padrão (`init.gpa`), argumentos de linha de comando e uma instância padrão de `std.Io` (`init.io`). Como Matklad observa, o Zig atual rejeita capacidades globais implícitas de I/O, exigindo passar explicitamente uma instância de `std.Io` em toda chamada de sistema — aqui, para ler `stdin` no SUT e, no driver, para subir processos filhos e obter aleatoriedade do sistema operacional.",
+          "Do lado do harness, `FRNG.Driver` guarda apenas três campos — `io: std.Io`, `sut: []const u8` (caminho do executável SUT) e `buffer: []u8` (buffer reutilizável pré-alocado para entropia) — além de `const log = std.log`. Ponto crucial: o driver nunca salva blobs brutos de entropia em disco. Como a busca só se importa com o tamanho da entropia, `run_once` expande deterministicamente uma seed `u64` dentro de `driver.buffer[0..options.size]` usando `std.Random.DefaultPrng.init(options.seed)` e `rng.random().bytes(entropy)`. Assim, qualquer execução — de 16 bytes ou de 4 MiB — é 100% reproduzível a partir de apenas dois números: `size: u32` e `seed: u64`.",
+          "`run_once` inicia o processo filho com `.stdin = .pipe` e `.stderr = if (options.quiet) .ignore else .inherit`, envia o slice exato de `entropy` via `writeStreamingAll`, fecha o `stdin` do filho (sinalizando EOF / fim da entropia ao SUT), aguarda o término e verifica `success(term)` (`term == .exited and term.exited == 0`). Qualquer código de saída diferente de zero, erro explícito ou aborto por sinal/asserção mapeia direto para `.fail`. Acima de `run_once`, `run_multiple(options: { size: u32, attempts: u32 })` lida com a impossibilidade de provar ausência de falhas em tempo finito: executa `options.attempts` vezes, sorteia aleatoriedade criptográfica não determinística para cada seed `u64` via `driver.io.random(@ptrCast(&seed))`, chama `run_once` com `quiet = true` para não poluir o stderr durante a busca e interrompe imediatamente retornando `.{ .fail = seed }` na primeira falha ou `.pass` se todas as tentativas passarem."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Out-of-Process Entropy Pipe with Two-Integer Deterministic Replay", "pt": "Pipe de Entropia Fora de Processo com Replay Determinístico em Dois Inteiros" },
+        "rule": {
+          "en": "Run crash-on-assertion test targets as separate child processes fed via `stdin` from a single deterministic PRNG expansion of `(size, seed)`, and seed search probes from cryptographic OS randomness.",
+          "pt": "Execute alvos de teste com crash-por-asserção como processos filhos separados alimentados via `stdin` por uma expansão determinística de `(size, seed)` e gere as sementes da busca via aleatoriedade criptográfica do SO."
+        },
+        "rationale": {
+          "en": "OS process isolation handles hard aborts, segfaults, and memory leaks with zero unwinding machinery, while `(size, seed)` compression turns multi-megabyte reproducers into copy-pasteable two-integer tickets.",
+          "pt": "O isolamento de processo do SO absorve abortos rígidos, segfaults e vazamentos de memória sem nenhuma maquinaria de unwinding, enquanto a compressão `(size, seed)` transforma reprodutores de megabytes em dois inteiros copiáveis em um ticket."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Because there is no unwinding in Zig when a tripped assertion crashes the program, the search driver runs in a separate process and the test binary reads entropy from `stdin`.",
+            "SUT uses Zig's juicy `main(init: std.process.Init) !void` providing `gpa`, `io`, and args; modern Zig eschews global ambient IO capabilities and requires threading an explicit `std.Io` instance for syscalls.",
+            "`FRNG.Driver` holds `io: std.Io`, `sut: []const u8`, `buffer: []u8`, and `log = std.log`; expands a `u64` seed into `buffer[0..size]` using `std.Random.DefaultPrng.init(options.seed)` so only two numbers (`size`, `seed`) are needed to reproduce any run.",
+            "`run_once` spawns `sut` with `.stdin = .pipe`, `.stderr = if (options.quiet) .ignore else .inherit`, writes entropy via `writeStreamingAll`, closes child stdin to signal end of entropy, waits, and treats `term == .exited and term.exited == 0` as `.pass` (recognizing both explicit errors and crashes as `.fail`).",
+            "`run_multiple` retries `attempts` times using cryptographic non-deterministic `u64` seeds from `driver.io.random(@ptrCast(&seed))` with `quiet = true`, returning `.{ .fail = seed }` on first failure or `.pass`."
+          ],
+          "pt": [
+            "Como não existe unwinding no Zig quando uma asserção dispara e derruba o programa, o driver de busca roda em processo separado e o binário de teste lê a entropia pelo `stdin`.",
+            "O SUT usa a `main(init: std.process.Init) !void` moderna do Zig que fornece `gpa`, `io` e argumentos; o Zig atual evita I/O global implícito e exige passar uma instância explícita de `std.Io` em syscalls.",
+            "`FRNG.Driver` armazena `io: std.Io`, `sut: []const u8`, `buffer: []u8` e `log = std.log`; expande uma seed `u64` em `buffer[0..size]` usando `std.Random.DefaultPrng.init(options.seed)`, de modo que apenas dois números (`size`, `seed`) reproduzem qualquer execução.",
+            "`run_once` inicia `sut` com `.stdin = .pipe`, `.stderr = if (options.quiet) .ignore else .inherit`, grava a entropia via `writeStreamingAll`, fecha o `stdin` do filho para sinalizar o fim da entropia, aguarda o fim e trata `term == .exited and term.exited == 0` como `.pass` (reconhecendo erros explícitos e crashes como `.fail`).",
+            "`run_multiple` tenta `attempts` vezes usando seeds `u64` criptográficas não determinísticas de `driver.io.random(@ptrCast(&seed))` com `quiet = true`, retornando `.{ .fail = seed }` na primeira falha ou `.pass`."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "One real-world pipe hazard to guard in production: if the SUT crashes *early* (after reading only a few bytes) while the driver is still writing a large multi-megabyte `entropy` buffer to `child.stdin`, `writeStreamingAll` can fail with `BrokenPipe` (`EPIPE`) before `child.wait` is reached—so hardened drivers should catch `error.BrokenPipe` on stdin write and still proceed to `child.wait` to classify the crash as `.fail` rather than aborting the search driver!",
+            "Similarly, if a bug can cause an infinite loop inside the SUT (without drawing further `FRNG` bytes), adding a per-run timeout in `run_once` prevents `child.wait` from hanging the entire search forever.",
+            "Because `std.Random.DefaultPrng` implementation details can theoretically change across compiler/stdlib major versions, pinning a specific named algorithm (e.g., `std.Random.Xoshiro256` or `SplitMix64`) makes saved `(size, seed)` regression tests durable across toolchain upgrades."
+          ],
+          "pt": [
+            "Um risco prático de pipe para proteger em produção: se o SUT der crash *cedo* (após ler poucos bytes) enquanto o driver ainda escreve um buffer de vários megabytes em `child.stdin`, `writeStreamingAll` pode falhar com `BrokenPipe` (`EPIPE`) antes de chegar ao `child.wait` — portanto drivers endurecidos devem capturar `error.BrokenPipe` na escrita do `stdin` e seguir para `child.wait` para classificar o crash como `.fail` em vez de derrubar o driver de busca!",
+            "De forma semelhante, se um bug causar laço infinito no SUT (sem consumir novos bytes do `FRNG`), adicionar um timeout por execução em `run_once` impede que `child.wait` trave a busca inteira para sempre.",
+            "Como os detalhes de `std.Random.DefaultPrng` podem mudar entre versões maiores da biblioteca padrão, fixar um algoritmo nomeado (ex.: `Xoshiro256` ou `SplitMix64`) torna testes de regressão salvos com `(size, seed)` duráveis entre atualizações de toolchain."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The hardened child-pipe helper below is an original creation adapting Matklad's `run_once` to handle `BrokenPipe` on early SUT crashes cleanly.",
+          "pt": "O helper de pipe endurecido abaixo é uma criação original adaptando `run_once` de Matklad para tratar `BrokenPipe` em crashes precoces do SUT sem abortar o driver."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "BrokenPipe-Safe Entropy Piping in Out-of-Process Test Drivers",
+          "pt": "Envio de Entropia Seguro Contra `BrokenPipe` em Drivers Fora de Processo"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your SUT crashes during `World.init` after consuming 24 bytes, while the driver is trying to stream a 2 MiB entropy slice over a 64 KiB OS pipe buffer.",
+          "pt": "Seu SUT dá crash durante `World.init` após consumir 24 bytes, enquanto o driver tenta enviar um slice de 2 MiB por um buffer de pipe do SO de 64 KiB."
+        },
+        "implementation": {
+          "en": "Treat `BrokenPipe` during `stdin.writeStreamingAll` as a non-fatal write truncation, always close `stdin` and wait for the child exit status so early crashes are accurately recorded as `.fail` instead of terminating the driver.",
+          "pt": "Trate `BrokenPipe` durante `stdin.writeStreamingAll` como truncamento não fatal de escrita, feche o `stdin` normalmente e aguarde o status de saída do filho para registrar crashes precoces como `.fail` em vez de encerrar o driver."
+        },
+        "codeOrBlueprint": "// Hardened run_once stdin write (pseudocode adapted from FRNG.Driver):\nchild.stdin.?.writeStreamingAll(driver.io, entropy) catch |err| switch (err) {\n    error.BrokenPipe => {}, // Child exited or crashed before reading full buffer\n    else => return err,\n};\nchild.stdin.?.close(driver.io);\nchild.stdin = null;\n\nconst term = try child.wait(driver.io);\nreturn if (term == .exited and term.exited == 0) .pass else .fail;",
+        "outcome": {
+          "en": "Large-buffer probes never crash the driver when the SUT aborts early, ensuring smooth binary search down from multi-megabyte sizes.",
+          "pt": "Sondas com buffers grandes nunca derrubam o driver quando o SUT aborta cedo, garantindo busca binária suave a partir de tamanhos de vários megabytes."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Compile your randomized test harness as a minimal standalone binary that reads all entropy from `stdin` until EOF and exits `0` only on clean `OutOfEntropy` completion.",
+            "Expand `(size, seed)` inside the driver using a pinned deterministic PRNG so no raw entropy files need to be stored or passed across CI artifacts.",
+            "Suppress child `stderr` (`quiet = true`) during `run_multiple` search loops and inherit `stderr` (`quiet = false`) during single-seed `.replay` so stack traces stay clean and immediate.",
+            "Handle `BrokenPipe` on child `stdin` writes and add an optional per-child timeout if your SUT can livelock without consuming entropy."
+          ],
+          "pt": [
+            "Compile seu harness de teste aleatório como um binário mínimo independente que lê toda a entropia do `stdin` até EOF e retorna `0` apenas em término limpo por `OutOfEntropy`.",
+            "Expanda `(size, seed)` dentro do driver usando um PRNG determinístico fixado para não precisar armazenar nem trafegar arquivos brutos de entropia em artefatos de CI.",
+            "Suprima o `stderr` do filho (`quiet = true`) durante os laços de busca em `run_multiple` e herde `stderr` (`quiet = false`) no `.replay` de seed única para manter stack traces limpos e imediatos.",
+            "Trate `BrokenPipe` ao escrever no `stdin` do filho e adicione timeout opcional por processo filho se o SUT puder entrar em livelock sem consumir entropia."
+          ]
+        },
+        "whereToUse": {
+          "en": "Non-unwinding systems languages (Zig, C, C++, Rust with `panic = \"abort\"`), native code under ASan/UBSan, or any harness where isolating memory corruption and aborts per run is mandatory.",
+          "pt": "Linguagens de sistemas sem unwinding (Zig, C, C++, Rust com `panic = \"abort\"`), código nativo sob ASan/UBSan ou qualquer harness onde isolar corrupção de memória e abortos por execução é obrigatório."
+        },
+        "whenToAvoid": {
+          "en": "Micro-simulations taking <10 microseconds per run where OS `fork`/`exec` spawn overhead (~0.3–2 ms per child) dominates runtime and in-process panic catching or persistent worker loops are required for high executions/sec.",
+          "pt": "Micro-simulações que levam <10 microssegundos por execução onde o overhead de `fork`/`exec` do SO (~0,3–2 ms por filho) domina o tempo total e captura de panic in-process ou workers persistentes são necessários para alta vazão."
+        },
+        "verificationCheck": {
+          "en": "Verify that running `.replay` twice with the exact same `(size, seed)` prints the identical assertion failure trace, and confirm that an early `assert(false)` on byte 1 does not crash the driver.",
+          "pt": "Verifique que executar `.replay` duas vezes com o exato mesmo `(size, seed)` imprime o mesmo stack trace de asserção, e confirme que um `assert(false)` logo no byte 1 não derruba o driver."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Spawn a fresh child process per attempt vs. in-process unwinding or persistent worker?", "pt": "Subir um processo filho novo por tentativa vs. unwinding in-process ou worker persistente?" },
+          "analysis": {
+            "en": "Spawning per attempt guarantees clean address space, works without unwinding, and catches segfaults/OOMs effortlessly, at the cost of millisecond-level process-creation latency per attempt.",
+            "pt": "Subir processo por tentativa garante espaço de endereçamento limpo, funciona sem unwinding e captura segfaults/OOMs sem esforço, ao custo de latência na casa de milissegundos por tentativa."
+          }
+        },
+        {
+          "decision": { "en": "Store `(size, seed)` pair vs. save raw failing entropy byte file?", "pt": "Guardar o par `(size, seed)` vs. salvar o arquivo bruto de bytes de entropia?" },
+          "analysis": {
+            "en": "Storing `(size, seed)` is compact (two integers) and trivially loggable, whereas saving raw bytes survives PRNG implementation changes across compiler/stdlib versions.",
+            "pt": "Guardar `(size, seed)` é compacto (dois inteiros) e fácil de registrar em logs, enquanto salvar bytes brutos sobrevive a mudanças na implementação do PRNG entre versões do compilador/stdlib."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Seeding `run_multiple` from a low-resolution clock (`timestamp_sec`) instead of `io.random`, causing repeated identical seeds across fast sub-second attempts.",
+          "Forgetting to close child `stdin` after writing entropy, deadlocking the SUT forever in `allocRemaining` waiting for EOF."
+        ],
+        "pt": [
+          "Semear `run_multiple` a partir de um relógio de baixa resolução (`timestamp_sec`) em vez de `io.random`, gerando seeds idênticas repetidas em tentativas rápidas no mesmo segundo.",
+          "Esquecer de fechar o `stdin` do filho após gravar a entropia, travando o SUT em deadlock eterno no `allocRemaining` esperando EOF."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "sensing-and-separation",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Illustrates `stdin`-piped entropy and Zig's explicit `std.Io` injection as crisp separation seams that isolate crash-prone systems code without mutating internal logic.",
+            "pt": "Ilustra entropia via `stdin` e injeção explícita de `std.Io` do Zig como costuras limpas de separação que isolam código sujeito a crash sem alterar a lógica interna."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "bend-or-break",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Process boundary decoupling via stdin/exit-code lets any executable participate in the minimizer regardless of internal state or language runtime.",
+            "pt": "O desacoplamento pela fronteira de processo via stdin/exit-code permite que qualquer executável participe do minimizador independentemente de estado interno ou runtime."
+          }
+        }
+      ],
+      "searchTerms": "FRNG.Driver std.process.Init juicy main std.Io stdin pipe DefaultPrng size seed replay io.random run_once run_multiple BrokenPipe processo isolado"
+    },
+    {
+      "id": "adaptive-step-search-and-replay-workflow",
+      "num": "5",
+      "sourceHeading": "The Searcher (search, Driver.main & Closing)",
+      "title": {
+        "en": "Doubling-and-Halving Entropy Search, Dual-Mode CLI, and Scope Boundaries",
+        "pt": "Busca de Entropia com Passo Dobrado/Dividido, CLI em Dois Modos e Fronteiras de Escopo"
+      },
+      "plainIdea": {
+        "en": "Because the smallest failing entropy size is unknown upfront, `Driver.search` exponentially ramps up (`size = 16`, `step = 16`, doubling on pass) until the first crash, then descends and refines by halving `step` on pass/fail transitions—producing a minimal `(size, seed)` pair ready for `.replay` with zero SUT knowledge in the searcher.",
+        "pt": "Como o menor tamanho de entropia que falha é desconhecido de início, `Driver.search` sobe exponencialmente (`size = 16`, `step = 16`, dobrando a cada sucesso) até o primeiro crash e depois desce refinando ao dividir `step` pela metade nas transições passa/falha — entregando um par mínimo `(size, seed)` pronto para `.replay` com zero conhecimento do SUT no buscador."
+      },
+      "fullTheory": {
+        "en": [
+          "Standard binary search assumes you already have a known failing upper bound `[lo, hi]`. In randomized testing, you do not know ahead of time whether a bug triggers at 32 bytes or 512 KiB, and starting at 4 MiB wastes time running huge simulations if the bug reproduces at 48 bytes. Matklad solves this with an adaptive exponential-expansion-plus-bisection loop in `Driver.search(options: { attempts: u32 = 100 })`, bounded above by `driver.buffer.len` (default `size_max = 4 * 1024 * 1024`, i.e., 4 MiB) and guarded by a `for (0..1024) |_|` safety counter that panics with `@panic(\"safety counter\")` if it ever fails to converge.",
+          "The loop initializes `pass = true`, `size = 16`, and `step = 16`, and terminates once `step == 0` (or when `size > driver.buffer.len`). On each iteration it computes `size_next = if (pass) size + step else size -| step` (using Zig's saturating subtraction `-|` so size never underflows below zero), runs `run_multiple` for `options.attempts` probes, logs `pass: size={}` or `fail: size={} seed={}`, and records `found_size`/`found_seed` whenever a failure occurs. The state transition is remarkably compact: (1) if `pass and pass_next` (still passing while expanding upward), double `step *= 2` to cover orders of magnitude logarithmically; (2) if `!pass and !pass_next` (still failing while marching downward), keep `step` unchanged to retreat quickly; (3) on any direction reversal (`pass != pass_next`, either pass->fail or fail->pass), halve `step /= 2` to zoom in on the boundary. Crucially, `size` and `pass` update only when `if (pass or !pass_next)`—meaning when coming from a confirmed failing size (`!pass`), a passing probe at a smaller `size_next` does *not* overwrite `size`, so the search stays anchored to the smallest confirmed failing size while halving `step` to try slightly larger cuts.",
+          "`Driver.main` wraps the whole workflow in a tagged union `operation` with two clean modes: `.search { attempts = 100, size_max = 4 * 1024 * 1024 }` (allocates a single `size_max` buffer once, runs `driver.search`, and prints either `ok` or `minimized size={} seed={}`) and `.replay { size, seed }` (allocates only `size` bytes, calls `run_once` with `quiet = false` so the SUT's assertion stack trace and diagnostics stream straight to stderr, and logs the outcome). In practice, the workflow is two commands: run `.search` to hunt and shrink any bug to its minimal `(size, seed)`, then paste those two numbers into `.replay` while debugging and fixing the code.",
+          "Closing out the post, Matklad is candid about the demo's visual modesty: interesting systems worth testing this way usually exceed 256 lines to implement, so the post links to a more verbose companion example and publishes the full 256-line `FRNG.zig` gist (`https://gist.github.com/matklad/343d13547c8bfe9af310e2ca2fbfe109`). The enduring systems lesson stands regardless of language: if your system can be made to crash under randomized inputs, you can systematically search the space of all inputs for the smallest counterexample without encoding a single line of domain knowledge into the searcher."
+        ],
+        "pt": [
+          "Uma busca binária tradicional supõe que você já conhece um limite superior falho `[lo, hi]`. Em testes aleatórios, você não sabe previamente se um bug dispara em 32 bytes ou 512 KiB, e começar em 4 MiB desperdiça tempo rodando simulações gigantes se o bug já ocorre em 48 bytes. Matklad resolve isso com um laço adaptativo de expansão exponencial + bissecção em `Driver.search(options: { attempts: u32 = 100 })`, limitado superiormente por `driver.buffer.len` (padrão `size_max = 4 * 1024 * 1024`, ou seja, 4 MiB) e protegido por um contador de segurança `for (0..1024) |_|` que aciona `@panic(\"safety counter\")` se nunca convergir.",
+          "O laço inicializa `pass = true`, `size = 16` e `step = 16`, e encerra quando `step == 0` (ou quando `size > driver.buffer.len`). A cada iteração, calcula `size_next = if (pass) size + step else size -| step` (usando a subtração saturada `-|` do Zig para nunca sofrer underflow abaixo de zero), chama `run_multiple` por `options.attempts` sondas, registra `pass: size={}` ou `fail: size={} seed={}` e atualiza `found_size`/`found_seed` sempre que encontra falha. A transição de estado é notavelmente concisa: (1) se `pass and pass_next` (ainda passando na subida), dobra `step *= 2` para cobrir ordens de grandeza logaritmicamente; (2) se `!pass and !pass_next` (ainda falhando na descida), mantém `step` constante para recuar rápido; (3) em qualquer reversão de direção (`pass != pass_next`, seja passa->falha ou falha->passa), divide `step /= 2` para refinar a fronteira. Ponto-chave: `size` e `pass` só são atualizados quando `if (pass or !pass_next)` — ou seja, ao partir de um tamanho falho confirmado (`!pass`), uma sonda que passa em um `size_next` menor *não* sobrescreve `size`, mantendo a busca ancorada no menor tamanho falho confirmado enquanto reduz `step` pela metade para tentar cortes menos agressivos.",
+          "`Driver.main` empacota o fluxo inteiro em uma tagged union `operation` com dois modos limpos: `.search { attempts = 100, size_max = 4 * 1024 * 1024 }` (aloca um único buffer de `size_max` uma só vez, executa `driver.search` e imprime `ok` ou `minimized size={} seed={}`) e `.replay { size, seed }` (aloca apenas `size` bytes, chama `run_once` com `quiet = false` para o stack trace da asserção e diagnósticos do SUT saírem direto no `stderr`, e registra o resultado). Na prática, o fluxo são dois passos: rodar `.search` para caçar e encolher qualquer bug até seu `(size, seed)` mínimo, e depois colar esses dois números no `.replay` enquanto depura e corrige o código.",
+          "Encerrando o artigo, Matklad é franco sobre a modéstia visual da demonstração: sistemas interessantes para testar assim costumam ultrapassar 256 linhas de implementação, por isso o texto indica um exemplo complementar mais verboso e publica o gist completo de 256 linhas do `FRNG.zig` (`https://gist.github.com/matklad/343d13547c8bfe9af310e2ca2fbfe109`). A lição duradoura de sistemas independe de linguagem: se o seu sistema pode falhar sob entradas aleatórias, você consegue buscar sistematicamente o menor contraexemplo no espaço de entradas sem adicionar uma única linha de conhecimento do domínio ao buscador."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Exponential Discovery, Halving-Step Descent, Zero Domain Coupling", "pt": "Descoberta Exponencial, Descida com Passo Dividido e Zero Acoplamento ao Domínio" },
+        "rule": {
+          "en": "Search unknown counterexample scales by doubling `step` while passing, halving `step` on pass/fail reversals, and anchoring `size` to the smallest confirmed failure until `step == 0`.",
+          "pt": "Busque escalas desconhecidas de contraexemplos dobrando `step` enquanto passa, dividindo `step` pela metade nas inversões passa/falha e ancorando `size` na menor falha confirmada até `step == 0`."
+        },
+        "rationale": {
+          "en": "Exponential expansion reaches megabyte-scale bugs in ~18 probes without penalizing tiny bugs, and anchoring to confirmed failures prevents probabilistic noise from losing the best counterexample found so far.",
+          "pt": "A expansão exponencial alcança bugs na escala de megabytes em ~18 sondas sem penalizar bugs minúsculos, e ancorar nas falhas confirmadas impede que ruído probabilístico perca o melhor contraexemplo já encontrado."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "`search` defaults to `attempts = 100`, uses `driver.buffer.len` as upper bound, initializes `pass = true`, `size = 16`, `step = 16`, and loops up to `1024` iterations (`@panic(\"safety counter\")`).",
+            "Computes `size_next = if (pass) size + step else size -| step`, doubles `step` on `pass and pass_next`, keeps `step` on `!pass and !pass_next`, halves `step` on `pass != pass_next`, and updates `size`/`pass` only when `pass or !pass_next`.",
+            "Logs `pass: size={}` and `fail: size={} seed={}` per iteration and returns the smallest failing `{ size, seed }` (or `.pass` if none found).",
+            "`Driver.main` supports two modes via tagged union: `.replay { size, seed }` (running `run_once` with `quiet = false`) and `.search { attempts = 100, size_max = 4 * 1024 * 1024 }` (logging `ok` or `minimized size={} seed={}`).",
+            "Concludes that interesting SUTs usually exceed 256 lines, that systematic minimization adds zero system knowledge to the searcher, and links the full gist at `https://gist.github.com/matklad/343d13547c8bfe9af310e2ca2fbfe109`."
+          ],
+          "pt": [
+            "`search` usa padrão `attempts = 100`, adota `driver.buffer.len` como limite superior, inicializa `pass = true`, `size = 16`, `step = 16` e itera no máximo `1024` vezes (`@panic(\"safety counter\")`).",
+            "Calcula `size_next = if (pass) size + step else size -| step`, dobra `step` em `pass and pass_next`, mantém `step` em `!pass and !pass_next`, divide `step` por 2 em `pass != pass_next` e só atualiza `size`/`pass` quando `pass or !pass_next`.",
+            "Registra `pass: size={}` e `fail: size={} seed={}` a cada iteração e retorna o menor `{ size, seed }` falho (ou `.pass` se nenhum falhar).",
+            "`Driver.main` suporta dois modos via tagged union: `.replay { size, seed }` (executando `run_once` com `quiet = false`) e `.search { attempts = 100, size_max = 4 * 1024 * 1024 }` (registrando `ok` ou `minimized size={} seed={}`).",
+            "Conclui que SUTs interessantes normalmente passam de 256 linhas, que a minimização sistemática não adiciona nenhum conhecimento do sistema ao buscador e fornece o gist completo em `https://gist.github.com/matklad/343d13547c8bfe9af310e2ca2fbfe109`."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Subtle bug-spot in the article's `search` listing (lines 472–475): the guard checks `if (size > driver.buffer.len) break;` instead of `if (size_next > driver.buffer.len) break;` (and if `size_next > driver.buffer.len` while `size <= driver.buffer.len`, `run_multiple` will trip `assert(options.size <= driver.buffer.len)`!). Clamping `size_next = @min(size + step, driver.buffer.len)` or checking `size_next > driver.buffer.len` before calling `run_multiple` prevents a buffer-bound assertion panic when no bug is found up to `size_max`.",
+            "A second boundary nuance: if a passing system reaches `size_max` without finding any bug, clamping `size_next` to `size_max` once before breaking guarantees the exact `size_max` ceiling is tested instead of skipping from ~2.1 MiB past 4 MiB.",
+            "When turning a minimized `(size, seed)` into a permanent CI regression test, verify the exact binary + PRNG algorithm stay pinned, or export the exact minimized `size`-byte slice (often <100 bytes!) into a checked-in regression fixture."
+          ],
+          "pt": [
+            "Detalhe sutil no código de `search` do artigo (linhas 472–475): a guarda checa `if (size > driver.buffer.len) break;` em vez de `if (size_next > driver.buffer.len) break;` — se `size_next` ultrapassar `driver.buffer.len` enquanto `size` ainda está dentro, `run_multiple` dispara `assert(options.size <= driver.buffer.len)`! Fazer `if (size_next > driver.buffer.len)` (ou limitar `size_next` ao tamanho do buffer) evita panic de limite quando nenhum bug existe até `size_max`.",
+            "Segunda nuance de borda: quando um sistema saudável chega perto de `size_max` sem falhar, testar o teto exato `size_max` uma vez antes de encerrar garante cobertura do limite máximo em vez de pular de ~2,1 MiB direto para fora de 4 MiB.",
+            "Ao transformar um `(size, seed)` minimizado em teste permanente de regressão no CI, garanta que o PRNG continue fixado ou salve o slice minimizado de `size` bytes (muitas vezes <100 bytes!) como fixture versionada no repositório."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The guarded search snippet below is an original refinement fixing the `size_next > driver.buffer.len` boundary check and clamping the final probe to `size_max`.",
+          "pt": "O trecho de busca protegido abaixo é um refinamento original corrigindo a checagem de borda `size_next > driver.buffer.len` e testando o teto `size_max` antes de encerrar."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Boundary-Safe Adaptive Entropy Search Loop",
+          "pt": "Laço Adaptativo de Busca de Entropia Seguro nos Limites"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You run `Driver.search` against a bug-free SUT with `size_max = 4 MiB`, where doubling `step` jumps from `size = 2,097,152` (`step = 2,097,152`) to `size_next = 4,194,304` and then `8,388,608`.",
+          "pt": "Você executa `Driver.search` contra um SUT sem bugs com `size_max = 4 MiB`, onde dobrar `step` salta de `size = 2.097.152` (`step = 2.097.152`) para `size_next = 4.194.304` e depois `8.388.608`."
+        },
+        "implementation": {
+          "en": "Check `size_next > driver.buffer.len` before invoking `run_multiple` (and optionally clamp once to `driver.buffer.len` if `size < driver.buffer.len`), preserving Matklad's exact doubling/halving transition and `pass or !pass_next` anchoring rule.",
+          "pt": "Verifique `size_next > driver.buffer.len` antes de invocar `run_multiple` (e opcionalmente teste uma vez o teto `driver.buffer.len` se `size < driver.buffer.len`), preservando exatamente a transição de dobra/metade e a âncora `pass or !pass_next` de Matklad."
+        },
+        "codeOrBlueprint": "var pass: bool = true;\nvar size: u32 = 16;\nvar step: u32 = 16;\nfor (0..1024) |_| {\n    if (step == 0) break;\n    const raw_next: u64 = if (pass) @as(u64, size) + step else size -| step;\n    if (raw_next > driver.buffer.len) {\n        if (size == driver.buffer.len) break;\n        step = @intCast(driver.buffer.len - size); // Probe exact size_max once\n        continue;\n    }\n    const size_next: u32 = @intCast(raw_next);\n    const outcome = try driver.run_multiple(.{ .size = size_next, .attempts = options.attempts });\n    const pass_next = (outcome == .pass);\n    if (outcome == .fail) { found_size = size_next; found_seed = outcome.fail; }\n\n    if (pass and pass_next) step *= 2\n    else if (!pass and !pass_next) {} // keep step downward\n    else step /= 2;\n\n    if (pass or !pass_next) { size = size_next; pass = pass_next; }\n} else @panic(\"safety counter\");",
+        "outcome": {
+          "en": "Passing suites terminate cleanly at `size_max` with zero out-of-bounds assertions, while failing suites converge smoothly to the smallest reproducible `(size, seed)`.",
+          "pt": "Suítes sem falhas encerram limpas em `size_max` sem disparar asserção fora dos limites, enquanto suítes com falhas convergem suavemente para o menor `(size, seed)` reproduzível."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Expose two symmetric CLI/driver subcommands: `search` (with configurable `attempts` and `size_max`) and `replay <size> <seed>` with full stderr diagnostics enabled.",
+            "Implement the doubling-on-pass / halving-on-reversal adaptive step loop anchored by `if (pass or !pass_next)` and bounded by a hard iteration safety counter (`1024`).",
+            "Guard `size_next <= driver.buffer.len` (using widening arithmetic to prevent `u32` overflow on `size + step`) before calling `run_multiple`.",
+            "After fixing a bug found via `minimized size=X seed=Y`, re-run `.replay` to verify the fix and persist either `(size, seed)` or the raw `X`-byte slice as a fast regression unit test."
+          ],
+          "pt": [
+            "Exponha dois subcomandos simétricos no CLI/driver: `search` (com `attempts` e `size_max` configuráveis) e `replay <size> <seed>` com diagnósticos completos no `stderr`.",
+            "Implemente o laço adaptativo que dobra no sucesso, divide na inversão e ancora com `if (pass or !pass_next)`, protegido por um contador rígido de segurança (`1024`).",
+            "Proteja `size_next <= driver.buffer.len` (usando aritmética alargada para evitar overflow de `u32` em `size + step`) antes de chamar `run_multiple`.",
+            "Após corrigir um bug encontrado por `minimized size=X seed=Y`, rode `.replay` de novo para validar a correção e persista `(size, seed)` ou o slice bruto de `X` bytes como teste unitário rápido de regressão."
+          ]
+        },
+        "whereToUse": {
+          "en": "Local developer inner-loop debugging, overnight CI fuzz/simulation jobs, and post-incident bug reproduction pipelines for stateful services.",
+          "pt": "Loop interno de depuração local do desenvolvedor, jobs noturnos de fuzzing/simulação no CI e pipelines de reprodução pós-incidente para serviços com estado."
+        },
+        "whenToAvoid": {
+          "en": "Non-deterministic SUTs (reading wall-clock time, OS threads, or unseeded hash maps) where `.replay` cannot reproduce the same execution from `(size, seed)`—fix determinism first.",
+          "pt": "SUTs não determinísticos (que leem relógio de parede, threads do SO ou hash maps sem seed fixa) onde `.replay` não reproduz a mesma execução a partir de `(size, seed)` — corrija o determinismo primeiro."
+        },
+        "verificationCheck": {
+          "en": "Run `search` against both a passing SUT (confirming clean `ok` exit at `size_max` without hitting buffer assertions) and a buggy SUT (confirming `minimized size=S seed=K` reproduces 10/10 times via `replay S K`).",
+          "pt": "Execute `search` tanto contra um SUT sem falhas (confirmando saída limpa `ok` em `size_max` sem estourar o buffer) quanto contra um SUT com bug (confirmando que `minimized size=S seed=K` reproduz 10/10 vezes via `replay S K`)."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Higher `attempts` per size (e.g., 500) vs. default `attempts = 100`?", "pt": "`attempts` mais alto por tamanho (ex.: 500) vs. padrão `attempts = 100`?" },
+          "analysis": {
+            "en": "Higher `attempts` shrinks lower-probability failures tighter and avoids false-pass plateaus during descent, but multiplies search wall-clock time linearly (~5× slower per step).",
+            "pt": "`attempts` mais alto encolhe melhor falhas de probabilidade menor e evita falsos sucessos na descida, mas multiplica linearmente o tempo total de busca (~5× mais lento por passo)."
+          }
+        },
+        {
+          "decision": { "en": "256-line DIY `FRNG.zig` vs. full off-the-shelf PBT/fuzzing framework (Hypothesis, proptest, libFuzzer)?", "pt": "`FRNG.zig` DIY de 256 linhas vs. framework pronto de PBT/fuzzing (Hypothesis, proptest, libFuzzer)?" },
+          "analysis": {
+            "en": "The 256-line library has zero dependencies, works in one sitting, and reveals essential vs. accidental complexity cleanly; full frameworks add coverage feedback, corpus persistence, and value-level shrinking (shrinking numbers toward 0, not just byte count) when bugs are rare or deeply guarded.",
+            "pt": "A biblioteca de 256 linhas tem zero dependências, fica pronta de uma só vez e separa com clareza complexidade essencial vs. acidental; frameworks completos adicionam feedback de cobertura, persistência de corpus e shrinking de valores (reduzir números para 0, não só contagem de bytes) quando os bugs são raros ou muito protegidos."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Updating `size = size_next` unconditionally on a passing downward probe, causing the searcher to lose track of the smallest confirmed failing boundary.",
+          "Assuming a single `ok` run at `attempts = 100` proves absence of bugs rather than bounding failure probability under finite entropy."
+        ],
+        "pt": [
+          "Atualizar `size = size_next` incondicionalmente em uma sonda de descida que passou, fazendo o buscador perder a fronteira da menor falha confirmada.",
+          "Assumir que uma única execução `ok` com `attempts = 100` prova ausência de bugs, em vez de apenas limitar a probabilidade de falha sob entropia finita."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "pull-complexity-downwards",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Pulls search state, process spawning, PRNG expansion, and replay toggling down into `FRNG.Driver` so test authors write only the domain `World` and assertions.",
+            "pt": "Puxa o estado da busca, criação de processos, expansão do PRNG e troca de modo de replay para dentro de `FRNG.Driver`, deixando o autor do teste focado apenas no `World` e nas asserções."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-projects",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces ruthless automated testing with fast, reproducible failure artifacts (`size`, `seed`) that turn intermittent distributed failures into deterministic unit checks.",
+            "pt": "Reforça testes automatizados implacáveis com artefatos rápidos e reproduzíveis (`size`, `seed`) que transformam falhas distribuídas intermitentes em checagens determinísticas."
+          }
+        }
+      ],
+      "searchTerms": "Driver.search Driver.main replay search attempts 100 size_max 4MiB doubling halving step safety counter 1024 saturating subtraction gist busca binária adaptativa"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-frng-search-architecture",
+      "figRef": "Figure 1 (Synthesized Architecture)",
+      "sourceContext": "Synthesized from Sections 'FRNG', 'Stepping And Running', and 'The Searcher' (`FRNG.Driver` + SUT `main`)",
+      "title": {
+        "en": "Process-Isolated `FRNG.Driver` <-> SUT Entropy Pipe & Two-Number Replay Architecture",
+        "pt": "Arquitetura de Pipe de Entropia em Processo Isolado (`FRNG.Driver` <-> SUT) e Replay em Dois Números"
+      },
+      "whatItShows": {
+        "en": "How the external `FRNG.Driver` expands `(size, seed)` into a finite entropy buffer via `DefaultPrng`, pipes it over `stdin` into a fresh child SUT process driven by `FRNG`, and converts child exit codes/crashes into `.pass`/`.fail` signals for search or `.replay`.",
+        "pt": "Como o `FRNG.Driver` externo expande `(size, seed)` em um buffer finito de entropia via `DefaultPrng`, envia-o pelo `stdin` a um processo filho SUT conduzido por `FRNG` e converte códigos de saída/crashes em sinais `.pass`/`.fail` para busca ou `.replay`."
+      },
+      "howToRead": {
+        "en": "Follow left to right: the Driver picks `(size, seed)` (cryptographic `io.random` in `.search`, fixed args in `.replay`), fills `buffer[0..size]`, pipes bytes to the child SUT and closes `stdin` (EOF). Inside the SUT, `World` draws online choices until `OutOfEntropy` (exit 0 -> `.pass`) or an invariant assertion aborts the child (non-zero/signal -> `.fail`).",
+        "pt": "Leia da esquerda para a direita: o Driver escolhe `(size, seed)` (`io.random` criptográfico em `.search`, argumentos fixos em `.replay`), preenche `buffer[0..size]`, envia os bytes ao SUT filho e fecha `stdin` (EOF). No SUT, `World` sorteia decisões online até `OutOfEntropy` (saída 0 -> `.pass`) ou até uma asserção de invariante abortar o filho (não-zero/sinal -> `.fail`)."
+      },
+      "keyInsight": {
+        "en": "Zero unwinding and zero SUT domain knowledge are needed in the driver: `stdin` EOF defines test complexity, exit code `0` defines survival, and two integers `(size, seed)` guarantee eternal deterministic replay.",
+        "pt": "Nenhum unwinding e nenhum conhecimento de domínio do SUT são necessários no driver: o EOF no `stdin` define a complexidade do teste, saída `0` define sobrevivência e dois inteiros `(size, seed)` garantem replay determinístico eterno."
+      },
+      "asciiDiagram": "+---------------------------------------------+          stdin pipe (EOF = end of entropy)\n|             FRNG.Driver PROCESS             |================================================+\n|  Mode: .search (attempts=100, max=4 MiB)    |                                                |\n|     or .replay (size: u32, seed: u64)       |                                                v\n|                                             |     +----------------------------------------------+\n|  1. seed <- io.random() [or fixed replay]   |     |           SUT CHILD PROCESS (main)           |\n|  2. DefaultPrng(seed).bytes(buf[0..size])   |     |  1. entropy = stdin.allocRemaining()         |\n|  3. spawn(sut, stdin=.pipe, stderr=quiet?)  |     |  2. frng = FRNG.init(entropy)                |\n|  4. writeStreamingAll(entropy) + close()    |     |  3. World.init(swarm_weights) -> step() loop |\n|  5. wait(child):                            |     |     - OutOfEntropy -> clean return (exit 0)  |\n|       exited == 0  --> .pass                |<====|     - Assertion fail / crash -> abort (!= 0) |\n|       else / crash --> .fail (size, seed)   |     +----------------------------------------------+\n+---------------------------------------------+          exit status / crash signal"
+    },
+    {
+      "id": "fig-adaptive-step-search",
+      "figRef": "Figure 2 (Synthesized Algorithm Flow)",
+      "sourceContext": "Synthesized from Sections 'Binary Search the Answer' and 'The Searcher' (`Driver.search` doubling/halving loop)",
+      "title": {
+        "en": "Adaptive Doubling-and-Halving Entropy-Size Minimization Trajectory",
+        "pt": "Trajetória da Minimização Adaptativa por Tamanho de Entropia (Dobra e Metade)"
+      },
+      "whatItShows": {
+        "en": "The two-phase trajectory of `Driver.search`: exponential upward expansion (`step *= 2` on consecutive passes from `size=16, step=16`) to discover the first failing scale, followed by anchored downward refinement (`step /= 2` on pass/fail transitions, keeping `size` pinned to the smallest confirmed failure).",
+        "pt": "A trajetória em duas fases de `Driver.search`: expansão exponencial para cima (`step *= 2` em sucessos consecutivos a partir de `size=16, step=16`) para descobrir a primeira escala de falha, seguida por refinamento ancorado para baixo (`step /= 2` nas inversões passa/falha, mantendo `size` fixado na menor falha confirmada)."
+      },
+      "howToRead": {
+        "en": "Follow the vertical size axis from left to right across iterations: `P` denotes all 100 attempts passed (`pass_next=true`), `F` denotes at least one fresh seed crashed (`pass_next=false`). Notice that once a crash is hit, passing probes below the boundary never move the anchored `size`; they only halve `step` until `step == 0` yields the minimal `(size, seed)`.",
+        "pt": "Acompanhe o eixo vertical de tamanho da esquerda para a direita nas iterações: `P` indica que todas as 100 tentativas passaram (`pass_next=true`), `F` indica que ao menos uma seed nova deu crash (`pass_next=false`). Note que após a primeira falha, sondas aprovadas abaixo da fronteira nunca deslocam o `size` ancorado; apenas dividem `step` pela metade até `step == 0` devolver o `(size, seed)` mínimo."
+      },
+      "keyInsight": {
+        "en": "Combining exponential step doubling with anchored halving finds unknown bug scales logarithmically from 16 B to 4 MiB and narrows down to byte-level minimal counterexamples in dozens of iterations.",
+        "pt": "Combinar dobra exponencial do passo com redução ancorada pela metade encontra escalas desconhecidas de bugs em tempo logarítmico de 16 B até 4 MiB e fecha no contraexemplo mínimo em nível de bytes em poucas dezenas de iterações."
+      },
+      "asciiDiagram": "Entropy Size (bytes)\n  ^   PHASE 1: Exponential Ramp (pass & pass_next => step *= 2)\n  |\n 16K|                      [F] First crash found! (pass->fail: step /= 2, anchor size)\n  |                       /   \\\n  |                      /     [F] Still fails downward (!pass & !pass_next: keep step)\n  |                     /       \\\n 128|              [P] /         [P] Too small -> keep anchored size, step /= 2\n  |               /               \\\n  64|          [P]                 [F] Smaller confirmed fail! (anchor=48 B, step /= 2)\n  |           /                     \\\n  32|      [P]                       [P] -> step /= 2 ... until step == 0\n  16|  [P]                                  ==> REPORT: minimized size=48 seed=0x7f02...\n  +-----------------------------------------------------------------------------> Iteration\n       16   32   64  ...  16K   8K  ...  48 B  (Fresh cryptographic seeds every probe!)"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Structural PBT Shrinkers vs. Coverage-Guided Fuzzers vs. 256-Line FRNG Entropy Minimizer",
+      "pt": "Shrinkers Estruturais de PBT vs. Fuzzers Guiados por Cobertura vs. Minimizador FRNG de 256 Linhas"
+    },
+    "columns": {
+      "en": ["Dimension", "Structural PBT (QuickCheck / proptest)", "Coverage-Guided Fuzzer (AFL / libFuzzer)", "Matklad's 256-Line FRNG Minimizer"],
+      "pt": ["Dimensão", "PBT Estrutural (QuickCheck / proptest)", "Fuzzer Guiado por Cobertura (AFL / libFuzzer)", "Minimizador FRNG de 256 Linhas (Matklad)"]
+    },
+    "rows": [
+      {
+        "en": ["Implementation footprint", "Large library + per-type `Arbitrary` & `Shrink` traits", "Compiler instrumentation + mutator engine + corpus daemon", "<= 256 LOC single file (`FRNG.zig`), zero external dependencies"],
+        "pt": ["Pegada de implementação", "Biblioteca grande + traits `Arbitrary` e `Shrink` por tipo", "Instrumentação de compilador + motor mutador + daemon de corpus", "<= 256 LOC em arquivo único (`FRNG.zig`), zero dependências externas"]
+      },
+      {
+        "en": ["State-dependent simulations", "Awkward: pre-generated action lists break when state changes", "Possible via byte consumer (`FuzzedDataProvider`), needs mutation", "Native: online choices read live `World` state directly"],
+        "pt": ["Simulações dependentes de estado", "Desconfortável: listas pré-geradas quebram quando o estado muda", "Possível via consumidor de bytes (`FuzzedDataProvider`), exige mutação", "Nativo: escolhas online consultam diretamente o estado vivo de `World`"]
+      },
+      {
+        "en": ["Minimization mechanism", "Type-aware structural reduction + value shrinking toward 0", "Byte-level deletion/mutation minimizing corpus input length", "Adaptive binary search over entropy length with fresh random seeds"],
+        "pt": ["Mecanismo de minimização", "Redução estrutural por tipo + encolhimento de valores para 0", "Deleção/mutação em nível de bytes minimizando o tamanho da entrada", "Busca binária adaptativa no tamanho da entropia com seeds aleatórias novas"]
+      },
+      {
+        "en": ["Best-fit failure class", "Data-model & algebraic invariants needing minimal values (e.g., `0`)", "Deep parser/protocol bugs guarded by magic values or rare branches", "Consensus, state machines, and algorithmic bugs with accessible small counterexamples"],
+        "pt": ["Classe de falha ideal", "Modelos de dados e invariantes algébricas exigindo valores mínimos (ex.: `0`)", "Bugs profundos de parser/protocolo protegidos por valores mágicos ou ramos raros", "Consenso, máquinas de estado e bugs algorítmicos com contraexemplos pequenos acessíveis"]
+      },
+      {
+        "en": ["Reproducer artifact", "Serialized shrunk input struct or framework seed", "Raw minimized corpus byte file on disk", "Two integers (`size: u32`, `seed: u64`) replayed via `DefaultPrng`"],
+        "pt": ["Artefato de reprodução", "Struct encolhida serializada ou seed do framework", "Arquivo bruto minimizado de bytes do corpus em disco", "Dois inteiros (`size: u32`, `seed: u64`) reproduzidos via `DefaultPrng`"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "modules-should-be-deep",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms Ousterhout's deep-module ideal with a 2026 systems benchmark: `FRNG.zig` packs unbiased bounded sampling, comptime weighted swarm dispatch, out-of-process crash isolation, adaptive entropy-size binary search, and `(size, seed)` replay behind one field (`entropy: []const u8`) and one basis function (`bytes`) in <=256 lines.",
+        "pt": "Confirma o ideal de módulos profundos de Ousterhout com um exemplo concreto de 2026: `FRNG.zig` concentra amostragem limitada sem viés, despacho ponderado de swarm em `comptime`, isolamento de crash fora de processo, busca binária adaptativa no tamanho da entropia e replay `(size, seed)` atrás de um campo (`entropy: []const u8`) e uma função base (`bytes`) em <=256 linhas."
+      },
+      "evidenceDate": "2026-04-20"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "define-errors-out-of-existence",
+      "stance": "updates",
+      "summary": {
+        "en": "Demonstrates both sides of deliberate error design: `int_inclusive` uses closed ranges to define invalid-bound errors out of existence at call sites, while making `OutOfEntropy` the sole explicit error in `FRNG` turns resource exhaustion into the exact control-flow mechanism that bounds test complexity.",
+        "pt": "Demonstra os dois lados do design deliberado de erros: `int_inclusive` usa intervalos fechados para definir erros de limite inválido fora de existência na chamada, enquanto tornar `OutOfEntropy` o único erro explícito no `FRNG` transforma o esgotamento de recursos no mecanismo exato de controle de fluxo que limita a complexidade do teste."
+      },
+      "evidenceDate": "2026-04-20"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-paranoia",
+      "stance": "updates",
+      "summary": {
+        "en": "Extends PRAG Ch. 4 ('Dead Programs Tell No Lies' and assertion contracts) from passive defensive checks into active bug hunting and minimization: coding a stateful system to abort on every invariant breach lets a 256-line external driver shrink million-step distributed failures into minimal two-integer `(size, seed)` reproducers.",
+        "pt": "Estende o Cap. 4 de PRAG ('Programas Mortos Não Mentem' e contratos por asserção) de checagens defensivas passivas para caça e minimização ativa de bugs: programar um sistema com estado para abortar em toda quebra de invariante permite que um driver externo de 256 linhas encolha falhas distribuídas de um milhão de passos em reprodutores mínimos de dois inteiros `(size, seed)`."
+      },
+      "evidenceDate": "2026-04-20"
+    },
+    {
+      "targetBook": "legacy-code",
+      "targetChapterId": "sensing-and-separation",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates Feathers' sensing-and-separation principles for modern non-unwinding systems code (Zig): threading explicit `std.Io` capabilities and feeding finite entropy over `stdin` creates a clean process seam that enables crash sensing and deterministic replay without invasive mocking frameworks.",
+        "pt": "Atualiza os princípios de sensoriamento e separação de Feathers para código moderno de sistemas sem unwinding (Zig): passar capacidades explícitas de `std.Io` e injetar entropia finita pelo `stdin` cria uma costura de processo limpa que viabiliza detecção de crashes e replay determinístico sem frameworks invasivos de mock."
+      },
+      "evidenceDate": "2026-04-20"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/39-matklad-test-case-minimization.ledger.json",
+    "ledgerStats": { "total": 16, "extracted": 14, "merged": 1, "skipped": 1 },
+    "initialScore": 9.5,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [
+      "Q2 (`int_inclusive` overflow guard, comptime unsigned assertion & rejection-sampling lines): Added the explicit `comptime` unsignedness check, explained that `if (max == std.math.maxInt(Int)) return try frng.int(Int);` avoids `max + 1` integer overflow, and recorded the exact `less_than = max + 1`, `m = std.math.mulWide(Int, x, less_than)`, `l: Int = @truncate(m)`, and `t = -%less_than` modulo-reduction lines in `sections[0]` (EN & PT).",
+      "Q2 (author's PCG caveat): Added the author's explicit remark that he did not read the linked PCG `bounded-rands.html` post and copy-pasted the implementation from Zig's standard library (\"Use at your own risk!\") in `sections[0]` (EN & PT).",
+      "Precision polish (Q1/Q3/Q9 micro-details): Explicitly recorded container-level declarations (`Error`, `init`), `*const [size]u8` intermediate pointer-to-array in `array`, `pub const cpu: std.Target.Cpu` in `builtin.zig`, and `pick -= weight` / `@field(std.meta.FieldEnum(@TypeOf(weights)), field)` in `weighted` (EN & PT)."
+    ],
+    "questions": [
+      {
+        "num": 1,
+        "question": "FRNG sole field, error, basis function vs. fill(), and array/int/boolean layering",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurate on `entropy: []const u8`, `error{OutOfEntropy}`, zero-copy `bytes` sub-slicing, comptime unsigned/little-endian checks, `@sizeOf`/`@bitCast`, and 1-byte `boolean`."
+      },
+      {
+        "num": 2,
+        "question": "Modulo-bias example, unbiased/overflow-safe int_inclusive implementation, and author caveat",
+        "passed": true,
+        "note": "Pass 1: 0.5/1 — Missed explicit `max + 1` overflow explanation / `return try frng.int(Int)`, `comptime` unsigned assertion on `int_inclusive`, exact `less_than`/`t` reduction steps, and that the author did not read the PCG post. Remediated in `sections[0]` (EN & PT) -> 1/1."
+      },
+      {
+        "num": 3,
+        "question": "FRNG.index usize rationale, weighted comptime reflection & types, and swarm_weights range",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Accurate on `const`-polymorphism & parallel arrays, `FieldEnum`/`fieldNames`/`@field`, `total: u32`, `pick: u64`, and `[1, 100]` `swarm_weights`."
+      },
+      {
+        "num": 4,
+        "question": "OutOfEntropy vs. other errors/invariants in run_test and online vs. up-front action lists",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Captured innocent-until-proven-guilty `OutOfEntropy` handling, error propagation, crash-on-assertion, and live-state action menus (non-crashed replicas)."
+      },
+      {
+        "num": 5,
+        "question": "Entropy length as system-agnostic minimizer and fresh resampling vs. genetic mutations",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Captured 16KiB -> 8KiB -> 12KiB bisection, domain-agnostic complexity metric, and why fresh shorter random slices outperform genetic-algorithm mutations."
+      },
+      {
+        "num": 6,
+        "question": "Child-process SUT isolation, stdin/exit/stderr in search vs. replay, replay params & RNGs",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Captured no-unwinding rationale, `stdin` EOF piping, `exited == 0` check, `quiet` stderr toggling, `(size: u32, seed: u64)`, and `io.random` vs. `DefaultPrng`."
+      },
+      {
+        "num": 7,
+        "question": "Driver.search initial state, defaults, safety cap, and four (pass, pass_next) update rules",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Exact initial values (`16`, `16`, `true`), defaults (`100`, `4 MiB`), `1024` safety cap, `-|` saturating subtraction, and all four `(pass, pass_next)` transitions."
+      },
+      {
+        "num": 8,
+        "question": "Off-by-one bounds bug in Driver.search when SUT keeps passing up to buffer.len",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Identified `size > driver.buffer.len` vs. `size_next > driver.buffer.len`, exact 4 MiB -> 8 MiB trace, and `assert(options.size <= driver.buffer.len)` panic."
+      },
+      {
+        "num": 9,
+        "question": "Four Zig language/stdlib mechanisms and ergonomics points highlighted by the author",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Covered file-as-struct (`@This()`), `@import(\"builtin\")` vs. `--cfg`, juicy `main(std.process.Init)` + explicit `std.Io`, and single-error `catch (error.OutOfEntropy) return;` wish."
+      },
+      {
+        "num": 10,
+        "question": "Motivation, time/line budget, bugs found, simplicity verdict, and why no live bug demo",
+        "passed": true,
+        "note": "Pass 1: 1/1 — Covered weekend consensus motivation, couple of hours / <=256 LOC (~40% FRNG), 12+ trivial + 1 deep algorithmic flaw, Gogol vs. Hegel / Babel & Bebel, and >256-line SUT demo omission."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "finite-entropy-test-minimization",
+      "domain": "systems-reliability",
+      "sectionIds": [
+        "finite-entropy-prng-design",
+        "stateful-simulation-and-swarm-weights",
+        "entropy-size-complexity-and-resampling",
+        "process-isolated-driver-and-seed-replay",
+        "adaptive-step-search-and-replay-workflow"
+      ],
+      "title": {
+        "en": "Finite-Entropy Property Testing & Counterexample Minimization",
+        "pt": "Testes Baseados em Entropia Finita e Minimização de Contraexemplos"
+      },
+      "description": "Use when building a lightweight deterministic simulation or property-based test harness for stateful systems (consensus protocols, storage engines, state machines, schedulers) and shrinking failing traces without heavy PBT frameworks. Implements a single-basis Finite RNG (`bytes` -> `OutOfEntropy`), unbiased closed-range sampling, online state-filtered `swarm_weights` simulation, out-of-process `stdin` crash isolation, adaptive doubling/halving entropy-size binary search, and two-integer `(size, seed)` replay.",
+      "descriptionPt": "Use ao construir um harness leve de simulação determinística ou property-based testing para sistemas com estado (protocolos de consenso, engines de armazenamento, máquinas de estado, escalonadores) e encolher rastros falhos sem frameworks pesados de PBT. Implementa um RNG Finito de base única (`bytes` -> `OutOfEntropy`), amostragem sem viés em intervalo fechado, simulação online filtrada por estado com `swarm_weights`, isolamento de crash via `stdin` fora de processo, busca binária adaptativa de passo dobrado/dividido sobre o tamanho da entropia e replay em dois inteiros `(size, seed)`.",
+      "defaultRule": "Route every random simulation choice through a finite byte-slice RNG returning `OutOfEntropy`, then minimize assertion crashes out-of-process by binary-searching entropy length with fresh cryptographic seeds and replaying via `(size, seed)`.",
+      "defaultRulePt": "Roteie toda escolha aleatória da simulação por um RNG de slice finito de bytes que retorna `OutOfEntropy`, e então minimize crashes de asserção fora de processo via busca binária no tamanho da entropia com seeds criptográficas novas e replay por `(size, seed)`.",
+      "checklist": {
+        "en": [
+          "Implement a finite byte-slice RNG with a single `bytes(size)` basis primitive returning `OutOfEntropy`, plus unbiased closed-range `int_inclusive` (Lemire rejection sampling, never raw `%`), `range_inclusive`, and `index`.",
+          "Eliminate all ambient randomness inside the SUT, randomize action weights per run via `swarm_weights` (`[1, 100]`), and draw every step's choices lazily against live simulation state.",
+          "Assert every domain invariant aggressively so violations abort the SUT process, while catching only `OutOfEntropy` at `init` and `step` loop boundaries to exit cleanly with status `0`.",
+          "Run the SUT as a separate child executable reading entropy from `stdin` until EOF; expand `(size, seed)` inside the external driver with a pinned deterministic PRNG and close child `stdin` (handling `BrokenPipe` on early crashes).",
+          "Implement `Driver.search` using adaptive doubling/halving step search (`size = 16`, `step = 16`, `attempts = 100` fresh cryptographic seeds, `1024`-iteration safety cap, `size_next <= buffer.len` guard, anchored on `pass or !pass_next`).",
+          "Expose a symmetric `replay <size> <seed>` mode inheriting `stderr` for immediate stack traces, and convert minimized counterexamples into checked-in regression fixtures once fixed."
+        ],
+        "pt": [
+          "Implemente um RNG finito sobre slice de bytes com uma única primitiva `bytes(size)` retornando `OutOfEntropy`, mais `int_inclusive` sem viés em intervalo fechado (rejeição de Lemire, nunca `%` puro), `range_inclusive` e `index`.",
+          "Elimine toda aleatoriedade implícita dentro do SUT, aleatorize os pesos das ações por execução via `swarm_weights` (`[1, 100]`) e sorteie as escolhas de cada passo de forma preguiçosa contra o estado vivo da simulação.",
+          "Afirme cada invariante do domínio de forma agressiva para que violações abortem o processo do SUT, capturando apenas `OutOfEntropy` nas fronteiras de `init` e do loop `step` para sair limpo com código `0`.",
+          "Execute o SUT como executável filho separado lendo entropia pelo `stdin` até EOF; expanda `(size, seed)` no driver externo com um PRNG determinístico fixado e feche o `stdin` do filho (tratando `BrokenPipe` em crashes precoces).",
+          "Implemente `Driver.search` com busca adaptativa de passo dobrado/dividido (`size = 16`, `step = 16`, `attempts = 100` seeds criptográficas novas, limite de segurança de `1024` iterações, guarda `size_next <= buffer.len`, ancorado em `pass or !pass_next`).",
+          "Exponha um modo simétrico `replay <size> <seed>` herdando `stderr` para stack traces imediatos e converta contraexemplos minimizados em fixtures versionadas de regressão após a correção."
+        ]
+      },
+      "blueprint": "FRNG (single basis: bytes(n) -> []const u8 | OutOfEntropy)\n  ├── Primitives: int / boolean / int_inclusive (Lemire) / range_inclusive / index\n  └── Simulation: weighted (comptime enum) + swarm_weights([1..100]) + online World.step()\n\nDriver Process (.search | .replay)\n  ├── .search: size=16, step=16, attempts=100, max=4MiB, cap=1024\n  │     ├── Probe size_next with fresh cryptographic seeds (quiet=true)\n  │     ├── Expand seed -> DefaultPrng -> pipe stdin to SUT -> close stdin (ignore BrokenPipe)\n  │     ├── Exit 0 => .pass | Non-zero/crash => .fail (record found_size, found_seed)\n  │     ├── Transition: (P->P: step*=2) | (F->F: keep step) | (P<->F: step/=2)\n  │     └── Anchor: update (size, pass) only if (pass or !pass_next)\n  └── .replay(size, seed): run_once(quiet=false) -> full assertion trace for debugging",
+      "gotchas": {
+        "en": [
+          "Using `% (max + 1)` instead of unbiased rejection sampling, skewing lower outcomes up to 2× (e.g., `u8` with `max = 192`).",
+          "Checking `size > buffer.len` instead of `size_next > buffer.len` in the adaptive search loop, causing a buffer-length assertion panic when a healthy SUT reaches `size_max`.",
+          "Not catching `BrokenPipe` when writing large entropy buffers to a child SUT that crashes early, killing the search driver instead of recording `.fail`.",
+          "Forgetting to close child `stdin` after writing entropy (deadlocking `allocRemaining`) or catching all errors instead of only `OutOfEntropy` (hiding real bugs).",
+          "Expecting fresh resampling (`attempts = 100`) to minimize rare magic-value parser bugs (`p < 1e-6`), which still require coverage-guided fuzzers like AFL/libFuzzer.",
+          "Leaving non-determinism (wall clock, OS thread interleaving, unseeded hash maps) inside the SUT, breaking `(size, seed)` reproducibility during `.replay`."
+        ],
+        "pt": [
+          "Usar `% (max + 1)` em vez de amostragem por rejeição sem viés, enviesando resultados menores em até 2× (ex.: `u8` com `max = 192`).",
+          "Checar `size > buffer.len` em vez de `size_next > buffer.len` no laço de busca adaptativa, causando panic de limite de buffer quando um SUT saudável atinge `size_max`.",
+          "Não capturar `BrokenPipe` ao gravar buffers grandes de entropia em um SUT filho que dá crash cedo, derrubando o driver de busca em vez de registrar `.fail`.",
+          "Esquecer de fechar o `stdin` do filho após enviar a entropia (travando `allocRemaining` em deadlock) ou engolir todos os erros em vez de apenas `OutOfEntropy` (escondendo bugs reais).",
+          "Esperar que reamostragem limpa (`attempts = 100`) minimize bugs raros de valor mágico em parsers (`p < 1e-6`), que continuam exigindo fuzzers guiados por cobertura como AFL/libFuzzer.",
+          "Deixar não determinismo (relógio de parede, intercalação de threads do SO, hash maps sem seed fixa) dentro do SUT, quebrando a reprodutibilidade de `(size, seed)` no `.replay`."
+        ]
+      },
+      "validation": {
+        "en": "Plant a deliberate 3-step invariant bug in the SUT, run `.search` to confirm it discovers and shrinks the failure to a small `(size, seed)` (typically <128 B), verify `.replay` reproduces the identical assertion 5/5 times, then fix the bug and confirm `.search` exits cleanly with `ok` at `size_max`.",
+        "pt": "Plante um bug deliberado de 3 passos em uma invariante do SUT, rode `.search` para confirmar descoberta e redução até um `(size, seed)` pequeno (tipicamente <128 B), verifique que `.replay` reproduz a mesma asserção 5/5 vezes e depois corrija o bug confirmando que `.search` encerra limpo com `ok` em `size_max`."
+      },
+      "aiEraTip": {
+        "en": "When pairing coding agents with stateful protocol or data-structure implementations, ask the agent to emit a standalone `stdin`-fed `FRNG` simulation binary plus invariant assertions first—a minimized `(size, seed)` replay trace fits cleanly in an LLM context window instead of flooding it with million-step logs.",
+        "pt": "Ao usar agentes de código em protocolos com estado ou estruturas de dados, peça primeiro um binário autônomo de simulação `FRNG` alimentado por `stdin` com asserções de invariantes — um rastro minimizado por `(size, seed)` cabe inteiro na janela de contexto do LLM em vez de inundá-lo com logs de um milhão de passos."
+      }
+    }
+  ]
+}

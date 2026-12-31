@@ -1,0 +1,1552 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "jane-street-network-maintenance-6-bugs",
+    "num": 31,
+    "code": "ART-31",
+    "track": "systems-reliability",
+    "title": {
+      "en": "How recurring network maintenance exposed 6 bugs",
+      "pt": "Como manutenções recorrentes de rede expuseram 6 bugs"
+    },
+    "subtitle": {
+      "en": "How routine 15–25 minute weekend partitions cascaded across glibc, an OCaml socket library, Async, a Kafka client, and a systemd job-runner migration—exposing two decade-old bugs.",
+      "pt": "Como partições rotineiras de 15 a 25 minutos nos fins de semana se propagaram em cascata por glibc, biblioteca de sockets OCaml, Async, cliente Kafka e uma migração para systemd — expondo dois bugs de mais de uma década."
+    },
+    "author": "Adam Yi (Core Services)",
+    "org": "Jane Street",
+    "publishedDate": "2026-10-02",
+    "sourceUrl": "https://blog.janestreet.com/how-recurring-network-maintenance-exposed-6-bugs/",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#0f766e",
+    "understanding": {
+      "problemSolved": {
+        "en": "Internal Kafka relays and consumer-group monitors designed to survive routine 15–25 minute cabinet network maintenance began segfaulting in April, leaking ~345k unbound UDP sockets in May, and crashing under a 474,033-connection TCP thundering herd in July—each failure hiding a deeper upstream defect until all six interacting bugs were uncovered.",
+        "pt": "Relays internos do Kafka e monitores de consumer groups, projetados para sobreviver a manutenções rotineiras de rede de 15 a 25 minutos, passaram a sofrer segfaults em abril, vazar ~345 mil sockets UDP sem bind em maio e cair em uma debandada de 474.033 conexões TCP em julho — com cada falha escondendo um defeito mais acima na cadeia até que os seis bugs interagindo fossem descobertos."
+      },
+      "targetAudience": {
+        "en": "Site reliability engineers, systems and networking engineers, distributed-systems architects, backend developers writing retry/timeout logic, and infrastructure teams managing Linux host limits and service migrations.",
+        "pt": "Engenheiros de confiabilidade (SREs), engenheiros de sistemas e redes, arquitetos de sistemas distribuídos, desenvolvedores backend que implementam retries/timeouts e times de infraestrutura que gerenciam limites no Linux e migrações de serviços."
+      },
+      "centralArgument": {
+        "en": "Severe production incidents rarely stem from a single broken line; they emerge when latent, multi-layer defects—non-cancelling timeouts, timeouts that exclude DNS, non-atomic setup/teardown, unthrottled duplicate discovery lookups, and silent OS resource-limit drops—converge under partition stress. Untangling such chains requires modeling resources at their true sharing scope, validating hypotheses with exact quantitative predictions, and testing failure paths deterministically via targeted fault injection.",
+        "pt": "Incidentes graves em produção raramente vêm de uma única linha quebrada; eles emergem quando defeitos latentes em múltiplas camadas — timeouts que não cancelam trabalho, timeouts que ignoram DNS, inicialização não atômica, descoberta concorrente sem throttle e quedas silenciosas de limites do SO — convergem sob partição de rede. Desenrolar essa cadeia exige modelar recursos no seu escopo real de compartilhamento, validar hipóteses com previsões quantitativas exatas e testar caminhos de falha de forma determinística via injeção de falhas."
+      },
+      "progression": {
+        "en": "Following the real chronological order of discovery from leaves to root, the report introduces the host/DNS architecture, then traces Act I (April glibc `sock_eq` segfault from an 11-year-old `res_init` bug), Act II (May 345k unbound UDP socket leak under box-wide ephemeral-port exhaustion), Act III (July 474k TCP thundering herd from non-cancelling retries and a 14-year-old Async DNS-timeout regression, plus the likely unthrottled `dns-lib` metadata-discovery cause for May), explains why failures surfaced in April (systemd migration cutting FD soft limits 8× from 262,144 to 32,768), unifies the full 6-bug causal graph and layered fixes, and distills six enduring reliability lessons.",
+        "pt": "Seguindo a ordem cronológica real da investigação (das folhas até a raiz), o relato apresenta a arquitetura de host/DNS e percorre o Ato I (segfault em `sock_eq` na glibc em abril por um bug de 11 anos em `res_init`), o Ato II (vazamento de 345 mil sockets UDP em maio por exaustão global de portas efêmeras), o Ato III (thundering herd de 474 mil sockets TCP em julho causado por retries sem cancelamento e uma regressão de 14 anos no timeout de DNS da Async, mais a provável causa do tráfego UDP via `dns-lib` sem throttle), explica por que tudo explodiu em abril (migração para systemd cortando o limite de FDs em 8× de 262.144 para 32.768), integra o grafo causal completo com correções em camadas e destila seis lições duradouras de confiabilidade."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of Linux networking primitives (TCP/UDP sockets, `bind`, ephemeral port ranges, `RLIMIT_NOFILE`, `EADDRINUSE`, `EMFILE`).",
+          "Familiarity with asynchronous I/O, connection pools, request retries, and timeout vs. cancellation semantics.",
+          "Basic comfort reading C/GDB backtraces and Linux observability tools (`lsof`, `sar`, `bpftrace`, `LD_PRELOAD`)."
+        ],
+        "pt": [
+          "Conhecimento prático de primitivas de rede no Linux (sockets TCP/UDP, `bind`, faixa de portas efêmeras, `RLIMIT_NOFILE`, `EADDRINUSE`, `EMFILE`).",
+          "Familiaridade com I/O assíncrono, pools de conexões, retries de requisições e diferença entre timeout e cancelamento.",
+          "Noção básica de backtraces em C/GDB e ferramentas de observabilidade no Linux (`lsof`, `sar`, `bpftrace`, `LD_PRELOAD`)."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of it as a detective story with six dominoes stacked across five layers of software—from your app down to glibc and systemd. Every weekend maintenance briefly muted DNS. A retry storm hit two different DNS paths: one queued 27,000 abandoned TCP attempts per relay that all stampeded open at recovery, and the other burned through all 28,232 shared UDP ephemeral ports on the host, leaking 345,000 sockets. Both had been lurking for years, hidden by a huge 262k file-descriptor cushion—until a silent systemd migration cut that cushion by 8× to 32k, slamming processes into the ceiling and triggering an 11-year-old glibc crash.",
+        "pt": "Pense nisso como uma história de detetive com seis dominós empilhados em cinco camadas de software — da aplicação até a glibc e o systemd. Toda manutenção de fim de semana travava o DNS por alguns minutos. Uma tempestade de retries acertou dois caminhos de DNS: um enfileirou 27.000 tentativas TCP abandonadas por relay que estouraram juntas na recuperação, e o outro esgotou as 28.232 portas efêmeras UDP compartilhadas do host, vazando 345.000 sockets. Tudo já estava lá há anos, mascarado por uma folga de 262 mil descritores de arquivo — até uma migração silenciosa para systemd cortar essa folga em 8× para 32 mil, batendo no teto e disparando um crash de 11 anos na glibc."
+      },
+      "forLLMs": {
+        "en": "Use this incident as a canonical checklist whenever auditing network clients, async runtimes, or OS-level service migrations: verify that connection timeouts start before DNS resolution and propagate cancellation to in-flight work; coalesce concurrent discovery lookups; make multi-step setup (`socket`+`bind`, resolver re-init) failure-atomic; model host-shared quotas (`ip_local_port_range`) alongside per-process limits (`RLIMIT_NOFILE`); verify resource-limit parity across init/job-runner migrations; and validate root-cause hypotheses with exact back-of-the-envelope numbers plus deterministic local fault injection (`setrlimit`, `LD_PRELOAD`, 1-thread scheduling).",
+        "pt": "Use este incidente como checklist canônico sempre que auditar clientes de rede, runtimes assíncronos ou migrações de serviços no SO: valide se timeouts de conexão começam antes da resolução DNS e propagam cancelamento ao trabalho em andamento; faça coalescência de buscas concorrentes de descoberta; torne inicializações em múltiplas etapas (`socket`+`bind`, reinicialização de resolver) atômicas contra falhas; modele cotas compartilhadas pelo host (`ip_local_port_range`) junto com limites por processo (`RLIMIT_NOFILE`); verifique paridade de limites em migrações de job runner; e comprove hipóteses com contas exatas e injeção determinística local de falhas (`setrlimit`, `LD_PRELOAD`, pool de 1 thread)."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Bugs Uncovered & Ages", "pt": "Bugs Expostos e Idades" },
+        "value": { "en": "6 bugs · 11 yr & 14 yr old", "pt": "6 bugs · 11 e 14 anos" },
+        "context": {
+          "en": "Across glibc (2015, 2.22–2.43), socket library, Async (Jan 2012), Kafka client (2 bugs), and systemd job runner.",
+          "pt": "Na glibc (2015, 2.22–2.43), biblioteca de sockets, Async (jan/2012), cliente Kafka (2 bugs) e job runner systemd."
+        }
+      },
+      {
+        "label": { "en": "May Leaked UDP Sockets", "pt": "Sockets UDP Vazados em Maio" },
+        "value": { "en": "~345,000 persistent (>580k peak)", "pt": "~345.000 persistentes (>580k pico)" },
+        "context": {
+          "en": "Box-wide total sockets settled at 354,195 vs. 9,497 baseline for 2 days; bound UDP hit 24,835 ceiling vs. 28,232 ephemeral ports across 79 processes.",
+          "pt": "Total de sockets do host estacionou em 354.195 contra base de 9.497 por 2 dias; UDP com bind bateu no teto de 24.835 ante 28.232 portas efêmeras em 79 processos."
+        }
+      },
+      {
+        "label": { "en": "July TCP Thundering Herd", "pt": "Debandada TCP em Julho" },
+        "value": { "en": "429 → 474,033 TCP in 31s", "pt": "429 → 474.033 TCP em 31s" },
+        "context": {
+          "en": "After a 24-min (1,435s) partition; 18 cycles × 1,500 consumer groups predicted 27,000/relay vs. 27,898 & 27,786 logged and 27,927 & 28,099 open FDs.",
+          "pt": "Após partição de 24 min (1.435s); 18 ciclos × 1.500 consumer groups previram 27.000/relay vs. 27.898 e 27.786 nos logs e 27.927 e 28.099 FDs abertos."
+        }
+      },
+      {
+        "label": { "en": "Silent FD Limit Cut", "pt": "Corte Silencioso no Limite de FDs" },
+        "value": { "en": "262,144 → 32,768 (8× drop)", "pt": "262.144 → 32.768 (queda de 8×)" },
+        "context": {
+          "en": "Systemd user-service job-runner migration dropped `/etc/security/limits.d` overrides across 10% of boxes in late March and 100% in May.",
+          "pt": "Migração do job runner para systemd user services ignorou `/etc/security/limits.d` em 10% dos hosts no fim de março e 100% em maio."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "timeout-must-cover-and-cancel",
+        "name": { "en": "A Timeout Without Coverage and Cancellation Is a Deferred Leak", "pt": "Timeout Sem Cobertura Total e Sem Cancelamento É um Vazamento Adiado" },
+        "statement": {
+          "en": "A deadline only bounds resource consumption if it starts before every blocking phase (including DNS resolution) and actively cancels or discards late completions so abandoned attempts never open connections or consume sockets after the caller moved on.",
+          "pt": "Um prazo só limita consumo de recursos se começar antes de todas as fases bloqueantes (inclusive resolução DNS) e cancelar ou descartar conclusões tardias para que tentativas abandonadas nunca abram conexões após o chamador desistir."
+        }
+      },
+      {
+        "id": "failure-atomic-setup-and-fault-injection",
+        "name": { "en": "Make Multi-Step Setup Failure-Atomic and Fault-Inject Directly", "pt": "Torne Inicializações em Etapas Atômicas Contra Falhas e Injete Falhas Diretamente" },
+        "statement": {
+          "en": "Multi-step resource/state setup (`socket` then `bind`, tearing down resolver state before rebuilding) must clean up or preserve valid state on partial failure—and be tested deterministically with local fault injection (`setrlimit`, `LD_PRELOAD`, single-thread scheduling) instead of waiting for real outages.",
+          "pt": "Inicializações em múltiplas etapas (`socket` e depois `bind`, desmontar estado de resolver antes de reconstruir) devem limpar recursos ou preservar estado válido em falhas parciais — e ser testadas deterministicamente com injeção local de falhas (`setrlimit`, `LD_PRELOAD`, pool de 1 thread) sem esperar quedas reais."
+        }
+      },
+      {
+        "id": "predict-a-number",
+        "name": { "en": "Make Every Root-Cause Hypothesis Predict a Concrete Number", "pt": "Faça Toda Hipótese de Causa Raiz Prever um Número Concreto" },
+        "statement": {
+          "en": "A plausible narrative becomes high-confidence engineering proof only when back-of-the-envelope math predicts exact observed counts and timings (such as 18 cycles × 1,500 groups ≈ 27,000 attempts and a 600s idle drain) and falsifies competing explanations.",
+          "pt": "Uma narrativa plausível só vira prova sólida de engenharia quando contas rápidas preveem contagens e tempos exatos observados (como 18 ciclos × 1.500 grupos ≈ 27.000 tentativas e dreno de 600s) e refutam explicações concorrentes."
+        }
+      },
+      {
+        "id": "model-shared-resource-scope",
+        "name": { "en": "Model Resources at Their True Sharing Scope", "pt": "Modele Recursos no Escopo Real Onde São Compartilhados" },
+        "statement": {
+          "en": "Per-process headroom hides host-wide bottlenecks: 79 individually reasonable processes sharing 28,232 ephemeral UDP ports leave only ~358 ports each, making host-level per-second telemetry (`sar`) essential to diagnose aggregate exhaustion.",
+          "pt": "Folga por processo esconde gargalos globais do host: 79 processos individualmente razoáveis dividindo 28.232 portas efêmeras UDP deixam apenas ~358 portas por processo, tornando telemetria por segundo no nível do host (`sar`) essencial para diagnosticar exaustão agregada."
+        }
+      },
+      {
+        "id": "distrust-calm-mileage",
+        "name": { "en": "Decade-Old Widely Deployed Code Still Has Untested Failure Paths", "pt": "Código de Uma Década em Produção Ainda Tem Caminhos de Falha Não Testados" },
+        "statement": {
+          "en": "Mature libraries like glibc and core concurrency primitives can harbor 11- to 14-year-old defects that calm conditions never trigger; always inspect one layer below application code rather than assuming foundational code is infallible.",
+          "pt": "Bibliotecas maduras como a glibc e primitivas centrais de concorrência podem abrigar defeitos de 11 a 14 anos que condições normais nunca exercitam; inspecione sempre uma camada abaixo do código da aplicação em vez de assumir que a base é infalível."
+        }
+      },
+      {
+        "id": "redundancy-enables-root-cause-depth",
+        "name": { "en": "Redundancy Buys Slack to Chase Root Causes Past the Leaves", "pt": "Redundância Compra Fôlego para Perseguir a Causa Raiz Além das Folhas" },
+        "statement": {
+          "en": "When incidents are survivable, teams avoid panic-patching symptoms at the leaves and can trace multi-act failure chains all the way to upstream retry storms and silent infrastructure limit regressions.",
+          "pt": "Quando incidentes são sobrevivíveis, o time evita remendar sintomas no pânico das folhas e consegue rastrear cadeias de falha em múltiplos atos até tempestades de retry e regressões silenciosas de limites de infraestrutura."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "dual-dns-paths-and-host-resources",
+      "num": "1",
+      "sourceHeading": "Background: the cast of characters",
+      "title": {
+        "en": "Host Topology, Dual DNS Paths, and Shared Ephemeral Port Budgets",
+        "pt": "Topologia do Host, Dois Caminhos de DNS e Orçamento Compartilhado de Portas Efêmeras"
+      },
+      "plainIdea": {
+        "en": "Every Kafka support box packed dozens of relay and monitor processes (79 on one host) that resolved hostnames through two completely separate DNS stacks—one throttled via glibc and one unthrottled via raw UDP—while all processes competed for the same 28,232 box-wide ephemeral ports.",
+        "pt": "Cada máquina de suporte ao Kafka concentrava dezenas de processos de relay e monitoramento (79 em um único host) resolvendo nomes por duas pilhas de DNS independentes — uma com throttle via glibc e outra sem throttle via UDP direto — enquanto todos disputavam o mesmo conjunto global de 28.232 portas efêmeras do host."
+      },
+      "fullTheory": {
+        "en": [
+          "Jane Street runs frequent weekend network maintenance in which a cabinet can lose connectivity for 15 to 25 minutes. Their internal Kafka support tier—specifically Kafka relays (which copy messages across Kafka clusters) and consumer-group monitors (which track consumer-group progress)—is designed to tolerate these partitions and reconnect automatically once the switch returns. Instead, across several months in 2026, recurring maintenance triggered segfaults, leaks of hundreds of thousands of sockets, and half-million-connection TCP crashes, exposing six bugs across glibc, Jane Street's OCaml socket library, Async, their Kafka client, and an internal job runner.",
+          "Understanding why partitions broke this tier starts with host density and connection churn. Jane Street runs dozens of Kafka relays and consumer-group monitors per host—79 on the box examined in one incident. Each process maintains pools of live connections to many upstream and downstream brokers while continuously refreshing broker metadata and re-resolving hostnames as cluster membership and leadership shift. Even during calm operation, a single host holds thousands of sockets and emits a steady stream of DNS lookups.",
+          "Crucially, OCaml processes at Jane Street routinely resolve hostnames through two independent code paths inside the same binary: (1) the glibc resolver via `{Core,Async}_unix` (`Unix.Host.getbyname` and friends, invoking glibc's `gethostbyname_r` on the Async worker thread pool), and (2) `dns-lib`, an in-house OCaml DNS client used by their service-discovery layer and other systems, which allocates its own UDP sockets and talks to nameservers directly.",
+          "Those two paths behave completely differently under DNS blackouts because of two asymmetric resource boundaries. First, after an earlier maintenance incident where blocked DNS lookups starved the entire Async thread pool and crashed monitoring servers, Async added a DNS throttle capping glibc lookups at half the thread pool—so unreachable DNS causes glibc lookups to queue cleanly instead of starving other work, whereas `dns-lib` bypasses that throttle completely. Second, Linux ephemeral ports are a box-wide resource controlled by the kernel default `net.ipv4.ip_local_port_range = 32768 60999`: just 28,232 ports shared across every process on the host. Once exhausted, any `bind(0.0.0.0:0)` immediately fails with `EADDRINUSE`."
+        ],
+        "pt": [
+          "A Jane Street realiza manutenções frequentes de rede nos fins de semana em que um rack pode perder conectividade por 15 a 25 minutos. Sua camada interna de suporte ao Kafka — composta por relays do Kafka (que copiam mensagens entre clusters) e monitores de consumer groups (que acompanham o progresso de leitura dos grupos) — foi projetada para tolerar essas partições e reconectar quando a rede volta. Em vez disso, durante vários meses de 2026, essas manutenções causaram segfaults, vazamentos de centenas de milhares de sockets e quedas sob meio milhão de conexões TCP, revelando seis bugs distribuídos entre glibc, biblioteca de sockets OCaml, Async, cliente Kafka e um job runner interno.",
+          "Entender por que as partições derrubaram essa camada começa pela densidade de processos e pela rotatividade de conexões. A Jane Street executa dezenas de relays e monitores de consumer groups por servidor — 79 processos na máquina analisada em um dos incidentes. Cada processo mantém pools de conexões ativas para vários brokers (upstream e downstream) enquanto atualiza continuamente metadados dos brokers e resolve novamente hostnames conforme liderança e composição do cluster mudam. Mesmo em dias calmos, um único servidor mantém milhares de sockets e um fluxo constante de consultas DNS.",
+          "Um ponto decisivo é que processos OCaml na Jane Street resolvem hostnames rotineiramente por dois caminhos de código independentes dentro do mesmo binário: (1) o resolver da glibc via `{Core,Async}_unix` (`Unix.Host.getbyname` e afins, que chamam `gethostbyname_r` da glibc no thread pool da Async), e (2) a `dns-lib`, um cliente DNS interno em OCaml usado pela camada de descoberta de serviços e outros sistemas, que cria seus próprios sockets UDP e fala diretamente com os nameservers.",
+          "Esses dois caminhos falham de maneiras totalmente distintas durante um apagão de DNS devido a duas fronteiras assimétricas de recursos. Primeiro, após um incidente anterior em que consultas DNS travadas esgotaram todo o thread pool da Async e derrubaram servidores de monitoramento, a Async colocou todas as consultas glibc atrás de um throttle limitado a metade do pool — fazendo com que consultas glibc enfileirem sem matar o resto do processo, enquanto a `dns-lib` não passa por esse throttle. Segundo, portas efêmeras no Linux são um recurso compartilhado por todo o host, regido pelo padrão do kernel `net.ipv4.ip_local_port_range = 32768 60999`: apenas 28.232 portas divididas entre todos os processos da máquina. Esgotando essa faixa, `bind(0.0.0.0:0)` passa a falhar imediatamente com `EADDRINUSE`."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Map Every Parallel Code Path and Shared Host Quota", "pt": "Mapeie Todos os Caminhos Paralelos e Cotas Compartilhadas do Host" },
+        "rule": {
+          "en": "Before assuming a client tier is partition-resilient, inventory every independent path performing the same I/O (such as dual DNS stacks), verify whether throttles cover all of them, and compute per-process budgets against host-wide kernel pools.",
+          "pt": "Antes de assumir que uma camada cliente é resiliente a partições, inventarie cada caminho independente que realiza o mesmo tipo de I/O (como pilhas duplas de DNS), verifique se os throttles cobrem todos eles e calcule o orçamento por processo frente aos pools globais do kernel."
+        },
+        "rationale": {
+          "en": "A safeguard protecting only one code path (like Async's half-pool glibc DNS throttle) leaves unthrottled sibling paths free to saturate host-wide resources (`ip_local_port_range`) and destabilize every co-located process.",
+          "pt": "Uma proteção aplicada a apenas um caminho de código (como o throttle da Async para DNS via glibc) deixa caminhos irmãos sem throttle livres para saturar recursos globais do host (`ip_local_port_range`) e derrubar todos os processos co-locados."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Weekend network maintenance can isolate a cabinet for 15 to 25 minutes; internal Kafka infrastructure is expected to survive partitions and reconnect.",
+            "Six bugs were found across glibc, Jane Street's OCaml networking/socket library, Async, their Kafka client, and a job runner; two had existed for more than a decade.",
+            "Kafka relays copy messages between clusters and consumer-group monitors track consumer-group progress; dozens run per host (79 on the host in one incident).",
+            "A single OCaml process routinely uses both DNS paths: glibc via `{Core,Async}_unix` (`Unix.Host.getbyname` -> `gethostbyname_r` on Async thread pool behind a half-pool DNS throttle) and unthrottled in-house `dns-lib` (direct UDP sockets).",
+            "Default kernel ephemeral port range `net.ipv4.ip_local_port_range = 32768 60999` provides 28,232 ports shared across all processes on the host; exhaustion makes `bind(0.0.0.0:0)` fail with `EADDRINUSE`."
+          ],
+          "pt": [
+            "Manutenções de rede nos fins de semana podem isolar um rack por 15 a 25 minutos; a infraestrutura interna de Kafka deveria sobreviver às partições e reconectar.",
+            "Seis bugs foram encontrados em glibc, biblioteca de rede/sockets OCaml da Jane Street, Async, cliente Kafka e job runner; dois existiam havia mais de uma década.",
+            "Relays do Kafka copiam mensagens entre clusters e monitores de consumer groups rastreiam o progresso dos grupos; dezenas rodam por host (79 no host de um dos incidentes).",
+            "Um único processo OCaml usa rotineiramente os dois caminhos de DNS: glibc via `{Core,Async}_unix` (`Unix.Host.getbyname` -> `gethostbyname_r` no thread pool da Async atrás de um throttle de metade do pool) e `dns-lib` interna sem throttle (sockets UDP diretos).",
+            "A faixa padrão de portas efêmeras do kernel `net.ipv4.ip_local_port_range = 32768 60999` oferece 28.232 portas compartilhadas por todos os processos do host; a exaustão faz `bind(0.0.0.0:0)` falhar com `EADDRINUSE`."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Whenever a process embeds two libraries solving the same concern (such as glibc resolver plus a custom async DNS client), global resilience policies like concurrency throttles or circuit breakers must be enforced at the service/host boundary rather than assumed from one library's guardrails.",
+            "Co-locating 79 connection-heavy support processes on one machine amplifies shared kernel table contention (`ip_local_port_range`, conntrack, socket memory) nonlinearly during correlated failure events."
+          ],
+          "pt": [
+            "Sempre que um processo embute duas bibliotecas resolvendo o mesmo problema (como resolver glibc + cliente DNS assíncrono próprio), políticas globais de resiliência como throttles ou circuit breakers precisam valer em todos os caminhos, e não apenas em uma biblioteca.",
+            "Co-locar 79 processos intensivos em conexões na mesma máquina amplifica de forma não linear a contenção em tabelas globais do kernel (`ip_local_port_range`, conntrack, memória de sockets) durante falhas correlacionadas."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The host-scope resource budget audit script below is an original creation translating Jane Street's background architecture check into a repeatable pre-deployment Linux audit.",
+          "pt": "O script de auditoria de orçamento de recursos do host abaixo é uma criação original traduzindo o contexto arquitetural da Jane Street em uma verificação repetível pré-deploy no Linux."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Host-Wide Ephemeral Port & Co-Location Budget Audit",
+          "pt": "Auditoria de Portas Efêmeras e Orçamento de Co-Locação no Host"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You plan to pack ~80 microservice workers or Kafka relays onto a shared Linux host and need to verify whether correlated DNS or outbound retries can exhaust host-wide ephemeral ports during a 20-minute network partition.",
+          "pt": "Você planeja concentrar ~80 workers ou relays Kafka em um host Linux compartilhado e precisa verificar se retries correlacionados de DNS ou conexões podem esgotar as portas efêmeras globais durante uma partição de 20 minutos."
+        },
+        "implementation": {
+          "en": "Read the kernel ephemeral port range, divide by co-located process count and per-query fan-out (e.g., 3 parallel nameservers), and compare against each DNS/network library's concurrency cap and per-process `RLIMIT_NOFILE`.",
+          "pt": "Leia a faixa de portas efêmeras do kernel, divida pela quantidade de processos co-locados e pelo fan-out por consulta (ex.: 3 nameservers em paralelo) e compare com o teto de concorrência de cada pilha DNS/rede e com o `RLIMIT_NOFILE` por processo."
+        },
+        "codeOrBlueprint": "#!/usr/bin/env bash\nset -euo pipefail\nread -r LOW HIGH < /proc/sys/net/ipv4/ip_local_port_range\nPORTS=$((HIGH - LOW + 1))\nPROCS=\"${1:-79}\"\nNS_FANOUT=\"${2:-3}\"\nPER_PROC=$((PORTS / PROCS))\nMAX_CONCURRENT_QUERIES=$((PER_PROC / NS_FANOUT))\n\necho \"Host ephemeral ports : ${PORTS} (${LOW}-${HIGH})\"\necho \"Co-located processes : ${PROCS}\"\necho \"Budget per process   : ${PER_PROC} sockets\"\necho \"Max parallel DNS reqs: ${MAX_CONCURRENT_QUERIES} per proc (at ${NS_FANOUT}x nameserver fan-out)\"\necho \"Verify ALL DNS/socket paths enforce concurrency <= $((MAX_CONCURRENT_QUERIES / 2))\"",
+        "outcome": {
+          "en": "Immediately surfaces that 28,232 ports across 79 processes allows only ~358 ports/process (~119 concurrent 3-nameserver DNS lookups) before box-wide `EADDRINUSE` cascades begin.",
+          "pt": "Expõe imediatamente que 28.232 portas divididas por 79 processos deixam apenas ~358 portas/processo (~119 consultas DNS simultâneas com 3 nameservers) antes de disparar `EADDRINUSE` em todo o servidor."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Inventory all code paths in a binary that perform DNS resolution or open outbound sockets (standard libc/runtime resolver plus any custom UDP/DNS or service-discovery client).",
+            "Verify every path is bounded by an explicit concurrency throttle or semaphore sized to the host's shared resource pool, not just one library's internal thread pool.",
+            "Compute host-wide budgets for `net.ipv4.ip_local_port_range` divided by peak co-located process count and per-request fan-out (e.g., querying 3 nameservers concurrently).",
+            "Document how each path fails under a 25-minute DNS blackout (queue growth vs. immediate error vs. port exhaustion) before running dense multi-process hosts."
+          ],
+          "pt": [
+            "Inventarie todos os caminhos de código no binário que fazem resolução DNS ou abrem sockets de saída (resolver padrão da libc/runtime e qualquer cliente UDP/DNS ou discovery próprio).",
+            "Verifique se todos os caminhos são limitados por um throttle explícito ou semáforo dimensionado para o pool compartilhado do host, e não apenas para o thread pool de uma biblioteca.",
+            "Calcule os orçamentos globais do host para `net.ipv4.ip_local_port_range` dividido pelo pico de processos co-locados e pelo fan-out por requisição (ex.: 3 nameservers em paralelo).",
+            "Documente como cada caminho falha em um apagão de DNS de 25 minutos (enfileiramento vs. erro imediato vs. exaustão de portas) antes de operar hosts densos com muitos processos."
+          ]
+        },
+        "whereToUse": {
+          "en": "High-density Linux hosts running dozens of connection-heavy daemons (Kafka relays, proxies, sidecars, monitoring collectors) that rely on dynamic service discovery and DNS.",
+          "pt": "Hosts Linux de alta densidade rodando dezenas de daemons intensivos em conexões (relays Kafka, proxies, sidecars, coletores de monitoramento) que dependem de service discovery e DNS dinâmicos."
+        },
+        "whenToAvoid": {
+          "en": "Single-process hosts with static IP endpoints or short-lived batch jobs where co-located ephemeral-port contention cannot occur.",
+          "pt": "Hosts de processo único com endpoints IP estáticos ou jobs batch curtos onde contenção de portas efêmeras entre processos co-locados não ocorre."
+        },
+        "verificationCheck": {
+          "en": "Confirm every DNS/socket library in the process binary is listed in an architecture inventory with a proven upper bound on concurrent unbound/bound sockets strictly below `(ephemeral_ports / max_processes_per_host) * 0.5`.",
+          "pt": "Confirme que toda biblioteca de DNS/sockets presente no binário está mapeada com um limite superior comprovado de sockets concorrentes estritamente abaixo de `(portas_efêmeras / max_processos_por_host) * 0,5`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Throttling blocking DNS lookups vs. allowing unthrottled async UDP DNS?", "pt": "Aplicar throttle em DNS bloqueante vs. permitir DNS UDP assíncrono sem throttle?" },
+          "analysis": {
+            "en": "Throttling glibc DNS to half the worker pool prevented thread-pool starvation during outages, but shifted unbounded demand into a recovery-time queue—while leaving `dns-lib` unthrottled prevented thread starvation at the cost of exhausting host-wide UDP ephemeral ports.",
+            "pt": "Limitar DNS da glibc a metade do thread pool evitou inanição de threads em quedas, mas transformou a demanda em fila acumulada para a recuperação — enquanto deixar `dns-lib` sem throttle evitou bloqueio de threads ao custo de esgotar as portas efêmeras UDP do host."
+          }
+        },
+        {
+          "decision": { "en": "Packing dozens of relays onto one large host vs. isolating across smaller nodes/network namespaces?", "pt": "Empacotar dezenas de relays em um host grande vs. isolar em nós menores ou namespaces de rede?" },
+          "analysis": {
+            "en": "High host density improves hardware utilization and simplifies fleet management, but collapses the blast-radius boundary for shared kernel resources like `ip_local_port_range` (28,232 ports across 79 processes).",
+            "pt": "Alta densidade por host melhora o uso de hardware e simplifica a gestão da frota, mas elimina o isolamento de raio de impacto para recursos compartilhados do kernel como `ip_local_port_range` (28.232 portas para 79 processos)."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming a concurrency throttle on the default libc/runtime resolver protects the process when a second in-house DNS library bypasses that throttle.",
+          "Sizing resource budgets per process while ignoring host-wide shared kernel pools (`net.ipv4.ip_local_port_range`) during correlated partition retries."
+        ],
+        "pt": [
+          "Assumir que um throttle no resolver padrão da libc/runtime protege o processo quando uma segunda biblioteca interna de DNS contorna esse throttle.",
+          "Dimensionar orçamentos de recursos apenas por processo ignorando pools globais do kernel (`net.ipv4.ip_local_port_range`) durante retries correlacionados em partições."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "analyzing-architecture-risk",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2 Ch. 22: hidden shared-resource bottlenecks across co-located components are high-impact architectural risks that remain invisible until correlated failure scenarios exercise them.",
+            "pt": "Confirma o Cap. 22 de FSA2: gargalos ocultos de recursos compartilhados entre componentes co-locados são riscos arquiteturais de alto impacto que ficam invisíveis até falhas correlacionadas exercitá-los."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "concurrency",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Reinforces PRAG Ch. 6 on making shared resources and concurrency boundaries explicit across all execution paths.",
+            "pt": "Reforça o Cap. 6 de PRAG sobre explicitar recursos compartilhados e fronteiras de concorrência em todos os caminhos de execução."
+          }
+        }
+      ],
+      "searchTerms": "Kafka relays consumer-group monitors 79 processes dual DNS glibc gethostbyname_r dns-lib Async DNS throttle half pool ip_local_port_range 32768 60999 28232 ephemeral ports EADDRINUSE portas efêmeras"
+    },
+    {
+      "id": "glibc-res-init-segfault",
+      "num": "2",
+      "sourceHeading": "Act I: The segfaults",
+      "title": {
+        "en": "Act I: An 11-Year-Old glibc `res_init` Bug Triggered Across Two Libraries",
+        "pt": "Ato I: Um Bug de 11 Anos em `res_init` da glibc Disparado Entre Duas Bibliotecas"
+      },
+      "plainIdea": {
+        "en": "During April maintenance, processes crashed inside glibc's `sock_eq` on a null pointer because a 2015 glibc commit failed to zero `_u._ext.nscount` when tearing down resolver state; when `dns-lib` called `res_init` under FD exhaustion and failed midway, the next `Async_unix` lookup on the same OS thread segfaulted.",
+        "pt": "Na manutenção de abril, processos sofreram segfault dentro de `sock_eq` da glibc por ponteiro nulo porque um commit de 2015 esqueceu de zerar `_u._ext.nscount` ao desmontar o estado do resolver; quando a `dns-lib` chamava `res_init` sob exaustão de FDs e falhava no meio, o próximo lookup da `Async_unix` na mesma thread do SO dava crash."
+      },
+      "fullTheory": {
+        "en": [
+          "In April, multiple Kafka relays and consumer-group monitors dumped core during maintenance with an identical stack trace: `caml_unix_gethostbyname` (`gethost.c:161`) → `gethostbyname_r@@GLIBC_2.2.5` → `_nss_dns_gethostbyname_r` → `gethostbyname3_context` → `__res_context_search` → `__res_context_querydomain` → `__res_context_query` → `__res_context_send` → `SIGSEGV` in `sock_eq (a1=0x7fffca3ffdcc, a2=0x0)` at `res_send.c:1453` when reading `a2->sin6_family`. glibc had dereferenced a null nameserver address pointer.",
+          "The root cause lay in glibc's legacy ABI-preserving resolver structure. Because the public `statp->nsaddr_list[]` array is typed `sockaddr_in` (IPv4 only) and cannot change layout without breaking old binaries, glibc lazily maintains a separate side-allocated array `statp->_u._ext.nsaddrs[]` of `sockaddr_in6 *` pointers with its own counter `statp->_u._ext.nscount`. On every send, `__res_context_send` re-validates this extended copy against the public list, assuming that whenever `_u._ext.nscount != 0`, every pointer up to `nscount` is non-null. Yet GDB revealed `statp->nscount = 3` and `statp->_u._ext.nscount = 3` while `statp->_u._ext.nsaddrs[0..2]` were all `0x0`. A tempting web match—glibc bug 23005 (identical crash site in `sock_eq` / `res_send.c` when `__res_context_send` failed allocation)—turned out to be a red herring because its fix had already shipped in glibc 2.28, which Jane Street already ran.",
+          "Digging deeper traced the real defect to a 2015 glibc commit affecting glibc 2.22 through 2.43 that replaced the `_u._ext.nsinit` cache-valid flag with `_u._ext.nscount`. The commit deleted `if (free_addr) statp->_u._ext.nsinit = 0;` from `__res_iclose`, but never added the matching reset of `_u._ext.nscount`. When `res_init` runs on an already-initialized thread, it first tears down the old state via `__res_iclose(&_res, true)`—freeing and nulling `nsaddrs[]` while leaving `nscount = 3`—and then calls `__res_vinit(&_res, 1)` to rebuild it. If `__res_vinit` fails (for instance, `fopen(\"/etc/resolv.conf\")` returning `EMFILE` under FD exhaustion or `malloc` failing under memory pressure), `res_init` returns with corrupted half-torn-down per-thread state, guaranteeing a segfault on the next `gethostbyname` on that OS thread.",
+          "Even though `{Core,Async}_unix` normally never calls `res_init`, `dns-lib` calls glibc's `res_init` to parse `/etc/resolv.conf` despite performing DNS resolution in OCaml. The crash therefore required a three-step cross-library sequence on the same OS thread: (1) `Async_unix` (`Unix.Host.getbyname`) initializes `_res` via a normal lookup, (2) `dns-lib` calls `res_init` under FD/memory pressure so `__res_vinit` fails and corrupts `_res`, and (3) `Async_unix` runs another glibc lookup on that same thread. In production, Async spreads `In_thread` jobs across a 50-thread pool, making step 3 landing on the poisoned thread a matter of luck. Jane Street reproduced it deterministically in C (`gethostbyname` → `setrlimit(RLIMIT_NOFILE, cur=3)` → `res_init()` → `gethostbyname`) and in OCaml by lowering `RLIMIT_NOFILE` between lookups (`Core_unix.RLimit.set Core_unix.RLimit.num_file_descriptors { old_limit with cur = Limit 3L }`, causing `Dns_lib.resolve` to return `Error \"DNS: No nameservers found! Check /etc/resolv.conf\"` while corrupting `_res`) and pinning the Async pool to one thread via `ASYNC_CONFIG='((max_num_threads 1))'`, deterministically producing `Segmentation fault (core dumped)` (`EXIT STATUS 139`). Without pinning to one thread (`./repro.exe`), the second `Unix.Host.getbyname` runs on a different worker thread and simply returns `None` (`(\"async result 2\" (async_result2 ()))`) without crashing. Their upstream patch shipped in glibc 2.44 (making `res_init` handle failure gracefully instead of leaving a half-initialized resolver behind), and searching internal coredump history revealed the exact same `sock_eq`/`libresolv` crash had been silently hitting trading apps, research jobs, other infrastructure, and even Chrome for years."
+        ],
+        "pt": [
+          "Em abril, vários relays do Kafka e monitores de consumer groups geraram coredumps durante a manutenção com exatamente o mesmo stack trace: `caml_unix_gethostbyname` (`gethost.c:161`) → `gethostbyname_r@@GLIBC_2.2.5` → `_nss_dns_gethostbyname_r` → `gethostbyname3_context` → `__res_context_search` → `__res_context_querydomain` → `__res_context_query` → `__res_context_send` → `SIGSEGV` em `sock_eq (a1=0x7fffca3ffdcc, a2=0x0)` em `res_send.c:1453` ao ler `a2->sin6_family`. A glibc havia desreferenciado um ponteiro nulo de endereço de nameserver.",
+          "A causa raiz estava na estrutura de resolver da glibc preservada por compatibilidade de ABI. Como o array público `statp->nsaddr_list[]` é do tipo `sockaddr_in` (apenas IPv4) e não pode mudar de layout sem quebrar binários antigos, a glibc mantém paralelamente um array alocado à parte `statp->_u._ext.nsaddrs[]` de ponteiros `sockaddr_in6 *` com seu próprio contador `statp->_u._ext.nscount`. A cada envio, `__res_context_send` revalida essa cópia estendida assumindo que, se `_u._ext.nscount != 0`, todos os ponteiros até `nscount` são válidos. Porém o GDB mostrou `statp->nscount = 3` e `statp->_u._ext.nscount = 3` enquanto `statp->_u._ext.nsaddrs[0..2]` eram todos `0x0`. Uma pista tentadora — o bug 23005 da glibc (mesma função e mesmo ponto de crash em `res_send.c` por falha de alocação em `__res_context_send`) — revelou-se um falso positivo porque sua correção já havia entrado na glibc 2.28, versão que a Jane Street já rodava.",
+          "A investigação rastreou o defeito real até um commit de 2015 da glibc (afetando as versões 2.22 até 2.43) que trocou a flag de validade de cache `_u._ext.nsinit` por `_u._ext.nscount`. O commit removeu `if (free_addr) statp->_u._ext.nsinit = 0;` de `__res_iclose`, mas esqueceu de zerar `_u._ext.nscount`. Quando `res_init` roda em uma thread já inicializada, primeiro desmonta o estado anterior via `__res_iclose(&_res, true)` — liberando e zerando `nsaddrs[]` mas mantendo `nscount = 3` — e só então chama `__res_vinit(&_res, 1)` para reconstruí-lo. Se `__res_vinit` falhar (por exemplo, `fopen(\"/etc/resolv.conf\")` retornando `EMFILE` sob exaustão de FDs ou falha de `malloc` sob pressão de memória), `res_init` retorna com o estado por thread corrompido pela metade, garantindo segfault no próximo `gethostbyname` naquela thread do SO.",
+          "Embora `{Core,Async}_unix` normalmente nunca chame `res_init`, a `dns-lib` chama `res_init` da glibc para fazer parse de `/etc/resolv.conf` mesmo executando a resolução DNS em OCaml. O crash exigiu, portanto, uma colaboração em três passos entre duas bibliotecas na mesma thread do SO: (1) `Async_unix` (`Unix.Host.getbyname`) inicializa `_res` em um lookup normal, (2) `dns-lib` chama `res_init` sob pressão de FD/memória fazendo `__res_vinit` falhar e corromper `_res`, e (3) `Async_unix` faz outro lookup glibc nessa mesma thread. Em produção, a Async distribui jobs `In_thread` em um pool de 50 threads, tornando o encontro na mesma thread questão de sorte. A Jane Street reproduziu o bug de forma determinística em C (`gethostbyname` → `setrlimit(RLIMIT_NOFILE, cur=3)` → `res_init()` → `gethostbyname`) e em OCaml reduzindo `RLIMIT_NOFILE` entre os lookups (`Core_unix.RLimit.set Core_unix.RLimit.num_file_descriptors { old_limit with cur = Limit 3L }`, fazendo `Dns_lib.resolve` retornar `Error \"DNS: No nameservers found! Check /etc/resolv.conf\"` enquanto corrompe `_res`) e fixando o pool da Async em uma única thread com `ASYNC_CONFIG='((max_num_threads 1))'`, gerando deterministicamente `Segmentation fault (core dumped)` (`EXIT STATUS 139`). Sem fixar o pool em uma thread (`./repro.exe`), o segundo `Unix.Host.getbyname` roda em outra thread do pool e apenas retorna `None` (`(\"async result 2\" (async_result2 ()))`) sem dar crash. O patch upstream entrou na glibc 2.44 (fazendo `res_init` tratar a falha com segurança em vez de deixar o resolver meio inicializado), e a busca no histórico de coredumps da empresa mostrou que a mesma assinatura `sock_eq`/`libresolv` vinha derrubando apps de trading, jobs de pesquisa, infraestrutura e até o Chrome havia anos."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Preserve Invariants Across Re-Initialization Failure Paths", "pt": "Preserve Invariantes nos Caminhos de Falha de Reinicialização" },
+        "rule": {
+          "en": "Never mutate or free live state before validating/building its replacement unless teardown atomically resets every dependent invariant (counters and pointers together), and verify suspected library bugs against your deployed source version rather than trusting web search signatures.",
+          "pt": "Nunca destrua ou libere estado ativo antes de construir a substituição sem zerar atomicamente todas as invariantes dependentes (contadores e ponteiros juntos), e valide bugs suspeitos de bibliotecas no código-fonte da versão implantada em vez de confiar só na assinatura de busca."
+        },
+        "rationale": {
+          "en": "Split teardown/rebuild logic turns transient resource errors (`EMFILE`, `ENOMEM`) into permanent memory corruption (null dereference crashes) on subsequent healthy calls.",
+          "pt": "Lógica dividida de desmontagem/reconstrução transforma erros transitórios de recursos (`EMFILE`, `ENOMEM`) em corrupção permanente de memória (crashes por ponteiro nulo) nas chamadas saudáveis seguintes."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Coredumps crashed with `SIGSEGV` in `sock_eq (a1=0x7fffca3ffdcc, a2=0x0)` at `res_send.c:1453` under `__res_context_send` / `gethostbyname_r` / `caml_unix_gethostbyname` (`gethost.c:161`).",
+            "GDB showed `statp->nscount = 3`, `statp->_u._ext.nscount = 3`, and `statp->_u._ext.nsaddrs[0..2] = 0x0`.",
+            "glibc bug 23005 had an identical crash signature but was already fixed in glibc 2.28, which Jane Street already ran (not their bug).",
+            "Real root cause: a 2015 glibc commit affecting glibc 2.22–2.43 removed `statp->_u._ext.nsinit = 0` in `__res_iclose` without resetting `_u._ext.nscount`; when `res_init` runs `__res_iclose(&_res, true)` and `__res_vinit(&_res, 1)` fails (e.g., `EMFILE` opening `/etc/resolv.conf` or `malloc` failure), stale `nscount` + NULL `nsaddrs` remain.",
+            "Cross-library sequence on the same OS thread: `Async_unix` (`Unix.Host.getbyname`) lookup -> `dns-lib` calls `res_init` to parse `/etc/resolv.conf` (fails under FD/memory pressure) -> `Async_unix` lookup on same thread segfaults. Async uses a 50-thread pool; in OCaml, lowering `RLIMIT_NOFILE` to `cur = Limit 3L` between lookups (`Core_unix.RLimit.set Core_unix.RLimit.num_file_descriptors`) and pinning via `ASYNC_CONFIG='((max_num_threads 1))'` reproduces `EXIT STATUS 139` deterministically, whereas without pinning the second lookup runs on another thread and returns `None` (`(async_result2 ())`) without crashing.",
+            "Fix committed upstream in glibc and shipped in glibc 2.44 (making `res_init` handle failed re-initialization gracefully instead of leaving a half-initialized resolver behind). Searching internal coredump history matched crashes across trading apps, research jobs, other infrastructure, and Chrome."
+          ],
+          "pt": [
+            "Coredumps deram `SIGSEGV` em `sock_eq (a1=0x7fffca3ffdcc, a2=0x0)` em `res_send.c:1453` sob `__res_context_send` / `gethostbyname_r` / `caml_unix_gethostbyname` (`gethost.c:161`).",
+            "O GDB mostrou `statp->nscount = 3`, `statp->_u._ext.nscount = 3` e `statp->_u._ext.nsaddrs[0..2] = 0x0`.",
+            "O bug 23005 da glibc tinha assinatura idêntica, mas já estava corrigido na glibc 2.28, que a Jane Street já rodava (não era o bug deles).",
+            "Causa real: um commit de 2015 afetando glibc 2.22–2.43 removeu `statp->_u._ext.nsinit = 0` em `__res_iclose` sem zerar `_u._ext.nscount`; quando `res_init` chama `__res_iclose(&_res, true)` e `__res_vinit(&_res, 1)` falha (ex.: `EMFILE` ao abrir `/etc/resolv.conf` ou falha de `malloc`), sobra `nscount` obsoleto com `nsaddrs` nulos.",
+            "Sequência entre bibliotecas na mesma thread do SO: lookup da `Async_unix` (`Unix.Host.getbyname`) -> `dns-lib` chama `res_init` para ler `/etc/resolv.conf` (falha sob pressão de FD/memória) -> lookup da `Async_unix` na mesma thread dá segfault. A Async usa pool de 50 threads; em OCaml, reduzir `RLIMIT_NOFILE` para `cur = Limit 3L` entre os lookups (`Core_unix.RLimit.set Core_unix.RLimit.num_file_descriptors`) e fixar com `ASYNC_CONFIG='((max_num_threads 1))'` reproduz `EXIT STATUS 139` de forma determinística, enquanto sem fixar o segundo lookup roda em outra thread e retorna `None` (`(async_result2 ())`) sem dar crash.",
+            "Correção integrada upstream na glibc e lançada na versão 2.44 (fazendo `res_init` lidar com falhas de reinicialização sem deixar o resolver meio inicializado). A busca no histórico de coredumps encontrou a mesma falha em apps de trading, jobs de pesquisa, outra infraestrutura e até no Chrome."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Cross-library thread-local state sharing (here glibc's per-thread `_res` mutated by `dns-lib` and read by `Async_unix`) creates invisible coupling across otherwise independent subsystems—another strong argument for pure parsing of `/etc/resolv.conf` instead of invoking libc global/TLS mutators.",
+            "Once a low-level crash signature is solved, querying historical crash archives across the whole organization often pays massive dividends by uncovering years of previously unexplained multi-service crashes."
+          ],
+          "pt": [
+            "Compartilhar estado thread-local entre bibliotecas (aqui o `_res` por thread da glibc mutado pela `dns-lib` e lido pela `Async_unix`) cria acoplamento invisível entre subsistemas independentes — forte argumento para fazer parse puro de `/etc/resolv.conf` em vez de chamar mutadores TLS da libc.",
+            "Depois de resolver uma assinatura de crash de baixo nível, consultar o histórico de coredumps de toda a empresa gera alto retorno ao revelar anos de quedas antes inexplicadas em outros serviços."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The failure-atomic config reload pattern and `RLIMIT_NOFILE` fault-injection test below are original creations illustrating how to prevent and deterministically test partial-reinit state corruption.",
+          "pt": "O padrão de recarga atômica contra falhas e o teste com injeção via `RLIMIT_NOFILE` abaixo são criações originais ilustrando como evitar e testar deterministicamente corrupção de estado em reinicializações parciais."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Copy-and-Swap Reload + `setrlimit(RLIMIT_NOFILE)` Deterministic Fault Test",
+          "pt": "Recarga Copy-and-Swap + Teste Determinístico de Falha via `setrlimit(RLIMIT_NOFILE)`"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A native C/Rust service reloads `/etc/resolv.conf` or TLS config at runtime and must remain crash-free even if the process hits `EMFILE` mid-reload.",
+          "pt": "Um serviço nativo em C/Rust recarrega `/etc/resolv.conf` ou configuração TLS em tempo de execução e precisa continuar sem crashes mesmo se atingir `EMFILE` no meio da recarga."
+        },
+        "implementation": {
+          "en": "Build and validate the new state completely in a temporary struct before touching live state; only swap and free the old struct after full success. Test the failure path in CI by lowering `RLIMIT_NOFILE` to 3 in a forked child and asserting subsequent reads still succeed without crashing.",
+          "pt": "Construa e valide o novo estado por completo em uma struct temporária antes de tocar no estado ativo; só faça a troca e libere o antigo após sucesso total. Teste o caminho de falha no CI reduzindo `RLIMIT_NOFILE` para 3 em um processo filho e validando que leituras seguintes continuam íntegras."
+        },
+        "codeOrBlueprint": "// Failure-atomic reload: build new -> swap -> destroy old\nint reload_nameservers(struct resolver_state *live, const char *path) {\n  struct resolver_state next = {0};\n  if (parse_config_into(&next, path) != 0) {\n    destroy_state(&next);      // live state untouched on EMFILE / ENOMEM\n    return -1;\n  }\n  struct resolver_state old = *live;\n  *live = next;                // atomic invariant swap (count + ptrs together)\n  destroy_state(&old);\n  return 0;\n}\n\n// Deterministic CI test (no real network outage required):\n// 1. init_and_query(&state)          -> OK\n// 2. setrlimit(RLIMIT_NOFILE, {3,3}) -> forces fopen() -> EMFILE\n// 3. assert(reload_nameservers(&state, \"/etc/resolv.conf\") == -1)\n// 4. query_with_state(&state)        -> MUST NOT SIGSEGV; invariants hold",
+        "outcome": {
+          "en": "Guarantees that `EMFILE` or `ENOMEM` during reload leaves either the previous valid state intact or a cleanly zeroed empty state—never dangling counts paired with NULL pointers.",
+          "pt": "Garante que `EMFILE` ou `ENOMEM` durante recarga deixe o estado válido anterior intacto ou um estado vazio limpo — nunca contadores pendentes pareados com ponteiros nulos."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Inspect every re-initialization or teardown function that frees pointer arrays and verify that length/count fields are reset in the same block (or better, build into a fresh struct and swap on success).",
+            "When investigating a crash in libc/system libraries, verify the exact source commit running in production rather than assuming an older web-documented bug ID (like glibc 23005) explains it.",
+            "Eliminate hidden cross-library TLS mutations: if an async client only needs to parse `/etc/resolv.conf`, read the file directly instead of invoking `res_init()` on shared worker threads.",
+            "Reproduce probabilistic thread-pool bugs deterministically by collapsing the worker pool to 1 thread and injecting `setrlimit(RLIMIT_NOFILE)` or allocation failures in a standalone test.",
+            "Once solved, grep historical coredump/crash archives for the same signature to uncover unrelated affected services across the fleet."
+          ],
+          "pt": [
+            "Inspecione toda função de reinicialização ou limpeza que libera arrays de ponteiros e verifique se os contadores são zerados no mesmo bloco (ou construa em uma struct nova e faça swap só após sucesso).",
+            "Ao investigar crashes em bibliotecas do sistema/libc, valide o código-fonte exato rodando em produção em vez de assumir que um bug antigo achado na web (como o glibc 23005) explica o caso.",
+            "Elimine mutações ocultas de estado TLS entre bibliotecas: se um cliente assíncrono só precisa ler `/etc/resolv.conf`, faça parse do arquivo diretamente em vez de chamar `res_init()` em threads compartilhadas.",
+            "Reproduza bugs probabilísticos de thread pool de forma determinística reduzindo o pool para 1 thread e injetando `setrlimit(RLIMIT_NOFILE)` ou falhas de alocação em teste isolado.",
+            "Depois de resolver, pesquise a mesma assinatura no histórico de coredumps/crashes para descobrir outros serviços afetados na frota."
+          ]
+        },
+        "whereToUse": {
+          "en": "Systems written in C, C++, Rust, OCaml, or any runtime calling into libc/FFI where thread pools share OS threads across multiple native libraries.",
+          "pt": "Sistemas em C, C++, Rust, OCaml ou qualquer runtime que chama libc/FFI onde thread pools compartilham threads do SO entre múltiplas bibliotecas nativas."
+        },
+        "whenToAvoid": {
+          "en": "Purely managed memory-safe environments with zero native FFI or libc resolver calls (though the copy-and-swap reload invariant still applies to in-memory state).",
+          "pt": "Ambientes totalmente gerenciados com memória segura e zero chamadas FFI/libc (embora a invariante de recarga copy-and-swap continue válida para estado em memória)."
+        },
+        "verificationCheck": {
+          "en": "Run the single-thread `RLIMIT_NOFILE=3` test under ASan/UBSan and verify zero crashes, zero leaks, and intact resolver invariants before and after failed reloads.",
+          "pt": "Execute o teste de 1 thread com `RLIMIT_NOFILE=3` sob ASan/UBSan e confirme zero crashes, zero vazamentos e invariantes intactas antes e depois de recargas falhas."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Calling libc `res_init` to parse `/etc/resolv.conf` vs. writing a small pure parser?", "pt": "Chamar `res_init` da libc para ler `/etc/resolv.conf` vs. escrever um parser puro simples?" },
+          "analysis": {
+            "en": "Reusing `res_init` avoids duplicating parser logic, but secretly mutates glibc's per-thread `_res` state used by unrelated callers on the same OS thread—introducing cross-library crash coupling.",
+            "pt": "Reutilizar `res_init` evita duplicar lógica de parse, mas altera silenciosamente o estado `_res` por thread da glibc usado por outros chamadores na mesma thread do SO — criando acoplamento de crash entre bibliotecas."
+          }
+        },
+        {
+          "decision": { "en": "Patching/upgrading glibc upstream vs. only working around FD exhaustion locally?", "pt": "Corrigir/atualizar a glibc upstream vs. apenas contornar a exaustão de FDs localmente?" },
+          "analysis": {
+            "en": "Fixing only Kafka's FD leak would have left trading apps, research jobs, and Chrome vulnerable to any future `EMFILE`/`ENOMEM` trigger; upstreaming the glibc 2.44 fix eliminated the crash class firm-wide and for the wider ecosystem.",
+            "pt": "Corrigir apenas o vazamento de FDs do Kafka teria deixado apps de trading, jobs de pesquisa e o Chrome vulneráveis a qualquer futuro gatilho de `EMFILE`/`ENOMEM`; enviar a correção upstream na glibc 2.44 eliminou a classe de crash na empresa toda e no ecossistema."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Stopping root-cause analysis at a matching Google/Bugzilla stack trace (like glibc 23005) without confirming whether that fix is already in your deployed version.",
+          "Assuming a 50-thread pool bug is 'flaky' or irreproducible instead of pinning concurrency to 1 thread and injecting `setrlimit`."
+        ],
+        "pt": [
+          "Interromper a análise de causa raiz ao encontrar um stack trace parecido na web (como glibc 23005) sem confirmar se a correção já existe na versão implantada.",
+          "Tratar um bug em pool de 50 threads como 'instável' ou irreproduzível em vez de fixar a concorrência em 1 thread e injetar `setrlimit`."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 4: never assume foundational libraries are bug-free, and enforce invariants strictly across error paths.",
+            "pt": "Confirma o Cap. 4 de PRAG: nunca assuma que bibliotecas fundamentais são livres de bugs e imponha invariantes com rigor em caminhos de erro."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates APOSD Ch. 10: partial-teardown states create dangerous corner-case exceptions that ripple unpredictably into unrelated callers.",
+            "pt": "Ilustra o Cap. 10 de APOSD: estados de desmontagem parcial criam exceções perigosas de borda que se propagam de forma imprevisível para chamadores não relacionados."
+          }
+        }
+      ],
+      "searchTerms": "glibc SIGSEGV sock_eq res_send.c 1453 __res_context_send __res_iclose res_init __res_vinit nsaddrs nscount nsinit bug 23005 glibc 2.22 2.43 2.44 RLIMIT_NOFILE setrlimit EMFILE ASYNC_CONFIG max_num_threads Chrome coredump"
+    },
+    {
+      "id": "socket-bind-leak-and-ephemeral-ports",
+      "num": "3",
+      "sourceHeading": "Act II: The file-descriptor leak",
+      "title": {
+        "en": "Act II: Socket-Then-Bind FD Leaks Under Box-Wide Ephemeral-Port Exhaustion",
+        "pt": "Ato II: Vazamento de FDs em Socket-e-Bind Sob Exaustão Global de Portas Efêmeras"
+      },
+      "plainIdea": {
+        "en": "When 79 co-located processes queried 3 nameservers in parallel during a partition, they hit the host's 28,232 ephemeral UDP port ceiling; every failed `bind(0.0.0.0:0)` threw `EADDRINUSE` without closing the freshly created UDP socket, leaking ~345,000 unbound sockets that never healed until restart.",
+        "pt": "Quando 79 processos co-locados consultaram 3 nameservers em paralelo durante uma partição, bateram no teto de 28.232 portas efêmeras UDP do host; cada `bind(0.0.0.0:0)` falho lançou `EADDRINUSE` sem fechar o socket UDP recém-criado, vazando ~345.000 sockets sem bind que nunca se recuperaram até o reinício."
+      },
+      "fullTheory": {
+        "en": [
+          "Act I explained how `res_init` crashed under FD pressure, but not what exhausted file descriptors. During the May maintenance, host monitoring answered that question: consumer-group monitors climbed past 90% of their 32,768 FD limit without crashing. Inspecting one process (`pid 44126`) with `lsof` showed 30,607 open descriptors—30,469 of them UDP sockets (`lsof -P -p 44126 | rg UDP | wc -l`). Crucially, `lsof` displayed them as bare `sock` entries with `protocol: UDP`: sockets that had been created via `socket()` but never successfully bound.",
+          "Tracing those unbound UDP sockets uncovered Bug #2 in Jane Street's OCaml socket library. The library performed a two-step initialization—allocating `let file_descr = socket ~kind:SOCK_DGRAM` and then calling `Core_unix.bind file_descr ~addr:bind_to`—with no exception handler closing `file_descr` if `bind` raised. Whenever `bind` failed with `EADDRINUSE`, the exception propagated out and orphaned one open UDP file descriptor. Jane Street proved and regression-tested the leak completely offline using a small `LD_PRELOAD` shim that intercepted `bind(0.0.0.0:0)` on UDP sockets and returned `-1` with `errno = EADDRINUSE`. Under the shim, a monitor leaked sequentially (`fd=20`, `fd=21`, `fd=22`, ..., `fd=100`), whereas after closing on failure it recycled `fd=20` indefinitely. `bpftrace` identified `dns-lib` as the exact caller creating these sockets—the very same library that called `res_init` in Act I.",
+          "Box-wide `sar` telemetry from May 9, 2026 UTC revealed how the host ran out of ports in the first place. During the partition, bound UDP sockets (`sar udpsck`) slammed into a flat ceiling of 24,835—against the kernel's 28,232 ephemeral-port range (`32768..60999`)—and sat there second after second. Simultaneously, total socket objects (`totsck`) surged past 580,000 because `sar udpsck` counts only bound sockets present in the UDP table while orphaned unbound UDP sockets still appear in the `totsck` residual (`total - TCP - UDP - raw`). At recovery, TCP sockets spiked briefly (the recovery herd examined in Act III). Afterward, TCP and bound UDP drained back to baseline, yet total sockets settled onto an unhealed plateau of 354,195—about 345,000 above the pre-incident baseline of 9,497—and remained frozen there two days later until the processes were restarted.",
+          "Simple division showed why the exhaustion happened so easily: ~28,232 ephemeral ports divided across ~79 Kafka support processes leaves only ~358 ports per process. Because `dns-lib` queries 3 nameservers in parallel per lookup, modest concurrent query load per process quickly drains the shared host pool; once drained, every subsequent `bind(0.0.0.0:0)` fails with `EADDRINUSE`—confirmed directly in syslog (`\"DNS query failed\" (addr 127.0.0.1:53) (Unix.Unix_error \"Address already in use\" bind \"((fd 20) (addr (ADDR_INET 0.0.0.0 0)))\")`)—turning port exhaustion into a runaway per-process FD leak that ultimately starved `res_init` and triggered Act I's glibc segfault."
+        ],
+        "pt": [
+          "O Ato I explicou como `res_init` quebrava sob pressão de FDs, mas não o que esgotava os descritores. Na manutenção de maio, o monitoramento do host trouxe a resposta: monitores de consumer groups ultrapassaram 90% do limite de 32.768 FDs e continuavam subindo. Inspecionar um processo (`pid 44126`) com `lsof` revelou 30.607 descritores abertos — 30.469 deles sockets UDP (`lsof -P -p 44126 | rg UDP | wc -l`). Crucialmente, o `lsof` os listava como entradas `sock` cruas com `protocol: UDP`: sockets criados via `socket()`, mas que nunca completaram `bind`.",
+          "Rastrear esses sockets UDP sem bind expôs o Bug #2 na biblioteca de sockets OCaml da Jane Street. A biblioteca fazia inicialização em duas etapas — alocando `let file_descr = socket ~kind:SOCK_DGRAM` e chamando `Core_unix.bind file_descr ~addr:bind_to` — sem fechar `file_descr` se `bind` lançasse exceção. Sempre que `bind` falhava com `EADDRINUSE`, a exceção escapava e deixava um descritor UDP aberto para sempre. A equipe reproduziu e validou a correção totalmente offline com um pequeno shim `LD_PRELOAD` que interceptava `bind(0.0.0.0:0)` em UDP e retornava `-1` com `errno = EADDRINUSE`. Sob o shim, o monitor vazava sequencialmente (`fd=20`, `fd=21`, `fd=22`, ..., `fd=100`); após fechar o socket na falha, reciclava `fd=20` indefinidamente. O `bpftrace` apontou a `dns-lib` como a chamadora exata — a mesma biblioteca que chamava `res_init` no Ato I.",
+          "A telemetria global do `sar` no host em 9 de maio de 2026 UTC mostrou como a máquina ficou sem portas. Durante a partição, os sockets UDP com bind (`sar udpsck`) bateram em um teto plano de 24.835 — contra a faixa efêmera de 28.232 portas (`32768..60999`) — mantendo-se presos ali segundo após segundo. Ao mesmo tempo, o total de objetos de socket (`totsck`) disparou além de 580.000 porque `sar udpsck` só conta sockets com bind na tabela UDP, enquanto sockets órfãos sem bind continuam aparecendo no resíduo de `totsck` (`total - TCP - UDP - raw`). Na recuperação, sockets TCP deram um pico rápido (a debandada do Ato III). Depois, TCP e UDP com bind drenaram de volta ao normal, mas o total de sockets estacionou em um platô de 354.195 — cerca de 345.000 acima da base inicial de 9.497 — e permaneceu lá dois dias depois até os processos serem reiniciados.",
+          "Uma conta simples explicou por que a exaustão era tão fácil: ~28.232 portas efêmeras divididas por ~79 processos de suporte ao Kafka resultam em apenas ~358 portas por processo. Como a `dns-lib` consulta 3 nameservers em paralelo por lookup, poucas consultas simultâneas por processo esgotam rapidamente o pool compartilhado; uma vez esgotado, cada `bind(0.0.0.0:0)` falha com `EADDRINUSE` — registrado diretamente no syslog (`\"DNS query failed\" (addr 127.0.0.1:53) (Unix.Unix_error \"Address already in use\" bind \"((fd 20) (addr (ADDR_INET 0.0.0.0 0)))\")`) — convertendo exaustão de portas em um vazamento descontrolado de FDs que por fim sufocou `res_init` e disparou o segfault da glibc no Ato I."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Acquire-Then-Configure Must Roll Back Atomically on Error", "pt": "Alocar-e-Configurar Deve Fazer Rollback Atômico em Caso de Erro" },
+        "rule": {
+          "en": "Wrap every multi-step OS resource setup (`socket` → `setsockopt` → `bind` → `connect`) in an unconditional unwind/RAII guard that closes the descriptor on any exception, and verify the failure path directly with `LD_PRELOAD` or mock-syscall fault injection.",
+          "pt": "Envolva toda configuração de recurso do SO em múltiplas etapas (`socket` → `setsockopt` → `bind` → `connect`) em um guarda incondicional de limpeza/RAII que feche o descritor em qualquer exceção, e teste o caminho de falha diretamente com `LD_PRELOAD` ou injeção de falha de syscall."
+        },
+        "rationale": {
+          "en": "Under resource pressure, transient failures like `EADDRINUSE` repeat thousands of times per minute—turning a single missing `close()` on an error path into a permanent, self-reinforcing FD leak.",
+          "pt": "Sob pressão de recursos, falhas transitórias como `EADDRINUSE` se repetem milhares de vezes por minuto — transformando um único `close()` esquecido no caminho de erro em um vazamento permanente e autoalimentado de FDs."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "During May maintenance, consumer-group monitors exceeded 90% of their 32,768 FD limit; `lsof -P -p 44126` found 30,607 total FDs including 30,469 bare unbound `sock` UDP descriptors.",
+            "Socket library created `socket ~kind:SOCK_DGRAM` then called `Core_unix.bind`; if `bind` raised `EADDRINUSE`, `file_descr` was never closed.",
+            "Reproduced offline with an `LD_PRELOAD` shim returning `EADDRINUSE` on UDP `bind(0.0.0.0:0)` (leaking `fd=20..100` vs. recycling `fd=20` after fix); `bpftrace` identified `dns-lib` as the caller.",
+            "Box-wide `sar` on 2026-05-09 UTC: bound UDP (`udpsck`) hit a flat ceiling of 24,835 against 28,232 ephemeral ports; `totsck` exceeded 580,000; post-recovery plateau stayed at 354,195 (~345,000 above 9,497 baseline) two days later until processes restarted.",
+            "~28k ports / ~79 processes ≈ 358 ports/process; `dns-lib` queries 3 nameservers in parallel. Syslog captured `Unix.Unix_error \"Address already in use\" bind \"((fd 20) (addr (ADDR_INET 0.0.0.0 0)))\"` on `127.0.0.1:53`."
+          ],
+          "pt": [
+            "Na manutenção de maio, monitores de consumer groups passaram de 90% do limite de 32.768 FDs; `lsof -P -p 44126` mostrou 30.607 FDs totais, sendo 30.469 descritores UDP `sock` sem bind.",
+            "A biblioteca de sockets criava `socket ~kind:SOCK_DGRAM` e chamava `Core_unix.bind`; quando `bind` lançava `EADDRINUSE`, `file_descr` nunca era fechado.",
+            "Reproduzido offline com shim `LD_PRELOAD` retornando `EADDRINUSE` em `bind(0.0.0.0:0)` UDP (vazando `fd=20..100` vs. reciclando `fd=20` após o fix); `bpftrace` identificou a `dns-lib` como chamadora.",
+            "`sar` global do host em 09/05/2026 UTC: UDP com bind (`udpsck`) atingiu teto plano de 24.835 ante 28.232 portas efêmeras; `totsck` passou de 580.000; platô pós-recuperação ficou em 354.195 (~345.000 acima da base de 9.497) dois dias depois até reinício.",
+            "~28k portas / ~79 processos ≈ 358 portas/processo; `dns-lib` consulta 3 nameservers em paralelo. Syslog capturou `Unix.Unix_error \"Address already in use\" bind \"((fd 20) (addr (ADDR_INET 0.0.0.0 0)))\"` em `127.0.0.1:53`."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Monitoring only protocol-specific counters like `sar udpsck` or `ss -u` misses leaked unbound sockets completely; alerting must also track `totsck` residual (`totsck - tcpsck - udpsck - rawsck`) and per-process `/proc/<pid>/fd` counts.",
+            "Because `EADDRINUSE` on ephemeral-port exhaustion triggers leaks that never self-heal after connectivity returns, a single unpatched error path can leave a fleet silently degraded days after an incident appears 'resolved'."
+          ],
+          "pt": [
+            "Monitorar apenas contadores específicos de protocolo como `sar udpsck` ou `ss -u` deixa escapar completamente sockets vazados sem bind; alertas precisam acompanhar também o resíduo de `totsck` (`totsck - tcpsck - udpsck - rawsck`) e a contagem por processo em `/proc/<pid>/fd`.",
+            "Como `EADDRINUSE` por exaustão de portas efêmeras gera vazamentos que não se curam sozinhos quando a rede volta, um único caminho de erro sem `close()` pode deixar a frota silenciosamente degradada dias após o incidente parecer resolvido."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The failure-atomic socket helper and `LD_PRELOAD` verification snippet below are original creations demonstrating Jane Street's fix and deterministic FD-recycling check.",
+          "pt": "O helper atômico de socket e o trecho de verificação com `LD_PRELOAD` abaixo são criações originais demonstrando a correção da Jane Street e o teste determinístico de reciclagem de FDs."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Failure-Atomic `socket`+`bind` Wrapper Tested With an `LD_PRELOAD` `EADDRINUSE` Shim",
+          "pt": "Wrapper Atômico `socket`+`bind` Testado com Shim `LD_PRELOAD` de `EADDRINUSE`"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You own a networking library creating ephemeral UDP sockets for DNS or RPC and want to guarantee zero FD leaks when the host runs out of ephemeral ports.",
+          "pt": "Você mantém uma biblioteca de rede que cria sockets UDP efêmeros para DNS ou RPC e quer garantir zero vazamento de FDs quando o host ficar sem portas efêmeras."
+        },
+        "implementation": {
+          "en": "Wrap `bind` (and every setup call after `socket()`) in an exception handler that closes the fd before re-raising. Compile a tiny `LD_PRELOAD` shared library intercepting UDP wildcard `bind()` to return `EADDRINUSE` and assert the process recycles the exact same fd number across 100 failed attempts.",
+          "pt": "Envolva `bind` (e toda chamada de configuração após `socket()`) em um tratador de exceção que fecha o fd antes de relançar o erro. Compile uma pequena biblioteca `LD_PRELOAD` interceptando `bind()` UDP wildcard para retornar `EADDRINUSE` e valide que o processo recicla exatamente o mesmo número de fd em 100 falhas."
+        },
+        "codeOrBlueprint": "(* Failure-atomic OCaml socket creation + bind *)\nlet create_and_bind_udp ~bind_to =\n  let fd = Core_unix.socket ~domain:PF_INET ~kind:SOCK_DGRAM ~protocol:0 () in\n  try\n    Core_unix.bind fd ~addr:bind_to;\n    fd\n  with exn ->\n    (try Core_unix.close fd with _ -> ());\n    raise exn\n\n/* Deterministic offline fault-injection check (fail_udp_bind.c): */\n/* gcc -shared -fPIC fail_udp_bind.c -o fail_udp_bind.so -ldl      */\n/* LD_PRELOAD=./fail_udp_bind.so ./service_test                    */\n/* Expect: fd=20, fd=20, fd=20 ... (recycled) — NEVER fd=20..100!  */",
+        "outcome": {
+          "en": "Eliminates unbound UDP socket leaks under port exhaustion and turns a rare partition-only failure into a sub-second local CI check.",
+          "pt": "Elimina vazamentos de sockets UDP sem bind sob exaustão de portas e transforma uma falha rara de partição em um teste local de CI de menos de um segundo."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every `socket()`, `open()`, or `pipe()` call in libraries and wrappers to ensure any subsequent failure (`bind`, `connect`, `setsockopt`, `fcntl`) unconditionally closes the descriptor before propagating the error.",
+            "Write a lightweight `LD_PRELOAD` (or syscall-mocking) test that forces `EADDRINUSE` on `bind(0.0.0.0:0)` and verifies that open FD count stays constant and fd numbers recycle.",
+            "Track both bound protocol counters (`sar udpsck`/`tcpsck`) AND total-minus-bound residual (`totsck - tcpsck - udpsck - rawsck`) so bare unbound sockets trigger alerts immediately.",
+            "When an unexplained FD growth occurs in production, pair `lsof -P -p <pid>` (to distinguish bound vs. bare `sock` entries) with `bpftrace` on socket creation to attribute the exact caller."
+          ],
+          "pt": [
+            "Audite toda chamada a `socket()`, `open()` ou `pipe()` em bibliotecas e wrappers para garantir que qualquer falha subsequente (`bind`, `connect`, `setsockopt`, `fcntl`) feche o descritor incondicionalmente antes de propagar o erro.",
+            "Crie um teste leve com `LD_PRELOAD` (ou mock de syscall) forçando `EADDRINUSE` em `bind(0.0.0.0:0)` e verifique que o total de FDs abertos permanece constante e o número do fd é reciclado.",
+            "Monitore tanto contadores de protocolo com bind (`sar udpsck`/`tcpsck`) quanto o resíduo `totsck - tcpsck - udpsck - rawsck` para que sockets sem bind gerem alerta imediatamente.",
+            "Quando surgir crescimento inexplicado de FDs em produção, combine `lsof -P -p <pid>` (para distinguir entradas com bind de `sock` cru) com `bpftrace` na criação de sockets para atribuir o chamador exato."
+          ]
+        },
+        "whereToUse": {
+          "en": "Custom networking libraries, DNS clients, RPC transports, and high-churn UDP/TCP services running on Linux.",
+          "pt": "Bibliotecas próprias de rede, clientes DNS, transportes RPC e serviços UDP/TCP com alta rotatividade rodando em Linux."
+        },
+        "whenToAvoid": {
+          "en": "Managed runtimes using strictly RAII/scoped socket constructors where acquisition and binding are already encapsulated in a verified unwind-safe constructor (still verify via fault test if wrapping native FFI).",
+          "pt": "Runtimes gerenciados com construtores RAII estritos onde aquisição e bind já estão encapsulados em um construtor verificado à prova de exceções (ainda assim valide por injeção de falha se houver FFI nativo)."
+        },
+        "verificationCheck": {
+          "en": "Under an `LD_PRELOAD` shim failing 1,000 consecutive UDP wildcard binds with `EADDRINUSE`, confirm `/proc/<pid>/fd` count increases by 0 and the same fd integer is reused on every attempt.",
+          "pt": "Sob um shim `LD_PRELOAD` falhando 1.000 chamadas consecutivas de `bind` UDP wildcard com `EADDRINUSE`, confirme que a contagem em `/proc/<pid>/fd` cresce em 0 e o mesmo número de fd é reutilizado em toda tentativa."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Reusing a single bound UDP socket/mux per client vs. creating a fresh ephemeral UDP socket per DNS query?", "pt": "Reutilizar um socket UDP compartilhado vs. abrir um socket UDP efêmero novo por consulta DNS?" },
+          "analysis": {
+            "en": "Per-query ephemeral sockets add source-port randomization (helping against DNS spoofing), but multiply ephemeral-port consumption by `concurrent_queries × nameservers × processes`, risking box-wide `EADDRINUSE` during outages.",
+            "pt": "Sockets efêmeros por consulta adicionam randomização de porta de origem (ajudando contra spoofing de DNS), mas multiplicam o consumo de portas efêmeras por `consultas_concorrentes × nameservers × processos`, arriscando `EADDRINUSE` global em quedas."
+          }
+        },
+        {
+          "decision": { "en": "Expanding `ip_local_port_range` vs. fixing the leak and bounding concurrency?", "pt": "Expandir `ip_local_port_range` vs. corrigir o vazamento e limitar a concorrência?" },
+          "analysis": {
+            "en": "Widening the kernel ephemeral range (e.g., to ~55k ports) only buys minutes against an unthrottled retry storm and zero protection against a socket leak; fixing resource cleanup and bounding/coalescing DNS demand solves the root cause.",
+            "pt": "Ampliar a faixa efêmera do kernel (ex.: para ~55 mil portas) só compra alguns minutos contra uma tempestade de retries sem throttle e zero proteção contra vazamento de sockets; corrigir a limpeza e limitar/coalescer a demanda DNS resolve a causa raiz."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Leaving a bare `socket()` followed by `bind()` outside a `try ... with` / `defer` / RAII guard because `bind(0.0.0.0:0)` 'rarely fails' in normal operation.",
+          "Assuming a process healed after connectivity returns without checking post-incident `totsck` or `/proc/<pid>/fd` baselines for persistent plateaus."
+        ],
+        "pt": [
+          "Deixar um `socket()` seguido de `bind()` fora de um `try ... with` / `defer` / RAII porque `bind(0.0.0.0:0)` 'raramente falha' em operação normal.",
+          "Assumir que um processo se recuperou quando a rede volta sem conferir se `totsck` ou `/proc/<pid>/fd` retornaram à linha de base sem platôs persistentes."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Directly confirms PRAG Ch. 4 ('Finish What You Start'): the function that allocates an OS resource must deallocate it on every exit path, including exceptions.",
+            "pt": "Confirma diretamente o Cap. 4 de PRAG ('Termine o que Começou'): a função que aloca um recurso do SO deve desalocá-lo em todo caminho de saída, inclusive exceções."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "the-seam-model",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Uses dynamic linker interception (`LD_PRELOAD`) as an OS-level Link Seam to inject `EADDRINUSE` deterministically without modifying application code or simulating a real network outage.",
+            "pt": "Usa interceptação do linker dinâmico (`LD_PRELOAD`) como um Link Seam no nível do SO para injetar `EADDRINUSE` de forma determinística sem alterar o código da aplicação nem simular uma queda real de rede."
+          }
+        }
+      ],
+      "searchTerms": "file descriptor leak UDP socket bind EADDRINUSE lsof 30607 30469 bare sock LD_PRELOAD shim bpftrace sar udpsck totsck 24835 28232 580000 354195 345000 9497 vazamento descritor"
+    },
+    {
+      "id": "non-cancelling-timeouts-and-tcp-herd",
+      "num": "4",
+      "sourceHeading": "Act III: The thundering herd",
+      "title": {
+        "en": "Act III: Non-Cancelling Retries, 14-Year DNS Timeout Blind Spot, and the 474k TCP Herd",
+        "pt": "Ato III: Retries Sem Cancelamento, Ponto Cego de 14 Anos no Timeout de DNS e Debandada de 474k TCP"
+      },
+      "plainIdea": {
+        "en": "After fixing glibc and the socket leak, July maintenance triggered a 474,033-connection TCP surge in 31 seconds at recovery: the Kafka retry loop timed out without cancelling attempts, Async's `Tcp.connect_sock` had stopped timing out DNS lookups in 2012, and the same retry storm likely drove May's unthrottled `dns-lib` UDP burst.",
+        "pt": "Após corrigir a glibc e o vazamento de sockets, a manutenção de julho disparou uma onda de 474.033 conexões TCP em 31 segundos na recuperação: o loop de retry do Kafka dava timeout sem cancelar tentativas, o `Tcp.connect_sock` da Async deixara de cobrir DNS em 2012, e a mesma tempestade de retries provavelmente gerou o pico UDP via `dns-lib` em maio."
+      },
+      "fullTheory": {
+        "en": [
+          "With the glibc and socket-library fixes rolled out, July's scheduled maintenance produced a completely different crash: two Kafka relays died outright hitting their 32,768 FD limit (`Unix.Unix_error \"Too many open files\" getpwuid_r 16429`). Box-wide `sar` telemetry showed no persistent leak residual—proving the UDP leak fix worked—and TCP connections collapsed near zero during the 24-minute partition (while orange bound-UDP counts ticked up slightly from DNS retries). Then, the instant the switch came back at 07:46:14, TCP connections exploded from 429 to a peak of 474,033 in just 31 seconds before draining ~10 minutes later.",
+          "Three interacting mechanisms turned a normal reconnect into a massive thundering herd. First, Kafka brokers have a 'purgatory' where certain requests block waiting for a condition or timeout, and ordered responses head-of-line block that socket; to avoid stalling other requests, Jane Street's Kafka client pool (`obtain_connection`) reuses an idle connection (`Doubly_linked.remove_first t.idle_connections`) or opens a brand-new connection per blocking request, explicitly documenting that it relies on callers not keeping too many blocking requests outstanding. Second (Bug #4), the client's retry loop wrapped attempts in `Timeout.with_timeout ~time_source timeout deferred`, which returned `` `Timeout `` to the caller without cancelling the underlying `deferred`—leaving every 'abandoned' connection attempt alive in the background. Third (Bug #3), `Async_unix.Tcp.connect_sock` resolved DNS via `where_to_connect.remote_address ()` before starting its `timeout` and `interrupt` timers (`>>= fun address -> let timeout = Time_source.Event.after ...`). Monorepo archaeology traced this to a January 2012 Async refactoring splitting out `connect_sock_gen` for Unix sockets—a 14-year-old accidental regression never noticed in calm conditions because DNS normally responds fast.",
+          "Together, the three behaviors predicted the exact incident telemetry down to the percent. During the partition (07:22:19 to 07:46:14 = 1,435 seconds), each failed request cycle lasted ~80 seconds (~18 cycles across the outage), and each relay hosted ~1,500 consumer groups. Multiplying 18 × 1,500 predicted ~27,000 abandoned connection attempts queued behind the Async DNS throttle per relay. Actual service logs on two surviving relays recorded 27,898 and 27,786 connection attempts, and host monitoring recorded 27,927 and 28,099 open file descriptors right after recovery. Roughly 10 minutes later, the connections drained sharply—matching Kafka's `connections.max.idle.ms` default of 600 seconds. The exact same mechanism explained the brief 'TCP herd at recovery' bump buried in May's `sar` graph (peaking at 249,288 and staying above 200,000 for ~25 seconds), which nobody had noticed amid the UDP leak because it did not push any process over its FD limit.",
+          "This retry storm also yielded the strongest retrospective explanation for Act II's open mystery: what generated May's huge UDP demand? Broker-hostname lookups go through the `{Core,Async}_unix` glibc path behind Async's DNS throttle (capped at half of the 50-thread pool), so during a partition they queue rather than growing without bound and cannot explain the scale of May's UDP/ephemeral-port surge. Instead, Jane Street's Kafka clients replace static bootstrap lists with an in-house 'metadata server' (a small OCaml service mapping topics to brokers), located through their service-discovery layer—which uses the unthrottled `dns-lib` path (building its own UDP sockets and querying 3 nameservers in parallel directly). Because the bootstrapper lacked in-flight request caching (Bug #5), concurrent retries for the same endpoint each fired their own metadata-server and unthrottled `dns-lib` lookup. With 28,232 host-wide ephemeral ports shared across ~79 Kafka support processes (~358 ports/process) and 3 parallel nameserver queries per `dns-lib` lookup, unthrottled concurrent lookups can readily drain the shared pool. A prescient `CR-someday` code comment in the bootstrapper had already warned: 'Cache pending requests so that concurrent requests don't get sent to the metadata server multiple times looking for the same information, crowding the server.' The author explicitly caveats that unlike the directly verified TCP branch, they are less certain about this UDP half because they could not directly verify or pin down May's UDP demand after the fact (marking it as a dashed amber path in the causal diagram)."
+        ],
+        "pt": [
+          "Com as correções da glibc e da biblioteca de sockets em produção, a manutenção programada de julho gerou um crash totalmente diferente: dois relays do Kafka morreram direto ao estourar o limite de 32.768 FDs (`Unix.Unix_error \"Too many open files\" getpwuid_r 16429`). A telemetria global do `sar` não mostrou resíduo persistente — provando que a correção do vazamento UDP funcionou — e as conexões TCP caíram quase a zero durante a partição de 24 minutos (enquanto a linha laranja de UDP com bind subia levemente pelos retries de DNS). Então, no instante em que o switch voltou às 07:46:14, as conexões TCP saltaram de 429 para um pico de 474.033 em apenas 31 segundos, drenando cerca de 10 minutos depois.",
+          "Três mecanismos interagindo transformaram uma reconexão normal em um thundering herd colossal. Primeiro, brokers Kafka têm um 'purgatório' onde certas requisições aguardam uma condição ou timeout, bloqueando respostas ordenadas naquela conexão; para evitar head-of-line blocking, o pool do cliente (`obtain_connection`) reutiliza uma conexão ociosa (`Doubly_linked.remove_first t.idle_connections`) ou abre uma nova por requisição bloqueante, documentando explicitamente que confia em chamadores bem-comportados. Segundo (Bug #4), o loop de retry envolvia as tentativas em `Timeout.with_timeout ~time_source timeout deferred`, que retornava `` `Timeout `` sem cancelar o `deferred` subjacente — mantendo viva em segundo plano cada tentativa 'abandonada'. Terceiro (Bug #3), `Async_unix.Tcp.connect_sock` resolvia DNS via `where_to_connect.remote_address ()` antes de iniciar seus timers de `timeout` e `interrupt` (`>>= fun address -> let timeout = Time_source.Event.after ...`). A arqueologia no monorepo rastreou isso até uma refatoração da Async de janeiro de 2012 que extraiu `connect_sock_gen` para sockets Unix — uma regressão acidental de 14 anos nunca notada porque o DNS normalmente responde rápido.",
+          "Juntos, os três comportamentos previram a telemetria exata do incidente. Durante a partição (07:22:19 a 07:46:14 = 1.435 segundos), cada ciclo falho durou ~80 segundos (~18 ciclos no apagão), e cada relay atendia ~1.500 consumer groups. Multiplicar 18 × 1.500 previu ~27.000 tentativas abandonadas enfileiradas no throttle de DNS da Async por relay. Os logs reais de dois relays sobreviventes registraram 27.898 e 27.786 tentativas, e o monitoramento do host marcou 27.927 e 28.099 FDs abertos logo após a recuperação. Cerca de 10 minutos depois, as conexões caíram abruptamente — batendo com o padrão `connections.max.idle.ms` de 600 segundos do Kafka. O mesmo mecanismo explicou o pico 'TCP herd at recovery' enterrado no gráfico de maio (pico de 249.288, ficando acima de 200.000 por ~25 segundos), antes ofuscado pelo vazamento UDP porque não empurrou nenhum processo além do limite de FDs.",
+          "Essa tempestade de retries também trouxe a melhor explicação retrospectiva para o mistério aberto no Ato II: o que gerou a demanda massiva de UDP em maio? Consultas de hostnames de brokers passam pelo caminho glibc de `{Core,Async}_unix` atrás do throttle de DNS da Async (limitado a metade do pool de 50 threads), portanto enfileiram em vez de crescer sem limite e não explicam a escala do pico UDP/portas efêmeras em maio. Em contrapartida, os clientes Kafka da Jane Street substituem listas estáticas de bootstrap por um 'servidor de metadados' interno (pequeno serviço OCaml que mapeia tópicos a brokers), localizado via camada de descoberta de serviços — que usa a `dns-lib` sem throttle (criando seus próprios sockets UDP e consultando 3 nameservers em paralelo diretamente). Como o bootstrapper não fazia cache de requisições em andamento (Bug #5), retries simultâneos para o mesmo endpoint disparavam cada um sua própria busca ao servidor de metadados e à `dns-lib` sem throttle. Com 28.232 portas efêmeras no host divididas entre ~79 processos de suporte ao Kafka (~358 portas/processo) e 3 consultas paralelas por lookup na `dns-lib`, buscas concorrentes sem throttle conseguem esgotar o pool compartilhado rapidamente. Um comentário `CR-someday` no bootstrapper já havia alertado: 'Fazer cache de requisições pendentes para que chamadas concorrentes não sejam enviadas várias vezes ao servidor de metadados buscando a mesma informação'. O autor faz a ressalva explícita de que, diferente do ramo TCP verificado diretamente, têm menos certeza sobre essa metade UDP porque não conseguiram verificar nem cravar diretamente a demanda UDP de maio depois do ocorrido (marcada em tracejado âmbar no diagrama causal)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Every Timeout Must Span DNS, Cancel Work, and Coalesce Retries", "pt": "Todo Timeout Deve Cobrir DNS, Cancelar Trabalho e Coalescer Retries" },
+        "rule": {
+          "en": "Start connection deadlines before name resolution, propagate cancellation tokens/aborts into underlying async operations when a retry times out, and deduplicate (singleflight) concurrent discovery lookups for the same endpoint.",
+          "pt": "Inicie o prazo de conexão antes da resolução de nomes, propague tokens de cancelamento/aborto às operações assíncronas subjacentes quando um retry expirar e deduplicar (singleflight) consultas concorrentes de descoberta para o mesmo endpoint."
+        },
+        "rationale": {
+          "en": "Uncancelled retries accumulate silently behind throttles during partitions and detonate as recovery-time thundering herds, while uncoalesced discovery retries multiply fan-out by active consumer groups.",
+          "pt": "Retries não cancelados se acumulam silenciosamente atrás de throttles durante partições e detonam como thundering herds na recuperação, enquanto consultas de descoberta sem coalescência multiplicam o fan-out pelo número de consumer groups ativos."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "July maintenance: two relays crashed with `Unix.Unix_error \"Too many open files\" getpwuid_r 16429` after hitting their 32,768 FD limit.",
+            "24-minute partition (07:22:19 to 07:46:14 = 1,435s); at 07:46:14 recovery, box-wide TCP connections jumped from 429 to 474,033 within 31 seconds and drained ~10 minutes later (matching Kafka's `connections.max.idle.ms` default of 600s).",
+            "Kafka client pool (`obtain_connection`) opens a new connection per blocking request to avoid head-of-line blocking from broker 'purgatory'; retry loop `Timeout.with_timeout` does not cancel the underlying `deferred`.",
+            "`Async_unix.Tcp.connect_sock` resolves `where_to_connect.remote_address ()` before starting `timeout` and `interrupt`; traced to a January 2012 refactoring extracting `connect_sock_gen` for Unix sockets (14 years unnoticed).",
+            "Quantitative match: 1,435s / ~80s cycle ≈ 18 cycles × ~1,500 consumer groups = 27,000 predicted vs. 27,898 and 27,786 logged attempts and 27,927 and 28,099 open FDs on two surviving relays. Explains May's TCP herd bump (249,288 peak, >200,000 for ~25s, missed because it did not breach any process's FD limit).",
+            "Likely May UDP cause (explicitly flagged as less certain retrospective inference, unverified after the fact): broker lookups use the throttled glibc path (half of the 50-thread Async pool) so they queue instead of exploding UDP; instead, metadata-server discovery uses unthrottled `dns-lib` (3 parallel nameservers, sharing 28,232 ephemeral ports across ~79 processes ≈ ~358 ports/process) without in-flight request caching, matching an existing `CR-someday` comment warning about duplicate concurrent lookups."
+          ],
+          "pt": [
+            "Manutenção de julho: dois relays caíram com `Unix.Unix_error \"Too many open files\" getpwuid_r 16429` ao atingir o limite de 32.768 FDs.",
+            "Partição de 24 minutos (07:22:19 a 07:46:14 = 1.435s); na recuperação às 07:46:14, conexões TCP do host saltaram de 429 para 474.033 em 31 segundos e drenaram ~10 minutos depois (batendo com `connections.max.idle.ms` padrão de 600s do Kafka).",
+            "O pool do cliente Kafka (`obtain_connection`) abre nova conexão por requisição bloqueante para evitar head-of-line blocking do 'purgatório' do broker; `Timeout.with_timeout` no loop de retry não cancela o `deferred` subjacente.",
+            "`Async_unix.Tcp.connect_sock` resolve `where_to_connect.remote_address ()` antes de iniciar `timeout` e `interrupt`; rastreado até uma refatoração de janeiro de 2012 extraindo `connect_sock_gen` para sockets Unix (14 anos sem ser notado).",
+            "Prova quantitativa: 1.435s / ~80s por ciclo ≈ 18 ciclos × ~1.500 consumer groups = 27.000 previstos vs. 27.898 e 27.786 tentativas nos logs e 27.927 e 28.099 FDs abertos em dois relays sobreviventes. Explica o pico TCP de maio (249.288, >200.000 por ~25s, não notado porque não estourou o limite de FDs de nenhum processo).",
+            "Provável causa UDP em maio (explicitamente marcada como inferência retrospectiva com menos certeza, não verificada depois): lookups de brokers usam a glibc com throttle (metade do pool de 50 threads da Async) e enfileiram em vez de explodir UDP; já a descoberta do servidor de metadados usa `dns-lib` sem throttle (3 nameservers em paralelo, dividindo 28.232 portas efêmeras entre ~79 processos ≈ ~358 portas/processo) e sem cache em andamento, batendo com um comentário `CR-someday` sobre lookups concorrentes duplicados."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because POSIX/glibc `gethostbyname_r` / `getaddrinfo` cannot be interrupted mid-call from userspace, covering DNS with a timeout requires two layers: racing the deadline against resolution so the caller returns on time AND checking the deadline/cancellation flag after DNS eventually completes so a stale result never opens a TCP socket.",
+            "Every `CR-someday` / `TODO` comment describing concurrency amplification ('crowding the server') is a pre-registered incident hypothesis—teams should periodically audit such comments on hot retry/bootstrap paths."
+          ],
+          "pt": [
+            "Como `gethostbyname_r` / `getaddrinfo` da glibc não podem ser interrompidos no meio em espaço de usuário, cobrir DNS com timeout exige duas camadas: competir o prazo contra a resolução para retornar na hora E checar o sinal de cancelamento quando o DNS enfim responder para que um resultado obsoleto nunca abra um socket TCP.",
+            "Todo comentário `CR-someday` / `TODO` descrevendo amplificação de concorrência ('lotando o servidor') é uma hipótese de incidente pré-registrada — times devem auditar periodicamente esses comentários em caminhos de retry e bootstrap."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The deadline-covering connect + singleflight discovery pattern below is an original creation illustrating how to eliminate Bugs #3, #4, and #5 simultaneously.",
+          "pt": "O padrão de conexão com prazo cobrindo DNS + singleflight na descoberta abaixo é uma criação original ilustrando como eliminar os Bugs #3, #4 e #5 simultaneamente."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "End-to-End Cancellable Connect (Covering DNS) + Singleflight Endpoint Discovery",
+          "pt": "Conexão Cancelável Ponta a Ponta (Cobrindo DNS) + Descoberta Singleflight de Endpoints"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A Kafka relay with 1,500 consumer groups must reconnect cleanly after a 25-minute DNS blackout without accumulating zombie TCP attempts or hammering service discovery.",
+          "pt": "Um relay Kafka com 1.500 consumer groups precisa reconectar de forma limpa após um apagão de DNS de 25 minutos sem acumular tentativas TCP zumbis nem bombardear o service discovery."
+        },
+        "implementation": {
+          "en": "Pass a single deadline/cancellation context into both discovery (deduplicated via an in-flight map keyed by endpoint) and `connect_with_dns_timeout`, re-checking cancellation immediately after DNS returns so late libc resolutions never dial a TCP socket.",
+          "pt": "Passe um único contexto de prazo/cancelamento tanto para a descoberta (deduplicada por um mapa em andamento indexado por endpoint) quanto para `connect_with_dns_timeout`, revalidando o cancelamento logo após o DNS retornar para que resoluções tardias da libc nunca abram um socket TCP."
+        },
+        "codeOrBlueprint": "// 1. Singleflight discovery cache (eliminates Bug #5 fan-out)\nasync function resolveMetadata(endpoint, signal) {\n  if (!inFlight.has(endpoint)) {\n    const p = dnsLibLookupAndFetch(endpoint).finally(() => inFlight.delete(endpoint));\n    inFlight.set(endpoint, p);\n  }\n  return raceWithAbort(inFlight.get(endpoint), signal);\n}\n\n// 2. Timeout starts BEFORE DNS and aborts late completions (fixes Bugs #3 & #4)\nasync function connectWithDeadline(host, port, timeoutMs) {\n  const ac = new AbortController();\n  const timer = setTimeout(() => ac.abort(new Error('connect deadline')), timeoutMs);\n  try {\n    const addr = await raceWithAbort(resolveHostGlibc(host), ac.signal);\n    if (ac.signal.aborted) return null; // Critical: discard late non-cancellable glibc result\n    return await dialTcp(addr, port, { signal: ac.signal });\n  } finally {\n    clearTimeout(timer);\n  }\n}",
+        "outcome": {
+          "en": "Even across a 24-minute partition, 1,500 consumer groups share 1 in-flight discovery lookup and leave 0 zombie connect attempts queued to open TCP sockets at recovery.",
+          "pt": "Mesmo em uma partição de 24 minutos, 1.500 consumer groups compartilham 1 consulta de descoberta em andamento e deixam 0 tentativas zumbis enfileiradas para abrir sockets TCP na recuperação."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Trace your networking client's `connect()` implementation line by line to confirm the deadline timer starts BEFORE DNS resolution (`getaddrinfo` / `gethostbyname`), not only around `connect(2)`.",
+            "After any non-cancellable blocking call (like libc DNS) resolves, check whether the caller's deadline/cancellation flag already fired before opening a socket or returning it to a connection pool.",
+            "Audit every retry loop (`with_timeout`, `Promise.race`, `select`) to ensure timeouts pass an abort/interrupt signal into the underlying attempt rather than merely abandoning the future.",
+            "Add singleflight / in-flight request coalescing to bootstrap and service-discovery lookups so N concurrent retries for the same cluster endpoint issue 1 network/DNS query.",
+            "Enforce a hard cap on connection-pool size per broker (rather than relying on callers being 'well-behaved') so abnormal latency never turns into unbounded FD growth."
+          ],
+          "pt": [
+            "Rastreie linha a linha a implementação de `connect()` do cliente de rede para confirmar que o timer de prazo começa ANTES da resolução DNS (`getaddrinfo` / `gethostbyname`), e não só em torno de `connect(2)`.",
+            "Após qualquer chamada bloqueante não cancelável (como DNS da libc) retornar, verifique se o prazo/cancelamento já disparou antes de abrir um socket ou devolvê-lo ao pool.",
+            "Audite todo loop de retry (`with_timeout`, `Promise.race`, `select`) para garantir que timeouts enviem sinal de aborto/interrupção à tentativa subjacente em vez de apenas abandonar a promise/future.",
+            "Adicione singleflight / coalescência de requisições em andamento no bootstrap e no service discovery para que N retries simultâneos pelo mesmo endpoint façam apenas 1 consulta de rede/DNS.",
+            "Imponha um teto rígido no tamanho do pool de conexões por broker (em vez de confiar que chamadores serão 'bem-comportados') para que latência anormal nunca vire crescimento ilimitado de FDs."
+          ]
+        },
+        "whereToUse": {
+          "en": "Every RPC, database, HTTP, or Kafka client library that performs retries, connection pooling, or dynamic broker/service discovery.",
+          "pt": "Toda biblioteca cliente de RPC, banco de dados, HTTP ou Kafka que realiza retries, pooling de conexões ou descoberta dinâmica de brokers/serviços."
+        },
+        "whenToAvoid": {
+          "en": "Fire-and-forget idempotent telemetry where dropping late work is irrelevant and concurrency is already strictly bounded by a fixed-size worker pool.",
+          "pt": "Telemetria idempotente fire-and-forget em que descartar trabalho tardio não importa e a concorrência já é estritamente limitada por um pool de tamanho fixo."
+        },
+        "verificationCheck": {
+          "en": "Simulate a 5-minute blackholed DNS server (dropping UDP/53 packets), run 50 retry cycles across 100 logical clients, then restore DNS and assert outbound TCP connections spike to <=100 (never 5,000) and discovery queries stay coalesced at 1 per endpoint.",
+          "pt": "Simule um servidor DNS em buraco negro por 5 minutos (descartando pacotes UDP/53), execute 50 ciclos de retry em 100 clientes lógicos, restaure o DNS e valide que conexões TCP ficam em <=100 (nunca 5.000) e buscas de descoberta permanecem coalescidas em 1 por endpoint."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Hard-capping connection pool size vs. opening unbounded connections to avoid head-of-line blocking?", "pt": "Limitar rigidamente o pool de conexões vs. abrir conexões ilimitadas para evitar head-of-line blocking?" },
+          "analysis": {
+            "en": "An unbounded pool prevents Kafka purgatory head-of-line blocking during normal bursts, but turns any timeout/cancellation bug into instant FD exhaustion (27,927 FDs per relay); a generous hard cap with fast-fail backpressure protects process liveness.",
+            "pt": "Um pool ilimitado evita head-of-line blocking do purgatório do Kafka em picos normais, mas transforma qualquer bug de timeout/cancelamento em exaustão imediata de FDs (27.927 FDs por relay); um teto rígido generoso com backpressure protege a sobrevivência do processo."
+          }
+        },
+        {
+          "decision": { "en": "Coalescing in-flight discovery lookups (singleflight) vs. isolated per-caller lookups?", "pt": "Coalescer buscas de descoberta em andamento (singleflight) vs. buscas isoladas por chamador?" },
+          "analysis": {
+            "en": "Singleflight collapses 1,500× retry amplification down to 1 lookup, but requires careful handling so one caller's short timeout does not cancel the shared lookup for other callers waiting with longer budgets.",
+            "pt": "Singleflight reduz amplificação de retries de 1.500× para 1 consulta, mas exige cuidado para que o timeout curto de um chamador não cancele a busca compartilhada de outros chamadores com prazos maiores."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Implementing `with_timeout` as a pure race (`Promise.race` / `Deferred.any`) that returns a timeout error while letting the underlying connection attempt keep running forever.",
+          "Assuming a high-level `connect_timeout` parameter covers DNS resolution without verifying where the timer actually starts in the networking library."
+        ],
+        "pt": [
+          "Implementar `with_timeout` como uma corrida pura (`Promise.race` / `Deferred.any`) que devolve erro de timeout enquanto deixa a tentativa de conexão rodando indefinidamente em segundo plano.",
+          "Assumir que um parâmetro `connect_timeout` de alto nível cobre resolução DNS sem verificar onde o timer realmente começa na biblioteca de rede."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "managing-distributed-workflows",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Shows a concrete 2026 production failure mode of distributed retries without cancellation: abandoned attempts turn a 24-minute partition into a 474,033-socket recovery herd.",
+            "pt": "Mostra um modo concreto de falha em produção em 2026 de retries distribuídos sem cancelamento: tentativas abandonadas transformam uma partição de 24 minutos em uma debandada de 474.033 sockets na recuperação."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "information-hiding-and-leakage",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms APOSD Ch. 5: an accidental refactor that silently changes a function's timeout contract leaks catastrophic complexity to every caller 14 years later.",
+            "pt": "Confirma o Cap. 5 de APOSD: uma refatoração acidental que altera silenciosamente o contrato de timeout de uma função vaza complexidade catastrófica para todos os chamadores 14 anos depois."
+          }
+        }
+      ],
+      "searchTerms": "thundering herd TCP 429 474033 31 seconds Async Tcp.connect_sock connect_sock_gen 2012 14 years Timeout.with_timeout cancellation Kafka purgatory 1435s 18 cycles 1500 consumer groups 27000 27898 27927 connections.max.idle.ms 600s CR-someday metadata server singleflight"
+    },
+    {
+      "id": "silent-limit-regression-and-causal-chain",
+      "num": "5",
+      "sourceHeading": "Why did this start in April?, How it all fits together & The fixes",
+      "title": {
+        "en": "The 8× Systemd FD Limit Drop, Full 6-Bug Causal Graph, and Layered Fixes",
+        "pt": "A Queda de 8× no Limite de FDs pelo Systemd, o Grafo Causal dos 6 Bugs e as Correções em Camadas"
+      },
+      "plainIdea": {
+        "en": "The bugs had been leaking sockets and memory for years (145k leaked UDP sockets back in August 2025), but stayed hidden under a 262,144 FD limit—until a systemd job-runner migration silently dropped the limit 8× to 32,768 in late March, turning latent leaks and herds into April–July crashes.",
+        "pt": "Os bugs já vazavam sockets e memória havia anos (145 mil sockets UDP vazados já em agosto de 2025), mas ficavam escondidos sob um limite de 262.144 FDs — até uma migração do job runner para systemd cortar o limite em 8× para 32.768 no fim de março, convertendo vazamentos e debandadas latentes em crashes entre abril e julho."
+      },
+      "fullTheory": {
+        "en": [
+          "One final question tied the whole timeline together: if two of the bugs were over a decade old, why did crashes suddenly erupt in April 2026? Strictly speaking, the underlying defects had already been firing for years. After an August 2025 maintenance, one relay was left holding 145,000 unbound UDP sockets—the exact same socket leak diagnosed in May 2026—but the team restarted it and moved on. Relays exhibiting unexplained memory growth during network partitions had likewise been recurring operational toil for years. Nobody dug all the way down until failures escalated into segfaults in April.",
+          "The triggering change was Bug #6: an invisible eightfold cut in file-descriptor headroom. Kafka support processes had historically run with a soft FD limit of 262,144 configured via overrides in `/etc/security/limits.d`. When Jane Street migrated an internal job runner to launch jobs as systemd user services, the new startup path silently stopped applying `/etc/security/limits.d` overrides. Jobs launched by the migrated runner inherited the host default soft limit for systemd user services: 32,768. Because 32,768 still looked like a large, normal number during triage, nobody questioned it at first. The rollout began on 10% of production boxes in late March—including the exact Kafka support host that segfaulted in April—and expanded to 100% of production boxes in May. Crucially, uncovering this regression also caught pending FD limit drops for other services on infrequently rebooted hosts before they took effect.",
+          "Stepping back reveals why three separate incidents were needed to see the full picture: the team kept entering the causal DAG at a leaf. Every incident started from the same root trigger—scheduled network maintenance hanging DNS while ~1,500 consumer groups per relay retried throughout the outage. From that retry storm, two branches diverged: (1) the directly verified TCP branch (Bug #4 non-cancelling retry + Bug #3 Async DNS-excluding timeout → queued lookups behind Async DNS throttle → ~27k late TCP sockets per relay at recovery), and (2) the likely May UDP branch (Bug #5 uncoalesced metadata-server discovery through unthrottled `dns-lib` → host ephemeral-port exhaustion `EADDRINUSE` → Bug #2 socket-then-bind leak). Both branches converged with Bug #6's 8× lower threshold (`262k → 32k`) on per-process FD exhaustion—causing either a direct `Too many open files` relay crash (July) or a failed `res_init` triggering Bug #1's glibc `SIGSEGV` (April).",
+          "Because bugs #2–#5 created or retained sockets while bug #6 lowered the threshold and bug #1 turned FD exhaustion into a crash, no single patch was 'the' fix—Jane Street closed the chain at every layer (two upstream/open-source and four internal): (1) Bug #1 in glibc (`libresolv`): `res_init` was patched to handle failed re-initialization gracefully instead of leaving a half-initialized resolver behind, committed upstream and shipped in glibc 2.44; (2) Bug #2 in Jane Street's internal OCaml socket library: a failed `bind` now closes the UDP socket it created; (3) Bug #3 in open-source Async: `Tcp.connect_sock`'s timeout now covers DNS resolution (scheduled for the next public GitHub release), ensuring stuck attempts return at the deadline and late DNS results can never open unwanted TCP connections (even though Async still cannot cancel the underlying blocking glibc lookup itself); (4) Bug #4 in the internal Kafka client retry loop: now cancels expired blocking attempts and cleans up their connection work; (5) Bug #5 in the internal Kafka client bootstrapper: now caches in-flight endpoint lookups so concurrent requests share one lookup instead of each doing its own discovery/DNS lookup; and (6) Bug #6 in the internal job runner: audited other users affected by the systemd user-service migration and patched them to restore their FD limit overrides."
+        ],
+        "pt": [
+          "Uma última pergunta amarrava toda a linha do tempo: se dois bugs tinham mais de uma década, por que os crashes explodiram de repente em abril de 2026? A rigor, os defeitos já vinham ocorrendo havia anos. Após uma manutenção em agosto de 2025, um relay ficou segurando 145.000 sockets UDP sem bind — exatamente o mesmo vazamento diagnosticado em maio de 2026 — mas o time o reiniciou e seguiu em frente. Relays apresentando crescimento inexplicado de memória durante partições também eram um incômodo recorrente havia anos. Só foram a fundo quando as falhas viraram segfaults em abril.",
+          "A mudança disparadora foi o Bug #6: um corte silencioso de oito vezes na folga de descritores de arquivo. Os processos de suporte ao Kafka rodavam historicamente com soft limit de 262.144 configurado via overrides em `/etc/security/limits.d`. Quando a Jane Street migrou um job runner interno para subir jobs como systemd user services, o novo caminho de inicialização parou silenciosamente de aplicar `/etc/security/limits.d`. Os processos passaram a herdar o limite padrão de systemd user services no host: 32.768. Como 32.768 já parece um número grande e normal durante uma triagem, ninguém desconfiou no início. O rollout começou em 10% dos servidores de produção no fim de março — incluindo justamente o host Kafka que deu segfault em abril — e se expandiu para 100% em maio. Descobrir essa regressão ainda evitou quedas pendentes de limite em outros serviços cujos hosts raramente reiniciam.",
+          "Olhando de cima, fica claro por que foram necessárias três investigações: o time sempre entrava no grafo causal por uma folha. Todo incidente partia do mesmo gatilho — manutenção programada travando o DNS enquanto ~1.500 consumer groups por relay repetiam tentativas durante o apagão. Dessa tempestade de retries saíam dois ramos: (1) o ramo TCP diretamente comprovado (Bug #4 retry sem cancelamento + Bug #3 timeout da Async sem cobrir DNS → lookups enfileirados no throttle da Async → ~27 mil sockets TCP tardios por relay na recuperação), e (2) o provável ramo UDP de maio (Bug #5 descoberta concorrente sem cache via `dns-lib` sem throttle → exaustão de portas efêmeras com `EADDRINUSE` → Bug #2 vazamento em socket-e-bind). Ambos convergiam com o corte de 8× do Bug #6 (`262k → 32k`) na exaustão de FDs por processo — causando queda direta por `Too many open files` (julho) ou falha de `res_init` disparando o Bug #1 com `SIGSEGV` na glibc (abril).",
+          "Como os bugs #2–#5 criavam ou retinham sockets enquanto o bug #6 baixava o teto e o bug #1 convertia falta de FDs em segfault, nenhuma mudança isolada era 'a' correção — a Jane Street fechou a cadeia em cada camada (duas correções upstream/open-source e quatro internas): (1) Bug #1 na glibc (`libresolv`): `res_init` foi corrigido para lidar com falhas de reinicialização com segurança em vez de deixar o resolver meio inicializado, integrado upstream e lançado na glibc 2.44; (2) Bug #2 na biblioteca interna de sockets OCaml: um `bind` falho agora fecha o socket UDP que criou; (3) Bug #3 na Async open-source: o timeout de `Tcp.connect_sock` passa a cobrir resolução DNS (previsto na próxima release pública no GitHub), garantindo retorno no prazo e impedindo que resultados DNS tardios abram conexões TCP indesejadas (mesmo que a Async continue sem conseguir cancelar a chamada bloqueante da glibc em si); (4) Bug #4 no loop de retry do cliente Kafka interno: agora cancela tentativas bloqueantes expiradas e limpa o trabalho de conexão; (5) Bug #5 no bootstrapper do cliente Kafka interno: agora faz cache de lookups de endpoint em andamento para que requisições concorrentes compartilhem um único lookup em vez de cada uma fazer o seu; e (6) Bug #6 no job runner interno: outros usuários afetados pela migração para systemd foram auditados e corrigidos para restaurar seus overrides de limite de FDs."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Verify Runtime Limits Across Init/Runner Migrations and Fix Every Layer", "pt": "Verifique Limites em Tempo de Execução em Migrações de Runner e Corrija Cada Camada" },
+        "rule": {
+          "en": "Treat effective OS process limits (`/proc/<pid>/limits`) as an explicit contract checked before and after any systemd/container/job-runner migration, and patch every defect in a multi-layer failure chain rather than relying on headroom to hide upstream bugs.",
+          "pt": "Trate limites efetivos de processo do SO (`/proc/<pid>/limits`) como um contrato explícito verificado antes e depois de qualquer migração para systemd/contêiner/job runner, e corrija cada defeito de uma cadeia de falhas em vez de depender de folga para esconder bugs acima."
+        },
+        "rationale": {
+          "en": "Systemd services ignore PAM `/etc/security/limits.d` files, silently shrinking safety margins—while restoring headroom alone would merely re-bury leaks and retry storms until the next threshold is crossed.",
+          "pt": "Serviços systemd ignoram arquivos PAM em `/etc/security/limits.d`, reduzindo silenciosamente margens de segurança — enquanto apenas restaurar a folga voltaria a enterrar vazamentos e tempestades de retry até o próximo teto ser cruzado."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "After an August 2025 maintenance, one relay held 145k unbound UDP sockets (restarted and moved on); relays had unexplained memory growth during partitions for years.",
+            "Bug #6: Kafka support processes previously ran with soft FD limit 262,144 via `/etc/security/limits.d`; migrating an internal job runner to systemd user services stopped applying those overrides, dropping the soft limit 8× to 32,768 (treated as normal because 32,768 looked big).",
+            "Rollout hit 10% of production boxes in late March (including the box that segfaulted) and 100% in May; investigation caught pending limit drops on infrequently rebooted hosts for other teams.",
+            "Layered fixes (2 upstream/open-source, 4 internal): glibc 2.44 `res_init` (upstream, handles failed re-init gracefully); internal socket lib closes UDP socket on failed `bind`; Async `Tcp.connect_sock` timeout covering DNS (next public GitHub release; late DNS result cannot open unwanted TCP socket even though glibc lookup itself cannot be cancelled); internal Kafka client cancels expired attempts + caches in-flight bootstrap lookups; internal job runner audit restores FD limit overrides."
+          ],
+          "pt": [
+            "Após uma manutenção em agosto de 2025, um relay ficou com 145 mil sockets UDP sem bind (reiniciado sem aprofundar); relays tinham crescimento inexplicado de memória em partições havia anos.",
+            "Bug #6: processos de suporte ao Kafka rodavam antes com soft limit de 262.144 via `/etc/security/limits.d`; migrar um job runner interno para systemd user services deixou de aplicar os overrides, cortando o limite em 8× para 32.768 (visto como normal por parecer grande).",
+            "O rollout atingiu 10% das máquinas de produção no fim de março (incluindo o servidor do segfault) e 100% em maio; a investigação pegou quedas pendentes de limite em hosts pouco reiniciados de outros sistemas.",
+            "Correções em camadas (2 upstream/open-source, 4 internas): `res_init` na glibc 2.44 (upstream, trata falha de reinicialização com segurança); biblioteca interna de sockets fecha socket UDP no `bind` falho; timeout de `Tcp.connect_sock` na Async cobrindo DNS (próxima release pública no GitHub; resposta DNS tardia não abre conexão TCP indesejada mesmo sem cancelar a chamada glibc em si); cliente Kafka interno cancela tentativas expiradas + faz cache de lookups de bootstrap em andamento; auditoria do job runner interno restaura overrides de limite de FDs."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Whenever an operations team 'restarts and moves on' from an anomalous resource state (like 145k leaked sockets or recurring partition memory growth), capturing a minimal diagnostic snapshot (`lsof` summary + `/proc/<pid>/limits` + `sar`) before restarting preserves the evidence needed to prevent multi-month cascades.",
+            "Canary rollouts (10% in March) only catch resource-limit regressions if automated startup assertions or fleet diff checks compare `/proc/<pid>/limits` between canary and control hosts—not just whether processes boot cleanly."
+          ],
+          "pt": [
+            "Sempre que o time operacional 'reinicia e segue em frente' diante de um estado anômalo (como 145 mil sockets vazados ou crescimento recorrente de memória em partições), capturar um snapshot mínimo (`lsof` resumido + `/proc/<pid>/limits` + `sar`) antes do restart preserva a evidência para evitar cascatas de meses.",
+            "Rollouts canário (10% em março) só pegam regressões de limites de recursos se asserções automáticas no startup ou comparações de frota conferirem `/proc/<pid>/limits` entre canário e controle — não apenas se o processo subiu."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The startup limit assertion and systemd migration parity check below are original creations showing how to catch silent `/etc/security/limits.d` drops automatically.",
+          "pt": "A asserção de limites no startup e a verificação de paridade em migrações systemd abaixo são criações originais mostrando como capturar quedas silenciosas de `/etc/security/limits.d` automaticamente."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Process Startup `RLIMIT_NOFILE` Self-Check & Systemd Migration Parity Gate",
+          "pt": "Autochecagem de `RLIMIT_NOFILE` no Startup e Gate de Paridade em Migração Systemd"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your platform team is migrating legacy daemons from PAM/init wrappers (configured via `/etc/security/limits.d`) to systemd user services.",
+          "pt": "Seu time de plataforma está migrando daemons legados de wrappers PAM/init (configurados via `/etc/security/limits.d`) para systemd user services."
+        },
+        "implementation": {
+          "en": "Emit effective `/proc/self/limits` at process startup as a metric (`process_max_fds`), assert a minimum expected soft limit in critical daemons, and run a canary diff script comparing `Max open files` before vs. after job-runner rollout.",
+          "pt": "Exporte `/proc/self/limits` efetivo no startup do processo como métrica (`process_max_fds`), verifique um soft limit mínimo esperado em daemons críticos e rode um script de diff no canário comparando `Max open files` antes e depois do rollout do job runner."
+        },
+        "codeOrBlueprint": "# 1. Explicit systemd unit drop-in (systemd ignores /etc/security/limits.d!)\n# ~/.config/systemd/user/kafka-relay.service.d/limits.conf\n[Service]\nLimitNOFILE=262144\n\n# 2. Fleet canary parity check (fail rollout if any limit drops)\nfor pid in $(pgrep -f kafka-relay); do\n  soft=$(awk '/Max open files/{print $4}' \"/proc/${pid}/limits\")\n  if [ \"${soft}\" -lt 262144 ]; then\n    echo \"FAIL: pid=${pid} RLIMIT_NOFILE soft=${soft} < expected 262144\" >&2\n    exit 1\n  fi\ndone",
+        "outcome": {
+          "en": "Catches silent 8× limit drops at the 10% canary stage (and even on infrequently rebooted hosts via config audit) before any maintenance window exercises the reduced ceiling.",
+          "pt": "Detecta quedas silenciosas de 8× no limite ainda no canário de 10% (e via auditoria de configuração em hosts pouco reiniciados) antes de qualquer janela de manutenção atingir o teto reduzido."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Never assume `/etc/security/limits.d` carries over to `systemd` system or user services; explicitly set `LimitNOFILE=` (and `DefaultLimitNOFILE=` in `user.conf` if needed) in unit files or drop-ins.",
+            "Export `RLIMIT_NOFILE` soft/hard limits as Prometheus/host metrics and alert on any sudden step-down across deploys or host reboots.",
+            "During incident triage, check historical baseline limits—never dismiss a value like `32,768` as 'normal' just because it sounds large.",
+            "When an outage exposes a multi-layer chain, fix both the leaf crash/leak AND the upstream retry amplification AND the infrastructure limit regression so no single layer carries the whole defense."
+          ],
+          "pt": [
+            "Nunca assuma que `/etc/security/limits.d` vale para serviços `systemd` de sistema ou de usuário; defina explicitamente `LimitNOFILE=` (e `DefaultLimitNOFILE=` em `user.conf` se necessário) nos units ou drop-ins.",
+            "Exporte os limites soft/hard de `RLIMIT_NOFILE` como métricas e gere alerta em qualquer degrau negativo entre deploys ou reinícios de host.",
+            "Durante triagem de incidentes, confira o histórico de limites da linha de base — nunca descarte um valor como `32.768` como 'normal' só porque parece alto.",
+            "Quando um incidente expuser uma cadeia multicamadas, corrija tanto o crash/vazamento na folha quanto a amplificação de retries na raiz e a regressão de limite na infraestrutura para nenhuma camada segurar a defesa sozinha."
+          ]
+        },
+        "whereToUse": {
+          "en": "Job-runner migrations (init/supervisord/cron → systemd user services or containers), Linux fleet upgrades, and post-incident remediation planning.",
+          "pt": "Migrações de job runners (init/supervisord/cron → systemd user services ou contêineres), upgrades de frota Linux e planejamento de remediação pós-incidente."
+        },
+        "whenToAvoid": {
+          "en": "Serverless or fully managed PaaS workloads where OS-level `ulimit` and init systems are abstracted away by the cloud provider.",
+          "pt": "Workloads serverless ou PaaS totalmente gerenciados onde `ulimit` do SO e sistemas de init são abstraídos pelo provedor de nuvem."
+        },
+        "verificationCheck": {
+          "en": "Inspect `/proc/<pid>/limits` on both migrated canary hosts and legacy hosts and verify zero unapproved regressions in `Max open files`, `Max processes`, or `Max locked memory`.",
+          "pt": "Inspecione `/proc/<pid>/limits` em hosts canário migrados e hosts legados e confirme zero regressões não aprovadas em `Max open files`, `Max processes` ou `Max locked memory`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Immediately restoring the 262,144 FD limit vs. keeping 32,768 while fixing upstream leaks?", "pt": "Restaurar imediatamente o limite de 262.144 FDs vs. manter 32.768 enquanto corrige os vazamentos?" },
+          "analysis": {
+            "en": "Restoring 262,144 stabilizes production quickly, but carries the risk of masking the underlying socket leak and TCP herd again (just as it did in August 2025); fixing all six layers while restoring the intended limit achieves both safety and root-cause hygiene.",
+            "pt": "Restaurar 262.144 estabiliza produção rapidamente, mas corre o risco de mascarar novamente o vazamento e o thundering herd (como ocorreu em agosto de 2025); corrigir as seis camadas enquanto restaura o limite pretendido entrega segurança e higiene de causa raiz."
+          }
+        },
+        {
+          "decision": { "en": "Defense-in-depth fixes across all 6 layers vs. stopping after patching the first crashing bug?", "pt": "Correções de defesa em profundidade nas 6 camadas vs. parar após corrigir o primeiro bug de crash?" },
+          "analysis": {
+            "en": "Patching only glibc stopped April's segfaults yet immediately revealed May's 345k UDP leak; patching only the leak revealed July's 474k TCP herd. Defense-in-depth costs more engineering cycles upfront but eliminates whole classes of future incidents across unrelated systems.",
+            "pt": "Corrigir só a glibc parou os segfaults de abril, mas revelou logo o vazamento de 345k UDP em maio; corrigir só o vazamento expôs a debandada de 474k TCP em julho. Defesa em profundidade custa mais ciclos iniciais, mas elimina classes inteiras de incidentes futuros em outros sistemas."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Migrating daemons to systemd user services while assuming PAM `/etc/security/limits.d` overrides still apply.",
+          "Restarting a process holding 145,000 leaked sockets ('restart and move on') without filing a root-cause investigation or capturing diagnostic evidence."
+        ],
+        "pt": [
+          "Migrar daemons para systemd user services assumindo que overrides PAM em `/etc/security/limits.d` continuam valendo.",
+          "Reiniciar um processo segurando 145.000 sockets vazados ('reinicia e segue o jogo') sem abrir investigação de causa raiz nem capturar evidências diagnósticas."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates FSA2 Ch. 6: automated fitness functions must govern effective OS runtime limits across deployment/runner migrations, not merely code-level dependencies.",
+            "pt": "Atualiza o Cap. 6 de FSA2: fitness functions automatizadas precisam governar limites efetivos de execução no SO em migrações de deploy/runner, e não apenas dependências de código."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "a-pragmatic-philosophy",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 1 ('Don't Live with Broken Windows'): tolerating years of unexplained partition memory growth and an Aug 2025 145k-socket anomaly allowed six bugs to compound silently.",
+            "pt": "Confirma o Cap. 1 de PRAG ('Não Viva com Janelas Quebradas'): tolerar anos de crescimento inexplicado de memória em partições e uma anomalia de 145 mil sockets em ago/2025 permitiu que seis bugs se acumulassem em silêncio."
+          }
+        }
+      ],
+      "searchTerms": "systemd user services /etc/security/limits.d 262144 32768 8x factor August 2025 145k unbound UDP sockets late March 10 percent May 100 percent causal graph leaf investigation layered fixes glibc 2.44"
+    },
+    {
+      "id": "six-systems-reliability-lessons",
+      "num": "6",
+      "sourceHeading": "Lessons",
+      "title": {
+        "en": "Six Enduring Reliability Engineering Lessons From a Multi-Layer Postmortem",
+        "pt": "Seis Lições Duradouras de Engenharia de Confiabilidade de um Postmortem Multicamadas"
+      },
+      "plainIdea": {
+        "en": "Adam Yi distills six operational habits that turn mysterious production outages into decisive root-cause fixes: separate timeout from cancellation, fault-inject multi-step setup directly, force hypotheses to predict exact numbers, model resources at their sharing scope, question decade-old libraries, and use redundancy to buy investigative slack.",
+        "pt": "Adam Yi destila seis hábitos operacionais que transformam quedas misteriosas em correções decisivas de causa raiz: separar timeout de cancelamento, injetar falhas diretamente em inicializações em etapas, exigir que hipóteses prevejam números exatos, modelar recursos no escopo de compartilhamento, questionar bibliotecas antigas e usar redundância para comprar fôlego investigativo."
+      },
+      "fullTheory": {
+        "en": [
+          "The first two lessons target code-level reliability invariants. First, a timeout does not imply cancellation: Jane Street's Kafka client stopped waiting while leaving attempts alive, and `Tcp.connect_sock` did not start its clock until after DNS resolution. Whenever adding a timeout, engineers must verify both that the clock covers every operation capable of hanging and that late completions cannot still allocate resources or trigger side effects. Second, multi-step setup must be failure-atomic and its failure paths tested directly: both `res_init` (tearing down before rebuilding) and the socket library (`socket` before `bind`) failed halfway and left broken state or leaked FDs behind. Crucially, none of these paths required simulating a full datacenter network partition to verify—`setrlimit` forced `res_init` to fail, an `LD_PRELOAD` shim forced `bind` to return `EADDRINUSE`, and a single-threaded Async pool made the cross-library race deterministic.",
+          "The next two lessons govern empirical debugging and capacity modeling. Third, make the hypothesis predict a number: the TCP-herd model predicted 18 retry cycles × 1,500 consumer groups = 27,000 connection attempts, matching the logged counts (27,898 and 27,786), the observed open FDs (27,927 and 28,099), and the 600-second Kafka idle drain cliff—while the same quantitative discipline immediately falsified their first hypothesis for May's UDP surge. Fourth, model resources at the scope where they are actually shared: FD limits were per-process while the UDP ephemeral-port pool (28,232 ports) was box-wide across ~79 processes, making individually modest processes collectively destructive. Retaining high-resolution per-second `sar` socket history on hosts was what enabled reconstructing the timeline weeks later.",
+          "The final two lessons speak to engineering culture and systems architecture. Fifth, old and widely deployed is not the same as correct: the glibc bug dated from 2015 across widely deployed releases, and the Async regression dated from 2012 inside one of Jane Street's most-called networking functions—both survived for over a decade simply because calm conditions never exercised their error paths. Engineers should never let 'surely the bug isn't in glibc' stop them from reading source one layer below their own code (noting lightly that this was Adam Yi's second glibc bug since joining Jane Street's Core Services team in 2021). Sixth, redundancy bought the team the time to be curious: because each maintenance incident was survivable, engineers could restore affected processes cleanly and keep investigating without guessing under fire—following one resolver crash through socket allocation, DNS throttling, Kafka retries, and systemd limits until the entire chain made sense."
+        ],
+        "pt": [
+          "As duas primeiras lições miram invariantes de confiabilidade no código. Primeiro, timeout não implica cancelamento: o cliente Kafka parava de esperar mas deixava as tentativas rodando, e `Tcp.connect_sock` nem ligava o relógio antes do DNS. Ao adicionar um timeout, o engenheiro precisa checar se o prazo cobre a operação que pode travar e se uma conclusão tardia ainda pode consumir recursos ou causar efeitos colaterais. Segundo, inicializações em múltiplas etapas devem ser atômicas contra falhas e seus caminhos de erro testados diretamente: tanto `res_init` (desmontando antes de reconstruir) quanto a biblioteca de sockets (`socket` antes de `bind`) falharam no meio deixando estado corrompido ou FDs vazados. Nenhum desses caminhos exigiu recriar uma partição real de rede para testar — `setrlimit` forçou `res_init` a falhar, um shim `LD_PRELOAD` forçou `bind` a retornar `EADDRINUSE` e um pool Async de uma thread tornou a sequência entre bibliotecas determinística.",
+          "As duas lições seguintes tratam de depuração empírica e modelagem de capacidade. Terceiro, faça a hipótese prever um número: a teoria da debandada TCP previu 18 ciclos de retry × 1.500 consumer groups = 27.000 tentativas, batendo com os logs (27.898 e 27.786), com os FDs abertos (27.927 e 28.099) e com a queda abrupta aos 600 segundos do timeout de ociosidade do Kafka — e essa mesma disciplina descartou a primeira explicação para o pico UDP de maio. Quarto, modele recursos no escopo onde são compartilhados: limites de FD eram por processo, mas o pool de portas efêmeras UDP (28.232 portas) era compartilhado pelo host inteiro entre ~79 processos, tornando processos individualmente razoáveis destrutivos no agregado. Manter histórico por segundo de sockets via `sar` foi o que permitiu reconstruir tudo semanas depois.",
+          "As duas últimas lições falam de cultura de engenharia e arquitetura de sistemas. Quinto, código antigo e amplamente implantado não é sinônimo de código correto: o bug da glibc era de 2015 em versões usadas no mundo todo, e a regressão na Async era de 2012 em uma das funções mais chamadas da Jane Street — ambos sobreviveram mais de uma década porque condições normais nunca exercitaram seus caminhos de falha. Nunca deixe o pensamento 'com certeza o bug não está na glibc' impedir a leitura do código-fonte uma camada abaixo do seu (Adam Yi comenta com humor que este já era seu segundo bug na glibc desde que entrou no time de Core Services em 2021). Sexto, a redundância comprou tempo para ter curiosidade: como cada incidente era sobrevivível, o time pôde restaurar os processos afetados e investigar sem chutar sob pressão — seguindo um único crash no resolver através de alocação de sockets, throttle de DNS, retries do Kafka e limites do systemd até toda a cadeia fazer sentido."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Demand Quantitative Proof, Local Fault Injection, and Layer-Below Curiosity", "pt": "Exija Prova Quantitativa, Injeção Local de Falhas e Curiosidade na Camada Abaixo" },
+        "rule": {
+          "en": "Treat every postmortem hypothesis as unverified until it predicts observed counts/timings, reproduces deterministically via local fault injection, and inspects one layer below application boundaries when symptoms point there.",
+          "pt": "Trate toda hipótese de postmortem como não comprovada até que ela preveja contagens/tempos observados, se reproduza deterministicamente por injeção local de falhas e inspecione uma camada abaixo das fronteiras da aplicação quando os sintomas apontarem para lá."
+        },
+        "rationale": {
+          "en": "Narrative plausibility invites premature fixes at the leaves; numerical predictions, deterministic repros, and high-resolution host telemetry (`sar`) eliminate guesswork and surface multi-layer root causes.",
+          "pt": "Plausibilidade narrativa convida correções prematuras nas folhas; previsões numéricas, reproduções determinísticas e telemetria de alta resolução do host (`sar`) eliminam achismos e expõem causas raiz multicamadas."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Lesson 1: A timeout does not imply cancellation — verify it covers the hanging operation and whether late completion still consumes resources or causes side effects.",
+            "Lesson 2: Make multi-step setup failure-atomic and test failure paths directly (`setrlimit`, `LD_PRELOAD` shim, single-threaded Async pool — no real network partition needed).",
+            "Lesson 3: Make the hypothesis predict a number (18 × 1,500 = 27,000 matched logs, FDs, and 600s idle drain; same discipline ruled out the first UDP explanation).",
+            "Lesson 4: Model resources at the scope where they are shared (per-process FDs vs. host-wide ephemeral ports; per-second `sar` socket history enabled reconstruction weeks later).",
+            "Lesson 5: Old and widely-deployed isn't always correct (2015 glibc bug, 2012 Async regression survived because calm conditions never exercised them; read source one layer below your code).",
+            "Lesson 6: Redundancy bought the time to be curious (survivable incidents gave slack to follow one crash through five layers without guessing under pressure). Author note: Adam Yi joined Jane Street's Core Services team in 2021; this was his second glibc bug."
+          ],
+          "pt": [
+            "Lição 1: Timeout não implica cancelamento — verifique se cobre a operação que pode travar e se conclusão tardia ainda consome recursos ou gera efeitos colaterais.",
+            "Lição 2: Torne inicializações em etapas atômicas contra falhas e teste os caminhos de falha diretamente (`setrlimit`, shim `LD_PRELOAD`, pool Async de 1 thread — sem precisar de partição real).",
+            "Lição 3: Faça a hipótese prever um número (18 × 1.500 = 27.000 bateu com logs, FDs e dreno de 600s; a mesma disciplina descartou a primeira explicação para o UDP).",
+            "Lição 4: Modele recursos no escopo em que são compartilhados (FDs por processo vs. portas efêmeras no host; histórico de `sar` por segundo permitiu reconstruir tudo semanas depois).",
+            "Lição 5: Antigo e muito usado não equivale a correto (bug da glibc de 2015 e regressão na Async de 2012 sobreviveram porque dias calmos nunca os exercitaram; leia o código-fonte uma camada abaixo).",
+            "Lição 6: Redundância comprou tempo para curiosidade (incidentes sobrevivíveis deram folga para seguir um crash por cinco camadas sem chutar sob pressão). Nota do autor: Adam Yi entrou em Core Services em 2021 e este foi seu segundo bug na glibc."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Retaining per-second OS telemetry (`sar` / eBPF / socket-table counters) for at least 30 days is a low-cost superpower: 1-minute or 5-minute metric rollups completely erase 25-second recovery spikes like May's 249k TCP herd or July's 31-second 474k TCP spike.",
+            "Engineering organizations that celebrate rapid 'restart and close ticket' metrics inadvertently destroy the curiosity slack that redundancy was paid to provide."
+          ],
+          "pt": [
+            "Manter telemetria do SO por segundo (`sar` / eBPF / contadores de tabelas de socket) por pelo menos 30 dias é um superpoder de baixo custo: agregações de 1 ou 5 minutos apagam completamente picos de recuperação de 25 a 31 segundos como as debandadas de maio (249k) e julho (474k).",
+            "Organizações de engenharia que premiam apenas 'reiniciar e fechar o chamado rápido' destroem justamente o fôlego de curiosidade pelo qual pagaram ao construir redundância."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The 6-gate quantitative postmortem scorecard below is an original creation operationalizing Adam Yi's six lessons into a repeatable SRE investigation review template.",
+          "pt": "O scorecard de postmortem em 6 gates abaixo é uma criação original operacionalizando as seis lições de Adam Yi em um template repetível de revisão de investigações SRE."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Quantitative Root-Cause & Fault-Injection Postmortem Scorecard",
+          "pt": "Scorecard Quantitativo de Causa Raiz e Injeção de Falhas para Postmortems"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An SRE team finishes stabilizing a network-partition incident and needs to verify their root-cause writeup before closing the ticket or shipping fixes.",
+          "pt": "Um time de SRE termina de estabilizar um incidente de partição de rede e precisa validar o diagnóstico de causa raiz antes de fechar o ticket ou subir correções."
+        },
+        "implementation": {
+          "en": "Require every production postmortem to answer six concrete gates—explicitly separating verified solid-path evidence from retrospective inferred explanations (as Jane Street did between TCP and May UDP).",
+          "pt": "Exija que todo postmortem de produção responda seis gates concretos — separando explicitamente evidência verificada em caminho sólido de explicações inferidas retrospectivamente (como a Jane Street fez entre o ramo TCP e o ramo UDP de maio)."
+        },
+        "codeOrBlueprint": "POSTMORTEM VERIFICATION SCORECARD:\n[1] Quantitative Prediction : Formula -> Predicted N vs. Observed Logs/FDs/Drain Time\n    (If prediction misses by >2x, hypothesis is incomplete or falsified)\n[2] Timeout & Cancel Audit  : Does timer cover DNS + handshake? Does timeout abort work?\n[3] Failure-Atomic Setup    : Checked socket+bind / reload paths? Local repro via\n    setrlimit / LD_PRELOAD / 1-thread scheduling committed to CI?\n[4] Sharing-Scope Model     : Checked per-process limits AND host-wide pools\n    (ip_local_port_range, conntrack) using per-second sar/eBPF history?\n[5] Layer-Below Inspection  : Verified exact deployed libc/runtime/systemd source?\n[6] Epistemic Honesty       : Clearly mark verified causal links vs. best-fit inferences.",
+        "outcome": {
+          "en": "Prevents premature leaf-level patches and builds a permanent regression suite of local fault-injection tests from every major outage.",
+          "pt": "Evita correções prematuras nas folhas e constrói uma suíte permanente de regressão com testes locais de injeção de falhas a partir de cada incidente relevante."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Before accepting a postmortem explanation, write down a back-of-the-envelope equation predicting at least two independent observed quantities (e.g., attempt count, FD count, or drain duration).",
+            "Configure Linux hosts to keep per-second `sar` socket/network histories (or equivalent 1s telemetry) long enough to correlate recurring maintenance windows weeks apart.",
+            "Turn every newly discovered multi-step failure path into a deterministic unit/integration test using `setrlimit`, `LD_PRELOAD`, or single-threaded schedulers—never rely on staging network chaos alone.",
+            "Protect investigative slack after survivable incidents: once redundancy absorbs the blast and processes recover, schedule deep root-cause follow-through instead of closing after a restart."
+          ],
+          "pt": [
+            "Antes de aceitar a explicação de um postmortem, escreva uma conta rápida prevendo pelo menos duas grandezas independentes observadas (ex.: contagem de tentativas, FDs abertos ou tempo de dreno).",
+            "Configure hosts Linux para reter histórico por segundo do `sar` para sockets/rede (ou telemetria equivalente de 1s) tempo suficiente para correlacionar janelas de manutenção separadas por semanas.",
+            "Transforme todo caminho de falha descoberto em um teste determinístico de unidade/integração usando `setrlimit`, `LD_PRELOAD` ou schedulers de 1 thread — nunca dependa só de chaos em staging.",
+            "Proteja o fôlego investigativo após incidentes sobrevivíveis: depois que a redundância absorver o impacto e os processos voltarem, agende investigação profunda em vez de encerrar após o restart."
+          ]
+        },
+        "whereToUse": {
+          "en": "SRE postmortem reviews, reliability architecture design docs, and debugging playbooks for distributed backend systems.",
+          "pt": "Revisões de postmortems de SRE, documentos de design de confiabilidade e playbooks de depuração para sistemas backend distribuídos."
+        },
+        "whenToAvoid": {
+          "en": "Active Sev-1 outage mitigation where immediate service restoration takes priority over deep source-code archaeology (do the archaeology afterward using captured evidence).",
+          "pt": "Mitigação ativa de incidente Sev-1 em que restaurar o serviço imediatamente tem prioridade sobre arqueologia profunda de código-fonte (faça a arqueologia depois com as evidências capturadas)."
+        },
+        "verificationCheck": {
+          "en": "Confirm the postmortem contains at least one verified numerical prediction, one deterministic local fault-injection regression test, and an explicit distinction between proven causal links and retrospective hypotheses.",
+          "pt": "Confirme que o postmortem contém pelo menos uma previsão numérica verificada, um teste de regressão determinístico por injeção local de falhas e distinção explícita entre elos causais comprovados e hipóteses retrospectivas."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Storing 1-second host `sar` telemetry vs. cheaper 1-minute aggregated metrics?", "pt": "Armazenar telemetria `sar` de 1 segundo no host vs. métricas agregadas de 1 minuto mais baratas?" },
+          "analysis": {
+            "en": "Per-second local `sar` logs consume modest disk space, yet capture transient 25–31 second recovery herds and exact port-ceiling flatlines that 1-minute averages smooth away into invisibility.",
+            "pt": "Logs locais de `sar` por segundo consomem pouco disco, mas capturam debandadas de 25 a 31 segundos na recuperação e tetos planos de portas que médias de 1 minuto apagam completamente."
+          }
+        },
+        {
+          "decision": { "en": "Deterministic syscall fault injection (`setrlimit`/`LD_PRELOAD`) vs. full chaos network-partition drills?", "pt": "Injeção determinística de falhas de syscall (`setrlimit`/`LD_PRELOAD`) vs. simulados completos de partição de rede?" },
+          "analysis": {
+            "en": "Full partition drills validate end-to-end orchestration and emergent interactions across hosts, while local syscall fault injection runs in milliseconds inside CI and deterministically pins rare per-thread races that chaos drills might miss.",
+            "pt": "Simulados completos de partição validam orquestração ponta a ponta e interações emergentes entre hosts, enquanto injeção local de falhas roda em milissegundos no CI e fixa deterministicamente corridas raras por thread que testes de caos podem perder."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Declaring 'surely the bug isn't in glibc / the kernel / our core framework' without checking the underlying source code.",
+          "Accepting a qualitative postmortem narrative that was never tested against observed numbers or drain timings."
+        ],
+        "pt": [
+          "Declarar 'com certeza o bug não está na glibc / no kernel / no framework central' sem ler o código-fonte subjacente.",
+          "Aceitar uma narrativa qualitativa de postmortem que nunca foi confrontada com contagens reais ou tempos de dreno observados."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "the-basic-tools",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 3 ('Don't Assume It—Prove It' & 'Select Isn't Broken' nuance): never assume without proof, and when evidence points into libc or the OS, verify the source directly.",
+            "pt": "Confirma o Cap. 3 de PRAG ('Não Assuma — Prove' e a nuance de 'Select Não Está Quebrado'): nunca assuma sem prova e, quando a evidência apontar para a libc ou o SO, verifique o código-fonte diretamente."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "analyzing-architecture-risk",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2 Ch. 22: structural redundancy buys operational resilience and time to diagnose deep systemic risk without panic-driven compromises.",
+            "pt": "Confirma o Cap. 22 de FSA2: redundância estrutural compra resiliência operacional e tempo para diagnosticar riscos sistêmicos profundos sem concessões feitas no pânico."
+          }
+        }
+      ],
+      "searchTerms": "postmortem lessons timeout cancellation failure-atomic setup fault injection setrlimit LD_PRELOAD predict a number sar per-second shared resource scope glibc 2015 Async 2012 redundancy curiosity Adam Yi"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-causal-chain-6-bugs",
+      "figRef": "Figure 1 (Inspected Causal Flow Diagram — how-it-fits-together.png)",
+      "sourceContext": "Section 'How it all fits together' — full causal DAG connecting all 6 bugs across April, May, and July incidents",
+      "title": {
+        "en": "How All Six Bugs Connected From Partition to Crash",
+        "pt": "Como Todos os Seis Bugs Se Conectaram da Partição ao Crash"
+      },
+      "whatItShows": {
+        "en": "A two-branch causal DAG starting at scheduled network maintenance (DNS resolution hangs) and a ~1,500-consumer-group retry storm, splitting into a solid verified TCP branch (Bugs #4 and #3 → Async DNS throttle → ~27k late TCP attempts/relay) and a dashed amber likely May UDP branch (Bug #5 unthrottled `dns-lib` → ephemeral-port exhaustion → Bug #2 socket-then-bind leak), converging with purple Bug #6 (`262k → 32k`, 8× less headroom) at per-process FD exhaustion, which ends in either direct `Too many open files` crashes (July) or failed `res_init` → Bug #1 glibc `SIGSEGV` (April).",
+        "pt": "Um DAG causal de dois ramos iniciando na manutenção programada de rede (resolução DNS trava) e na tempestade de retries de ~1.500 consumer groups, dividindo-se em um ramo TCP sólido verificado (Bugs #4 e #3 → throttle DNS da Async → ~27 mil tentativas TCP tardias/relay) e um ramo UDP tracejado âmbar provável de maio (Bug #5 `dns-lib` sem throttle → exaustão de portas efêmeras → Bug #2 vazamento socket-e-bind), convergindo com o Bug #6 roxo (`262k → 32k`, 8× menos folga) na exaustão de FDs por processo, que termina em queda direta por `Too many open files` (julho) ou falha em `res_init` → Bug #1 `SIGSEGV` na glibc (abril)."
+      },
+      "howToRead": {
+        "en": "Follow solid arrows for links directly proven by logs, code, or deterministic reproduction, and dashed arrows for the retrospective best-fit explanation of May's UDP demand; notice how engineers entered at the bottom leaves (April crash → May leak → July herd) before tracing back to the top retry storm.",
+        "pt": "Siga setas sólidas para elos diretamente provados por logs, código ou reprodução determinística, e setas tracejadas para a melhor explicação retrospectiva da demanda UDP de maio; note como os engenheiros entraram pelas folhas embaixo (crash de abril → vazamento de maio → debandada de julho) antes de chegar à tempestade de retries no topo."
+      },
+      "keyInsight": {
+        "en": "Bugs #2–#5 generate or retain sockets, Bug #6 cuts the ceiling 8×, and Bug #1 converts FD exhaustion into a segfault—meaning fixing only a leaf crash merely exposes the next failure mode in the chain.",
+        "pt": "Os Bugs #2–#5 geram ou retêm sockets, o Bug #6 corta o teto em 8× e o Bug #1 converte exaustão de FDs em segfault — ou seja, corrigir só o crash na folha apenas revela o próximo modo de falha da cadeia."
+      },
+      "asciiDiagram": "             +----------------------------------------------+\n             | Scheduled network maintenance (DNS hangs)    |\n             +----------------------+-----------------------+\n                                    |\n                                    v\n             +----------------------------------------------+\n             | Retry storm: ~1,500 consumer groups / relay  |\n             +------------+------------------+--------------+\n      (solid: verified)   |                  : (dashed: likely May path)\n                          v                  :\n   +-------------------------------+         v\n   | Bug #4 (Kafka): timeout does  |  +-------------------------------------+\n   |   not cancel attempt          |  | Bug #5 (Kafka): concurrent metadata |\n   | Bug #3 (Async): connect       |  |   discovery fans out via dns-lib    |\n   |   timeout starts AFTER DNS    |  |   (unthrottled)                     |\n   +---------------+---------------+  +------------------+------------------+\n                   |                                     :\n                   v                                     v\n   +-------------------------------+  +-------------------------------------+\n   | Broker lookups queue behind   |  | UDP ephemeral ports exhausted       |\n   | Async DNS throttle            |  | bind(0.0.0.0:0) -> EADDRINUSE       |\n   +---------------+---------------+  +------------------+------------------+\n                   |                                     |\n                   v                                     v\n   +-------------------------------+  +-------------------------------------+\n   | ~27k late attempts/relay open |  | Bug #2 (socket lib): socket-then-   |\n   | TCP sockets at recovery       |  |   bind leaks each unbound UDP sock  |\n   +---------------+---------------+  +------------------+------------------+\n                   |                                     |\n                   +------------------+------------------+\n                                      |\n  +-----------------------+  8x less  v\n  | Bug #6 (job runner)   | headroom +-----------------------------------+\n  | Soft FD: 262k -> 32k  |--------->| Per-process FD limit reached      |\n  +-----------------------+          +----------+----------------+-------+\n                                                |                |\n                                 direct failure |                | res_init fails\n                                                v                v\n                         +----------------------------+  +------------------------+\n                         | Relay crash:               |  | Bug #1 (glibc): failed |\n                         | Too many open files (Jul)  |  | res_init stale state   |\n                         +----------------------------+  +-----------+------------+\n                                                                     |\n                                                                     v\n                                                         +------------------------+\n                                                         | Relay crash:           |\n                                                         | SIGSEGV (Apr)          |\n                                                         +------------------------+"
+    },
+    {
+      "id": "fig-may-socket-leak-sar",
+      "figRef": "Figure 2 (Inspected Telemetry Chart — may-socket-leak.png)",
+      "sourceContext": "Section 'Act II: The file-descriptor leak' — box-wide `sar` stacked area chart from 2026-05-09 UTC on one Kafka-support host",
+      "title": {
+        "en": "May 9, 2026 UTC: Box-Wide Socket Surge, Ephemeral Ceiling, and Unhealed 345k Plateau",
+        "pt": "9 de Maio de 2026 UTC: Pico Global de Sockets, Teto Efêmero e Platô de 345k Sem Cura"
+      },
+      "whatItShows": {
+        "en": "Stacked box-wide `sar` socket counts from 07:08 to ~08:00 UTC on one Kafka-support host: bound UDP (`udpsck`) slams into a flat ceiling of 24,835 against the 28,232 ephemeral port range (inset); residual unbound UDP sockets surge past 580k during the ~07:14–07:29 partition; TCP sockets spike to 249,288 at recovery ('TCP herd at recovery') then drop sharply 10 minutes later (~07:39, matching Kafka's 600s idle timeout); and total sockets remain stuck at 354,195 (~345k above the 9,497 baseline) until processes restart.",
+        "pt": "Contagem empilhada de sockets no host via `sar` entre 07:08 e ~08:00 UTC em um servidor de suporte ao Kafka: UDP com bind (`udpsck`) bate em um teto plano de 24.835 contra a faixa de 28.232 portas efêmeras (detalhe); sockets UDP órfãos sem bind sobem além de 580k durante a partição (~07:14–07:29); sockets TCP dão pico de 249.288 na recuperação ('TCP herd at recovery') e caem bruscamente 10 minutos depois (~07:39, batendo com os 600s de idle do Kafka); e o total fica travado em 354.195 (~345k acima da base de 9.497) até reinício dos processos."
+      },
+      "howToRead": {
+        "en": "Read left to right across the three phases (baseline → shaded partition → post-recovery) and compare the top-right inset (`Bound UDP sockets during partition`, flat at 24,835 below the 28,232 ceiling) against the tall residual band (`total - TCP - UDP - raw`), which reveals leaked unbound sockets invisible to `udpsck`.",
+        "pt": "Leia da esquerda para a direita pelas três fases (linha de base → partição sombreada → pós-recuperação) e compare o gráfico embutido no topo direito (`Bound UDP sockets during partition`, plano em 24.835 abaixo de 28.232) com a faixa alta de resíduo (`total - TCP - UDP - raw`), que revela sockets vazados sem bind invisíveis ao `udpsck`."
+      },
+      "keyInsight": {
+        "en": "Even after network connectivity returns and TCP/bound-UDP counts normalize, unclosed sockets from failed `bind` calls leave a permanent step-change plateau (+345k sockets) that never self-heals without a process restart.",
+        "pt": "Mesmo depois que a rede volta e as contagens de TCP e UDP com bind se normalizam, sockets não fechados de chamadas `bind` falhas deixam um degrau permanente (+345 mil sockets) que nunca se cura sem reiniciar os processos."
+      },
+      "asciiDiagram": "sockets (box-wide)   [2026-05-09 UTC · one Kafka-support host]\n800k |                         |<- 07:29 connectivity resumes\n700k |                         |\\\n600k |       +-----------------+ \\            [Inset: Bound UDP 07:14-07:29]\n500k |      /|  RESIDUAL SURGE |  \\_____      28k --- 28,232-port range ----\n400k |     / | (leaked unbound |  |     |     20k  /===\\ (peak 24,835 flat)\n354k |    /  |   UDP sockets   |  |     +===================================\n300k |   /   |    >580k tot)   |  | TCP |   ~345k leaked sockets remain\n200k |  /    |                 |  |herd |   (354,195 vs 9,497 baseline)\n100k | /     |                 | /|249k |   until processes restart (2+ days)\n  0k +-+-----+-----------------++-+-----+-----------------------------------\n     07:08  07:14  partition  07:29   07:39 (600s idle cliff)          07:58\n            ^ bound UDP hits 24,835 ceiling (~358 ports/proc across 79 procs)"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Complete Matrix of All 6 Interacting Bugs Across Five Stack Layers",
+      "pt": "Matriz Completa dos 6 Bugs Interagindo em Cinco Camadas da Pilha"
+    },
+    "columns": {
+      "en": ["Bug & Layer", "Age / Exposure", "Failure Mechanism", "Verification / Repro", "Layered Fix"],
+      "pt": ["Bug e Camada", "Idade / Exposição", "Mecanismo de Falha", "Verificação / Reprodução", "Correção em Camada"]
+    },
+    "rows": [
+      {
+        "en": [
+          "Bug #1 · glibc (`libresolv`)",
+          "11 years old (2015 commit, glibc 2.22–2.43)",
+          "`__res_iclose` nulled `_u._ext.nsaddrs[]` without zeroing `_u._ext.nscount`; failed `res_init` (`EMFILE`/`malloc`) left stale state -> `SIGSEGV` in `sock_eq`",
+          "3-step C repro (`setrlimit RLIMIT_NOFILE=3`) + OCaml repro (`RLIMIT_NOFILE cur=Limit 3L` + `ASYNC_CONFIG='((max_num_threads 1))'` -> exit 139 vs unpinned `None`)",
+          "Upstream glibc fix shipped in 2.44 making `res_init` handle failed re-initialization gracefully"
+        ],
+        "pt": [
+          "Bug #1 · glibc (`libresolv`)",
+          "11 anos (commit de 2015, glibc 2.22–2.43)",
+          "`__res_iclose` zerou `_u._ext.nsaddrs[]` sem zerar `_u._ext.nscount`; `res_init` falho (`EMFILE`/`malloc`) deixou estado obsoleto -> `SIGSEGV` em `sock_eq`",
+          "Repro C em 3 passos (`setrlimit RLIMIT_NOFILE=3`) + repro OCaml (`RLIMIT_NOFILE cur=Limit 3L` + `ASYNC_CONFIG='((max_num_threads 1))'` -> código 139 vs `None` sem fixar)",
+          "Correção upstream lançada na glibc 2.44 tratando falha em `res_init` com segurança"
+        ]
+      },
+      {
+        "en": [
+          "Bug #2 · OCaml socket library",
+          "Latent (seen Aug 2025 at 145k sockets; May 2026 at ~345k)",
+          "`socket ~kind:SOCK_DGRAM` followed by `Core_unix.bind` leaked `file_descr` whenever `bind` raised `EADDRINUSE`",
+          "Offline `LD_PRELOAD` shim failing UDP `bind(0.0.0.0:0)` with `EADDRINUSE` (`fd=20..100` vs recycling `fd=20`) + `bpftrace`",
+          "Close freshly created socket descriptor unconditionally when `bind` fails"
+        ],
+        "pt": [
+          "Bug #2 · Biblioteca de sockets OCaml",
+          "Latente (visto em ago/2025 com 145k sockets; maio/2026 com ~345k)",
+          "`socket ~kind:SOCK_DGRAM` seguido de `Core_unix.bind` vazava `file_descr` sempre que `bind` lançava `EADDRINUSE`",
+          "Shim offline `LD_PRELOAD` falhando `bind(0.0.0.0:0)` UDP com `EADDRINUSE` (`fd=20..100` vs reciclar `fd=20`) + `bpftrace`",
+          "Fechar incondicionalmente o descritor recém-criado quando `bind` falhar"
+        ]
+      },
+      {
+        "en": [
+          "Bug #3 · Async (`Tcp.connect_sock`)",
+          "14 years old (Jan 2012 `connect_sock_gen` refactor)",
+          "`where_to_connect.remote_address ()` ran before `timeout`/`interrupt` started; DNS lookups queued indefinitely during partitions",
+          "Monorepo history inspection + quantitative July match (~27k queued lookups opening TCP sockets in 31s at recovery)",
+          "Start `Tcp.connect_sock` timeout before DNS so deadline returns on time and late DNS cannot open unwanted TCP sockets (next public GitHub release)"
+        ],
+        "pt": [
+          "Bug #3 · Async (`Tcp.connect_sock`)",
+          "14 anos (refatoração `connect_sock_gen` de jan/2012)",
+          "`where_to_connect.remote_address ()` rodava antes de iniciar `timeout`/`interrupt`; lookups DNS enfileiravam indefinidamente em partições",
+          "Histórico do monorepo + prova quantitativa em julho (~27k lookups enfileirados abrindo TCP em 31s na recuperação)",
+          "Iniciar o timeout de `Tcp.connect_sock` antes do DNS para retornar no prazo e impedir que DNS tardio abra sockets TCP (próxima release pública no GitHub)"
+        ]
+      },
+      {
+        "en": [
+          "Bug #4 · Kafka client (retry loop)",
+          "Latent under partition retries",
+          "`Timeout.with_timeout` returned `` `Timeout `` without cancelling underlying `deferred`; abandoned attempts stayed alive in background",
+          "1,435s / ~80s = 18 cycles × 1,500 groups = 27,000 predicted vs. 27,898 & 27,786 logged attempts and 27,927 & 28,099 open FDs",
+          "Cancel expired blocking attempts on timeout and clean up underlying connection work"
+        ],
+        "pt": [
+          "Bug #4 · Cliente Kafka (loop de retry)",
+          "Latente sob retries em partição",
+          "`Timeout.with_timeout` retornava `` `Timeout `` sem cancelar o `deferred` subjacente; tentativas abandonadas seguiam vivas",
+          "1.435s / ~80s = 18 ciclos × 1.500 grupos = 27.000 previstos vs. 27.898 e 27.786 nos logs e 27.927 e 28.099 FDs abertos",
+          "Cancelar tentativas bloqueantes expiradas no timeout e limpar o trabalho de conexão"
+        ]
+      },
+      {
+        "en": [
+          "Bug #5 · Kafka client (bootstrap discovery)",
+          "Known risk (`CR-someday` comment); likely May UDP trigger",
+          "Concurrent endpoint lookups to metadata server fanned out uncached via unthrottled `dns-lib`, exhausting 28,232 shared ephemeral ports",
+          "Retrospective best-fit inference (dashed path in DAG) + `sar` 24,835 UDP ceiling + `CR-someday` comment",
+          "Cache in-flight endpoint lookups (singleflight) so concurrent requests share one lookup"
+        ],
+        "pt": [
+          "Bug #5 · Cliente Kafka (bootstrap discovery)",
+          "Risco conhecido (comentário `CR-someday`); provável gatilho UDP em maio",
+          "Lookups concorrentes ao servidor de metadados se multiplicavam sem cache via `dns-lib` sem throttle, esgotando 28.232 portas efêmeras",
+          "Inferência retrospectiva mais provável (caminho tracejado no DAG) + teto UDP 24.835 no `sar` + comentário `CR-someday`",
+          "Fazer cache de lookups de endpoint em andamento (singleflight) para requisições concorrentes compartilharem um lookup"
+        ]
+      },
+      {
+        "en": [
+          "Bug #6 · Internal job runner (systemd)",
+          "Rolled out late March 2026 (10%) → May 2026 (100%)",
+          "Migration to systemd user services silently stopped applying `/etc/security/limits.d`, cutting soft FD limit 8× (`262,144 → 32,768`)",
+          "Rollout correlation with April segfault host + audit catching pending drops on infrequently rebooted hosts",
+          "Audited all affected job-runner users and patched configurations to restore FD limit overrides"
+        ],
+        "pt": [
+          "Bug #6 · Job runner interno (systemd)",
+          "Rollout fim de março/2026 (10%) → maio/2026 (100%)",
+          "Migração para systemd user services ignorou `/etc/security/limits.d`, cortando soft limit de FDs em 8× (`262.144 → 32.768`)",
+          "Correlação do rollout com o host do segfault de abril + auditoria pegando quedas pendentes em hosts pouco reiniciados",
+          "Auditoria de todos os usuários afetados do job runner e restauração dos overrides de limite de FDs"
+        ]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-paranoia",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms PRAG Ch. 4 ('Finish What You Start' and defensive invariants): both an 11-year-old glibc `res_init` teardown bug and an unclosed `socket`-then-`bind` error path turned transient partition failures into segfaults and 345k-socket leaks, proving error-path resource cleanup must be tested directly via fault injection.",
+        "pt": "Confirma o Cap. 4 de PRAG ('Termine o que Começou' e invariantes defensivas): tanto um bug de 11 anos na desmontagem de `res_init` da glibc quanto um `socket`-e-`bind` sem fechamento no erro transformaram falhas transitórias de partição em segfaults e vazamentos de 345k sockets, provando que caminhos de erro precisam de testes diretos com injeção de falhas."
+      },
+      "evidenceDate": "2026-10-02"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "define-errors-out-of-existence",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms APOSD Ch. 10: leaking non-obvious edge semantics across abstraction boundaries—such as `Tcp.connect_sock` silently excluding DNS resolution from its timeout for 14 years and `Timeout.with_timeout` returning without cancelling work—creates catastrophic latent failure modes for every caller.",
+        "pt": "Confirma o Cap. 10 de APOSD: vazar semânticas não óbvias de borda através de fronteiras de abstração — como `Tcp.connect_sock` excluindo silenciosamente DNS do timeout por 14 anos e `Timeout.with_timeout` retornando sem cancelar trabalho — cria modos catastróficos de falha latente para todo chamador."
+      },
+      "evidenceDate": "2026-10-02"
+    },
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "measuring-and-governing-architecture-characteristics",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates FSA2 Ch. 6 with 2026 SRE evidence: operational fitness functions must verify effective OS process limits (`RLIMIT_NOFILE` across systemd migrations) and shared host-wide budgets (`ip_local_port_range` across co-located daemons), because a silent 8× limit drop (`262k → 32k`) exposed six latent bugs across production.",
+        "pt": "Atualiza o Cap. 6 de FSA2 com evidência de SRE de 2026: fitness functions operacionais precisam verificar limites efetivos de processo no SO (`RLIMIT_NOFILE` em migrações systemd) e orçamentos compartilhados do host (`ip_local_port_range` entre daemons co-locados), pois uma queda silenciosa de 8× (`262k → 32k`) expôs seis bugs latentes em produção."
+      },
+      "evidenceDate": "2026-10-02"
+    },
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "managing-distributed-workflows",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates SAHP Ch. 11 with a quantified 2026 partition-recovery failure mode: distributed retries that time out without cancelling work or coalescing discovery lookups convert a 24-minute network partition into a 474,033-connection TCP thundering herd in 31 seconds and host-wide ephemeral port exhaustion.",
+        "pt": "Atualiza o Cap. 11 de SAHP com um modo quantificado de falha de recuperação de partição em 2026: retries distribuídos que dão timeout sem cancelar trabalho nem coalescer buscas de descoberta transformam uma partição de 24 minutos em uma debandada de 474.033 conexões TCP em 31 segundos e exaustão global de portas efêmeras."
+      },
+      "evidenceDate": "2026-10-02"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/31-jane-street-network-maintenance-6-bugs.ledger.json",
+    "ledgerStats": { "total": 21, "extracted": 18, "merged": 1, "skipped": 2 },
+    "initialScore": 9.5,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [
+      "Q2 (Pass 1 score 0.5 -> 1): Added exact OCaml reproducer details in Section 2 (`en` & `pt`) and comparisonTable—lowering `RLIMIT_NOFILE` via `Core_unix.RLimit.set Core_unix.RLimit.num_file_descriptors { old_limit with cur = Limit 3L }` between lookups (causing `Dns_lib.resolve` to fail with `\"DNS: No nameservers found! Check /etc/resolv.conf\"`) and contrasting pinned `ASYNC_CONFIG='((max_num_threads 1))'` (`EXIT STATUS 139`) against unpinned execution where the second `Unix.Host.getbyname` runs on another thread and returns `None` (`(async_result2 ())`) without crashing.",
+      "Q1 polish: Explicitly noted in Section 2 (`en` & `pt`) that Jane Street already ran glibc 2.28 (ruling out glibc bug 23005).",
+      "Q4 & Q6 polish: Clarified in Section 4 (`en` & `pt`) that broker-hostname lookups queue behind Async's half-pool DNS throttle on the 50-thread pool (ruling them out for May's UDP surge), paired the exact `dns-lib` back-of-the-envelope math (`28,232 / ~79 ≈ 358 ports/process`, 3 parallel nameservers) with the author's retrospective uncertainty caveat, and noted that May's retrospective TCP herd bump was missed because it did not breach any process's FD limit.",
+      "Q9 polish: Explicitly distinguished upstream/open-source fixes (Bug #1 shipped in glibc 2.44; Bug #3 slated for Async's next public GitHub release) from the four internal fixes (Bug #2 OCaml socket library, Bug #4 Kafka client retry loop, Bug #5 Kafka client bootstrapper, Bug #6 job runner) in Section 5 (`en` & `pt`) and comparisonTable."
+    ],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Act I glibc resolver invariant, bug 23005 exclusion, and 2015 regression mechanism/versions/fix",
+        "passed": true,
+        "note": "Pass 1: 1/1. Complete and accurate; added explicit note that Jane Street already ran glibc 2.28."
+      },
+      {
+        "num": 2,
+        "question": "Cross-library Async_unix + dns-lib collaboration, 50-thread nondeterminism, and deterministic OCaml repro vs unpinned behavior",
+        "passed": true,
+        "note": "Pass 1: 0.5/1 (missed OCaml RLIMIT_NOFILE cur=Limit 3L and unpinned None/(async_result2 ()) outcome). Remediated in Section 2 (en & pt) and comparisonTable -> 1/1."
+      },
+      {
+        "num": 3,
+        "question": "Act II socket-then-bind FD leak, lsof/sar udpsck vs totsck May numbers, LD_PRELOAD repro, and bpftrace attribution",
+        "passed": true,
+        "note": "Pass 1: 1/1. All exact numbers, tools, and reproduction details matched ground truth."
+      },
+      {
+        "num": 4,
+        "question": "Dual OCaml DNS paths, why broker lookups could not explain UDP surge, dns-lib math, and author caveat",
+        "passed": true,
+        "note": "Pass 1: 1/1. Ground-truth points fully covered; clarified half-pool 50-thread bound and exact source math/caveat in Section 4 (en & pt) to eliminate missingDetails ambiguity."
+      },
+      {
+        "num": 5,
+        "question": "Act III Kafka purgatory pooling + Bug #4 + Bug #3 interaction, Jan 2012 origin, and post-fix glibc cancellation limitation",
+        "passed": true,
+        "note": "Pass 1: 1/1. Complete and accurate across all sub-questions."
+      },
+      {
+        "num": 6,
+        "question": "July TCP herd quantitative validation (duration, peak/window, 18x1500 prediction vs logs/FDs, 600s drain, May retrospective numbers)",
+        "passed": true,
+        "note": "Pass 1: 1/1. Exact telemetry matched; added explicit note that May's TCP bump did not breach any process FD limit."
+      },
+      {
+        "num": 7,
+        "question": "Why crashes started in April: Bug #6 systemd 8x FD drop (262,144->32,768), rollout timeline, and prior latent evidence",
+        "passed": true,
+        "note": "Pass 1: 1/1. Complete and accurate."
+      },
+      {
+        "num": 8,
+        "question": "Unified 6-bug causal graph (TCP path, UDP path, shared threshold) and why 3 leaf-to-root investigations were needed",
+        "passed": true,
+        "note": "Pass 1: 1/1. Complete and accurate."
+      },
+      {
+        "num": 9,
+        "question": "Exact fixes across all 6 layers and upstream/open-source release status",
+        "passed": true,
+        "note": "Pass 1: 1/1. Ground-truth fixes covered; sharpened upstream/open-source vs internal status wording in Section 5 (en & pt) and comparisonTable."
+      },
+      {
+        "num": 10,
+        "question": "Author's 6 engineering lessons tied to investigation evidence and the 3 local fault-injection methods",
+        "passed": true,
+        "note": "Pass 1: 1/1. Complete and accurate."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "network-partition-timeout-audit",
+      "domain": "systems-reliability",
+      "sectionIds": [
+        "dual-dns-paths-and-host-resources",
+        "socket-bind-leak-and-ephemeral-ports",
+        "non-cancelling-timeouts-and-tcp-herd"
+      ],
+      "title": {
+        "en": "Network Partition Timeout, Cancellation & Socket-Safety Audit",
+        "pt": "Auditoria de Timeout, Cancelamento e Segurança de Sockets em Partições de Rede"
+      },
+      "description": "Use when reviewing or hardening network clients, Kafka/RPC libraries, connection pools, or service-discovery code against DNS blackouts and network partitions. Audits end-to-end timeout coverage (including DNS resolution), active cancellation on retry timeouts, singleflight discovery coalescing, failure-atomic socket+bind cleanup, and shared host ephemeral-port budgets.",
+      "descriptionPt": "Use ao revisar ou endurecer clientes de rede, bibliotecas Kafka/RPC, pools de conexões ou código de service discovery contra apagões de DNS e partições de rede. Audita cobertura ponta a ponta de timeouts (incluindo resolução DNS), cancelamento ativo em retries, coalescência singleflight na descoberta, limpeza atômica em socket+bind e orçamentos compartilhados de portas efêmeras do host.",
+      "defaultRule": "Ensure every network timeout starts before DNS resolution, actively cancels or discards late completions, coalesces concurrent discovery lookups, and closes sockets atomically on any setup error.",
+      "defaultRulePt": "Garanta que todo timeout de rede comece antes da resolução DNS, cancele ou descarte conclusões tardias, faça coalescência de buscas concorrentes de descoberta e feche sockets atomicamente em qualquer erro de configuração.",
+      "checklist": {
+        "en": [
+          "Inventory every DNS resolution path inside the binary (libc/runtime resolver plus any custom UDP/DNS or discovery library) and verify concurrency throttles cover all of them.",
+          "Inspect `connect()` implementations to verify deadline timers start BEFORE DNS resolution (`remote_address` / `getaddrinfo`), and re-check cancellation after blocking libc DNS calls return so stale results never open TCP sockets.",
+          "Audit every retry loop (`with_timeout`, `Promise.race`, `select`) to confirm expired attempts propagate cancellation and clean up connection state instead of running orphaned in the background.",
+          "Add in-flight request coalescing (singleflight) to service-discovery and broker-bootstrap lookups so N concurrent retries for the same endpoint issue 1 lookup.",
+          "Wrap every multi-step OS setup (`socket` → `setsockopt` → `bind` → `connect`) in an unconditional unwind/RAII guard that closes the descriptor on `EADDRINUSE` or any exception.",
+          "Enforce a hard ceiling on per-broker connection pool growth and verify host-wide ephemeral port headroom (`ip_local_port_range / co_located_processes / nameserver_fanout`)."
+        ],
+        "pt": [
+          "Inventarie todos os caminhos de resolução DNS dentro do binário (resolver da libc/runtime e qualquer biblioteca UDP/DNS ou discovery própria) e verifique se throttles de concorrência cobrem todos eles.",
+          "Inspecione implementações de `connect()` para confirmar que timers de prazo começam ANTES da resolução DNS (`remote_address` / `getaddrinfo`), e revalide cancelamento após chamadas bloqueantes de DNS da libc para que resultados tardios nunca abram sockets TCP.",
+          "Audite todo loop de retry (`with_timeout`, `Promise.race`, `select`) para confirmar que tentativas expiradas propagam cancelamento e limpam o estado de conexão em vez de seguirem órfãs em segundo plano.",
+          "Adicione coalescência de requisições em andamento (singleflight) em buscas de service discovery e bootstrap de brokers para que N retries concorrentes pelo mesmo endpoint façam apenas 1 consulta.",
+          "Envolva toda configuração de SO em múltiplas etapas (`socket` → `setsockopt` → `bind` → `connect`) em um guarda incondicional de limpeza/RAII que feche o descritor em `EADDRINUSE` ou qualquer exceção.",
+          "Imponha um teto rígido no crescimento do pool de conexões por broker e verifique a folga global de portas efêmeras no host (`ip_local_port_range / processos_co_locados / fanout_nameservers`)."
+        ]
+      },
+      "blueprint": "Partition-Safe Client Pipeline:\n  [Retry Loop w/ Deadline + AbortSignal]\n     ├─> Discovery Bootstrap (Singleflight in-flight map -> 1 lookup/endpoint)\n     ├─> Bounded DNS Path (ALL paths throttled; timer starts BEFORE DNS)\n     │     └─> Post-DNS abort check (late libc result discarded, never dials)\n     ├─> Failure-Atomic Socket Setup (socket -> bind -> connect inside unwind guard)\n     └─> Capped Connection Pool (hard max FDs + fast-fail backpressure)\nHost Budget: max_concurrent_udp_sockets << (ip_local_port_range / procs_per_host)",
+      "gotchas": {
+        "en": [
+          "A `connect_timeout` that starts only after `getaddrinfo()`/`gethostbyname()` returns—allowing DNS blackouts to hang connection attempts forever and queue a recovery thundering herd.",
+          "Using `with_timeout` as a passive race without cancelling the underlying async operation, leaving thousands of zombie connection attempts accumulating per partition cycle.",
+          "Throttling glibc DNS on a worker pool while a second custom UDP DNS library (`dns-lib`) runs unthrottled and exhausts all 28,232 host ephemeral ports.",
+          "Forgetting to close a newly allocated UDP socket when `bind(0.0.0.0:0)` throws `EADDRINUSE`, causing a leak that never heals after connectivity returns.",
+          "Leaving 'TODO / CR-someday: cache pending discovery requests' unaddressed on retry-heavy bootstrap paths."
+        ],
+        "pt": [
+          "Um `connect_timeout` que só começa depois do retorno de `getaddrinfo()`/`gethostbyname()` — permitindo que apagões de DNS travem tentativas indefinidamente e enfileirem um thundering herd na recuperação.",
+          "Usar `with_timeout` como corrida passiva sem cancelar a operação assíncrona subjacente, acumulando milhares de tentativas zumbis de conexão a cada ciclo de partição.",
+          "Aplicar throttle no DNS da glibc em um thread pool enquanto uma segunda biblioteca DNS UDP própria (`dns-lib`) roda sem throttle e esgota todas as 28.232 portas efêmeras do host.",
+          "Esquecer de fechar um socket UDP recém-criado quando `bind(0.0.0.0:0)` lança `EADDRINUSE`, gerando um vazamento que nunca se cura após a rede voltar.",
+          "Deixar comentários 'TODO / CR-someday: fazer cache de buscas de descoberta pendentes' sem solução em caminhos de bootstrap com muitos retries."
+        ]
+      },
+      "validation": {
+        "en": "Run a blackhole-DNS integration test (drop UDP/53 for 5 minutes under 50 retry cycles, then restore) confirming zero TCP connection surge above active client count, 1 coalesced discovery query per endpoint, and zero FD leaks under an `LD_PRELOAD` `EADDRINUSE` bind shim.",
+        "pt": "Execute um teste de integração com DNS em buraco negro (descartando UDP/53 por 5 minutos em 50 ciclos de retry e restaurando) confirmando zero pico TCP acima dos clientes ativos, 1 consulta de descoberta coalescida por endpoint e zero vazamento de FDs sob um shim `LD_PRELOAD` de `EADDRINUSE` no `bind`."
+      },
+      "aiEraTip": {
+        "en": "When asking an AI coding agent to add retries, timeouts, or socket helpers, explicitly require it to trace whether the underlying library's timeout covers DNS resolution, wire cancellation through every layer, and generate a deterministic fault-injection test—otherwise models default to passive `Promise.race`/`with_timeout` wrappers and unguarded `socket()`+`bind()` pairs.",
+        "pt": "Ao pedir a um agente de código de IA para adicionar retries, timeouts ou helpers de socket, exija explicitamente que ele verifique se o timeout da biblioteca subjacente cobre DNS, propague cancelamento por todas as camadas e gere um teste determinístico de injeção de falhas — caso contrário modelos tendem a gerar wrappers passivos de `Promise.race`/`with_timeout` e pares `socket()`+`bind()` sem guarda."
+      }
+    },
+    {
+      "name": "deterministic-fault-injection-triage",
+      "domain": "systems-reliability",
+      "sectionIds": [
+        "glibc-res-init-segfault",
+        "socket-bind-leak-and-ephemeral-ports",
+        "silent-limit-regression-and-causal-chain",
+        "six-systems-reliability-lessons"
+      ],
+      "title": {
+        "en": "Quantitative Multi-Layer Outage Triage & Deterministic Fault Injection",
+        "pt": "Triagem Quantitativa de Incidentes Multicamadas e Injeção Determinística de Falhas"
+      },
+      "description": "Use when investigating Linux production crashes, FD leaks, socket surges, or silent resource-limit regressions across application, runtime, libc, and systemd layers. Combines per-second host telemetry (`sar`, `lsof`, `bpftrace`), quantitative hypothesis prediction, `/proc/<pid>/limits` parity checks, and offline deterministic fault injection (`setrlimit`, `LD_PRELOAD`, single-thread pool pinning).",
+      "descriptionPt": "Use ao investigar crashes em produção no Linux, vazamentos de FDs, picos de sockets ou regressões silenciosas de limites de recursos entre aplicação, runtime, libc e systemd. Combina telemetria por segundo do host (`sar`, `lsof`, `bpftrace`), previsão quantitativa de hipóteses, auditoria de paridade em `/proc/<pid>/limits` e injeção determinística offline de falhas (`setrlimit`, `LD_PRELOAD`, pool de 1 thread).",
+      "defaultRule": "Prove every root-cause hypothesis by predicting observed counts/timings quantitatively, checking host-wide limits and source one layer below your code, and reproducing failures deterministically offline via targeted syscall/limit fault injection.",
+      "defaultRulePt": "Comprove toda hipótese de causa raiz prevendo quantitativamente contagens e tempos observados, conferindo limites globais do host e código-fonte uma camada abaixo, e reproduzindo falhas deterministicamente offline via injeção direcionada de falhas de syscall/limites.",
+      "checklist": {
+        "en": [
+          "Collect per-process and host-scope baselines first: `/proc/<pid>/limits` (check for silent systemd vs. `/etc/security/limits.d` drops), `lsof -P -p <pid>` (distinguish bound sockets from bare unbound `sock` entries), and 1-second `sar` socket history (`totsck`, `tcpsck`, `udpsck`, plus residual).",
+          "Use `bpftrace` on socket/FD creation syscalls to attribute leaking descriptors to the exact library or call stack.",
+          "Inspect the exact deployed source version one layer below application code (libc, runtime, init system) instead of assuming an online bug signature (e.g., an already-fixed CVE/Bugzilla ID) matches your crash.",
+          "Write an explicit quantitative prediction from your hypothesis (e.g., `outage_duration / retry_cycle * logical_workers` and idle drain duration) and verify it against logs, FD counts, and telemetry cliffs—discarding any theory that fails the math.",
+          "Build an offline deterministic reproducer without needing a real outage: use `setrlimit(RLIMIT_NOFILE)` for `EMFILE` paths, an `LD_PRELOAD` shim for `EADDRINUSE`/syscall errors, and 1-thread worker-pool pinning for per-thread state corruption.",
+          "Separate directly verified causal paths from retrospective inferences in the postmortem, and sweep historical coredump archives + fleet configs for the same signature."
+        ],
+        "pt": [
+          "Colete primeiro as linhas de base por processo e no host: `/proc/<pid>/limits` (cheque quedas silenciosas entre systemd e `/etc/security/limits.d`), `lsof -P -p <pid>` (diferencie sockets com bind de entradas `sock` cruas sem bind) e histórico `sar` de 1 segundo (`totsck`, `tcpsck`, `udpsck` e resíduo).",
+          "Use `bpftrace` nas syscalls de criação de sockets/FDs para atribuir descritores vazados à biblioteca ou pilha exata.",
+          "Inspecione a versão exata do código-fonte implantado uma camada abaixo da aplicação (libc, runtime, sistema de init) em vez de assumir que uma assinatura achada na web (como um bug já corrigido) explica o crash.",
+          "Escreva uma previsão quantitativa explícita a partir da hipótese (ex.: `duração_queda / ciclo_retry * workers_lógicos` e tempo de dreno ocioso) e confira contra logs, FDs e degraus da telemetria — descartando qualquer teoria que falhe na conta.",
+          "Construa um reprodutor determinístico offline sem depender de queda real: use `setrlimit(RLIMIT_NOFILE)` para caminhos `EMFILE`, shim `LD_PRELOAD` para `EADDRINUSE`/erros de syscall e fixação do thread pool em 1 thread para corrupção de estado por thread.",
+          "Separe elos causais verificados de inferências retrospectivas no postmortem, e varra o histórico de coredumps e configurações da frota buscando a mesma assinatura."
+        ]
+      },
+      "blueprint": "Leaf-to-Root Systems Triage Loop:\n  1. Capture Evidence  : coredump/GDB + /proc/<pid>/limits + lsof (bare vs bound) + 1s sar residual\n  2. Quantify Theory   : Predict exact count & drain timing (must match logs + FDs)\n  3. Inspect Layer -1  : Read exact deployed libc/async/systemd source (don't stop at web matches)\n  4. Pin & Fault-Inject: setrlimit(RLIMIT_NOFILE) | LD_PRELOAD bind=EADDRINUSE | max_num_threads=1\n  5. Walk Up the DAG   : Ask 'what caused the FD pressure / demand surge / limit drop?'\n  6. Fleet Sweep       : Grep historical coredumps + audit all runners/reboot-pending hosts",
+      "gotchas": {
+        "en": [
+          "Stopping at the first leaf fix (e.g., patching a segfault or restarting a leaking daemon) without asking what drove the upstream FD pressure or retry surge.",
+          "Accepting a matching web Bugzilla stack trace without confirming whether that fix is already present in your deployed libc/kernel version.",
+          "Trusting 1-minute metric averages that completely hide 25–31 second recovery thundering herds or brief ephemeral-port ceiling hits.",
+          "Treating a large-looking limit like `32,768` as healthy without checking whether a systemd migration silently cut it from `262,144`.",
+          "Relying solely on `sar udpsck` to detect UDP leaks—orphaned unbound sockets never enter the UDP table and appear only in `totsck` residual."
+        ],
+        "pt": [
+          "Parar na primeira correção de folha (ex.: corrigir um segfault ou reiniciar um daemon vazando) sem perguntar o que gerou a pressão de FDs ou o pico de retries acima.",
+          "Aceitar um stack trace parecido no Bugzilla/web sem confirmar se aquela correção já está presente na versão da libc/kernel implantada.",
+          "Confiar em médias de métricas de 1 minuto que escondem completamente debandadas de recuperação de 25 a 31 segundos ou toques no teto de portas efêmeras.",
+          "Tratar um limite aparentemente grande como `32.768` como saudável sem checar se uma migração para systemd o cortou silenciosamente de `262.144`.",
+          "Depender apenas de `sar udpsck` para detectar vazamentos UDP — sockets órfãos sem bind nunca entram na tabela UDP e só aparecem no resíduo de `totsck`."
+        ]
+      },
+      "validation": {
+        "en": "Verify that the triage artifact includes a verified numerical prediction matching observed telemetry within ~10%, a passing local deterministic fault-injection reproducer that fails before the fix and passes after, and a fleet-wide `/proc/<pid>/limits` parity check.",
+        "pt": "Verifique se o artefato de triagem inclui uma previsão numérica batendo com a telemetria observada em ~10%, um reprodutor local determinístico de injeção de falhas que falha antes da correção e passa depois, e uma checagem de paridade de `/proc/<pid>/limits` em toda a frota."
+      },
+      "aiEraTip": {
+        "en": "When pairing with an AI agent on a tricky Linux crash or leak, never let it stop at the first web-searched bug match—ask it to compute a quantitative back-of-the-envelope check against your logs and write a 15-line `setrlimit` or `LD_PRELOAD` reproducer so every hypothesis is proven experimentally.",
+        "pt": "Ao depurar um crash ou vazamento difícil no Linux com um agente de IA, nunca deixe o agente parar na primeira correspondência de bug achada na web — peça que ele faça uma conta quantitativa contra seus logs e escreva um reprodutor de 15 linhas com `setrlimit` ou `LD_PRELOAD` para provar cada hipótese experimentalmente."
+      }
+    }
+  ]
+}

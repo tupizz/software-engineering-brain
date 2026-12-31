@@ -1,0 +1,1220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ART-31 · How recurring network maintenance exposed 6 bugs · Software Engineering Brain</title>
+  <meta name="description" content="How routine 15–25 minute weekend partitions cascaded across glibc, an OCaml socket library, Async, a Kafka client, and a systemd job-runner migration—exposing two decade-old bugs.">
+  <link rel="canonical" href="https://software-engineering-brain.vercel.app/articles/jane-street-network-maintenance-6-bugs">
+  <link rel="alternate" hreflang="en" href="https://software-engineering-brain.vercel.app/articles/jane-street-network-maintenance-6-bugs">
+  <link rel="alternate" hreflang="pt-BR" href="https://software-engineering-brain.vercel.app/pt/articles/jane-street-network-maintenance-6-bugs">
+  <link rel="alternate" hreflang="x-default" href="https://software-engineering-brain.vercel.app/articles/jane-street-network-maintenance-6-bugs">
+  <link rel="alternate" type="text/markdown" href="https://software-engineering-brain.vercel.app/articles/jane-street-network-maintenance-6-bugs.md">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M8 9.5h12M8 14h8M8 18.5h12' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='19.5' cy='14' r='2.4' fill='%23fb923c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <div class="reading-rail" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="24" height="24" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <path d="M8 9.5h12M8 14h8M8 18.5h12" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="19.5" cy="14" r="2.2" fill="#fb923c"/>
+  </svg>
+        <span>SE·BRAIN</span>
+        <span class="brand-tag">6 BOOKS · 2026 · LLMs</span>
+      </a>
+      <nav class="main-nav" aria-label="Primary navigation">
+        <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cmd-trigger" type="button" data-open-palette aria-label="Open command search">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+          <span class="cmd-label">Search…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="icon-btn" href="/pt/articles/jane-street-network-maintenance-6-bugs" data-lang-switch="pt" aria-label="Mudar para Português">PT</a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Toggle dark mode"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <a href="/">Brain</a><a href="/books/fundamentos-arq">Books</a><a href="/articles" aria-current="page">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+  </nav>
+
+  <main class="shell">
+    
+    <div class="reader-layout">
+      <aside class="reader-left" aria-label="Article sections">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
+          <span>ART-31</span>
+          <span data-chapter-count>6 / 6</span>
+        </div>
+        <input class="toc-filter" type="search" data-toc-filter placeholder="Filter sections…" aria-label="Filter sections in this article">
+        <nav><div class="toc-part-lbl">ART-31 · Sections</div><a class="toc-link" href="#dual-dns-paths-and-host-resources"><span class="toc-num">01</span><span>Host Topology, Dual DNS Paths, and Shared Ephemeral Port Budgets</span></a><a class="toc-link" href="#glibc-res-init-segfault"><span class="toc-num">02</span><span>Act I: An 11-Year-Old glibc `res_init` Bug Triggered Across Two Libraries</span></a><a class="toc-link" href="#socket-bind-leak-and-ephemeral-ports"><span class="toc-num">03</span><span>Act II: Socket-Then-Bind FD Leaks Under Box-Wide Ephemeral-Port Exhaustion</span></a><a class="toc-link" href="#non-cancelling-timeouts-and-tcp-herd"><span class="toc-num">04</span><span>Act III: Non-Cancelling Retries, 14-Year DNS Timeout Blind Spot, and the 474k TCP Herd</span></a><a class="toc-link" href="#silent-limit-regression-and-causal-chain"><span class="toc-num">05</span><span>The 8× Systemd FD Limit Drop, Full 6-Bug Causal Graph, and Layered Fixes</span></a><a class="toc-link" href="#six-systems-reliability-lessons"><span class="toc-num">06</span><span>Six Enduring Reliability Engineering Lessons From a Multi-Layer Postmortem</span></a><a class="toc-link" href="#diagrams"><span class="toc-num">VG</span><span>Diagrams & Visuals</span></a><a class="toc-link" href="#book-bridges"><span class="toc-num">26</span><span>2026 Book Bridges</span></a><a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>Verification Proof</span></a></nav>
+      </aside>
+
+      <div class="reader-main">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Brain</a><span>/</span>
+          <a href="/articles">Articles 2026</a><span>/</span>
+          <span>ART-31</span>
+        </nav>
+
+        <div class="book-header-row">
+          <div>
+            <div class="book-meta" style="margin-bottom:10px">
+              <span class="tag tag-accent">ART-31</span>
+              <span class="tag">Jane Street</span>
+              <span class="tag">Systems Reliability</span>
+              <span class="tag">2026-10-02</span>
+              <span class="tag tag-ok">Verified 10/10</span>
+            </div>
+            <h1>How recurring network maintenance exposed 6 bugs</h1>
+            <p style="margin:8px 0 0;font-size:16.5px;color:var(--ink-muted)">How routine 15–25 minute weekend partitions cascaded across glibc, an OCaml socket library, Async, a Kafka client, and a systemd job-runner migration—exposing two decade-old bugs.</p>
+            <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-faint)">
+              Adam Yi (Core Services) · <a href="https://blog.janestreet.com/how-recurring-network-maintenance-exposed-6-bugs/" target="_blank" rel="noopener">Read original primary source ↗</a>
+            </p>
+          </div>
+          <div class="copy-bar">
+            <button class="btn btn-secondary btn-sm" type="button" data-copy-url="/articles/jane-street-network-maintenance-6-bugs.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg> Copy .md</button>
+            <a class="btn btn-ghost btn-sm" href="/articles/jane-street-network-maintenance-6-bugs.md" download="jane-street-network-maintenance-6-bugs-en.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/></svg> Download .md</a>
+          </div>
+        </div>
+
+        
+          <div class="metrics-strip" style="border:1px solid var(--rule);border-radius:var(--r-md);margin-bottom:22px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">6 bugs · 11 yr &amp; 14 yr old</span>
+                <span class="metric-lbl">Bugs Uncovered &amp; Ages</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">~345,000 persistent (&gt;580k peak)</span>
+                <span class="metric-lbl">May Leaked UDP Sockets</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">429 → 474,033 TCP in 31s</span>
+                <span class="metric-lbl">July TCP Thundering Herd</span>
+              </div>
+            
+              <div class="metric-cell">
+                <span class="metric-val" style="font-size:17px">262,144 → 32,768 (8× drop)</span>
+                <span class="metric-lbl">Silent FD Limit Cut</span>
+              </div>
+            
+          </div>
+        
+
+        <!-- Step 2 Understanding & Pedagogy Tabs -->
+        <div class="pedagogy-tabs" data-tabs>
+          <div class="tab-bar" role="tablist">
+            <button class="tab-btn" type="button" role="tab" aria-selected="true">Central Argument & Problem</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How to Explain to Humans</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false">How LLMs Should Use This</button>
+          </div>
+          <div class="tab-panel" role="tabpanel">
+            <p><strong>Problem solved:</strong> Internal Kafka relays and consumer-group monitors designed to survive routine 15–25 minute cabinet network maintenance began segfaulting in April, leaking ~345k unbound UDP sockets in May, and crashing under a 474,033-connection TCP thundering herd in July—each failure hiding a deeper upstream defect until all six interacting bugs were uncovered.</p>
+            <p><strong>Central argument:</strong> Severe production incidents rarely stem from a single broken line; they emerge when latent, multi-layer defects—non-cancelling timeouts, timeouts that exclude DNS, non-atomic setup/teardown, unthrottled duplicate discovery lookups, and silent OS resource-limit drops—converge under partition stress. Untangling such chains requires modeling resources at their true sharing scope, validating hypotheses with exact quantitative predictions, and testing failure paths deterministically via targeted fault injection.</p>
+            <p style="margin-bottom:0"><strong>Audience:</strong> Site reliability engineers, systems and networking engineers, distributed-systems architects, backend developers writing retry/timeout logic, and infrastructure teams managing Linux host limits and service migrations.</p>
+          </div>
+          <div class="tab-panel" role="tabpanel" hidden>Think of it as a detective story with six dominoes stacked across five layers of software—from your app down to glibc and systemd. Every weekend maintenance briefly muted DNS. A retry storm hit two different DNS paths: one queued 27,000 abandoned TCP attempts per relay that all stampeded open at recovery, and the other burned through all 28,232 shared UDP ephemeral ports on the host, leaking 345,000 sockets. Both had been lurking for years, hidden by a huge 262k file-descriptor cushion—until a silent systemd migration cut that cushion by 8× to 32k, slamming processes into the ceiling and triggering an 11-year-old glibc crash.</div>
+          <div class="tab-panel" role="tabpanel" hidden>Use this incident as a canonical checklist whenever auditing network clients, async runtimes, or OS-level service migrations: verify that connection timeouts start before DNS resolution and propagate cancellation to in-flight work; coalesce concurrent discovery lookups; make multi-step setup (<code>socket</code>+<code>bind</code>, resolver re-init) failure-atomic; model host-shared quotas (<code>ip_local_port_range</code>) alongside per-process limits (<code>RLIMIT_NOFILE</code>); verify resource-limit parity across init/job-runner migrations; and validate root-cause hypotheses with exact back-of-the-envelope numbers plus deterministic local fault injection (<code>setrlimit</code>, <code>LD_PRELOAD</code>, 1-thread scheduling).</div>
+        </div>
+
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>network-partition-timeout-audit</code>
+            <a href="/skills/network-partition-timeout-audit">Open Agent Skill →</a>
+            <a href="/skills/network-partition-timeout-audit/SKILL.md">SKILL.md</a>
+            <a href="/skills/network-partition-timeout-audit/references/article.md">article.md</a>
+          </div>
+        
+          <div class="skill-strip">
+            <span class="tag tag-ok">agentskills.io</span>
+            <code>deterministic-fault-injection-triage</code>
+            <a href="/skills/deterministic-fault-injection-triage">Open Agent Skill →</a>
+            <a href="/skills/deterministic-fault-injection-triage/SKILL.md">SKILL.md</a>
+            <a href="/skills/deterministic-fault-injection-triage/references/article.md">article.md</a>
+          </div>
+        
+
+        <div class="chapter-sub">Core Principles (6)</div>
+        <div class="principles-list" style="margin-bottom:28px">
+          
+            <div class="principle-row">
+              <div class="principle-name">A Timeout Without Coverage and Cancellation Is a Deferred Leak</div>
+              <div class="principle-rule">A deadline only bounds resource consumption if it starts before every blocking phase (including DNS resolution) and actively cancels or discards late completions so abandoned attempts never open connections or consume sockets after the caller moved on.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Make Multi-Step Setup Failure-Atomic and Fault-Inject Directly</div>
+              <div class="principle-rule">Multi-step resource/state setup (<code>socket</code> then <code>bind</code>, tearing down resolver state before rebuilding) must clean up or preserve valid state on partial failure—and be tested deterministically with local fault injection (<code>setrlimit</code>, <code>LD_PRELOAD</code>, single-thread scheduling) instead of waiting for real outages.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Make Every Root-Cause Hypothesis Predict a Concrete Number</div>
+              <div class="principle-rule">A plausible narrative becomes high-confidence engineering proof only when back-of-the-envelope math predicts exact observed counts and timings (such as 18 cycles × 1,500 groups ≈ 27,000 attempts and a 600s idle drain) and falsifies competing explanations.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Model Resources at Their True Sharing Scope</div>
+              <div class="principle-rule">Per-process headroom hides host-wide bottlenecks: 79 individually reasonable processes sharing 28,232 ephemeral UDP ports leave only ~358 ports each, making host-level per-second telemetry (<code>sar</code>) essential to diagnose aggregate exhaustion.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Decade-Old Widely Deployed Code Still Has Untested Failure Paths</div>
+              <div class="principle-rule">Mature libraries like glibc and core concurrency primitives can harbor 11- to 14-year-old defects that calm conditions never trigger; always inspect one layer below application code rather than assuming foundational code is infallible.</div>
+            </div>
+          
+            <div class="principle-row">
+              <div class="principle-name">Redundancy Buys Slack to Chase Root Causes Past the Leaves</div>
+              <div class="principle-rule">When incidents are survivable, teams avoid panic-patching symptoms at the leaves and can trace multi-act failure chains all the way to upstream retry storms and silent infrastructure limit regressions.</div>
+            </div>
+          
+        </div>
+
+        
+      <article class="chapter" id="dual-dns-paths-and-host-resources" data-search="1 Host Topology, Dual DNS Paths, and Shared Ephemeral Port Budgets Topologia do Host, Dois Caminhos de DNS e Orçamento Compartilhado de Portas Efêmeras Every Kafka support box packed dozens of relay and monitor processes (79 on one host) that resolved hostnames through two completely separate DNS stacks—one throttled via glibc and one unthrottled via raw UDP—while all processes competed for the same 28,232 box-wide ephemeral ports. Cada máquina de suporte ao Kafka concentrava dezenas de processos de relay e monitoramento (79 em um único host) resolvendo nomes por duas pilhas de DNS independentes — uma com throttle via glibc e outra sem throttle via UDP direto — enquanto todos disputavam o mesmo conjunto global de 28.232 portas efêmeras do host. Kafka relays consumer-group monitors 79 processes dual DNS glibc gethostbyname_r dns-lib Async DNS throttle half pool ip_local_port_range 32768 60999 28232 ephemeral ports EADDRINUSE portas efêmeras">
+        <div class="marker">
+          <span class="marker-num">[SEC 01 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>Background: the cast of characters</span>
+        </div>
+        <h2>Host Topology, Dual DNS Paths, and Shared Ephemeral Port Budgets</h2>
+        <div class="chapter-core">Every Kafka support box packed dozens of relay and monitor processes (79 on one host) that resolved hostnames through two completely separate DNS stacks—one throttled via glibc and one unthrottled via raw UDP—while all processes competed for the same 28,232 box-wide ephemeral ports.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Jane Street runs frequent weekend network maintenance in which a cabinet can lose connectivity for 15 to 25 minutes. Their internal Kafka support tier—specifically Kafka relays (which copy messages across Kafka clusters) and consumer-group monitors (which track consumer-group progress)—is designed to tolerate these partitions and reconnect automatically once the switch returns. Instead, across several months in 2026, recurring maintenance triggered segfaults, leaks of hundreds of thousands of sockets, and half-million-connection TCP crashes, exposing six bugs across glibc, Jane Street's OCaml socket library, Async, their Kafka client, and an internal job runner.</p><p>Understanding why partitions broke this tier starts with host density and connection churn. Jane Street runs dozens of Kafka relays and consumer-group monitors per host—79 on the box examined in one incident. Each process maintains pools of live connections to many upstream and downstream brokers while continuously refreshing broker metadata and re-resolving hostnames as cluster membership and leadership shift. Even during calm operation, a single host holds thousands of sockets and emits a steady stream of DNS lookups.</p><p>Crucially, OCaml processes at Jane Street routinely resolve hostnames through two independent code paths inside the same binary: (1) the glibc resolver via <code>{Core,Async}_unix</code> (<code>Unix.Host.getbyname</code> and friends, invoking glibc's <code>gethostbyname_r</code> on the Async worker thread pool), and (2) <code>dns-lib</code>, an in-house OCaml DNS client used by their service-discovery layer and other systems, which allocates its own UDP sockets and talks to nameservers directly.</p><p>Those two paths behave completely differently under DNS blackouts because of two asymmetric resource boundaries. First, after an earlier maintenance incident where blocked DNS lookups starved the entire Async thread pool and crashed monitoring servers, Async added a DNS throttle capping glibc lookups at half the thread pool—so unreachable DNS causes glibc lookups to queue cleanly instead of starving other work, whereas <code>dns-lib</code> bypasses that throttle completely. Second, Linux ephemeral ports are a box-wide resource controlled by the kernel default <code>net.ipv4.ip_local_port_range = 32768 60999</code>: just 28,232 ports shared across every process on the host. Once exhausted, any <code>bind(0.0.0.0:0)</code> immediately fails with <code>EADDRINUSE</code>.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Map Every Parallel Code Path and Shared Host Quota</div>
+              <div class="principle-rule">Before assuming a client tier is partition-resilient, inventory every independent path performing the same I/O (such as dual DNS stacks), verify whether throttles cover all of them, and compute per-process budgets against host-wide kernel pools.</div>
+              <div class="principle-why">A safeguard protecting only one code path (like Async's half-pool glibc DNS throttle) leaves unthrottled sibling paths free to saturate host-wide resources (<code>ip_local_port_range</code>) and destabilize every co-located process.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Weekend network maintenance can isolate a cabinet for 15 to 25 minutes; internal Kafka infrastructure is expected to survive partitions and reconnect.</li><li>Six bugs were found across glibc, Jane Street's OCaml networking/socket library, Async, their Kafka client, and a job runner; two had existed for more than a decade.</li><li>Kafka relays copy messages between clusters and consumer-group monitors track consumer-group progress; dozens run per host (79 on the host in one incident).</li><li>A single OCaml process routinely uses both DNS paths: glibc via <code>{Core,Async}_unix</code> (<code>Unix.Host.getbyname</code> -&gt; <code>gethostbyname_r</code> on Async thread pool behind a half-pool DNS throttle) and unthrottled in-house <code>dns-lib</code> (direct UDP sockets).</li><li>Default kernel ephemeral port range <code>net.ipv4.ip_local_port_range = 32768 60999</code> provides 28,232 ports shared across all processes on the host; exhaustion makes <code>bind(0.0.0.0:0)</code> fail with <code>EADDRINUSE</code>.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Whenever a process embeds two libraries solving the same concern (such as glibc resolver plus a custom async DNS client), global resilience policies like concurrency throttles or circuit breakers must be enforced at the service/host boundary rather than assumed from one library's guardrails.</li><li>Co-locating 79 connection-heavy support processes on one machine amplifies shared kernel table contention (<code>ip_local_port_range</code>, conntrack, socket memory) nonlinearly during correlated failure events.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The host-scope resource budget audit script below is an original creation translating Jane Street's background architecture check into a repeatable pre-deployment Linux audit.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Host-Wide Ephemeral Port &amp; Co-Location Budget Audit</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>You plan to pack ~80 microservice workers or Kafka relays onto a shared Linux host and need to verify whether correlated DNS or outbound retries can exhaust host-wide ephemeral ports during a 20-minute network partition.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Read the kernel ephemeral port range, divide by co-located process count and per-query fan-out (e.g., 3 parallel nameservers), and compare against each DNS/network library's concurrency cap and per-process <code>RLIMIT_NOFILE</code>.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-dual-dns-paths-and-host-resources">Copy</button>
+                </div>
+                <pre id="ex-dual-dns-paths-and-host-resources"><code>#!/usr/bin/env bash
+set -euo pipefail
+read -r LOW HIGH &lt; /proc/sys/net/ipv4/ip_local_port_range
+PORTS=$((HIGH - LOW + 1))
+PROCS="${1:-79}"
+NS_FANOUT="${2:-3}"
+PER_PROC=$((PORTS / PROCS))
+MAX_CONCURRENT_QUERIES=$((PER_PROC / NS_FANOUT))
+
+echo "Host ephemeral ports : ${PORTS} (${LOW}-${HIGH})"
+echo "Co-located processes : ${PROCS}"
+echo "Budget per process   : ${PER_PROC} sockets"
+echo "Max parallel DNS reqs: ${MAX_CONCURRENT_QUERIES} per proc (at ${NS_FANOUT}x nameserver fan-out)"
+echo "Verify ALL DNS/socket paths enforce concurrency &lt;= $((MAX_CONCURRENT_QUERIES / 2))"</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Immediately surfaces that 28,232 ports across 79 processes allows only ~358 ports/process (~119 concurrent 3-nameserver DNS lookups) before box-wide <code>EADDRINUSE</code> cascades begin.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Inventory all code paths in a binary that perform DNS resolution or open outbound sockets (standard libc/runtime resolver plus any custom UDP/DNS or service-discovery client).</li><li>Verify every path is bounded by an explicit concurrency throttle or semaphore sized to the host's shared resource pool, not just one library's internal thread pool.</li><li>Compute host-wide budgets for <code>net.ipv4.ip_local_port_range</code> divided by peak co-located process count and per-request fan-out (e.g., querying 3 nameservers concurrently).</li><li>Document how each path fails under a 25-minute DNS blackout (queue growth vs. immediate error vs. port exhaustion) before running dense multi-process hosts.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>High-density Linux hosts running dozens of connection-heavy daemons (Kafka relays, proxies, sidecars, monitoring collectors) that rely on dynamic service discovery and DNS.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Single-process hosts with static IP endpoints or short-lived batch jobs where co-located ephemeral-port contention cannot occur.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Confirm every DNS/socket library in the process binary is listed in an architecture inventory with a proven upper bound on concurrent unbound/bound sockets strictly below <code>(ephemeral_ports / max_processes_per_host) * 0.5</code>.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Throttling blocking DNS lookups vs. allowing unthrottled async UDP DNS?</div>
+                <p class="tradeoff-a">Throttling glibc DNS to half the worker pool prevented thread-pool starvation during outages, but shifted unbounded demand into a recovery-time queue—while leaving <code>dns-lib</code> unthrottled prevented thread starvation at the cost of exhausting host-wide UDP ephemeral ports.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Packing dozens of relays onto one large host vs. isolating across smaller nodes/network namespaces?</div>
+                <p class="tradeoff-a">High host density improves hardware utilization and simplifies fleet management, but collapses the blast-radius boundary for shared kernel resources like <code>ip_local_port_range</code> (28,232 ports across 79 processes).</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Assuming a concurrency throttle on the default libc/runtime resolver protects the process when a second in-house DNS library bypasses that throttle.</li><li>Sizing resource budgets per process while ignoring host-wide shared kernel pools (<code>net.ipv4.ip_local_port_range</code>) during correlated partition retries.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/fundamentos-arq#analyzing-architecture-risk">FSA2 · Fundamentals of Software Architecture</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms FSA2 Ch. 22: hidden shared-resource bottlenecks across co-located components are high-impact architectural risks that remain invisible until correlated failure scenarios exercise them.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#concurrency">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Reinforces PRAG Ch. 6 on making shared resources and concurrency boundaries explicit across all execution paths.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="glibc-res-init-segfault" data-search="2 Act I: An 11-Year-Old glibc `res_init` Bug Triggered Across Two Libraries Ato I: Um Bug de 11 Anos em `res_init` da glibc Disparado Entre Duas Bibliotecas During April maintenance, processes crashed inside glibc's `sock_eq` on a null pointer because a 2015 glibc commit failed to zero `_u._ext.nscount` when tearing down resolver state; when `dns-lib` called `res_init` under FD exhaustion and failed midway, the next `Async_unix` lookup on the same OS thread segfaulted. Na manutenção de abril, processos sofreram segfault dentro de `sock_eq` da glibc por ponteiro nulo porque um commit de 2015 esqueceu de zerar `_u._ext.nscount` ao desmontar o estado do resolver; quando a `dns-lib` chamava `res_init` sob exaustão de FDs e falhava no meio, o próximo lookup da `Async_unix` na mesma thread do SO dava crash. glibc SIGSEGV sock_eq res_send.c 1453 __res_context_send __res_iclose res_init __res_vinit nsaddrs nscount nsinit bug 23005 glibc 2.22 2.43 2.44 RLIMIT_NOFILE setrlimit EMFILE ASYNC_CONFIG max_num_threads Chrome coredump">
+        <div class="marker">
+          <span class="marker-num">[SEC 02 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>Act I: The segfaults</span>
+        </div>
+        <h2>Act I: An 11-Year-Old glibc `res_init` Bug Triggered Across Two Libraries</h2>
+        <div class="chapter-core">During April maintenance, processes crashed inside glibc's <code>sock_eq</code> on a null pointer because a 2015 glibc commit failed to zero <code>_u._ext.nscount</code> when tearing down resolver state; when <code>dns-lib</code> called <code>res_init</code> under FD exhaustion and failed midway, the next <code>Async_unix</code> lookup on the same OS thread segfaulted.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>In April, multiple Kafka relays and consumer-group monitors dumped core during maintenance with an identical stack trace: <code>caml_unix_gethostbyname</code> (<code>gethost.c:161</code>) → <code>gethostbyname_r@@GLIBC_2.2.5</code> → <code>_nss_dns_gethostbyname_r</code> → <code>gethostbyname3_context</code> → <code>__res_context_search</code> → <code>__res_context_querydomain</code> → <code>__res_context_query</code> → <code>__res_context_send</code> → <code>SIGSEGV</code> in <code>sock_eq (a1=0x7fffca3ffdcc, a2=0x0)</code> at <code>res_send.c:1453</code> when reading <code>a2-&gt;sin6_family</code>. glibc had dereferenced a null nameserver address pointer.</p><p>The root cause lay in glibc's legacy ABI-preserving resolver structure. Because the public <code>statp-&gt;nsaddr_list[]</code> array is typed <code>sockaddr_in</code> (IPv4 only) and cannot change layout without breaking old binaries, glibc lazily maintains a separate side-allocated array <code>statp-&gt;_u._ext.nsaddrs[]</code> of <code>sockaddr_in6 *</code> pointers with its own counter <code>statp-&gt;_u._ext.nscount</code>. On every send, <code>__res_context_send</code> re-validates this extended copy against the public list, assuming that whenever <code>_u._ext.nscount != 0</code>, every pointer up to <code>nscount</code> is non-null. Yet GDB revealed <code>statp-&gt;nscount = 3</code> and <code>statp-&gt;_u._ext.nscount = 3</code> while <code>statp-&gt;_u._ext.nsaddrs[0..2]</code> were all <code>0x0</code>. A tempting web match—glibc bug 23005 (identical crash site in <code>sock_eq</code> / <code>res_send.c</code> when <code>__res_context_send</code> failed allocation)—turned out to be a red herring because its fix had already shipped in glibc 2.28, which Jane Street already ran.</p><p>Digging deeper traced the real defect to a 2015 glibc commit affecting glibc 2.22 through 2.43 that replaced the <code>_u._ext.nsinit</code> cache-valid flag with <code>_u._ext.nscount</code>. The commit deleted <code>if (free_addr) statp-&gt;_u._ext.nsinit = 0;</code> from <code>__res_iclose</code>, but never added the matching reset of <code>_u._ext.nscount</code>. When <code>res_init</code> runs on an already-initialized thread, it first tears down the old state via <code>__res_iclose(&amp;_res, true)</code>—freeing and nulling <code>nsaddrs[]</code> while leaving <code>nscount = 3</code>—and then calls <code>__res_vinit(&amp;_res, 1)</code> to rebuild it. If <code>__res_vinit</code> fails (for instance, <code>fopen("/etc/resolv.conf")</code> returning <code>EMFILE</code> under FD exhaustion or <code>malloc</code> failing under memory pressure), <code>res_init</code> returns with corrupted half-torn-down per-thread state, guaranteeing a segfault on the next <code>gethostbyname</code> on that OS thread.</p><p>Even though <code>{Core,Async}_unix</code> normally never calls <code>res_init</code>, <code>dns-lib</code> calls glibc's <code>res_init</code> to parse <code>/etc/resolv.conf</code> despite performing DNS resolution in OCaml. The crash therefore required a three-step cross-library sequence on the same OS thread: (1) <code>Async_unix</code> (<code>Unix.Host.getbyname</code>) initializes <code>_res</code> via a normal lookup, (2) <code>dns-lib</code> calls <code>res_init</code> under FD/memory pressure so <code>__res_vinit</code> fails and corrupts <code>_res</code>, and (3) <code>Async_unix</code> runs another glibc lookup on that same thread. In production, Async spreads <code>In_thread</code> jobs across a 50-thread pool, making step 3 landing on the poisoned thread a matter of luck. Jane Street reproduced it deterministically in C (<code>gethostbyname</code> → <code>setrlimit(RLIMIT_NOFILE, cur=3)</code> → <code>res_init()</code> → <code>gethostbyname</code>) and in OCaml by lowering <code>RLIMIT_NOFILE</code> between lookups (<code>Core_unix.RLimit.set Core_unix.RLimit.num_file_descriptors { old_limit with cur = Limit 3L }</code>, causing <code>Dns_lib.resolve</code> to return <code>Error "DNS: No nameservers found! Check /etc/resolv.conf"</code> while corrupting <code>_res</code>) and pinning the Async pool to one thread via <code>ASYNC_CONFIG='((max_num_threads 1))'</code>, deterministically producing <code>Segmentation fault (core dumped)</code> (<code>EXIT STATUS 139</code>). Without pinning to one thread (<code>./repro.exe</code>), the second <code>Unix.Host.getbyname</code> runs on a different worker thread and simply returns <code>None</code> (<code>("async result 2" (async_result2 ()))</code>) without crashing. Their upstream patch shipped in glibc 2.44 (making <code>res_init</code> handle failure gracefully instead of leaving a half-initialized resolver behind), and searching internal coredump history revealed the exact same <code>sock_eq</code>/<code>libresolv</code> crash had been silently hitting trading apps, research jobs, other infrastructure, and even Chrome for years.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Preserve Invariants Across Re-Initialization Failure Paths</div>
+              <div class="principle-rule">Never mutate or free live state before validating/building its replacement unless teardown atomically resets every dependent invariant (counters and pointers together), and verify suspected library bugs against your deployed source version rather than trusting web search signatures.</div>
+              <div class="principle-why">Split teardown/rebuild logic turns transient resource errors (<code>EMFILE</code>, <code>ENOMEM</code>) into permanent memory corruption (null dereference crashes) on subsequent healthy calls.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Coredumps crashed with <code>SIGSEGV</code> in <code>sock_eq (a1=0x7fffca3ffdcc, a2=0x0)</code> at <code>res_send.c:1453</code> under <code>__res_context_send</code> / <code>gethostbyname_r</code> / <code>caml_unix_gethostbyname</code> (<code>gethost.c:161</code>).</li><li>GDB showed <code>statp-&gt;nscount = 3</code>, <code>statp-&gt;_u._ext.nscount = 3</code>, and <code>statp-&gt;_u._ext.nsaddrs[0..2] = 0x0</code>.</li><li>glibc bug 23005 had an identical crash signature but was already fixed in glibc 2.28, which Jane Street already ran (not their bug).</li><li>Real root cause: a 2015 glibc commit affecting glibc 2.22–2.43 removed <code>statp-&gt;_u._ext.nsinit = 0</code> in <code>__res_iclose</code> without resetting <code>_u._ext.nscount</code>; when <code>res_init</code> runs <code>__res_iclose(&amp;_res, true)</code> and <code>__res_vinit(&amp;_res, 1)</code> fails (e.g., <code>EMFILE</code> opening <code>/etc/resolv.conf</code> or <code>malloc</code> failure), stale <code>nscount</code> + NULL <code>nsaddrs</code> remain.</li><li>Cross-library sequence on the same OS thread: <code>Async_unix</code> (<code>Unix.Host.getbyname</code>) lookup -&gt; <code>dns-lib</code> calls <code>res_init</code> to parse <code>/etc/resolv.conf</code> (fails under FD/memory pressure) -&gt; <code>Async_unix</code> lookup on same thread segfaults. Async uses a 50-thread pool; in OCaml, lowering <code>RLIMIT_NOFILE</code> to <code>cur = Limit 3L</code> between lookups (<code>Core_unix.RLimit.set Core_unix.RLimit.num_file_descriptors</code>) and pinning via <code>ASYNC_CONFIG='((max_num_threads 1))'</code> reproduces <code>EXIT STATUS 139</code> deterministically, whereas without pinning the second lookup runs on another thread and returns <code>None</code> (<code>(async_result2 ())</code>) without crashing.</li><li>Fix committed upstream in glibc and shipped in glibc 2.44 (making <code>res_init</code> handle failed re-initialization gracefully instead of leaving a half-initialized resolver behind). Searching internal coredump history matched crashes across trading apps, research jobs, other infrastructure, and Chrome.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Cross-library thread-local state sharing (here glibc's per-thread <code>_res</code> mutated by <code>dns-lib</code> and read by <code>Async_unix</code>) creates invisible coupling across otherwise independent subsystems—another strong argument for pure parsing of <code>/etc/resolv.conf</code> instead of invoking libc global/TLS mutators.</li><li>Once a low-level crash signature is solved, querying historical crash archives across the whole organization often pays massive dividends by uncovering years of previously unexplained multi-service crashes.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The failure-atomic config reload pattern and <code>RLIMIT_NOFILE</code> fault-injection test below are original creations illustrating how to prevent and deterministically test partial-reinit state corruption.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Copy-and-Swap Reload + `setrlimit(RLIMIT_NOFILE)` Deterministic Fault Test</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>A native C/Rust service reloads <code>/etc/resolv.conf</code> or TLS config at runtime and must remain crash-free even if the process hits <code>EMFILE</code> mid-reload.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Build and validate the new state completely in a temporary struct before touching live state; only swap and free the old struct after full success. Test the failure path in CI by lowering <code>RLIMIT_NOFILE</code> to 3 in a forked child and asserting subsequent reads still succeed without crashing.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-glibc-res-init-segfault">Copy</button>
+                </div>
+                <pre id="ex-glibc-res-init-segfault"><code>// Failure-atomic reload: build new -&gt; swap -&gt; destroy old
+int reload_nameservers(struct resolver_state *live, const char *path) {
+  struct resolver_state next = {0};
+  if (parse_config_into(&amp;next, path) != 0) {
+    destroy_state(&amp;next);      // live state untouched on EMFILE / ENOMEM
+    return -1;
+  }
+  struct resolver_state old = *live;
+  *live = next;                // atomic invariant swap (count + ptrs together)
+  destroy_state(&amp;old);
+  return 0;
+}
+
+// Deterministic CI test (no real network outage required):
+// 1. init_and_query(&amp;state)          -&gt; OK
+// 2. setrlimit(RLIMIT_NOFILE, {3,3}) -&gt; forces fopen() -&gt; EMFILE
+// 3. assert(reload_nameservers(&amp;state, "/etc/resolv.conf") == -1)
+// 4. query_with_state(&amp;state)        -&gt; MUST NOT SIGSEGV; invariants hold</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Guarantees that <code>EMFILE</code> or <code>ENOMEM</code> during reload leaves either the previous valid state intact or a cleanly zeroed empty state—never dangling counts paired with NULL pointers.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Inspect every re-initialization or teardown function that frees pointer arrays and verify that length/count fields are reset in the same block (or better, build into a fresh struct and swap on success).</li><li>When investigating a crash in libc/system libraries, verify the exact source commit running in production rather than assuming an older web-documented bug ID (like glibc 23005) explains it.</li><li>Eliminate hidden cross-library TLS mutations: if an async client only needs to parse <code>/etc/resolv.conf</code>, read the file directly instead of invoking <code>res_init()</code> on shared worker threads.</li><li>Reproduce probabilistic thread-pool bugs deterministically by collapsing the worker pool to 1 thread and injecting <code>setrlimit(RLIMIT_NOFILE)</code> or allocation failures in a standalone test.</li><li>Once solved, grep historical coredump/crash archives for the same signature to uncover unrelated affected services across the fleet.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Systems written in C, C++, Rust, OCaml, or any runtime calling into libc/FFI where thread pools share OS threads across multiple native libraries.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Purely managed memory-safe environments with zero native FFI or libc resolver calls (though the copy-and-swap reload invariant still applies to in-memory state).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Run the single-thread <code>RLIMIT_NOFILE=3</code> test under ASan/UBSan and verify zero crashes, zero leaks, and intact resolver invariants before and after failed reloads.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Calling libc <code>res_init</code> to parse <code>/etc/resolv.conf</code> vs. writing a small pure parser?</div>
+                <p class="tradeoff-a">Reusing <code>res_init</code> avoids duplicating parser logic, but secretly mutates glibc's per-thread <code>_res</code> state used by unrelated callers on the same OS thread—introducing cross-library crash coupling.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Patching/upgrading glibc upstream vs. only working around FD exhaustion locally?</div>
+                <p class="tradeoff-a">Fixing only Kafka's FD leak would have left trading apps, research jobs, and Chrome vulnerable to any future <code>EMFILE</code>/<code>ENOMEM</code> trigger; upstreaming the glibc 2.44 fix eliminated the crash class firm-wide and for the wider ecosystem.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Stopping root-cause analysis at a matching Google/Bugzilla stack trace (like glibc 23005) without confirming whether that fix is already in your deployed version.</li><li>Assuming a 50-thread pool bug is 'flaky' or irreproducible instead of pinning concurrency to 1 thread and injecting <code>setrlimit</code>.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#pragmatic-paranoia">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms PRAG Ch. 4: never assume foundational libraries are bug-free, and enforce invariants strictly across error paths.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#define-errors-out-of-existence">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Illustrates APOSD Ch. 10: partial-teardown states create dangerous corner-case exceptions that ripple unpredictably into unrelated callers.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="socket-bind-leak-and-ephemeral-ports" data-search="3 Act II: Socket-Then-Bind FD Leaks Under Box-Wide Ephemeral-Port Exhaustion Ato II: Vazamento de FDs em Socket-e-Bind Sob Exaustão Global de Portas Efêmeras When 79 co-located processes queried 3 nameservers in parallel during a partition, they hit the host's 28,232 ephemeral UDP port ceiling; every failed `bind(0.0.0.0:0)` threw `EADDRINUSE` without closing the freshly created UDP socket, leaking ~345,000 unbound sockets that never healed until restart. Quando 79 processos co-locados consultaram 3 nameservers em paralelo durante uma partição, bateram no teto de 28.232 portas efêmeras UDP do host; cada `bind(0.0.0.0:0)` falho lançou `EADDRINUSE` sem fechar o socket UDP recém-criado, vazando ~345.000 sockets sem bind que nunca se recuperaram até o reinício. file descriptor leak UDP socket bind EADDRINUSE lsof 30607 30469 bare sock LD_PRELOAD shim bpftrace sar udpsck totsck 24835 28232 580000 354195 345000 9497 vazamento descritor">
+        <div class="marker">
+          <span class="marker-num">[SEC 03 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>Act II: The file-descriptor leak</span>
+        </div>
+        <h2>Act II: Socket-Then-Bind FD Leaks Under Box-Wide Ephemeral-Port Exhaustion</h2>
+        <div class="chapter-core">When 79 co-located processes queried 3 nameservers in parallel during a partition, they hit the host's 28,232 ephemeral UDP port ceiling; every failed <code>bind(0.0.0.0:0)</code> threw <code>EADDRINUSE</code> without closing the freshly created UDP socket, leaking ~345,000 unbound sockets that never healed until restart.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Act I explained how <code>res_init</code> crashed under FD pressure, but not what exhausted file descriptors. During the May maintenance, host monitoring answered that question: consumer-group monitors climbed past 90% of their 32,768 FD limit without crashing. Inspecting one process (<code>pid 44126</code>) with <code>lsof</code> showed 30,607 open descriptors—30,469 of them UDP sockets (<code>lsof -P -p 44126 | rg UDP | wc -l</code>). Crucially, <code>lsof</code> displayed them as bare <code>sock</code> entries with <code>protocol: UDP</code>: sockets that had been created via <code>socket()</code> but never successfully bound.</p><p>Tracing those unbound UDP sockets uncovered Bug #2 in Jane Street's OCaml socket library. The library performed a two-step initialization—allocating <code>let file_descr = socket ~kind:SOCK_DGRAM</code> and then calling <code>Core_unix.bind file_descr ~addr:bind_to</code>—with no exception handler closing <code>file_descr</code> if <code>bind</code> raised. Whenever <code>bind</code> failed with <code>EADDRINUSE</code>, the exception propagated out and orphaned one open UDP file descriptor. Jane Street proved and regression-tested the leak completely offline using a small <code>LD_PRELOAD</code> shim that intercepted <code>bind(0.0.0.0:0)</code> on UDP sockets and returned <code>-1</code> with <code>errno = EADDRINUSE</code>. Under the shim, a monitor leaked sequentially (<code>fd=20</code>, <code>fd=21</code>, <code>fd=22</code>, ..., <code>fd=100</code>), whereas after closing on failure it recycled <code>fd=20</code> indefinitely. <code>bpftrace</code> identified <code>dns-lib</code> as the exact caller creating these sockets—the very same library that called <code>res_init</code> in Act I.</p><p>Box-wide <code>sar</code> telemetry from May 9, 2026 UTC revealed how the host ran out of ports in the first place. During the partition, bound UDP sockets (<code>sar udpsck</code>) slammed into a flat ceiling of 24,835—against the kernel's 28,232 ephemeral-port range (<code>32768..60999</code>)—and sat there second after second. Simultaneously, total socket objects (<code>totsck</code>) surged past 580,000 because <code>sar udpsck</code> counts only bound sockets present in the UDP table while orphaned unbound UDP sockets still appear in the <code>totsck</code> residual (<code>total - TCP - UDP - raw</code>). At recovery, TCP sockets spiked briefly (the recovery herd examined in Act III). Afterward, TCP and bound UDP drained back to baseline, yet total sockets settled onto an unhealed plateau of 354,195—about 345,000 above the pre-incident baseline of 9,497—and remained frozen there two days later until the processes were restarted.</p><p>Simple division showed why the exhaustion happened so easily: ~28,232 ephemeral ports divided across ~79 Kafka support processes leaves only ~358 ports per process. Because <code>dns-lib</code> queries 3 nameservers in parallel per lookup, modest concurrent query load per process quickly drains the shared host pool; once drained, every subsequent <code>bind(0.0.0.0:0)</code> fails with <code>EADDRINUSE</code>—confirmed directly in syslog (<code>"DNS query failed" (addr 127.0.0.1:53) (Unix.Unix_error "Address already in use" bind "((fd 20) (addr (ADDR_INET 0.0.0.0 0)))")</code>)—turning port exhaustion into a runaway per-process FD leak that ultimately starved <code>res_init</code> and triggered Act I's glibc segfault.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Acquire-Then-Configure Must Roll Back Atomically on Error</div>
+              <div class="principle-rule">Wrap every multi-step OS resource setup (<code>socket</code> → <code>setsockopt</code> → <code>bind</code> → <code>connect</code>) in an unconditional unwind/RAII guard that closes the descriptor on any exception, and verify the failure path directly with <code>LD_PRELOAD</code> or mock-syscall fault injection.</div>
+              <div class="principle-why">Under resource pressure, transient failures like <code>EADDRINUSE</code> repeat thousands of times per minute—turning a single missing <code>close()</code> on an error path into a permanent, self-reinforcing FD leak.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>During May maintenance, consumer-group monitors exceeded 90% of their 32,768 FD limit; <code>lsof -P -p 44126</code> found 30,607 total FDs including 30,469 bare unbound <code>sock</code> UDP descriptors.</li><li>Socket library created <code>socket ~kind:SOCK_DGRAM</code> then called <code>Core_unix.bind</code>; if <code>bind</code> raised <code>EADDRINUSE</code>, <code>file_descr</code> was never closed.</li><li>Reproduced offline with an <code>LD_PRELOAD</code> shim returning <code>EADDRINUSE</code> on UDP <code>bind(0.0.0.0:0)</code> (leaking <code>fd=20..100</code> vs. recycling <code>fd=20</code> after fix); <code>bpftrace</code> identified <code>dns-lib</code> as the caller.</li><li>Box-wide <code>sar</code> on 2026-05-09 UTC: bound UDP (<code>udpsck</code>) hit a flat ceiling of 24,835 against 28,232 ephemeral ports; <code>totsck</code> exceeded 580,000; post-recovery plateau stayed at 354,195 (~345,000 above 9,497 baseline) two days later until processes restarted.</li><li>~28k ports / ~79 processes ≈ 358 ports/process; <code>dns-lib</code> queries 3 nameservers in parallel. Syslog captured <code>Unix.Unix_error "Address already in use" bind "((fd 20) (addr (ADDR_INET 0.0.0.0 0)))"</code> on <code>127.0.0.1:53</code>.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Monitoring only protocol-specific counters like <code>sar udpsck</code> or <code>ss -u</code> misses leaked unbound sockets completely; alerting must also track <code>totsck</code> residual (<code>totsck - tcpsck - udpsck - rawsck</code>) and per-process <code>/proc/&lt;pid&gt;/fd</code> counts.</li><li>Because <code>EADDRINUSE</code> on ephemeral-port exhaustion triggers leaks that never self-heal after connectivity returns, a single unpatched error path can leave a fleet silently degraded days after an incident appears 'resolved'.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The failure-atomic socket helper and <code>LD_PRELOAD</code> verification snippet below are original creations demonstrating Jane Street's fix and deterministic FD-recycling check.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Failure-Atomic `socket`+`bind` Wrapper Tested With an `LD_PRELOAD` `EADDRINUSE` Shim</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>You own a networking library creating ephemeral UDP sockets for DNS or RPC and want to guarantee zero FD leaks when the host runs out of ephemeral ports.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Wrap <code>bind</code> (and every setup call after <code>socket()</code>) in an exception handler that closes the fd before re-raising. Compile a tiny <code>LD_PRELOAD</code> shared library intercepting UDP wildcard <code>bind()</code> to return <code>EADDRINUSE</code> and assert the process recycles the exact same fd number across 100 failed attempts.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-socket-bind-leak-and-ephemeral-ports">Copy</button>
+                </div>
+                <pre id="ex-socket-bind-leak-and-ephemeral-ports"><code>(* Failure-atomic OCaml socket creation + bind *)
+let create_and_bind_udp ~bind_to =
+  let fd = Core_unix.socket ~domain:PF_INET ~kind:SOCK_DGRAM ~protocol:0 () in
+  try
+    Core_unix.bind fd ~addr:bind_to;
+    fd
+  with exn -&gt;
+    (try Core_unix.close fd with _ -&gt; ());
+    raise exn
+
+/* Deterministic offline fault-injection check (fail_udp_bind.c): */
+/* gcc -shared -fPIC fail_udp_bind.c -o fail_udp_bind.so -ldl      */
+/* LD_PRELOAD=./fail_udp_bind.so ./service_test                    */
+/* Expect: fd=20, fd=20, fd=20 ... (recycled) — NEVER fd=20..100!  */</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Eliminates unbound UDP socket leaks under port exhaustion and turns a rare partition-only failure into a sub-second local CI check.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Audit every <code>socket()</code>, <code>open()</code>, or <code>pipe()</code> call in libraries and wrappers to ensure any subsequent failure (<code>bind</code>, <code>connect</code>, <code>setsockopt</code>, <code>fcntl</code>) unconditionally closes the descriptor before propagating the error.</li><li>Write a lightweight <code>LD_PRELOAD</code> (or syscall-mocking) test that forces <code>EADDRINUSE</code> on <code>bind(0.0.0.0:0)</code> and verifies that open FD count stays constant and fd numbers recycle.</li><li>Track both bound protocol counters (<code>sar udpsck</code>/<code>tcpsck</code>) AND total-minus-bound residual (<code>totsck - tcpsck - udpsck - rawsck</code>) so bare unbound sockets trigger alerts immediately.</li><li>When an unexplained FD growth occurs in production, pair <code>lsof -P -p &lt;pid&gt;</code> (to distinguish bound vs. bare <code>sock</code> entries) with <code>bpftrace</code> on socket creation to attribute the exact caller.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Custom networking libraries, DNS clients, RPC transports, and high-churn UDP/TCP services running on Linux.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Managed runtimes using strictly RAII/scoped socket constructors where acquisition and binding are already encapsulated in a verified unwind-safe constructor (still verify via fault test if wrapping native FFI).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Under an <code>LD_PRELOAD</code> shim failing 1,000 consecutive UDP wildcard binds with <code>EADDRINUSE</code>, confirm <code>/proc/&lt;pid&gt;/fd</code> count increases by 0 and the same fd integer is reused on every attempt.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Reusing a single bound UDP socket/mux per client vs. creating a fresh ephemeral UDP socket per DNS query?</div>
+                <p class="tradeoff-a">Per-query ephemeral sockets add source-port randomization (helping against DNS spoofing), but multiply ephemeral-port consumption by <code>concurrent_queries × nameservers × processes</code>, risking box-wide <code>EADDRINUSE</code> during outages.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Expanding <code>ip_local_port_range</code> vs. fixing the leak and bounding concurrency?</div>
+                <p class="tradeoff-a">Widening the kernel ephemeral range (e.g., to ~55k ports) only buys minutes against an unthrottled retry storm and zero protection against a socket leak; fixing resource cleanup and bounding/coalescing DNS demand solves the root cause.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Leaving a bare <code>socket()</code> followed by <code>bind()</code> outside a <code>try ... with</code> / <code>defer</code> / RAII guard because <code>bind(0.0.0.0:0)</code> 'rarely fails' in normal operation.</li><li>Assuming a process healed after connectivity returns without checking post-incident <code>totsck</code> or <code>/proc/&lt;pid&gt;/fd</code> baselines for persistent plateaus.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#pragmatic-paranoia">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Directly confirms PRAG Ch. 4 ('Finish What You Start'): the function that allocates an OS resource must deallocate it on every exit path, including exceptions.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag ">extends</span>
+                    <a href="/books/legacy-code#the-seam-model">WELC · Working Effectively with Legacy Code</a>
+                  </div>
+                  <p class="tradeoff-a">Uses dynamic linker interception (<code>LD_PRELOAD</code>) as an OS-level Link Seam to inject <code>EADDRINUSE</code> deterministically without modifying application code or simulating a real network outage.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="non-cancelling-timeouts-and-tcp-herd" data-search="4 Act III: Non-Cancelling Retries, 14-Year DNS Timeout Blind Spot, and the 474k TCP Herd Ato III: Retries Sem Cancelamento, Ponto Cego de 14 Anos no Timeout de DNS e Debandada de 474k TCP After fixing glibc and the socket leak, July maintenance triggered a 474,033-connection TCP surge in 31 seconds at recovery: the Kafka retry loop timed out without cancelling attempts, Async's `Tcp.connect_sock` had stopped timing out DNS lookups in 2012, and the same retry storm likely drove May's unthrottled `dns-lib` UDP burst. Após corrigir a glibc e o vazamento de sockets, a manutenção de julho disparou uma onda de 474.033 conexões TCP em 31 segundos na recuperação: o loop de retry do Kafka dava timeout sem cancelar tentativas, o `Tcp.connect_sock` da Async deixara de cobrir DNS em 2012, e a mesma tempestade de retries provavelmente gerou o pico UDP via `dns-lib` em maio. thundering herd TCP 429 474033 31 seconds Async Tcp.connect_sock connect_sock_gen 2012 14 years Timeout.with_timeout cancellation Kafka purgatory 1435s 18 cycles 1500 consumer groups 27000 27898 27927 connections.max.idle.ms 600s CR-someday metadata server singleflight">
+        <div class="marker">
+          <span class="marker-num">[SEC 04 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>Act III: The thundering herd</span>
+        </div>
+        <h2>Act III: Non-Cancelling Retries, 14-Year DNS Timeout Blind Spot, and the 474k TCP Herd</h2>
+        <div class="chapter-core">After fixing glibc and the socket leak, July maintenance triggered a 474,033-connection TCP surge in 31 seconds at recovery: the Kafka retry loop timed out without cancelling attempts, Async's <code>Tcp.connect_sock</code> had stopped timing out DNS lookups in 2012, and the same retry storm likely drove May's unthrottled <code>dns-lib</code> UDP burst.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>With the glibc and socket-library fixes rolled out, July's scheduled maintenance produced a completely different crash: two Kafka relays died outright hitting their 32,768 FD limit (<code>Unix.Unix_error "Too many open files" getpwuid_r 16429</code>). Box-wide <code>sar</code> telemetry showed no persistent leak residual—proving the UDP leak fix worked—and TCP connections collapsed near zero during the 24-minute partition (while orange bound-UDP counts ticked up slightly from DNS retries). Then, the instant the switch came back at 07:46:14, TCP connections exploded from 429 to a peak of 474,033 in just 31 seconds before draining ~10 minutes later.</p><p>Three interacting mechanisms turned a normal reconnect into a massive thundering herd. First, Kafka brokers have a 'purgatory' where certain requests block waiting for a condition or timeout, and ordered responses head-of-line block that socket; to avoid stalling other requests, Jane Street's Kafka client pool (<code>obtain_connection</code>) reuses an idle connection (<code>Doubly_linked.remove_first t.idle_connections</code>) or opens a brand-new connection per blocking request, explicitly documenting that it relies on callers not keeping too many blocking requests outstanding. Second (Bug #4), the client's retry loop wrapped attempts in <code>Timeout.with_timeout ~time_source timeout deferred</code>, which returned `<code> </code>Timeout `<code> to the caller without cancelling the underlying </code>deferred<code>—leaving every 'abandoned' connection attempt alive in the background. Third (Bug #3), </code>Async_unix.Tcp.connect_sock<code> resolved DNS via </code>where_to_connect.remote_address ()<code> before starting its </code>timeout<code> and </code>interrupt<code> timers (</code>&gt;&gt;= fun address -&gt; let timeout = Time_source.Event.after ...<code>). Monorepo archaeology traced this to a January 2012 Async refactoring splitting out </code>connect_sock_gen` for Unix sockets—a 14-year-old accidental regression never noticed in calm conditions because DNS normally responds fast.</p><p>Together, the three behaviors predicted the exact incident telemetry down to the percent. During the partition (07:22:19 to 07:46:14 = 1,435 seconds), each failed request cycle lasted ~80 seconds (~18 cycles across the outage), and each relay hosted ~1,500 consumer groups. Multiplying 18 × 1,500 predicted ~27,000 abandoned connection attempts queued behind the Async DNS throttle per relay. Actual service logs on two surviving relays recorded 27,898 and 27,786 connection attempts, and host monitoring recorded 27,927 and 28,099 open file descriptors right after recovery. Roughly 10 minutes later, the connections drained sharply—matching Kafka's <code>connections.max.idle.ms</code> default of 600 seconds. The exact same mechanism explained the brief 'TCP herd at recovery' bump buried in May's <code>sar</code> graph (peaking at 249,288 and staying above 200,000 for ~25 seconds), which nobody had noticed amid the UDP leak because it did not push any process over its FD limit.</p><p>This retry storm also yielded the strongest retrospective explanation for Act II's open mystery: what generated May's huge UDP demand? Broker-hostname lookups go through the <code>{Core,Async}_unix</code> glibc path behind Async's DNS throttle (capped at half of the 50-thread pool), so during a partition they queue rather than growing without bound and cannot explain the scale of May's UDP/ephemeral-port surge. Instead, Jane Street's Kafka clients replace static bootstrap lists with an in-house 'metadata server' (a small OCaml service mapping topics to brokers), located through their service-discovery layer—which uses the unthrottled <code>dns-lib</code> path (building its own UDP sockets and querying 3 nameservers in parallel directly). Because the bootstrapper lacked in-flight request caching (Bug #5), concurrent retries for the same endpoint each fired their own metadata-server and unthrottled <code>dns-lib</code> lookup. With 28,232 host-wide ephemeral ports shared across ~79 Kafka support processes (~358 ports/process) and 3 parallel nameserver queries per <code>dns-lib</code> lookup, unthrottled concurrent lookups can readily drain the shared pool. A prescient <code>CR-someday</code> code comment in the bootstrapper had already warned: 'Cache pending requests so that concurrent requests don't get sent to the metadata server multiple times looking for the same information, crowding the server.' The author explicitly caveats that unlike the directly verified TCP branch, they are less certain about this UDP half because they could not directly verify or pin down May's UDP demand after the fact (marking it as a dashed amber path in the causal diagram).</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Every Timeout Must Span DNS, Cancel Work, and Coalesce Retries</div>
+              <div class="principle-rule">Start connection deadlines before name resolution, propagate cancellation tokens/aborts into underlying async operations when a retry times out, and deduplicate (singleflight) concurrent discovery lookups for the same endpoint.</div>
+              <div class="principle-why">Uncancelled retries accumulate silently behind throttles during partitions and detonate as recovery-time thundering herds, while uncoalesced discovery retries multiply fan-out by active consumer groups.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>July maintenance: two relays crashed with <code>Unix.Unix_error "Too many open files" getpwuid_r 16429</code> after hitting their 32,768 FD limit.</li><li>24-minute partition (07:22:19 to 07:46:14 = 1,435s); at 07:46:14 recovery, box-wide TCP connections jumped from 429 to 474,033 within 31 seconds and drained ~10 minutes later (matching Kafka's <code>connections.max.idle.ms</code> default of 600s).</li><li>Kafka client pool (<code>obtain_connection</code>) opens a new connection per blocking request to avoid head-of-line blocking from broker 'purgatory'; retry loop <code>Timeout.with_timeout</code> does not cancel the underlying <code>deferred</code>.</li><li><code>Async_unix.Tcp.connect_sock</code> resolves <code>where_to_connect.remote_address ()</code> before starting <code>timeout</code> and <code>interrupt</code>; traced to a January 2012 refactoring extracting <code>connect_sock_gen</code> for Unix sockets (14 years unnoticed).</li><li>Quantitative match: 1,435s / ~80s cycle ≈ 18 cycles × ~1,500 consumer groups = 27,000 predicted vs. 27,898 and 27,786 logged attempts and 27,927 and 28,099 open FDs on two surviving relays. Explains May's TCP herd bump (249,288 peak, &gt;200,000 for ~25s, missed because it did not breach any process's FD limit).</li><li>Likely May UDP cause (explicitly flagged as less certain retrospective inference, unverified after the fact): broker lookups use the throttled glibc path (half of the 50-thread Async pool) so they queue instead of exploding UDP; instead, metadata-server discovery uses unthrottled <code>dns-lib</code> (3 parallel nameservers, sharing 28,232 ephemeral ports across ~79 processes ≈ ~358 ports/process) without in-flight request caching, matching an existing <code>CR-someday</code> comment warning about duplicate concurrent lookups.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Because POSIX/glibc <code>gethostbyname_r</code> / <code>getaddrinfo</code> cannot be interrupted mid-call from userspace, covering DNS with a timeout requires two layers: racing the deadline against resolution so the caller returns on time AND checking the deadline/cancellation flag after DNS eventually completes so a stale result never opens a TCP socket.</li><li>Every <code>CR-someday</code> / <code>TODO</code> comment describing concurrency amplification ('crowding the server') is a pre-registered incident hypothesis—teams should periodically audit such comments on hot retry/bootstrap paths.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The deadline-covering connect + singleflight discovery pattern below is an original creation illustrating how to eliminate Bugs #3, #4, and #5 simultaneously.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>End-to-End Cancellable Connect (Covering DNS) + Singleflight Endpoint Discovery</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>A Kafka relay with 1,500 consumer groups must reconnect cleanly after a 25-minute DNS blackout without accumulating zombie TCP attempts or hammering service discovery.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Pass a single deadline/cancellation context into both discovery (deduplicated via an in-flight map keyed by endpoint) and <code>connect_with_dns_timeout</code>, re-checking cancellation immediately after DNS returns so late libc resolutions never dial a TCP socket.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-non-cancelling-timeouts-and-tcp-herd">Copy</button>
+                </div>
+                <pre id="ex-non-cancelling-timeouts-and-tcp-herd"><code>// 1. Singleflight discovery cache (eliminates Bug #5 fan-out)
+async function resolveMetadata(endpoint, signal) {
+  if (!inFlight.has(endpoint)) {
+    const p = dnsLibLookupAndFetch(endpoint).finally(() =&gt; inFlight.delete(endpoint));
+    inFlight.set(endpoint, p);
+  }
+  return raceWithAbort(inFlight.get(endpoint), signal);
+}
+
+// 2. Timeout starts BEFORE DNS and aborts late completions (fixes Bugs #3 &amp; #4)
+async function connectWithDeadline(host, port, timeoutMs) {
+  const ac = new AbortController();
+  const timer = setTimeout(() =&gt; ac.abort(new Error('connect deadline')), timeoutMs);
+  try {
+    const addr = await raceWithAbort(resolveHostGlibc(host), ac.signal);
+    if (ac.signal.aborted) return null; // Critical: discard late non-cancellable glibc result
+    return await dialTcp(addr, port, { signal: ac.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Even across a 24-minute partition, 1,500 consumer groups share 1 in-flight discovery lookup and leave 0 zombie connect attempts queued to open TCP sockets at recovery.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Trace your networking client's <code>connect()</code> implementation line by line to confirm the deadline timer starts BEFORE DNS resolution (<code>getaddrinfo</code> / <code>gethostbyname</code>), not only around <code>connect(2)</code>.</li><li>After any non-cancellable blocking call (like libc DNS) resolves, check whether the caller's deadline/cancellation flag already fired before opening a socket or returning it to a connection pool.</li><li>Audit every retry loop (<code>with_timeout</code>, <code>Promise.race</code>, <code>select</code>) to ensure timeouts pass an abort/interrupt signal into the underlying attempt rather than merely abandoning the future.</li><li>Add singleflight / in-flight request coalescing to bootstrap and service-discovery lookups so N concurrent retries for the same cluster endpoint issue 1 network/DNS query.</li><li>Enforce a hard cap on connection-pool size per broker (rather than relying on callers being 'well-behaved') so abnormal latency never turns into unbounded FD growth.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Every RPC, database, HTTP, or Kafka client library that performs retries, connection pooling, or dynamic broker/service discovery.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Fire-and-forget idempotent telemetry where dropping late work is irrelevant and concurrency is already strictly bounded by a fixed-size worker pool.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Simulate a 5-minute blackholed DNS server (dropping UDP/53 packets), run 50 retry cycles across 100 logical clients, then restore DNS and assert outbound TCP connections spike to &lt;=100 (never 5,000) and discovery queries stay coalesced at 1 per endpoint.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Hard-capping connection pool size vs. opening unbounded connections to avoid head-of-line blocking?</div>
+                <p class="tradeoff-a">An unbounded pool prevents Kafka purgatory head-of-line blocking during normal bursts, but turns any timeout/cancellation bug into instant FD exhaustion (27,927 FDs per relay); a generous hard cap with fast-fail backpressure protects process liveness.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Coalescing in-flight discovery lookups (singleflight) vs. isolated per-caller lookups?</div>
+                <p class="tradeoff-a">Singleflight collapses 1,500× retry amplification down to 1 lookup, but requires careful handling so one caller's short timeout does not cancel the shared lookup for other callers waiting with longer budgets.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Implementing <code>with_timeout</code> as a pure race (<code>Promise.race</code> / <code>Deferred.any</code>) that returns a timeout error while letting the underlying connection attempt keep running forever.</li><li>Assuming a high-level <code>connect_timeout</code> parameter covers DNS resolution without verifying where the timer actually starts in the networking library.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Updates (2026)</span>
+                    <a href="/books/arch-hard-parts#managing-distributed-workflows">SAHP · Software Architecture: The Hard Parts</a>
+                  </div>
+                  <p class="tradeoff-a">Shows a concrete 2026 production failure mode of distributed retries without cancellation: abandoned attempts turn a 24-minute partition into a 474,033-socket recovery herd.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/philosophy-design#information-hiding-and-leakage">APOSD · A Philosophy of Software Design</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms APOSD Ch. 5: an accidental refactor that silently changes a function's timeout contract leaks catastrophic complexity to every caller 14 years later.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="silent-limit-regression-and-causal-chain" data-search="5 The 8× Systemd FD Limit Drop, Full 6-Bug Causal Graph, and Layered Fixes A Queda de 8× no Limite de FDs pelo Systemd, o Grafo Causal dos 6 Bugs e as Correções em Camadas The bugs had been leaking sockets and memory for years (145k leaked UDP sockets back in August 2025), but stayed hidden under a 262,144 FD limit—until a systemd job-runner migration silently dropped the limit 8× to 32,768 in late March, turning latent leaks and herds into April–July crashes. Os bugs já vazavam sockets e memória havia anos (145 mil sockets UDP vazados já em agosto de 2025), mas ficavam escondidos sob um limite de 262.144 FDs — até uma migração do job runner para systemd cortar o limite em 8× para 32.768 no fim de março, convertendo vazamentos e debandadas latentes em crashes entre abril e julho. systemd user services /etc/security/limits.d 262144 32768 8x factor August 2025 145k unbound UDP sockets late March 10 percent May 100 percent causal graph leaf investigation layered fixes glibc 2.44">
+        <div class="marker">
+          <span class="marker-num">[SEC 05 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>Why did this start in April?, How it all fits together &amp; The fixes</span>
+        </div>
+        <h2>The 8× Systemd FD Limit Drop, Full 6-Bug Causal Graph, and Layered Fixes</h2>
+        <div class="chapter-core">The bugs had been leaking sockets and memory for years (145k leaked UDP sockets back in August 2025), but stayed hidden under a 262,144 FD limit—until a systemd job-runner migration silently dropped the limit 8× to 32,768 in late March, turning latent leaks and herds into April–July crashes.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>One final question tied the whole timeline together: if two of the bugs were over a decade old, why did crashes suddenly erupt in April 2026? Strictly speaking, the underlying defects had already been firing for years. After an August 2025 maintenance, one relay was left holding 145,000 unbound UDP sockets—the exact same socket leak diagnosed in May 2026—but the team restarted it and moved on. Relays exhibiting unexplained memory growth during network partitions had likewise been recurring operational toil for years. Nobody dug all the way down until failures escalated into segfaults in April.</p><p>The triggering change was Bug #6: an invisible eightfold cut in file-descriptor headroom. Kafka support processes had historically run with a soft FD limit of 262,144 configured via overrides in <code>/etc/security/limits.d</code>. When Jane Street migrated an internal job runner to launch jobs as systemd user services, the new startup path silently stopped applying <code>/etc/security/limits.d</code> overrides. Jobs launched by the migrated runner inherited the host default soft limit for systemd user services: 32,768. Because 32,768 still looked like a large, normal number during triage, nobody questioned it at first. The rollout began on 10% of production boxes in late March—including the exact Kafka support host that segfaulted in April—and expanded to 100% of production boxes in May. Crucially, uncovering this regression also caught pending FD limit drops for other services on infrequently rebooted hosts before they took effect.</p><p>Stepping back reveals why three separate incidents were needed to see the full picture: the team kept entering the causal DAG at a leaf. Every incident started from the same root trigger—scheduled network maintenance hanging DNS while ~1,500 consumer groups per relay retried throughout the outage. From that retry storm, two branches diverged: (1) the directly verified TCP branch (Bug #4 non-cancelling retry + Bug #3 Async DNS-excluding timeout → queued lookups behind Async DNS throttle → ~27k late TCP sockets per relay at recovery), and (2) the likely May UDP branch (Bug #5 uncoalesced metadata-server discovery through unthrottled <code>dns-lib</code> → host ephemeral-port exhaustion <code>EADDRINUSE</code> → Bug #2 socket-then-bind leak). Both branches converged with Bug #6's 8× lower threshold (<code>262k → 32k</code>) on per-process FD exhaustion—causing either a direct <code>Too many open files</code> relay crash (July) or a failed <code>res_init</code> triggering Bug #1's glibc <code>SIGSEGV</code> (April).</p><p>Because bugs #2–#5 created or retained sockets while bug #6 lowered the threshold and bug #1 turned FD exhaustion into a crash, no single patch was 'the' fix—Jane Street closed the chain at every layer (two upstream/open-source and four internal): (1) Bug #1 in glibc (<code>libresolv</code>): <code>res_init</code> was patched to handle failed re-initialization gracefully instead of leaving a half-initialized resolver behind, committed upstream and shipped in glibc 2.44; (2) Bug #2 in Jane Street's internal OCaml socket library: a failed <code>bind</code> now closes the UDP socket it created; (3) Bug #3 in open-source Async: <code>Tcp.connect_sock</code>'s timeout now covers DNS resolution (scheduled for the next public GitHub release), ensuring stuck attempts return at the deadline and late DNS results can never open unwanted TCP connections (even though Async still cannot cancel the underlying blocking glibc lookup itself); (4) Bug #4 in the internal Kafka client retry loop: now cancels expired blocking attempts and cleans up their connection work; (5) Bug #5 in the internal Kafka client bootstrapper: now caches in-flight endpoint lookups so concurrent requests share one lookup instead of each doing its own discovery/DNS lookup; and (6) Bug #6 in the internal job runner: audited other users affected by the systemd user-service migration and patched them to restore their FD limit overrides.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Verify Runtime Limits Across Init/Runner Migrations and Fix Every Layer</div>
+              <div class="principle-rule">Treat effective OS process limits (<code>/proc/&lt;pid&gt;/limits</code>) as an explicit contract checked before and after any systemd/container/job-runner migration, and patch every defect in a multi-layer failure chain rather than relying on headroom to hide upstream bugs.</div>
+              <div class="principle-why">Systemd services ignore PAM <code>/etc/security/limits.d</code> files, silently shrinking safety margins—while restoring headroom alone would merely re-bury leaks and retry storms until the next threshold is crossed.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>After an August 2025 maintenance, one relay held 145k unbound UDP sockets (restarted and moved on); relays had unexplained memory growth during partitions for years.</li><li>Bug #6: Kafka support processes previously ran with soft FD limit 262,144 via <code>/etc/security/limits.d</code>; migrating an internal job runner to systemd user services stopped applying those overrides, dropping the soft limit 8× to 32,768 (treated as normal because 32,768 looked big).</li><li>Rollout hit 10% of production boxes in late March (including the box that segfaulted) and 100% in May; investigation caught pending limit drops on infrequently rebooted hosts for other teams.</li><li>Layered fixes (2 upstream/open-source, 4 internal): glibc 2.44 <code>res_init</code> (upstream, handles failed re-init gracefully); internal socket lib closes UDP socket on failed <code>bind</code>; Async <code>Tcp.connect_sock</code> timeout covering DNS (next public GitHub release; late DNS result cannot open unwanted TCP socket even though glibc lookup itself cannot be cancelled); internal Kafka client cancels expired attempts + caches in-flight bootstrap lookups; internal job runner audit restores FD limit overrides.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Whenever an operations team 'restarts and moves on' from an anomalous resource state (like 145k leaked sockets or recurring partition memory growth), capturing a minimal diagnostic snapshot (<code>lsof</code> summary + <code>/proc/&lt;pid&gt;/limits</code> + <code>sar</code>) before restarting preserves the evidence needed to prevent multi-month cascades.</li><li>Canary rollouts (10% in March) only catch resource-limit regressions if automated startup assertions or fleet diff checks compare <code>/proc/&lt;pid&gt;/limits</code> between canary and control hosts—not just whether processes boot cleanly.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The startup limit assertion and systemd migration parity check below are original creations showing how to catch silent <code>/etc/security/limits.d</code> drops automatically.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Process Startup `RLIMIT_NOFILE` Self-Check &amp; Systemd Migration Parity Gate</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Your platform team is migrating legacy daemons from PAM/init wrappers (configured via <code>/etc/security/limits.d</code>) to systemd user services.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Emit effective <code>/proc/self/limits</code> at process startup as a metric (<code>process_max_fds</code>), assert a minimum expected soft limit in critical daemons, and run a canary diff script comparing <code>Max open files</code> before vs. after job-runner rollout.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-silent-limit-regression-and-causal-chain">Copy</button>
+                </div>
+                <pre id="ex-silent-limit-regression-and-causal-chain"><code># 1. Explicit systemd unit drop-in (systemd ignores /etc/security/limits.d!)
+# ~/.config/systemd/user/kafka-relay.service.d/limits.conf
+[Service]
+LimitNOFILE=262144
+
+# 2. Fleet canary parity check (fail rollout if any limit drops)
+for pid in $(pgrep -f kafka-relay); do
+  soft=$(awk '/Max open files/{print $4}' "/proc/${pid}/limits")
+  if [ "${soft}" -lt 262144 ]; then
+    echo "FAIL: pid=${pid} RLIMIT_NOFILE soft=${soft} &lt; expected 262144" &gt;&amp;2
+    exit 1
+  fi
+done</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Catches silent 8× limit drops at the 10% canary stage (and even on infrequently rebooted hosts via config audit) before any maintenance window exercises the reduced ceiling.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Never assume <code>/etc/security/limits.d</code> carries over to <code>systemd</code> system or user services; explicitly set <code>LimitNOFILE=</code> (and <code>DefaultLimitNOFILE=</code> in <code>user.conf</code> if needed) in unit files or drop-ins.</li><li>Export <code>RLIMIT_NOFILE</code> soft/hard limits as Prometheus/host metrics and alert on any sudden step-down across deploys or host reboots.</li><li>During incident triage, check historical baseline limits—never dismiss a value like <code>32,768</code> as 'normal' just because it sounds large.</li><li>When an outage exposes a multi-layer chain, fix both the leaf crash/leak AND the upstream retry amplification AND the infrastructure limit regression so no single layer carries the whole defense.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>Job-runner migrations (init/supervisord/cron → systemd user services or containers), Linux fleet upgrades, and post-incident remediation planning.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Serverless or fully managed PaaS workloads where OS-level <code>ulimit</code> and init systems are abstracted away by the cloud provider.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Inspect <code>/proc/&lt;pid&gt;/limits</code> on both migrated canary hosts and legacy hosts and verify zero unapproved regressions in <code>Max open files</code>, <code>Max processes</code>, or <code>Max locked memory</code>.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Immediately restoring the 262,144 FD limit vs. keeping 32,768 while fixing upstream leaks?</div>
+                <p class="tradeoff-a">Restoring 262,144 stabilizes production quickly, but carries the risk of masking the underlying socket leak and TCP herd again (just as it did in August 2025); fixing all six layers while restoring the intended limit achieves both safety and root-cause hygiene.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Defense-in-depth fixes across all 6 layers vs. stopping after patching the first crashing bug?</div>
+                <p class="tradeoff-a">Patching only glibc stopped April's segfaults yet immediately revealed May's 345k UDP leak; patching only the leak revealed July's 474k TCP herd. Defense-in-depth costs more engineering cycles upfront but eliminates whole classes of future incidents across unrelated systems.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Migrating daemons to systemd user services while assuming PAM <code>/etc/security/limits.d</code> overrides still apply.</li><li>Restarting a process holding 145,000 leaked sockets ('restart and move on') without filing a root-cause investigation or capturing diagnostic evidence.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Updates (2026)</span>
+                    <a href="/books/fundamentos-arq#measuring-and-governing-architecture-characteristics">FSA2 · Fundamentals of Software Architecture</a>
+                  </div>
+                  <p class="tradeoff-a">Updates FSA2 Ch. 6: automated fitness functions must govern effective OS runtime limits across deployment/runner migrations, not merely code-level dependencies.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#a-pragmatic-philosophy">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms PRAG Ch. 1 ('Don't Live with Broken Windows'): tolerating years of unexplained partition memory growth and an Aug 2025 145k-socket anomaly allowed six bugs to compound silently.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="six-systems-reliability-lessons" data-search="6 Six Enduring Reliability Engineering Lessons From a Multi-Layer Postmortem Seis Lições Duradouras de Engenharia de Confiabilidade de um Postmortem Multicamadas Adam Yi distills six operational habits that turn mysterious production outages into decisive root-cause fixes: separate timeout from cancellation, fault-inject multi-step setup directly, force hypotheses to predict exact numbers, model resources at their sharing scope, question decade-old libraries, and use redundancy to buy investigative slack. Adam Yi destila seis hábitos operacionais que transformam quedas misteriosas em correções decisivas de causa raiz: separar timeout de cancelamento, injetar falhas diretamente em inicializações em etapas, exigir que hipóteses prevejam números exatos, modelar recursos no escopo de compartilhamento, questionar bibliotecas antigas e usar redundância para comprar fôlego investigativo. postmortem lessons timeout cancellation failure-atomic setup fault injection setrlimit LD_PRELOAD predict a number sar per-second shared resource scope glibc 2015 Async 2012 redundancy curiosity Adam Yi">
+        <div class="marker">
+          <span class="marker-num">[SEC 06 / 6]</span>
+          <span class="marker-sep">·</span>
+          <span>Lessons</span>
+        </div>
+        <h2>Six Enduring Reliability Engineering Lessons From a Multi-Layer Postmortem</h2>
+        <div class="chapter-core">Adam Yi distills six operational habits that turn mysterious production outages into decisive root-cause fixes: separate timeout from cancellation, fault-inject multi-step setup directly, force hypotheses to predict exact numbers, model resources at their sharing scope, question decade-old libraries, and use redundancy to buy investigative slack.</div>
+
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>The first two lessons target code-level reliability invariants. First, a timeout does not imply cancellation: Jane Street's Kafka client stopped waiting while leaving attempts alive, and <code>Tcp.connect_sock</code> did not start its clock until after DNS resolution. Whenever adding a timeout, engineers must verify both that the clock covers every operation capable of hanging and that late completions cannot still allocate resources or trigger side effects. Second, multi-step setup must be failure-atomic and its failure paths tested directly: both <code>res_init</code> (tearing down before rebuilding) and the socket library (<code>socket</code> before <code>bind</code>) failed halfway and left broken state or leaked FDs behind. Crucially, none of these paths required simulating a full datacenter network partition to verify—<code>setrlimit</code> forced <code>res_init</code> to fail, an <code>LD_PRELOAD</code> shim forced <code>bind</code> to return <code>EADDRINUSE</code>, and a single-threaded Async pool made the cross-library race deterministic.</p><p>The next two lessons govern empirical debugging and capacity modeling. Third, make the hypothesis predict a number: the TCP-herd model predicted 18 retry cycles × 1,500 consumer groups = 27,000 connection attempts, matching the logged counts (27,898 and 27,786), the observed open FDs (27,927 and 28,099), and the 600-second Kafka idle drain cliff—while the same quantitative discipline immediately falsified their first hypothesis for May's UDP surge. Fourth, model resources at the scope where they are actually shared: FD limits were per-process while the UDP ephemeral-port pool (28,232 ports) was box-wide across ~79 processes, making individually modest processes collectively destructive. Retaining high-resolution per-second <code>sar</code> socket history on hosts was what enabled reconstructing the timeline weeks later.</p><p>The final two lessons speak to engineering culture and systems architecture. Fifth, old and widely deployed is not the same as correct: the glibc bug dated from 2015 across widely deployed releases, and the Async regression dated from 2012 inside one of Jane Street's most-called networking functions—both survived for over a decade simply because calm conditions never exercised their error paths. Engineers should never let 'surely the bug isn't in glibc' stop them from reading source one layer below their own code (noting lightly that this was Adam Yi's second glibc bug since joining Jane Street's Core Services team in 2021). Sixth, redundancy bought the team the time to be curious: because each maintenance incident was survivable, engineers could restore affected processes cleanly and keep investigating without guessing under fire—following one resolver crash through socket allocation, DNS throttling, Kafka retries, and systemd limits until the entire chain made sense.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Demand Quantitative Proof, Local Fault Injection, and Layer-Below Curiosity</div>
+              <div class="principle-rule">Treat every postmortem hypothesis as unverified until it predicts observed counts/timings, reproduces deterministically via local fault injection, and inspects one layer below application boundaries when symptoms point there.</div>
+              <div class="principle-why">Narrative plausibility invites premature fixes at the leaves; numerical predictions, deterministic repros, and high-resolution host telemetry (<code>sar</code>) eliminate guesswork and surface multi-layer root causes.</div>
+            </div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">Source Provenance Separation</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (Primary Fact)</span></div>
+              <ul><li>Lesson 1: A timeout does not imply cancellation — verify it covers the hanging operation and whether late completion still consumes resources or causes side effects.</li><li>Lesson 2: Make multi-step setup failure-atomic and test failure paths directly (<code>setrlimit</code>, <code>LD_PRELOAD</code> shim, single-threaded Async pool — no real network partition needed).</li><li>Lesson 3: Make the hypothesis predict a number (18 × 1,500 = 27,000 matched logs, FDs, and 600s idle drain; same discipline ruled out the first UDP explanation).</li><li>Lesson 4: Model resources at the scope where they are shared (per-process FDs vs. host-wide ephemeral ports; per-second <code>sar</code> socket history enabled reconstruction weeks later).</li><li>Lesson 5: Old and widely-deployed isn't always correct (2015 glibc bug, 2012 Async regression survived because calm conditions never exercised them; read source one layer below your code).</li><li>Lesson 6: Redundancy bought the time to be curious (survivable incidents gave slack to follow one crash through five layers without guessing under pressure). Author note: Adam Yi joined Jane Street's Core Services team in 2021; this was his second glibc bug.</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Retaining per-second OS telemetry (<code>sar</code> / eBPF / socket-table counters) for at least 30 days is a low-cost superpower: 1-minute or 5-minute metric rollups completely erase 25-second recovery spikes like May's 249k TCP herd or July's 31-second 474k TCP spike.</li><li>Engineering organizations that celebrate rapid 'restart and close ticket' metrics inadvertently destroy the curiosity slack that redundancy was paid to provide.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note">The 6-gate quantitative postmortem scorecard below is an original creation operationalizing Adam Yi's six lessons into a repeatable SRE investigation review template.</p>
+        
+
+        
+          <div class="chapter-sub">Worked Example · Original Created Example</div>
+          <div class="example-box">
+            <h4>Quantitative Root-Cause &amp; Fault-Injection Postmortem Scorecard</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>An SRE team finishes stabilizing a network-partition incident and needs to verify their root-cause writeup before closing the ticket or shipping fixes.</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Require every production postmortem to answer six concrete gates—explicitly separating verified solid-path evidence from retrospective inferred explanations (as Jane Street did between TCP and May UDP).</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Operational Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-six-systems-reliability-lessons">Copy</button>
+                </div>
+                <pre id="ex-six-systems-reliability-lessons"><code>POSTMORTEM VERIFICATION SCORECARD:
+[1] Quantitative Prediction : Formula -&gt; Predicted N vs. Observed Logs/FDs/Drain Time
+    (If prediction misses by &gt;2x, hypothesis is incomplete or falsified)
+[2] Timeout &amp; Cancel Audit  : Does timer cover DNS + handshake? Does timeout abort work?
+[3] Failure-Atomic Setup    : Checked socket+bind / reload paths? Local repro via
+    setrlimit / LD_PRELOAD / 1-thread scheduling committed to CI?
+[4] Sharing-Scope Model     : Checked per-process limits AND host-wide pools
+    (ip_local_port_range, conntrack) using per-second sar/eBPF history?
+[5] Layer-Below Inspection  : Verified exact deployed libc/runtime/systemd source?
+[6] Epistemic Honesty       : Clearly mark verified causal links vs. best-fit inferences.</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Prevents premature leaf-level patches and builds a permanent regression suite of local fault-injection tests from every major outage.</div>
+          </div>
+        
+
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Before accepting a postmortem explanation, write down a back-of-the-envelope equation predicting at least two independent observed quantities (e.g., attempt count, FD count, or drain duration).</li><li>Configure Linux hosts to keep per-second <code>sar</code> socket/network histories (or equivalent 1s telemetry) long enough to correlate recurring maintenance windows weeks apart.</li><li>Turn every newly discovered multi-step failure path into a deterministic unit/integration test using <code>setrlimit</code>, <code>LD_PRELOAD</code>, or single-threaded schedulers—never rely on staging network chaos alone.</li><li>Protect investigative slack after survivable incidents: once redundancy absorbs the blast and processes recover, schedule deep root-cause follow-through instead of closing after a restart.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where to use</strong>SRE postmortem reviews, reliability architecture design docs, and debugging playbooks for distributed backend systems.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Active Sev-1 outage mitigation where immediate service restoration takes priority over deep source-code archaeology (do the archaeology afterward using captured evidence).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Verification check</strong>Confirm the postmortem contains at least one verified numerical prediction, one deterministic local fault-injection regression test, and an explicit distinction between proven causal links and retrospective hypotheses.</div>
+        
+
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Storing 1-second host <code>sar</code> telemetry vs. cheaper 1-minute aggregated metrics?</div>
+                <p class="tradeoff-a">Per-second local <code>sar</code> logs consume modest disk space, yet capture transient 25–31 second recovery herds and exact port-ceiling flatlines that 1-minute averages smooth away into invisibility.</p>
+              </div>
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Deterministic syscall fault injection (<code>setrlimit</code>/<code>LD_PRELOAD</code>) vs. full chaos network-partition drills?</div>
+                <p class="tradeoff-a">Full partition drills validate end-to-end orchestration and emergent interactions across hosts, while local syscall fault injection runs in milliseconds inside CI and deterministically pins rare per-thread races that chaos drills might miss.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Declaring 'surely the bug isn't in glibc / the kernel / our core framework' without checking the underlying source code.</li><li>Accepting a qualitative postmortem narrative that was never tested against observed numbers or drain timings.</li></ul>
+        
+
+        
+          <div class="chapter-sub">Connections Across Books & 2026 Articles</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/pragmatic-programmer#the-basic-tools">PRAG · The Pragmatic Programmer</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms PRAG Ch. 3 ('Don't Assume It—Prove It' &amp; 'Select Isn't Broken' nuance): never assume without proof, and when evidence points into libc or the OS, verify the source directly.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-ok">Confirms</span>
+                    <a href="/books/fundamentos-arq#analyzing-architecture-risk">FSA2 · Fundamentals of Software Architecture</a>
+                  </div>
+                  <p class="tradeoff-a">Confirms FSA2 Ch. 22: structural redundancy buys operational resilience and time to diagnose deep systemic risk without panic-driven compromises.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+
+        
+          <section class="chapter" id="diagrams">
+            <div class="marker"><span class="marker-num">[VISUALS]</span><span class="marker-sep">·</span><span>INSPECTED FIGURES & ORIGINAL REDRAWS</span></div>
+            <h2>Diagrams & Architectural Schematics</h2>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 1 (Inspected Causal Flow Diagram — how-it-fits-together.png) — How All Six Bugs Connected From Partition to Crash</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-0">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-0"><code>             +----------------------------------------------+
+             | Scheduled network maintenance (DNS hangs)    |
+             +----------------------+-----------------------+
+                                    |
+                                    v
+             +----------------------------------------------+
+             | Retry storm: ~1,500 consumer groups / relay  |
+             +------------+------------------+--------------+
+      (solid: verified)   |                  : (dashed: likely May path)
+                          v                  :
+   +-------------------------------+         v
+   | Bug #4 (Kafka): timeout does  |  +-------------------------------------+
+   |   not cancel attempt          |  | Bug #5 (Kafka): concurrent metadata |
+   | Bug #3 (Async): connect       |  |   discovery fans out via dns-lib    |
+   |   timeout starts AFTER DNS    |  |   (unthrottled)                     |
+   +---------------+---------------+  +------------------+------------------+
+                   |                                     :
+                   v                                     v
+   +-------------------------------+  +-------------------------------------+
+   | Broker lookups queue behind   |  | UDP ephemeral ports exhausted       |
+   | Async DNS throttle            |  | bind(0.0.0.0:0) -&gt; EADDRINUSE       |
+   +---------------+---------------+  +------------------+------------------+
+                   |                                     |
+                   v                                     v
+   +-------------------------------+  +-------------------------------------+
+   | ~27k late attempts/relay open |  | Bug #2 (socket lib): socket-then-   |
+   | TCP sockets at recovery       |  |   bind leaks each unbound UDP sock  |
+   +---------------+---------------+  +------------------+------------------+
+                   |                                     |
+                   +------------------+------------------+
+                                      |
+  +-----------------------+  8x less  v
+  | Bug #6 (job runner)   | headroom +-----------------------------------+
+  | Soft FD: 262k -&gt; 32k  |---------&gt;| Per-process FD limit reached      |
+  +-----------------------+          +----------+----------------+-------+
+                                                |                |
+                                 direct failure |                | res_init fails
+                                                v                v
+                         +----------------------------+  +------------------------+
+                         | Relay crash:               |  | Bug #1 (glibc): failed |
+                         | Too many open files (Jul)  |  | res_init stale state   |
+                         +----------------------------+  +-----------+------------+
+                                                                     |
+                                                                     v
+                                                         +------------------------+
+                                                         | Relay crash:           |
+                                                         | SIGSEGV (Apr)          |
+                                                         +------------------------+</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>A two-branch causal DAG starting at scheduled network maintenance (DNS resolution hangs) and a ~1,500-consumer-group retry storm, splitting into a solid verified TCP branch (Bugs #4 and #3 → Async DNS throttle → ~27k late TCP attempts/relay) and a dashed amber likely May UDP branch (Bug #5 unthrottled <code>dns-lib</code> → ephemeral-port exhaustion → Bug #2 socket-then-bind leak), converging with purple Bug #6 (<code>262k → 32k</code>, 8× less headroom) at per-process FD exhaustion, which ends in either direct <code>Too many open files</code> crashes (July) or failed <code>res_init</code> → Bug #1 glibc <code>SIGSEGV</code> (April).</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Follow solid arrows for links directly proven by logs, code, or deterministic reproduction, and dashed arrows for the retrospective best-fit explanation of May's UDP demand; notice how engineers entered at the bottom leaves (April crash → May leak → July herd) before tracing back to the top retry storm. — <strong>Bugs #2–#5 generate or retain sockets, Bug #6 cuts the ceiling 8×, and Bug #1 converts FD exhaustion into a segfault—meaning fixing only a leaf crash merely exposes the next failure mode in the chain.</strong></dd></div>
+                </dl>
+              </div>
+            
+              <div class="diagram-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Figure 2 (Inspected Telemetry Chart — may-socket-leak.png) — May 9, 2026 UTC: Box-Wide Socket Surge, Ephemeral Ceiling, and Unhealed 345k Plateau</span>
+                  <button class="stage-copy" type="button" data-copy-target="#art-diag-1">Copy ASCII</button>
+                </div>
+                <pre id="art-diag-1"><code>sockets (box-wide)   [2026-05-09 UTC · one Kafka-support host]
+800k |                         |&lt;- 07:29 connectivity resumes
+700k |                         |\
+600k |       +-----------------+ \            [Inset: Bound UDP 07:14-07:29]
+500k |      /|  RESIDUAL SURGE |  \_____      28k --- 28,232-port range ----
+400k |     / | (leaked unbound |  |     |     20k  /===\ (peak 24,835 flat)
+354k |    /  |   UDP sockets   |  |     +===================================
+300k |   /   |    &gt;580k tot)   |  | TCP |   ~345k leaked sockets remain
+200k |  /    |                 |  |herd |   (354,195 vs 9,497 baseline)
+100k | /     |                 | /|249k |   until processes restart (2+ days)
+  0k +-+-----+-----------------++-+-----+-----------------------------------
+     07:08  07:14  partition  07:29   07:39 (600s idle cliff)          07:58
+            ^ bound UDP hits 24,835 ceiling (~358 ports/proc across 79 procs)</code></pre>
+                <dl class="diagram-meta">
+                  <div><dt>What it shows</dt><dd>Stacked box-wide <code>sar</code> socket counts from 07:08 to ~08:00 UTC on one Kafka-support host: bound UDP (<code>udpsck</code>) slams into a flat ceiling of 24,835 against the 28,232 ephemeral port range (inset); residual unbound UDP sockets surge past 580k during the ~07:14–07:29 partition; TCP sockets spike to 249,288 at recovery ('TCP herd at recovery') then drop sharply 10 minutes later (~07:39, matching Kafka's 600s idle timeout); and total sockets remain stuck at 354,195 (~345k above the 9,497 baseline) until processes restart.</dd></div>
+                  <div><dt>How to read & key insight</dt><dd>Read left to right across the three phases (baseline → shaded partition → post-recovery) and compare the top-right inset (<code>Bound UDP sockets during partition</code>, flat at 24,835 below the 28,232 ceiling) against the tall residual band (<code>total - TCP - UDP - raw</code>), which reveals leaked unbound sockets invisible to <code>udpsck</code>. — <strong>Even after network connectivity returns and TCP/bound-UDP counts normalize, unclosed sockets from failed <code>bind</code> calls leave a permanent step-change plateau (+345k sockets) that never self-heals without a process restart.</strong></dd></div>
+                </dl>
+              </div>
+            
+          </section>
+        
+
+        
+          <section class="chapter">
+            <div class="chapter-sub">Complete Matrix of All 6 Interacting Bugs Across Five Stack Layers</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Bug &amp; Layer</th><th>Age / Exposure</th><th>Failure Mechanism</th><th>Verification / Repro</th><th>Layered Fix</th></tr></thead>
+                <tbody>
+                  <tr><td>Bug #1 · glibc (<code>libresolv</code>)</td><td>11 years old (2015 commit, glibc 2.22–2.43)</td><td><code>__res_iclose</code> nulled <code>_u._ext.nsaddrs[]</code> without zeroing <code>_u._ext.nscount</code>; failed <code>res_init</code> (<code>EMFILE</code>/<code>malloc</code>) left stale state -&gt; <code>SIGSEGV</code> in <code>sock_eq</code></td><td>3-step C repro (<code>setrlimit RLIMIT_NOFILE=3</code>) + OCaml repro (<code>RLIMIT_NOFILE cur=Limit 3L</code> + <code>ASYNC_CONFIG='((max_num_threads 1))'</code> -&gt; exit 139 vs unpinned <code>None</code>)</td><td>Upstream glibc fix shipped in 2.44 making <code>res_init</code> handle failed re-initialization gracefully</td></tr><tr><td>Bug #2 · OCaml socket library</td><td>Latent (seen Aug 2025 at 145k sockets; May 2026 at ~345k)</td><td><code>socket ~kind:SOCK_DGRAM</code> followed by <code>Core_unix.bind</code> leaked <code>file_descr</code> whenever <code>bind</code> raised <code>EADDRINUSE</code></td><td>Offline <code>LD_PRELOAD</code> shim failing UDP <code>bind(0.0.0.0:0)</code> with <code>EADDRINUSE</code> (<code>fd=20..100</code> vs recycling <code>fd=20</code>) + <code>bpftrace</code></td><td>Close freshly created socket descriptor unconditionally when <code>bind</code> fails</td></tr><tr><td>Bug #3 · Async (<code>Tcp.connect_sock</code>)</td><td>14 years old (Jan 2012 <code>connect_sock_gen</code> refactor)</td><td><code>where_to_connect.remote_address ()</code> ran before <code>timeout</code>/<code>interrupt</code> started; DNS lookups queued indefinitely during partitions</td><td>Monorepo history inspection + quantitative July match (~27k queued lookups opening TCP sockets in 31s at recovery)</td><td>Start <code>Tcp.connect_sock</code> timeout before DNS so deadline returns on time and late DNS cannot open unwanted TCP sockets (next public GitHub release)</td></tr><tr><td>Bug #4 · Kafka client (retry loop)</td><td>Latent under partition retries</td><td><code>Timeout.with_timeout</code> returned `<code> </code>Timeout `<code> without cancelling underlying </code>deferred`; abandoned attempts stayed alive in background</td><td>1,435s / ~80s = 18 cycles × 1,500 groups = 27,000 predicted vs. 27,898 &amp; 27,786 logged attempts and 27,927 &amp; 28,099 open FDs</td><td>Cancel expired blocking attempts on timeout and clean up underlying connection work</td></tr><tr><td>Bug #5 · Kafka client (bootstrap discovery)</td><td>Known risk (<code>CR-someday</code> comment); likely May UDP trigger</td><td>Concurrent endpoint lookups to metadata server fanned out uncached via unthrottled <code>dns-lib</code>, exhausting 28,232 shared ephemeral ports</td><td>Retrospective best-fit inference (dashed path in DAG) + <code>sar</code> 24,835 UDP ceiling + <code>CR-someday</code> comment</td><td>Cache in-flight endpoint lookups (singleflight) so concurrent requests share one lookup</td></tr><tr><td>Bug #6 · Internal job runner (systemd)</td><td>Rolled out late March 2026 (10%) → May 2026 (100%)</td><td>Migration to systemd user services silently stopped applying <code>/etc/security/limits.d</code>, cutting soft FD limit 8× (<code>262,144 → 32,768</code>)</td><td>Rollout correlation with April segfault host + audit catching pending drops on infrequently rebooted hosts</td><td>Audited all affected job-runner users and patched configurations to restore FD limit overrides</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="book-bridges">
+            <div class="marker"><span class="marker-num">[2026 EVIDENCE]</span><span class="marker-sep">·</span><span>IMPACT ON FOUNDATIONAL BOOKS</span></div>
+            <h2>Where This 2026 Evidence Confirms or Updates the Books</h2>
+            <div class="tradeoff-list">
+              
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/pragmatic-programmer#pragmatic-paranoia">PRAG · The Pragmatic Programmer</a>
+                      <span class="tag">2026-10-02</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms PRAG Ch. 4 ('Finish What You Start' and defensive invariants): both an 11-year-old glibc <code>res_init</code> teardown bug and an unclosed <code>socket</code>-then-<code>bind</code> error path turned transient partition failures into segfaults and 345k-socket leaks, proving error-path resource cleanup must be tested directly via fault injection.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-ok">Confirms</span>
+                      <a href="/books/philosophy-design#define-errors-out-of-existence">APOSD · A Philosophy of Software Design</a>
+                      <span class="tag">2026-10-02</span>
+                    </div>
+                    <p class="tradeoff-a">Confirms APOSD Ch. 10: leaking non-obvious edge semantics across abstraction boundaries—such as <code>Tcp.connect_sock</code> silently excluding DNS resolution from its timeout for 14 years and <code>Timeout.with_timeout</code> returning without cancelling work—creates catastrophic latent failure modes for every caller.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Updates (2026)</span>
+                      <a href="/books/fundamentos-arq#measuring-and-governing-architecture-characteristics">FSA2 · Fundamentals of Software Architecture</a>
+                      <span class="tag">2026-10-02</span>
+                    </div>
+                    <p class="tradeoff-a">Updates FSA2 Ch. 6 with 2026 SRE evidence: operational fitness functions must verify effective OS process limits (<code>RLIMIT_NOFILE</code> across systemd migrations) and shared host-wide budgets (<code>ip_local_port_range</code> across co-located daemons), because a silent 8× limit drop (<code>262k → 32k</code>) exposed six latent bugs across production.</p>
+                  </div>
+                
+                  <div class="tradeoff-item">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag tag-accent">Updates (2026)</span>
+                      <a href="/books/arch-hard-parts#managing-distributed-workflows">SAHP · Software Architecture: The Hard Parts</a>
+                      <span class="tag">2026-10-02</span>
+                    </div>
+                    <p class="tradeoff-a">Updates SAHP Ch. 11 with a quantified 2026 partition-recovery failure mode: distributed retries that time out without cancelling work or coalescing discovery lookups convert a 24-minute network partition into a 474,033-connection TCP thundering herd in 31 seconds and host-wide ephemeral port exhaustion.</p>
+                  </div>
+                
+            </div>
+          </section>
+        
+
+        
+          <section class="chapter" id="verification">
+            <div class="marker"><span class="marker-num">[STEP 4 PROOF]</span><span class="marker-sep">·</span><span>INDEPENDENT VERIFICATION AUDIT</span></div>
+            <h2>Nothing-Lost Proof Report</h2>
+            <div class="apply-grid">
+              <div class="apply-box">
+                <strong>Source Inventory Ledger</strong>
+                21 items mapped: 18 extracted, 1 merged, 2 skipped with explicit reasons.
+              </div>
+              <div class="apply-box">
+                <strong>Independent 10-Question Test</strong>
+                Final score: 10/10 (verified 2026-12-31, pass 1: 9.5/10 -> remediated).
+              </div>
+            </div>
+            
+              <div class="chapter-sub">Gaps Caught & Fixed After Independent Test</div>
+              <ul class="steps-ol"><li>Q2 (Pass 1 score 0.5 -&gt; 1): Added exact OCaml reproducer details in Section 2 (<code>en</code> &amp; <code>pt</code>) and comparisonTable—lowering <code>RLIMIT_NOFILE</code> via <code>Core_unix.RLimit.set Core_unix.RLimit.num_file_descriptors { old_limit with cur = Limit 3L }</code> between lookups (causing <code>Dns_lib.resolve</code> to fail with <code>"DNS: No nameservers found! Check /etc/resolv.conf"</code>) and contrasting pinned <code>ASYNC_CONFIG='((max_num_threads 1))'</code> (<code>EXIT STATUS 139</code>) against unpinned execution where the second <code>Unix.Host.getbyname</code> runs on another thread and returns <code>None</code> (<code>(async_result2 ())</code>) without crashing.</li><li>Q1 polish: Explicitly noted in Section 2 (<code>en</code> &amp; <code>pt</code>) that Jane Street already ran glibc 2.28 (ruling out glibc bug 23005).</li><li>Q4 &amp; Q6 polish: Clarified in Section 4 (<code>en</code> &amp; <code>pt</code>) that broker-hostname lookups queue behind Async's half-pool DNS throttle on the 50-thread pool (ruling them out for May's UDP surge), paired the exact <code>dns-lib</code> back-of-the-envelope math (<code>28,232 / ~79 ≈ 358 ports/process</code>, 3 parallel nameservers) with the author's retrospective uncertainty caveat, and noted that May's retrospective TCP herd bump was missed because it did not breach any process's FD limit.</li><li>Q9 polish: Explicitly distinguished upstream/open-source fixes (Bug #1 shipped in glibc 2.44; Bug #3 slated for Async's next public GitHub release) from the four internal fixes (Bug #2 OCaml socket library, Bug #4 Kafka client retry loop, Bug #5 Kafka client bootstrapper, Bug #6 job runner) in Section 5 (<code>en</code> &amp; <code>pt</code>) and comparisonTable.</li></ul>
+            
+          </section>
+        
+      </div>
+
+      <aside class="reader-right" aria-label="Article metadata and skills">
+        
+          <div class="rail-box">
+            <div class="rail-title">Verification Proof</div>
+            <div class="rail-link">
+              <strong>10/10 Q&A Test Passed</strong>
+              <small>18/21 ledger items extracted</small>
+            </div>
+          </div>
+        
+        
+          <div class="rail-box">
+            <div class="rail-title">Agent Skills (2)</div>
+            
+              <a class="rail-link" href="/skills/network-partition-timeout-audit">
+                <strong>Network Partition Timeout, Cancellation &amp; Socket-Safety Audit</strong>
+                <small>network-partition-timeout-audit</small>
+              </a>
+            
+              <a class="rail-link" href="/skills/deterministic-fault-injection-triage">
+                <strong>Quantitative Multi-Layer Outage Triage &amp; Deterministic Fault Injection</strong>
+                <small>deterministic-fault-injection-triage</small>
+              </a>
+            
+          </div>
+        
+        <div class="rail-box">
+          <div class="rail-title">LLM & Raw Exports</div>
+          <a class="rail-link" href="/articles/jane-street-network-maintenance-6-bugs.md"><strong>jane-street-network-maintenance-6-bugs.md</strong><small>Clean Markdown twin</small></a>
+          <a class="rail-link" href="https://blog.janestreet.com/how-recurring-network-maintenance-exposed-6-bugs/" target="_blank" rel="noopener"><strong>Original Source ↗</strong><small>Jane Street · 2026-10-02</small></a>
+          <a class="rail-link" href="/articles"><strong>All 50 Articles (2026)</strong><small>Back to field reports hub</small></a>
+        </div>
+      </aside>
+    </div>
+  
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h4>SE·BRAIN</h4>
+        <p>Bilingual software engineering knowledge brain built for both humans and LLMs — distilled from 6 foundational books with inspected diagrams, worked examples, HyperFrames explainers, and agentskills.io skills.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Books</h4>
+        <ul>
+          <li><a href="/books/fundamentos-arq">FSA2 · Fundamentals of Software Architecture 2e</a></li>
+          <li><a href="/books/arch-hard-parts">SAHP · Software Architecture: The Hard Parts</a></li>
+          <li><a href="/books/ai-engineering">AIE · AI Engineering</a></li>
+          <li><a href="/books/philosophy-design">APOSD · A Philosophy of Software Design 2e</a></li>
+          <li><a href="/books/pragmatic-programmer">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
+          <li><a href="/books/legacy-code">WELC · Working Effectively with Legacy Code</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Workbench</h4>
+        <ul>
+          <li><a href="/articles">2026 Engineering Articles (Top 50)</a></li>
+          <li><a href="/concepts">Principles & Concept Graph</a></li>
+          <li><a href="/skills">Installable Agent Skills</a></li>
+          <li><a href="/workbench">Interactive Decision Workbench</a></li>
+          <li><a href="/pt/articles/jane-street-network-maintenance-6-bugs" data-lang-switch="pt">Ler em Português (PT-BR)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>For LLMs & Agents</h4>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a></li>
+          <li><a href="/skills/manifest.json">/skills/manifest.json</a></li>
+          <li><a href="/search-index.json">/search-index.json</a></li>
+          <li><a href="/knowledge/brain.json">/knowledge/brain.json</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>Synthesized original notes, diagrams & skills with exact book/page citations. MIT License.</span>
+      <span><kbd>⌘K</kbd> Search anywhere</span>
+    </div>
+  </footer>
+
+  <script src="/client.js"></script>
+  <script src="/palette.js"></script>
+  
+</body>
+</html>

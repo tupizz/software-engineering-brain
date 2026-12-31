@@ -1,0 +1,1239 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "clickhouse-fencing-postgres-primary",
+    "num": 36,
+    "code": "ART-36",
+    "track": "systems-reliability",
+    "title": {
+      "en": "Fencing a Postgres primary that might still be alive",
+      "pt": "Fazendo fencing de um primário Postgres que ainda pode estar vivo"
+    },
+    "subtitle": {
+      "en": "How ClickHouse Managed Postgres and Ubicloud race in-guest lockouts against bare-metal veth cuts, AWS secondary NIC force-detaches, and GCP Dynamic NIC deletions to prevent split-brain without blowing up failover downtime.",
+      "pt": "Como o ClickHouse Managed Postgres e a Ubicloud colocam lockouts dentro do guest em corrida com cortes de veth em bare metal, detach forçado de NIC secundária na AWS e exclusão de Dynamic NIC no GCP para evitar split-brain sem explodir o downtime de failover."
+    },
+    "author": "Furkan Sahin",
+    "org": "ClickHouse",
+    "publishedDate": "2026-11-04",
+    "sourceUrl": "https://clickhouse.com/blog/fencing-a-postgres-primary-that-might-still-be-alive",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#facc15",
+    "understanding": {
+      "problemSolved": {
+        "en": "During a PostgreSQL failover, an unreachable primary may actually still be alive and serving partitioned clients. Promoting a standby and flipping DNS does not stop writes to the old primary—even under synchronous replication—while naive cloud or in-guest fencing tricks either leave existing TCP connections alive, resurrect the old primary on reboot, or add tens of seconds directly to failover downtime.",
+        "pt": "Durante um failover de PostgreSQL, um primário inalcançável pelo plano de controle pode continuar vivo atendendo clientes particionados. Promover um standby e atualizar o DNS não impede escritas no primário antigo — mesmo com replicação síncrona —, enquanto técnicas ingênuas de fencing em nuvem ou no guest deixam conexões TCP abertas, ressuscitam o primário no reboot ou adicionam dezenas de segundos diretamente ao downtime de failover."
+      },
+      "targetAudience": {
+        "en": "Database reliability engineers (DBREs), managed-database control-plane engineers, cloud infrastructure architects, and backend/SRE teams operating high-availability PostgreSQL across bare metal, AWS, or GCP.",
+        "pt": "Engenheiros de confiabilidade de banco de dados (DBREs), engenheiros de plano de controle de bancos gerenciados, arquitetos de infraestrutura em nuvem e times de backend/SRE operando PostgreSQL em alta disponibilidade em bare metal, AWS ou GCP."
+      },
+      "centralArgument": {
+        "en": "Fast, split-brain-safe PostgreSQL failover requires treating fencing as a parallel race of heterogeneous mechanisms whose out-of-guest tier cuts the data-plane network at the infrastructure layer—using reversed dual-NIC topologies where the user NIC is hot-detachable (AWS secondary NIC index 1, GCP Dynamic NIC on VLAN 2) or a host-level veth link cut on bare metal—paired with an explicit, test-pinned fail-open vs. fail-closed policy when every mechanism fails.",
+        "pt": "Um failover rápido e seguro contra split-brain no PostgreSQL exige tratar o fencing como uma corrida paralela de mecanismos heterogêneos cuja camada fora do guest corta a rede do plano de dados na infraestrutura — usando topologias dual-NIC invertidas em que a NIC de usuário pode ser desconectada a quente (NIC secundária índice 1 na AWS, Dynamic NIC na VLAN 2 no GCP) ou corte de link veth no host em bare metal — combinadas com uma política explícita e coberta por teste de fail-open vs. fail-closed quando todos os mecanismos falham."
+      },
+      "progression": {
+        "en": "The post opens with the 7-step failover pipeline and proves why promotion plus DNS cutover still allows split-brain writes across three PostgreSQL commit scenarios, examines why parallel fencing minimizes downtime, exposes the gaps in SSH-based in-guest tools (`pg_stop` and `hba`), details the exact out-of-guest network fences across bare metal (`veth`), AWS (reversed secondary NIC force-detach with real production logs), and GCP (Dynamic NIC deletion with empirical timings), and closes with the fail-open state machine and portable operational rules.",
+        "pt": "O artigo abre com o pipeline de failover em 7 passos e prova por que promoção mais troca de DNS ainda permite escritas em split-brain em três cenários de commit do PostgreSQL, explica por que o fencing paralelo reduz downtime, expõe as falhas das ferramentas via SSH no guest (`pg_stop` e `hba`), detalha os cortes de rede fora do guest em bare metal (`veth`), AWS (detach forçado de NIC secundária invertida com logs reais de produção) e GCP (exclusão de Dynamic NIC com medições empíricas), e encerra com a máquina de estados fail-open e lições portáveis."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of PostgreSQL streaming replication, WAL archiving, `pg_promote`, `pg_hba.conf`, and `synchronous_commit` semantics.",
+          "Familiarity with Linux networking (`ip link`, network namespaces, `veth` pairs) and PgBouncer connection pooling.",
+          "Basic understanding of AWS EC2 networking (ENIs, security groups, NACLs) and GCP Compute Engine networking (VPCs, firewall rules, Dynamic NICs)."
+        ],
+        "pt": [
+          "Conhecimento prático de replicação por streaming no PostgreSQL, arquivamento de WAL, `pg_promote`, `pg_hba.conf` e semântica de `synchronous_commit`.",
+          "Familiaridade com redes Linux (`ip link`, namespaces de rede, pares `veth`) e pooling de conexões com PgBouncer.",
+          "Noção básica de redes no AWS EC2 (ENIs, security groups, NACLs) e no GCP Compute Engine (VPCs, regras de firewall, Dynamic NICs)."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of an unreachable primary database like a cash register in a back room whose intercom broke: just opening a second register out front does not stop customers already inside from handing money to the old one. Asking the old cashier politely to close (`pg_stop` or `pg_hba.conf`) fails if the intercom is dead, if existing customers stay at the counter, or if the cashier reboots and reopens. So you give every cloud VM two doors—a permanently wired service door for admins (NIC 0) and a removable customer door (NIC 1 on AWS or a Dynamic NIC on GCP)—and during failover you rip the customer door off the wall in ~1–2 seconds while still keeping the service door open to collect post-mortem logs.",
+        "pt": "Pense em um banco primário inalcançável como um caixa nos fundos cujo interfone quebrou: abrir um segundo caixa na frente não impede que clientes lá dentro continuem pagando no antigo. Pedir educadamente ao caixa antigo para fechar (`pg_stop` ou `pg_hba.conf`) falha se o interfone morreu, se clientes já estão no balcão ou se o caixa reinicia e volta a atender. Por isso, você dá a cada VM em nuvem duas portas — uma porta de serviço fixa para administradores (NIC 0) e uma porta removível para clientes (NIC 1 na AWS ou Dynamic NIC no GCP) — e no failover arranca a porta dos clientes da parede em ~1–2 segundos mantendo a porta de serviço aberta para coletar logs de diagnóstico."
+      },
+      "forLLMs": {
+        "en": "Apply this architecture whenever designing or auditing PostgreSQL high-availability failover: never assume `pg_promote`, DNS TTLs, or `synchronous_commit` prevent split-brain writes on a partitioned primary; run in-guest (`pg_stop`, `hba`) and out-of-guest network fences in parallel and race to the first success; avoid stateful firewalls/security groups (which spare established TCP sessions) and slow VM stops; provision cloud primaries with a reversed dual-NIC layout where index-0/`nic0` carries management SSH only and a hot-detachable user NIC (AWS secondary ENI or GCP Dynamic NIC on VLAN 2) carries clients, replication, and WAL uploads; audit `postgresql-common` `start.conf` reboot behavior; and make the fail-open vs. fail-closed policy explicit and tested.",
+        "pt": "Aplique esta arquitetura ao projetar ou auditar failover de alta disponibilidade em PostgreSQL: nunca assuma que `pg_promote`, TTL de DNS ou `synchronous_commit` impedem escritas split-brain em um primário particionado; execute fences dentro do guest (`pg_stop`, `hba`) e fora do guest em paralelo avançando no primeiro sucesso; evite firewalls/security groups stateful (que poupam sessões TCP estabelecidas) e paradas lentas de VM; provisione primários em nuvem com layout dual-NIC invertido onde índice-0/`nic0` carrega apenas SSH de gestão e uma NIC de usuário removível a quente (ENI secundária na AWS ou Dynamic NIC na VLAN 2 no GCP) carrega clientes, replicação e uploads de WAL; audite o `start.conf` do `postgresql-common` para reboots; e torne a política fail-open vs. fail-closed explícita e testada."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "GCP Dynamic NIC Packet Cutoff", "pt": "Corte de Pacotes em Dynamic NIC (GCP)" },
+        "value": { "en": "0.7–2.5 s (done in 5.0–7.0 s)", "pt": "0,7–2,5 s (concluído em 5,0–7,0 s)" },
+        "context": {
+          "en": "Empirically measured after calling `deleteNetworkInterface` on a VLAN 2 Dynamic NIC (GA Oct 30, 2025), vs. 16–19 s for VM stop even with `skipGuestOsShutdown`.",
+          "pt": "Medido empiricamente após chamar `deleteNetworkInterface` em uma Dynamic NIC na VLAN 2 (GA em 30/10/2025), contra 16–19 s para parar a VM mesmo com `skipGuestOsShutdown`."
+        }
+      },
+      {
+        "label": { "en": "AWS Production NIC Detach Fence", "pt": "Fence por Detach de NIC em Produção (AWS)" },
+        "value": { "en": "~2 s after SIGKILL failure", "pt": "~2 s após falha pós-SIGKILL" },
+        "context": {
+          "en": "Aug 26, 2026 failover logs: `pg_stop` and `lockout-hba` failed at 21:19:40, `detach_nic` fenced at 21:19:42, and management NIC retrieved kernel PCIe hotplug logs 13 s later.",
+          "pt": "Logs de failover de 26/08/2026: `pg_stop` e `lockout-hba` falharam às 21:19:40, `detach_nic` concluiu às 21:19:42 e a NIC de gestão recuperou logs PCIe do kernel 13 s depois."
+        }
+      },
+      {
+        "label": { "en": "GCP Stop/Delete VM Ceiling", "pt": "Teto de Parada/Exclusão de VM (GCP)" },
+        "value": { "en": "Up to 120 s (16–19 s skipShutdown)", "pt": "Até 120 s (16–19 s com skipShutdown)" },
+        "context": {
+          "en": "Standard Compute Engine VM stop allows up to 120 s graceful shutdown and discards Local SSD data; even `skipGuestOsShutdown` took 16–19 s in Ubicloud's trials.",
+          "pt": "Parada padrão de VM no Compute Engine dá até 120 s para shutdown gracioso e descarta dados de Local SSD; mesmo `skipGuestOsShutdown` levou 16–19 s nos testes da Ubicloud."
+        }
+      },
+      {
+        "label": { "en": "Failover Pipeline & Standby Poll", "pt": "Pipeline de Failover e Polling do Standby" },
+        "value": { "en": "7 steps · 1 s poll · 300 s promote", "pt": "7 passos · poll de 1 s · promote 300 s" },
+        "context": {
+          "en": "Unified failover runs across bare metal, AWS, and GCP; standby polls lockout completion every 1 s, promotes via `pg_promote(true, 300)`, and starts DNS cutover + WAL archive fill together.",
+          "pt": "Failover unificado roda em bare metal, AWS e GCP; o standby checa conclusão do lockout a cada 1 s, promove via `pg_promote(true, 300)` e inicia DNS cutover + preenchimento do WAL archive juntos."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "promotion-never-fences-primary",
+        "name": { "en": "Standby Promotion and DNS Cutover Never Fence the Old Primary", "pt": "Promoção de Standby e Troca de DNS Nunca Fazem Fencing do Primário Antigo" },
+        "statement": {
+          "en": "Because clients hold persistent TCP connections, DNS TTLs lag, and PostgreSQL allows writes to become visible via async replication, `synchronous_commit` overrides, `ANY 1` quorum peers, or canceled/restarted WAL commits, the old primary must be fenced before promotion.",
+          "pt": "Como clientes mantêm conexões TCP persistentes, TTLs de DNS atrasam e o PostgreSQL permite que escritas fiquem visíveis via replicação assíncrona, overrides de `synchronous_commit`, quórum `ANY 1` ou commits já no WAL após cancelamento/restart, o primário antigo precisa ser isolado antes da promoção."
+        }
+      },
+      {
+        "id": "race-heterogeneous-fences",
+        "name": { "en": "Race In-Guest and Out-of-Guest Fences in Parallel", "pt": "Coloque Fences Internos e Externos em Corrida Paralela" },
+        "statement": {
+          "en": "Because fencing sits directly on the failover downtime critical path and individual mechanisms fail under different fault modes (SIGKILL, unreachable SSH, hung OS), launch every applicable fence concurrently and advance as soon as the first succeeds.",
+          "pt": "Como o fencing está diretamente no caminho crítico do downtime de failover e mecanismos individuais falham em modos de falha distintos (SIGKILL, SSH inalcançável, SO travado), dispare todos os fences aplicáveis em paralelo e avance assim que o primeiro vencer."
+        }
+      },
+      {
+        "id": "reverse-dual-nic-for-hot-detach",
+        "name": { "en": "Reverse Cloud Dual-NIC Layouts So the Data Plane Is Hot-Detachable", "pt": "Inverta o Layout Dual-NIC na Nuvem para Tornar o Plano de Dados Removível a Quente" },
+        "statement": {
+          "en": "Put control-plane SSH on the permanent primary NIC (index 0 / `nic0`) and place clients, replication, and WAL uploads on a hot-removable NIC (AWS secondary ENI or GCP Dynamic NIC) so fencing cuts all active TCP flows in seconds while preserving diagnostic access.",
+          "pt": "Coloque o SSH do plano de controle na NIC primária permanente (índice 0 / `nic0`) e coloque clientes, replicação e uploads de WAL em uma NIC removível a quente (ENI secundária na AWS ou Dynamic NIC no GCP) para cortar todos os fluxos TCP ativos em segundos preservando acesso diagnóstico."
+        }
+      },
+      {
+        "id": "stateful-rules-spare-active-flows",
+        "name": { "en": "Never Rely on Connection-Time or Stateful Filters to Fence Live Writers", "pt": "Nunca Confie em Filtros de Nova Conexão ou Stateful para Isolar Escritores Ativos" },
+        "statement": {
+          "en": "`pg_hba.conf`, AWS Security Groups, and GCP Firewall deny rules all spare already-established TCP sessions—including long-lived PgBouncer server connections—making them insufficient as standalone fences.",
+          "pt": "`pg_hba.conf`, AWS Security Groups e regras de bloqueio do Firewall do GCP poupam sessões TCP já estabelecidas — incluindo conexões de longa duração do PgBouncer — tornando-os insuficientes como fence isolado."
+        }
+      },
+      {
+        "id": "explicit-tested-fail-open-policy",
+        "name": { "en": "Make the All-Fences-Failed Policy Explicit and Test-Pinned", "pt": "Torne Explícita e Testada a Política para Quando Todos os Fences Falham" },
+        "statement": {
+          "en": "Every control plane must consciously choose between fail-open (promote for availability even if all fences fail, pinned by tests) and fail-closed (page an operator and accept extended write unavailability); never leave this branch accidental.",
+          "pt": "Todo plano de controle precisa escolher conscientemente entre fail-open (promover pela disponibilidade mesmo se todos os fences falharem, travado por testes) e fail-closed (acionar plantão e aceitar indisponibilidade prolongada de escrita); nunca deixe esse ramo acidental."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "why-promotion-alone-risks-split-brain",
+      "num": "1",
+      "sourceHeading": "Why do we need to fence, if we are already promoting a standby?",
+      "title": {
+        "en": "Why Promotion, DNS Cutover, and Even Synchronous Replication Still Allow Split-Brain",
+        "pt": "Por Que Promoção, Troca de DNS e Até Replicação Síncrona Ainda Permitem Split-Brain"
+      },
+      "plainIdea": {
+        "en": "When a control plane loses contact with a Postgres primary, clients on the other side of a network partition may still be writing to it. Simply running `pg_promote` on a standby and updating DNS does not stop those writes—even with synchronous replication enabled—so fencing the old primary before promotion is mandatory to prevent split-brain and lost writes.",
+        "pt": "Quando o plano de controle perde contato com um primário Postgres, clientes do outro lado de uma partição de rede podem continuar escrevendo nele. Simplesmente rodar `pg_promote` em um standby e atualizar o DNS não para essas escritas — mesmo com replicação síncrona ativa —, portanto isolar o primário antigo antes da promoção é obrigatório para evitar split-brain e perda de escritas."
+      },
+      "fullTheory": {
+        "en": [
+          "Furkan Sahin frames managed PostgreSQL failover as a seven-step pipeline that runs the exact same orchestration code across bare metal, AWS, and GCP: (01) Detect, (02) Confirm, (03) Pick a standby, (04) Fence the old primary, (05) Promote, followed immediately in parallel by (06) DNS cutover and (07) Fill the WAL archive. Step 04 exists because an unreachable primary from the control plane's vantage point may still be alive and fully reachable by application clients across a network partition.",
+          "Without Step 04, promotion consists of running `SELECT pg_promote(true, 300)` on the chosen standby (at which point that standby stops acknowledging commits from the old primary) and updating DNS records so new connections route to the new primary. Neither step stops the old primary from accepting writes. On the DNS side, new clients continue routing to the old primary until cached TTLs expire, and clients with already-open TCP connections remain attached to the old primary indefinitely.",
+          "Crucially, stopping commit acknowledgements from the promoted standby also fails to block writes in three concrete PostgreSQL scenarios. First, in a single-standby cluster, replication is configured asynchronously so the primary never waits for the standby; even in a two-standby synchronous cluster, any client session can bypass waiting for itself by executing `SET synchronous_commit = local` or `SET synchronous_commit = off`. Second, in a two-standby cluster configured with quorum commit (`ANY 1`), promoting one standby still leaves the second standby acknowledging commits, allowing the old primary to keep committing normally.",
+          "Third, even if both standbys are completely disconnected, a connected client sending `COMMIT` hits a well-known PostgreSQL synchronous replication subtlety: the commit record is already written to the old primary's local WAL before waiting for a standby ACK. If the client cancels the waiting query (for example with `Ctrl+C` in `psql`), or if the old primary crashes and restarts, every subsequent session on the old primary observes that commit as committed. Therefore, the control plane must actively block the old primary from accepting any writes before promoting the standby."
+        ],
+        "pt": [
+          "Furkan Sahin estrutura o failover de PostgreSQL gerenciado como um pipeline de sete passos que executa exatamente o mesmo código de orquestração em bare metal, AWS e GCP: (01) Detectar, (02) Confirmar, (03) Escolher um standby, (04) Fazer fencing do primário antigo, (05) Promover, seguido imediatamente em paralelo por (06) Troca de DNS e (07) Preencher o arquivo de WAL. O passo 04 existe porque um primário inalcançável sob o ponto de vista do plano de controle pode continuar vivo e totalmente acessível para clientes de aplicação em uma partição de rede.",
+          "Sem o passo 04, a promoção consiste em rodar `SELECT pg_promote(true, 300)` no standby escolhido (momento em que esse standby para de confirmar commits do primário antigo) e atualizar os registros DNS para que novas conexões vão ao novo primário. Nenhum desses passos impede o primário antigo de aceitar escritas. No lado do DNS, novos clientes continuam sendo roteados ao primário antigo até o vencimento do TTL em cache, e clientes com conexões TCP já abertas permanecem conectados ao primário antigo indefinidamente.",
+          "De forma decisiva, interromper as confirmações de commit do standby promovido também não bloqueia escritas em três cenários concretos do PostgreSQL. Primeiro, em um cluster com único standby, a replicação é configurada como assíncrona, então o primário não espera por ele; mesmo com dois standbys síncronos, qualquer sessão de cliente pode desligar a espera para si executando `SET synchronous_commit = local` ou `SET synchronous_commit = off`. Segundo, em um cluster com dois standbys configurados com commit por quórum (`ANY 1`), promover um standby ainda deixa o segundo standby confirmando commits, permitindo que o primário antigo siga comitando normalmente.",
+          "Terceiro, mesmo se ambos os standbys estiverem totalmente desconectados, um cliente conectado que envia `COMMIT` esbarra em um comportamento conhecido da replicação síncrona do PostgreSQL: o registro de commit já foi gravado no WAL local do primário antigo antes de aguardar o ACK do standby. Se o cliente cancelar a query em espera (por exemplo com `Ctrl+C` no `psql`), ou se o primário antigo sofrer crash e reiniciar, toda sessão no primário antigo passará a enxergar aquele commit como efetivado. Logo, o plano de controle precisa bloquear ativamente qualquer escrita no primário antigo antes de promover o standby."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Fence Before Promotion—Never Trust Standby Disconnects or DNS", "pt": "Faça Fencing Antes de Promover — Nunca Confie em Desconexão de Standby ou DNS" },
+        "rule": {
+          "en": "Enforce an explicit primary-fencing step strictly before invoking `pg_promote`, regardless of whether the cluster uses synchronous replication, quorum commits, or short DNS TTLs.",
+          "pt": "Imponha uma etapa explícita de fencing do primário estritamente antes de invocar `pg_promote`, independentemente de o cluster usar replicação síncrona, commits por quórum ou TTLs curtos de DNS."
+        },
+        "rationale": {
+          "en": "PostgreSQL commits are written to local WAL before waiting on standby ACKs, sessions can downgrade `synchronous_commit` locally, `ANY 1` quorums survive losing one standby, and existing TCP sockets ignore DNS updates.",
+          "pt": "Commits do PostgreSQL são gravados no WAL local antes de esperar ACKs de standby, sessões podem rebaixar `synchronous_commit` localmente, quóruns `ANY 1` sobrevivem à perda de um standby e sockets TCP existentes ignoram atualizações de DNS."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Post is based on Furkan Sahin's PGConf.EU 2026 talk 'The Primary Is Down. Are You Sure?' (published Nov 4, 2026, 14-minute read).",
+            "Failover sequence diagram shows 7 steps: 01 Detect -> 02 Confirm -> 03 Pick a standby -> 04 Fence the old primary -> 05 Promote -> parallel 06 DNS cutover and 07 Fill the WAL archive; same code runs on bare metal, AWS, and GCP.",
+            "Standby promotion runs `SELECT pg_promote(true, 300)` and refreshes DNS; DNS TTL lets new clients hit the old primary while existing clients stay connected.",
+            "Three reasons stopping promoted-standby ACKs fails to prevent writes: (1) single standby uses async replication, and even with two standbys any session can run `SET synchronous_commit = local` or `off`; (2) two standbys use quorum commit (`ANY 1`), so the remaining standby still ACKs; (3) even with both standbys disconnected, a client canceling `COMMIT` (`Ctrl+C` in `psql`) or a primary crash/restart makes the already-WAL-written commit visible to every session on the old primary."
+          ],
+          "pt": [
+            "O artigo é baseado na palestra de Furkan Sahin na PGConf.EU 2026 'The Primary Is Down. Are You Sure?' (publicado em 04/11/2026, leitura de 14 minutos).",
+            "O diagrama de failover mostra 7 passos: 01 Detect -> 02 Confirm -> 03 Pick a standby -> 04 Fence the old primary -> 05 Promote -> em paralelo 06 DNS cutover e 07 Fill the WAL archive; o mesmo código roda em bare metal, AWS e GCP.",
+            "A promoção do standby executa `SELECT pg_promote(true, 300)` e atualiza o DNS; o TTL do DNS permite que novos clientes caiam no primário antigo enquanto conexões existentes permanecem abertas.",
+            "Três motivos pelos quais parar ACKs do standby promovido não impede escritas: (1) standby único usa replicação assíncrona, e mesmo com dois standbys qualquer sessão pode rodar `SET synchronous_commit = local` ou `off`; (2) dois standbys usam commit por quórum (`ANY 1`), então o outro standby continua dando ACK; (3) mesmo com ambos os standbys desconectados, um cliente cancelando o `COMMIT` (`Ctrl+C` no `psql`) ou um crash/restart do primário torna o commit já gravado no WAL visível para toda sessão no primário antigo."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The PostgreSQL local-WAL commit visibility behavior means that synchronous replication only guarantees durability of acknowledged commits—it is NOT a distributed mutual-exclusion lock and cannot substitute for infrastructure-level fencing.",
+            "Running Step 06 (DNS cutover) and Step 07 (Fill the WAL archive) in parallel right after promotion shortens time-to-write-recovery while ensuring point-in-time recovery (PITR) continuity is restored as quickly as possible on the new timeline."
+          ],
+          "pt": [
+            "O comportamento de visibilidade de commits já gravados no WAL local do PostgreSQL significa que a replicação síncrona garante apenas durabilidade de commits confirmados — ela NÃO é um lock distribuído de exclusão mútua e não substitui fencing em nível de infraestrutura.",
+            "Executar o passo 06 (DNS cutover) e o passo 07 (Fill the WAL archive) em paralelo logo após a promoção reduz o tempo até retomar escritas enquanto restaura rapidamente a continuidade de point-in-time recovery (PITR) na nova timeline."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The split-brain reproduction trace below is an original pedagogical walkthrough illustrating the three PostgreSQL write-leakage scenarios described by Furkan Sahin.",
+          "pt": "O roteiro de reprodução de split-brain abaixo é uma criação pedagógica original ilustrando os três cenários de vazamento de escritas no PostgreSQL descritos por Furkan Sahin."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Why Unfenced Promotion Leaks Writes Under Synchronous Replication",
+          "pt": "Por Que uma Promoção Sem Fencing Vaza Escritas Sob Replicação Síncrona"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A network partition isolates your control plane from the old primary (`pg-old`), while application servers and PgBouncer pools still reach `pg-old`. An operator proposes skipping fencing because the cluster has two standbys with `synchronous_standby_names = 'ANY 1 (stby1, stby2)'`.",
+          "pt": "Uma partição de rede isola seu plano de controle do primário antigo (`pg-old`), enquanto servidores de aplicação e pools do PgBouncer continuam alcançando `pg-old`. Um operador propõe pular o fencing porque o cluster tem dois standbys com `synchronous_standby_names = 'ANY 1 (stby1, stby2)'`."
+        },
+        "implementation": {
+          "en": "Trace what happens on `pg-old` when `stby1` runs `SELECT pg_promote(true, 300)` without fencing `pg-old` first—covering both the surviving `stby2` quorum case and the total-disconnect cancel/crash case.",
+          "pt": "Acompanhe o que acontece em `pg-old` quando `stby1` executa `SELECT pg_promote(true, 300)` sem fazer fencing de `pg-old` antes — cobrindo tanto o caso do quórum sobrevivente com `stby2` quanto o caso de desconexão total com cancelamento/crash."
+        },
+        "codeOrBlueprint": "-- Scenario A: Quorum ANY 1 (stby1 promoted, stby2 still connected to pg-old)\n-- On stby1 (new primary): SELECT pg_promote(true, 300);\n-- On pg-old (stale client connection bypassing DNS):\nINSERT INTO orders(id, total) VALUES (9001, 150.00); -- stby2 ACKs -> COMMITTED on pg-old!\n\n-- Scenario B: Session override (works even if all standbys are sync)\nSET synchronous_commit = local;\nINSERT INTO orders(id, total) VALUES (9002, 200.00); -- Skips standby wait -> COMMITTED!\n\n-- Scenario C: Both standbys disconnected, default synchronous_commit = on\nBEGIN;\nINSERT INTO orders(id, total) VALUES (9003, 300.00);\nCOMMIT; -- Written to pg-old local WAL; waiting for standby ACK...\n-- Client presses Ctrl+C (query cancel) OR pg-old crashes & restarts:\n-- New query on pg-old: SELECT * FROM orders WHERE id = 9003; -> ROW IS VISIBLE (split-brain!)",
+        "outcome": {
+          "en": "Demonstrates concretely that all three paths commit divergent rows on `pg-old` after `stby1` is already accepting writes as the new primary, permanently losing writes or corrupting business invariants.",
+          "pt": "Demonstra concretamente que os três caminhos efetivam linhas divergentes em `pg-old` depois que `stby1` já está aceitando escritas como novo primário, perdendo escritas de forma irreversível ou corrompendo invariantes de negócio."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Model your failover state machine with an explicit `fence_old_primary` gate strictly before `SELECT pg_promote(true, 300)`.",
+            "Audit every database failover runbook and automated HA tool to verify it does not rely on DNS TTL expiry, PgBouncer reconnects, or `synchronous_standby_names` to stop writes.",
+            "Test failover specifically under an asymmetric partition (control plane blocked from primary, synthetic writer still connected to primary) rather than only testing clean VM power-offs.",
+            "Trigger DNS cutover and WAL archive backfill in parallel immediately after promotion completes to minimize total recovery window."
+          ],
+          "pt": [
+            "Modele sua máquina de estados de failover com uma barreira explícita `fence_old_primary` estritamente antes de `SELECT pg_promote(true, 300)`.",
+            "Audite todo runbook de failover e ferramenta de HA automatizada para verificar que não dependem de vencimento de TTL de DNS, reconexões do PgBouncer ou `synchronous_standby_names` para parar escritas.",
+            "Teste o failover especificamente sob uma partição assimétrica (plano de controle bloqueado do primário, escritor sintético ainda conectado ao primário) em vez de testar apenas desligamentos limpos de VM.",
+            "Dispare a troca de DNS e o preenchimento do arquivo de WAL em paralelo logo após a promoção concluir para reduzir a janela total de recuperação."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any self-managed or managed PostgreSQL HA deployment (bare metal, cloud VMs, or Kubernetes operators) that performs automated or semi-automated standby promotion.",
+          "pt": "Qualquer implantação de PostgreSQL em alta disponibilidade autogerenciada ou gerenciada (bare metal, VMs em nuvem ou operadores Kubernetes) que realize promoção automatizada ou semiautomatizada de standby."
+        },
+        "whenToAvoid": {
+          "en": "Planned, graceful switchovers where the old primary is healthy, reachable, and cleanly demoted/drained before the standby is promoted (though fencing still serves as a safety backstop if drain stalls).",
+          "pt": "Switchovers planejados e graciosos em que o primário antigo está saudável, acessível e é drenado/rebaixado de forma limpa antes da promoção do standby (embora o fencing ainda sirva de rede de segurança se a drenagem travar)."
+        },
+        "verificationCheck": {
+          "en": "During a chaos test with an asymmetric partition and a continuous writer (including a session with `SET synchronous_commit = local`), confirm zero writes succeed on the old primary after the new primary opens for traffic.",
+          "pt": "Durante um teste de caos com partição assimétrica e escritor contínuo (incluindo uma sessão com `SET synchronous_commit = local`), confirme que zero escritas têm sucesso no primário antigo após o novo primário abrir para tráfego."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Fence before promotion vs. promote immediately and clean up old primary asynchronously?", "pt": "Fazer fencing antes de promover vs. promover imediatamente e limpar o primário antigo depois?" },
+          "analysis": {
+            "en": "Promoting immediately shaves a few seconds off failover downtime, but guarantees a split-brain window where live clients keep committing to the old primary; fencing first trades 1–7 seconds of bounded downtime for data integrity.",
+            "pt": "Promover imediatamente economiza alguns segundos no downtime de failover, mas garante uma janela de split-brain em que clientes vivos seguem comitando no primário antigo; fazer fencing primeiro troca 1–7 segundos de downtime limitado por integridade de dados."
+          }
+        },
+        {
+          "decision": { "en": "Quorum commit (`ANY 1` across 2 standbys) vs. strict all-standby sync (`FIRST 2`)?", "pt": "Commit por quórum (`ANY 1` em 2 standbys) vs. sincronismo estrito em todos (`FIRST 2`)?" },
+          "analysis": {
+            "en": "`ANY 1` preserves write availability when one standby lags or fails, whereas requiring both standbys stalls writes on any single standby hiccup; however, `ANY 1` explicitly means promoting one standby will NOT stall commits on the old primary, making external fencing mandatory.",
+            "pt": "`ANY 1` preserva disponibilidade de escrita quando um standby atrasa ou falha, enquanto exigir ambos trava escritas a qualquer oscilação de um standby; porém, `ANY 1` implica explicitamente que promover um standby NÃO trava commits no primário antigo, tornando o fencing externo obrigatório."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming `synchronous_commit = on` makes split-brain impossible without fencing, overlooking local session overrides, `ANY 1` quorum peers, and WAL-written commit visibility after query cancellation or crash recovery.",
+          "Testing HA failover only by killing the primary VM cleanly, which hides asymmetric network partitions where the primary stays alive and connected to application pools."
+        ],
+        "pt": [
+          "Assumir que `synchronous_commit = on` torna o split-brain impossível sem fencing, ignorando overrides locais por sessão, pares de quórum `ANY 1` e visibilidade de commits gravados no WAL após cancelamento de query ou crash recovery.",
+          "Testar failover de HA apenas derrubando a VM primária de forma limpa, o que esconde partições assimétricas de rede em que o primário continua vivo e conectado aos pools de aplicação."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "data-ownership-distributed-transactions",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Grounds distributed single-writer ownership invariants from SAHP in exact PostgreSQL replication mechanics (`pg_promote`, `ANY 1` quorum, WAL commit visibility).",
+            "pt": "Ancora os invariantes distribuídos de dono único de escrita de SAHP na mecânica exata de replicação do PostgreSQL (`pg_promote`, quórum `ANY 1`, visibilidade de commit no WAL)."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "analyzing-architecture-risk",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Shows how deep risk analysis uncovers hidden database-engine semantics (like `Ctrl+C` commit visibility in PostgreSQL sync replication) that invalidate naive HA diagrams.",
+            "pt": "Mostra como uma análise profunda de risco revela semânticas ocultas do motor de banco (como visibilidade de commit após `Ctrl+C` na replicação síncrona do PostgreSQL) que invalidam diagramas ingênuos de HA."
+          }
+        }
+      ],
+      "searchTerms": "postgres fencing split brain pg_promote synchronous_commit local off ANY 1 quorum WAL visibility Ctrl+C psql DNS TTL failover 7 steps lost writes"
+    },
+    {
+      "id": "parallel-fencing-and-in-guest-limits",
+      "num": "2",
+      "sourceHeading": "Minimizing downtime during fencing & Common fencing mechanisms across environments",
+      "title": {
+        "en": "Parallel Fencing to Minimize Downtime—and Why In-Guest `pg_stop` and `hba` Are Not Enough",
+        "pt": "Fencing em Paralelo para Minimizar Downtime — e Por Que `pg_stop` e `hba` no Guest Não Bastam"
+      },
+      "plainIdea": {
+        "en": "Because promotion must wait for fencing, every wasted second extends outage duration. Ubicloud's control plane races multiple fencing methods in parallel, combining SSH-based in-guest tools (`pg_stop` and `hba`) with out-of-guest infrastructure fences—because `pg_stop` gets undone by VM reboots, `hba` ignores already-open connections (like PgBouncer), and both die when SSH is unreachable.",
+        "pt": "Como a promoção precisa esperar o fencing, cada segundo gasto prolonga a indisponibilidade. O plano de controle da Ubicloud coloca múltiplos métodos de fencing em corrida paralela, combinando ferramentas via SSH no guest (`pg_stop` e `hba`) com fences fora do guest — pois `pg_stop` é desfeito por reboots da VM, `hba` ignora conexões já abertas (como PgBouncer) e ambos falham quando o SSH está inalcançável."
+      },
+      "fullTheory": {
+        "en": [
+          "Fencing is strictly time-critical: the control plane cannot promote a standby until fencing completes, so every second spent fencing translates one-for-one into write downtime. To minimize this critical path, ClickHouse Managed Postgres—which runs on the open-source Ubicloud control plane co-developed by Ubicloud and ClickHouse (including veterans who have built managed Postgres together since the Citus Data and Microsoft days)—executes multiple fencing mechanisms simultaneously across its three supported environments (bare metal, AWS, and GCP) and proceeds with failover as soon as the very first mechanism reports success.",
+          "Across all three environments, two common in-guest fencing mechanisms run whenever the control plane still has SSH access to the underlying VM (even if PostgreSQL itself is unhealthy): `pg_stop` and `hba`. Each has a clean complementary strength and a fatal structural blind spot.",
+          "`pg_stop` shuts down the PostgreSQL cluster using `pg_ctlcluster` (invoked in production as `timeout 10 sudo pg_ctlcluster 18 main stop -m immediate`). That immediately terminates open sessions—but fails across reboots. On Debian/Ubuntu systems using `postgresql-common`, `start.conf` defaults to `auto`, and Ubicloud intentionally keeps auto-start enabled because in normal operation a VM reboot should bring PostgreSQL back automatically. However, that exact default means a fenced primary stopped by `pg_stop` will automatically restart and begin accepting writes again if the VM reboots for any reason.",
+          "The `hba` mechanism (`lockout-hba`) addresses reboot persistence by writing a restrictive `pg_hba.conf` and reloading PostgreSQL so the lockout sticks even after a reboot. However, as PostgreSQL's own documentation states for each record type, `pg_hba.conf` only 'matches connection attempts'. Existing open sessions—explicitly including long-lived PgBouncer server connections—never pass through `pg_hba.conf` validation again, so `hba` provides zero protection against already-connected writers. Worse, both `pg_stop` and `hba` depend entirely on SSH reachability into the guest VM; when the VM itself is unreachable or the OS is wedged, the control plane must fall back to an out-of-guest mechanism tailored to the VM provider."
+        ],
+        "pt": [
+          "O fencing é estritamente crítico em tempo: o plano de controle não pode promover um standby antes de concluir o fencing, então cada segundo gasto ali vira downtime de escrita na proporção de um para um. Para encurtar esse caminho crítico, o ClickHouse Managed Postgres — que roda sobre o plano de controle open source da Ubicloud, construído em conjunto por Ubicloud e ClickHouse (incluindo engenheiros que constroem Postgres gerenciado juntos desde os tempos de Citus Data e Microsoft) — dispara múltiplos mecanismos de fencing simultaneamente nos seus três ambientes suportados (bare metal, AWS e GCP) e avança o failover assim que o primeiro mecanismo relata sucesso.",
+          "Nos três ambientes, dois mecanismos comuns rodam dentro do guest sempre que o plano de controle ainda tem acesso SSH à VM subjacente (mesmo com o PostgreSQL não saudável): `pg_stop` e `hba`. Cada um tem uma virtude complementar clara e um ponto cego estrutural fatal.",
+          "O `pg_stop` para o cluster PostgreSQL via `pg_ctlcluster` (invocado em produção como `timeout 10 sudo pg_ctlcluster 18 main stop -m immediate`). Isso derruba sessões abertas imediatamente — mas falha em reboots. Em sistemas que usam `postgresql-common`, o arquivo `start.conf` vem por padrão com inicialização automática (`auto`), e a Ubicloud mantém isso intencionalmente porque, na operação normal, quer que o Postgres suba sozinho se a VM reiniciar. Porém, esse mesmo padrão faz com que um primário parado por `pg_stop` volte a rodar e aceitar escritas caso a VM reinicie por qualquer motivo.",
+          "O mecanismo `hba` (`lockout-hba`) resolve a persistência após reboot escrevendo um `pg_hba.conf` restritivo e recarregando o PostgreSQL para que o bloqueio sobreviva a reinicializações. Contudo, como diz a própria documentação do PostgreSQL para cada tipo de registro, o `pg_hba.conf` apenas 'casa tentativas de conexão' ('matches connection attempts'). Sessões já abertas — incluindo explicitamente conexões de servidor de longa duração do PgBouncer — nunca passam novamente pela validação de `pg_hba.conf`, então o `hba` não protege nada contra escritores já conectados. Pior: tanto `pg_stop` quanto `hba` dependem totalmente de conectividade SSH até o guest; quando a VM em si está inalcançável ou o SO travou, o plano de controle precisa de um mecanismo fora do guest específico para o provedor de VM."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Combine Complementary Fences in Parallel—Never Depend on Guest-Only Reachability", "pt": "Combine Fences Complementares em Paralelo — Nunca Dependa Apenas do Guest" },
+        "rule": {
+          "en": "Run in-guest fences (`pg_stop` + `pg_hba.conf` reload) concurrently with an out-of-guest infrastructure fence, and never treat either `pg_stop` or `pg_hba.conf` alone as complete isolation.",
+          "pt": "Execute fences dentro do guest (`pg_stop` + reload de `pg_hba.conf`) em paralelo com um fence de infraestrutura fora do guest, e nunca trate `pg_stop` nem `pg_hba.conf` isoladamente como isolamento completo."
+        },
+        "rationale": {
+          "en": "`pg_stop` kills active sessions but breaks on VM reboot under `start.conf` auto-start, `pg_hba.conf` survives reboots but ignores open PgBouncer/client sockets, and both fail when SSH or PostgreSQL reload fails.",
+          "pt": "`pg_stop` derruba sessões ativas mas é revertido no reboot da VM pelo `start.conf` com auto-start, `pg_hba.conf` sobrevive a reboots mas ignora sockets abertos do PgBouncer/clientes, e ambos falham quando SSH ou o reload do PostgreSQL falha."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Fencing is time-critical because standby promotion waits for it; Ubicloud runs multiple fencing approaches in parallel and proceeds as soon as the first one succeeds.",
+            "ClickHouse Managed Postgres runs on the open-source Ubicloud control plane (co-built by Ubicloud and ClickHouse, with engineers who built managed Postgres together since Citus Data and Microsoft) across bare metal, AWS, and GCP.",
+            "`pg_stop` uses `pg_ctlcluster` (`stop -m immediate`), but `postgresql-common`'s `start.conf` has auto-start baked in (kept intentionally for normal VM reboots), so a reboot resurrects the stopped primary.",
+            "`hba` writes a new `pg_hba.conf` and reloads Postgres so it sticks after a reboot, but Postgres docs confirm `pg_hba.conf` only 'matches connection attempts'—open sessions, including long-lived PgBouncer server connections, are unaffected.",
+            "Both `pg_stop` and `hba` require SSH access into the VM; if the VM is unreachable, an out-of-guest provider-specific mechanism is needed."
+          ],
+          "pt": [
+            "O fencing é crítico em tempo porque a promoção do standby depende dele; a Ubicloud roda múltiplas abordagens de fencing em paralelo e avança assim que a primeira conclui.",
+            "O ClickHouse Managed Postgres roda no plano de controle open source da Ubicloud (construído em conjunto por Ubicloud e ClickHouse, com engenheiros que trabalham com Postgres gerenciado desde Citus Data e Microsoft) em bare metal, AWS e GCP.",
+            "`pg_stop` usa `pg_ctlcluster` (`stop -m immediate`), mas o `start.conf` do `postgresql-common` traz auto-start embutido (mantido intencionalmente para reboots normais de VM), então um reboot ressuscita o primário parado.",
+            "`hba` escreve um novo `pg_hba.conf` e recarrega o Postgres para persistir após reboot, mas a documentação do Postgres confirma que o `pg_hba.conf` só 'casa tentativas de conexão' — sessões abertas, incluindo conexões de longa duração do PgBouncer, não são afetadas.",
+            "Tanto `pg_stop` quanto `hba` exigem acesso SSH à VM; se a VM estiver inalcançável, é preciso um mecanismo fora do guest específico do provedor."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Running `pg_stop` and `hba` sequentially instead of in parallel wastes up to the full SSH timeout (10 s per mechanism) during a host freeze, doubling failover latency before even invoking the cloud API.",
+            "On self-managed Debian/Ubuntu Postgres servers without an external cloud control plane, fencing via `pg_ctlcluster stop` must also rewrite `/etc/postgresql/<ver>/<cluster>/start.conf` from `auto` to `manual` (or `disabled`) so an unexpected reboot cannot silently reintroduce a zombie primary."
+          ],
+          "pt": [
+            "Rodar `pg_stop` e `hba` sequencialmente em vez de em paralelo desperdiça até o timeout inteiro de SSH (10 s por mecanismo) durante um travamento do host, dobrando a latência de failover antes mesmo de chamar a API da nuvem.",
+            "Em servidores Postgres Debian/Ubuntu autogerenciados sem um plano de controle de nuvem externo, fazer fencing com `pg_ctlcluster stop` também precisa alterar `/etc/postgresql/<ver>/<cluster>/start.conf` de `auto` para `manual` (ou `disabled`) para que um reboot inesperado não reintroduza silenciosamente um primário zumbi."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The parallel race matrix and hardened in-guest lockout snippet below are original creations illustrating how to fix the `start.conf` reboot trap and combine in-guest and out-of-guest fences.",
+          "pt": "A matriz de corrida paralela e o snippet endurecido de lockout no guest abaixo são criações originais ilustrando como corrigir a armadilha de reboot do `start.conf` e combinar fences internos e externos."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Hardening In-Guest Lockout (`start.conf` + `hba` + `stop`) Alongside Out-of-Guest Fencing",
+          "pt": "Endurecendo o Lockout no Guest (`start.conf` + `hba` + `stop`) Junto com Fence Fora do Guest"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You operate self-managed Postgres 18 clusters on Ubuntu with PgBouncer and need in-guest fencing that neither leaks active PgBouncer sessions nor resurrects Postgres if the VM reboots—while still racing an external network fence.",
+          "pt": "Você opera clusters Postgres 18 autogerenciados em Ubuntu com PgBouncer e precisa de um fencing no guest que não vaze sessões ativas do PgBouncer nem ressuscite o Postgres se a VM reiniciar — enquanto corre em paralelo com um fence externo de rede."
+        },
+        "implementation": {
+          "en": "Flip `postgresql-common`'s `start.conf` to `manual`, replace `pg_hba.conf` with reject-all, terminate active sessions via immediate cluster stop, and run this concurrently with your out-of-guest network cut.",
+          "pt": "Altere o `start.conf` do `postgresql-common` para `manual`, substitua o `pg_hba.conf` por rejeição total, encerre sessões ativas com parada imediata do cluster e rode isso em paralelo com o corte de rede fora do guest."
+        },
+        "codeOrBlueprint": "#!/usr/bin/env bash\n# In-guest lockout (run in parallel with out-of-guest NIC/veth fence)\nset -euo pipefail\nPG_VER=\"${1:-18}\" CLUSTER=\"${2:-main}\"\nCONF_DIR=\"/etc/postgresql/${PG_VER}/${CLUSTER}\"\n\n# 1) Prevent reboot resurrection (postgresql-common auto -> manual)\necho 'manual' | sudo tee \"${CONF_DIR}/start.conf\" >/dev/null\n\n# 2) Persist connection rejection across any future manual start\nprintf 'local all postgres peer\\nhost all all 0.0.0.0/0 reject\\nhost all all ::/0 reject\\n' \\\n  | sudo tee \"${CONF_DIR}/pg_hba.conf\" >/dev/null\n\n# 3) Kill active client & long-lived PgBouncer connections immediately\ntimeout 10 sudo pg_ctlcluster \"${PG_VER}\" \"${CLUSTER}\" stop -m immediate",
+        "outcome": {
+          "en": "Closes both in-guest blind spots (reboot resurrection via `start.conf` and persistent PgBouncer connections under `pg_hba.conf`), while parallel out-of-guest fencing handles unreachable VMs or post-`SIGKILL` states.",
+          "pt": "Fecha os dois pontos cegos dentro do guest (ressurreição no reboot via `start.conf` e conexões persistentes do PgBouncer sob `pg_hba.conf`), enquanto o fencing paralelo fora do guest cobre VMs inalcançáveis ou estados pós-`SIGKILL`."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit `/etc/postgresql/<version>/<cluster>/start.conf` on every `postgresql-common` host and verify how your failover runbook prevents auto-start resurrection after fencing.",
+            "Never rely on `pg_hba.conf` reload alone when PgBouncer or persistent application pools are present; pair it with session termination and external network isolation.",
+            "Execute in-guest SSH lockouts and out-of-guest infrastructure fences concurrently with bounded timeouts (e.g., 10 s), advancing promotion as soon as any authoritative fence completes.",
+            "Keep the failover orchestrator generic while abstracting only the platform-specific out-of-guest fence adapter (bare metal, AWS, GCP)."
+          ],
+          "pt": [
+            "Audite `/etc/postgresql/<version>/<cluster>/start.conf` em todo host com `postgresql-common` e verifique como seu runbook de failover impede ressurreição por auto-start após fencing.",
+            "Nunca confie apenas em reload de `pg_hba.conf` quando houver PgBouncer ou pools persistentes de aplicação; combine com encerramento de sessões e isolamento externo de rede.",
+            "Execute lockouts via SSH no guest e fences de infraestrutura fora do guest em paralelo com timeouts limitados (ex.: 10 s), avançando a promoção assim que um fence autoritativo concluir.",
+            "Mantenha o orquestrador de failover genérico, abstraindo apenas o adaptador de fence fora do guest específico por plataforma (bare metal, AWS, GCP)."
+          ]
+        },
+        "whereToUse": {
+          "en": "Multi-cloud or hybrid PostgreSQL control planes and any HA Postgres fleet using Debian/Ubuntu `postgresql-common` packaging and PgBouncer connection pooling.",
+          "pt": "Planos de controle de PostgreSQL multi-cloud ou híbridos e qualquer frota de Postgres em HA usando empacotamento `postgresql-common` (Debian/Ubuntu) e pooling de conexões PgBouncer."
+        },
+        "whenToAvoid": {
+          "en": "Avoiding reboot-disabling `start.conf` changes on healthy primaries during routine maintenance—only mutate `start.conf` once the node is permanently demoted or slated for destruction.",
+          "pt": "Evite alterar `start.conf` para desabilitar auto-start em primários saudáveis durante manutenções rotineiras — só altere `start.conf` quando o nó for definitivamente rebaixado ou marcado para destruição."
+        },
+        "verificationCheck": {
+          "en": "Verify that reloading a reject-all `pg_hba.conf` leaves an existing PgBouncer session writing until `pg_stop` or the network fence runs, and confirm a fenced VM rebooting does not return as a writable primary.",
+          "pt": "Verifique que recarregar um `pg_hba.conf` de rejeição total ainda permite escritas em uma sessão PgBouncer já aberta até o `pg_stop` ou o fence de rede atuar, e confirme que uma VM isolada não volta como primário gravável após reboot."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Keep `start.conf = auto` for fast crash recovery vs. set `manual` permanently?", "pt": "Manter `start.conf = auto` para recuperação rápida vs. fixar `manual` permanentemente?" },
+          "analysis": {
+            "en": "Keeping `auto` lets a VM recover automatically from routine reboots without control-plane intervention, which is why Ubicloud keeps it—but it forces the failover system to rely on persistent `hba` lockouts or out-of-guest network fencing (and eventual VM destruction) so rebooted old primaries cannot rejoin.",
+            "pt": "Manter `auto` permite que a VM se recupere sozinha de reboots rotineiros sem intervenção do plano de controle, motivo pelo qual a Ubicloud o mantém — mas obriga o sistema de failover a depender de lockouts persistentes de `hba` ou fencing externo de rede (e posterior destruição da VM) para que primários antigos reiniciados não voltem."
+          }
+        },
+        {
+          "decision": { "en": "Parallel fence race vs. sequential escalate-only-if-SSH-fails?", "pt": "Corrida paralela de fences vs. escalonamento sequencial só se o SSH falhar?" },
+          "analysis": {
+            "en": "Sequential escalation avoids destructive API calls when SSH works, but adds the full SSH timeout (10 s+) to failover downtime whenever the VM is wedged; racing all mechanisms in parallel minimizes downtime because failed primaries are destroyed anyway.",
+            "pt": "Escalonamento sequencial evita chamadas de API mais agressivas quando o SSH funciona, mas soma o timeout inteiro de SSH (10 s+) ao downtime de failover sempre que a VM trava; correr todos os mecanismos em paralelo minimiza o downtime porque primários falhos serão destruídos de qualquer maneira."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming a `pg_hba.conf` reload immediately fences active writers while long-lived PgBouncer server connections stay open and continue committing.",
+          "Stopping Postgres via `pg_ctlcluster` on a `postgresql-common` host without disabling auto-start or cutting external network access, allowing a reboot to resurrect the old primary."
+        ],
+        "pt": [
+          "Assumir que um reload de `pg_hba.conf` isola imediatamente escritores ativos enquanto conexões de servidor de longa duração do PgBouncer permanecem abertas e continuam comitando.",
+          "Parar o Postgres via `pg_ctlcluster` em um host com `postgresql-common` sem desabilitar auto-start nem cortar o acesso de rede externo, permitindo que um reboot ressuscite o primário antigo."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms defensive engineering: assume any single mechanism (`pg_stop`, `pg_hba.conf`, SSH) will fail under real faults and layer independent safeguards in parallel.",
+            "pt": "Confirma engenharia defensiva: assuma que qualquer mecanismo isolado (`pg_stop`, `pg_hba.conf`, SSH) falhará sob falhas reais e combine salvaguardas independentes em paralelo."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Rather than trying to patch every corner case of reusing a fenced primary, never reusing failed primaries eliminates an entire category of reboot-resurrection bugs.",
+            "pt": "Em vez de tentar remendar cada caso de borda ao reutilizar um primário isolado, nunca reutilizar primários falhos elimina uma classe inteira de bugs de ressurreição após reboot."
+          }
+        }
+      ],
+      "searchTerms": "pg_stop pg_ctlcluster postgresql-common start.conf auto restart pg_hba.conf PgBouncer existing connections SSH parallel fencing Ubicloud ClickHouse Managed Postgres"
+    },
+    {
+      "id": "bare-metal-and-aws-nic-fencing",
+      "num": "3",
+      "sourceHeading": "Fencing on bare metal & Fencing on AWS",
+      "title": {
+        "en": "Out-of-Guest Network Fencing: Bare-Metal `veth` Cuts and AWS Reversed Dual-NIC Force-Detach",
+        "pt": "Fencing de Rede Fora do Guest: Corte de `veth` em Bare Metal e Detach Forçado de Dual-NIC Invertido na AWS"
+      },
+      "plainIdea": {
+        "en": "When you cannot trust or reach the guest OS, cut its network from outside. On bare metal, one host command (`ip link set vetho<vm> down`) severs the VM's network namespace instantaneously. On AWS, where VM stops are slow and security groups spare active connections, ClickHouse reverses the standard dual-NIC design—putting SSH on index 0 and all database traffic on detachable index 1—and force-detaches the user NIC.",
+        "pt": "Quando não dá para confiar no SO do guest ou alcançá-lo, corte a rede por fora. Em bare metal, um único comando no host (`ip link set vetho<vm> down`) desconecta o namespace de rede da VM instantaneamente. Na AWS, onde parar a VM é lento e security groups poupam conexões ativas, a ClickHouse inverte o design dual-NIC padrão — colocando SSH no índice 0 e todo tráfego do banco no índice 1 removível — e força o detach da NIC de usuário."
+      },
+      "fullTheory": {
+        "en": [
+          "On bare metal, Ubicloud's control plane manages the physical host running each Postgres VM, giving it direct host-level network control. Every VM runs inside its own Linux network namespace connected to the host via a `veth` pair: `vethi<vm>` resides inside the namespace and `vetho<vm>` stays on the host. The host routes the VM's public IPv4 and IPv6 addresses to `vetho<vm>`, and the encrypted private network carrying replication traffic also traverses this same pair. Fencing reduces to a single host command: `timeout 10 sudo ip link set vetho<vm> down`. Per the `veth(4)` man page ('When either device is down, the link state of the pair is down'), clients, streaming replication, WAL uploads to object storage, and even the control plane's own SSH into the VM are all severed immediately. Postgres may keep running inside the namespace, but nothing outside can reach it, and the control plane can still destroy the VM through the host. The sole failure boundary is host reachability: if the physical host itself does not answer, all three mechanisms (`veth` cut, `pg_stop`, and `hba`) fail together because SSH to the guest also traverses that host.",
+          "On AWS, the control plane has no host access and can act outside the guest only through the EC2 API. The team evaluated four rejected EC2 API options—grouped by the author under three categories (stopping instances, security groups, and network ACLs), with no other categories tested: (1) `stop-instances --force` is slow because it still waits for a graceful OS shutdown; (2) `StopInstances` with the `skipOsShutdown` parameter (introduced in July 2025, which skips the OS shutdown) was also rejected because NIC detachment is faster and failover downtime cannot be wasted; (3) Security Groups are fast but stateful, so already-tracked TCP connections remain active; and (4) Network ACLs (NACLs) are more complicated and create additional resources that require cleanup.",
+          "Instead, Ubicloud detaches a network interface (NIC), which cuts both existing and new connections immediately. Because EC2 prohibits detaching a running instance's primary NIC at device index 0—while permitting hot-detach of secondary NICs—every AWS Postgres VM is provisioned with two NICs in the reverse of AWS's management-network documentation example (where the primary interface takes the public traffic). Device index 0 is the permanent **management NIC**, carrying only control-plane SSH (`sshd` connecting locally to Postgres over a Unix socket for health checks and in-guest lockout). Device index 1 is the **user NIC**, holding the public addresses and DNS target and carrying all client connections (`TCP 5432` for Postgres, `TCP 6432` for PgBouncer), streaming replication, and WAL uploads to object storage.",
+          "To fence on AWS, the control plane calls `client.detach_network_interface(attachment_id: network_interface.attachment.attachment_id, force: true)`. While AWS's API reference warns to use `force: true` only as a last resort on a failed instance, it is completely safe here because Ubicloud never reuses failed primaries—nothing ever re-attaches the user NIC, and the old VM is eventually destroyed. Real August 26, 2026 AWS failover logs prove the value of this design after a `SIGKILL`: at `21:19:40`, `timeout 10 sudo pg_ctlcluster 18 main stop -m immediate` exited with code 2 (`Cluster is not running.`) and `timeout 10 sudo postgres/bin/lockout-hba 18` exited with code 1 (`sudo pg_ctlcluster 18 main reload` failed with `CommandFail`). Just two seconds later at `21:19:42`, `detach_nic` succeeded (`fenced_unresponsive_primary`), triggering `strand_hopped` from `wait_representative_lockout` to `prepare_taking_over`. Thirteen seconds later, the control plane still fetched the old primary's kernel log over the surviving index-0 management NIC, confirming the hardware-level cut: `2026-08-26T21:19:42,694874+00:00 pcieport 0000:26:00.1: pciehp: Slot(36): Button press: will power off in 5 sec`."
+        ],
+        "pt": [
+          "Em bare metal, o plano de controle da Ubicloud gerencia o host físico que executa cada VM Postgres, dando controle direto de rede no host. Cada VM roda em seu próprio namespace de rede Linux conectado ao host por um par `veth`: `vethi<vm>` fica dentro do namespace e `vetho<vm>` permanece no host. O host roteia os endereços IPv4 e IPv6 públicos da VM para `vetho<vm>`, e a rede privada criptografada que carrega replicação também passa por esse mesmo par. O fencing se reduz a um único comando no host: `timeout 10 sudo ip link set vetho<vm> down`. Conforme a man page `veth(4)` ('When either device is down, the link state of the pair is down'), clientes, replicação, uploads de WAL para object storage e até o próprio SSH do plano de controle até a VM são cortados na hora. O Postgres pode continuar rodando dentro do namespace, mas nada de fora o alcança, e o plano de controle ainda consegue destruir a VM pelo host. A única fronteira de falha é a alcançabilidade do host: se o host físico não responder, todos os três mecanismos (corte de `veth`, `pg_stop` e `hba`) falham juntos, pois o SSH ao guest também passa por aquele host.",
+          "Na AWS, o plano de controle não tem acesso ao host e só atua fora do guest pela API do EC2. O time avaliou e rejeitou quatro opções da API do EC2 — agrupadas pelo autor em três categorias (parar instâncias, security groups e network ACLs), sem outras categorias testadas: (1) `stop-instances --force` é lento porque ainda espera um shutdown gracioso do SO; (2) `StopInstances` com o parâmetro `skipOsShutdown` (lançado em julho de 2025, que pula o desligamento do SO) também foi rejeitado porque desconectar a NIC é mais rápido e tempo de failover não pode ser desperdiçado; (3) Security Groups são rápidos, mas stateful, mantendo vivas conexões TCP já rastreadas; e (4) Network ACLs (NACLs) são mais complicadas e criam recursos adicionais que exigem limpeza posterior.",
+          "Em vez disso, a Ubicloud desconecta uma interface de rede (NIC), cortando imediatamente conexões existentes e novas. Como o EC2 impede desconectar a NIC primária no índice de dispositivo 0 de uma instância em execução — mas permite desconectar NICs secundárias a quente — toda VM Postgres na AWS é provisionada com duas NICs no arranjo inverso ao exemplo de rede de gestão da documentação da AWS (onde a interface primária recebe o tráfego público). O índice 0 é a **NIC de gestão** permanente, carregando apenas o SSH do plano de controle (`sshd` conectando localmente ao Postgres via Unix socket para health checks e lockout interno). O índice 1 é a **NIC de usuário**, que detém os endereços públicos e o registro DNS e carrega todo tráfego de clientes (`TCP 5432` para Postgres, `TCP 6432` para PgBouncer), replicação por streaming e uploads de WAL para object storage.",
+          "Para fazer fencing na AWS, o plano de controle chama `client.detach_network_interface(attachment_id: network_interface.attachment.attachment_id, force: true)`. Embora a referência da API da AWS alerte para usar `force: true` apenas como último recurso em instâncias falhas, isso é totalmente seguro aqui porque a Ubicloud nunca reutiliza primários falhos — nada volta a anexar a NIC de usuário, e a VM antiga é destruída depois. Logs reais de failover na AWS de 26 de agosto de 2026 comprovam o valor desse desenho após um `SIGKILL`: às `21:19:40`, `timeout 10 sudo pg_ctlcluster 18 main stop -m immediate` saiu com código 2 (`Cluster is not running.`) e `timeout 10 sudo postgres/bin/lockout-hba 18` saiu com código 1 (`sudo pg_ctlcluster 18 main reload` falhou com `CommandFail`). Apenas dois segundos depois, às `21:19:42`, `detach_nic` teve sucesso (`fenced_unresponsive_primary`), disparando `strand_hopped` de `wait_representative_lockout` para `prepare_taking_over`. Treze segundos depois, o plano de controle ainda salvou o log do kernel do primário antigo pela NIC de gestão sobrevivente (índice 0), confirmando o corte em nível PCIe: `2026-08-26T21:19:42,694874+00:00 pcieport 0000:26:00.1: pciehp: Slot(36): Button press: will power off in 5 sec`."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Split Control and Data NICs So Fencing Cuts All User Traffic Without Blinding Forensics", "pt": "Separe NICs de Controle e Dados para Cortar Todo Tráfego de Usuário Sem Perder Diagnóstico" },
+        "rule": {
+          "en": "On bare metal, sever the host-side `veth` interface; on AWS EC2, place management SSH on permanent device index 0 and all database traffic (clients, replication, WAL uploads) on detachable device index 1 so `detach_network_interface(..., force: true)` fences active flows in seconds while preserving post-mortem access.",
+          "pt": "Em bare metal, derrube a interface `veth` no lado do host; no AWS EC2, coloque o SSH de gestão no índice 0 permanente e todo o tráfego do banco (clientes, replicação, uploads de WAL) no índice 1 removível para que `detach_network_interface(..., force: true)` isole fluxos ativos em segundos mantendo acesso para pós-morte."
+        },
+        "rationale": {
+          "en": "L2/PCIe NIC removal drops already-established TCP connections immediately (unlike stateful security groups), beats VM stop latency (even with `skipOsShutdown`), requires no NACL cleanup, and keeps management SSH alive on AWS for log collection.",
+          "pt": "A remoção de NIC em camada 2/PCIe derruba conexões TCP já estabelecidas imediatamente (ao contrário de security groups stateful), vence a latência de parada de VM (mesmo com `skipOsShutdown`), dispensa limpeza de NACLs e mantém o SSH de gestão vivo na AWS para coleta de logs."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Bare metal: each VM has its own Linux network namespace linked by a veth pair (`vethi<vm>` in namespace, `vetho<vm>` on host) carrying public IPv4/IPv6, encrypted private replication, WAL uploads, and control-plane SSH; host runs `timeout 10 sudo ip link set vetho<vm> down` (`veth(4)`: when either device is down, link state of pair is down).",
+            "Bare metal caveat: host can still destroy the VM after veth down, but if the physical host is unreachable, all three mechanisms (`veth`, `pg_stop`, `hba`) fail.",
+            "AWS rejected options (four specific options grouped under the author's three EC2 API categories—no other categories evaluated): (1) `stop-instances --force` is slow because it waits for a graceful OS shutdown; (2) `StopInstances` with `skipOsShutdown` (introduced in July 2025—no specific day cited—which skips the OS shutdown) was rejected because NIC detachment is faster and failover time cannot be wasted; (3) Security Groups are fast but stateful, so tracked connections remain active; (4) Network ACLs are more complicated and create additional resources needing cleanup.",
+            "AWS reversed dual-NIC layout (opposite of AWS's management-network docs example, where the primary interface takes the public traffic): device index 0 = management NIC (control-plane SSH -> `sshd` -> Unix socket -> Postgres); device index 1 = user NIC (public IPs, DNS record, clients TCP 5432 / PgBouncer 6432, replication, WAL uploads).",
+            "AWS fence API: `client.detach_network_interface(attachment_id: network_interface.attachment.attachment_id, force: true)`—safe because failed primaries are never reused or re-attached before destruction.",
+            "Production AWS logs (Aug 26, 2026): at 21:19:40 `timeout 10 sudo pg_ctlcluster 18 main stop -m immediate` exited 2 ('Cluster is not running.') and `timeout 10 sudo postgres/bin/lockout-hba 18` exited 1 (`sudo pg_ctlcluster 18 main reload` CommandFail) after a SIGKILL; at 21:19:42 `detach_nic` fenced primary and transitioned `wait_representative_lockout` -> `prepare_taking_over`; 13 s later management NIC saved kernel log `pcieport 0000:26:00.1: pciehp: Slot(36): Button press: will power off in 5 sec`."
+          ],
+          "pt": [
+            "Bare metal: cada VM tem seu próprio namespace de rede Linux conectado por um par veth (`vethi<vm>` no namespace, `vetho<vm>` no host) carregando IPv4/IPv6 públicos, replicação privada criptografada, uploads de WAL e SSH do plano de controle; o host executa `timeout 10 sudo ip link set vetho<vm> down` (`veth(4)`: quando qualquer lado cai, o estado do link do par cai).",
+            "Ressalva em bare metal: o host ainda pode destruir a VM após derrubar a veth, mas se o host físico ficar inalcançável, todos os três mecanismos (`veth`, `pg_stop`, `hba`) falham.",
+            "Opções rejeitadas na AWS (quatro opções específicas agrupadas nas três categorias de API EC2 citadas pelo autor — nenhuma outra categoria avaliada): (1) `stop-instances --force` é lento porque espera shutdown gracioso do SO; (2) `StopInstances` com `skipOsShutdown` (lançado em julho de 2025 — sem dia específico informado — que pula o shutdown do SO) foi rejeitado porque desconectar a NIC é mais rápido e tempo de failover não pode ser desperdiçado; (3) Security Groups são rápidos mas stateful e mantêm conexões rastreadas; (4) Network ACLs são mais complicadas e criam recursos adicionais que exigem limpeza.",
+            "Layout dual-NIC invertido na AWS (oposto ao exemplo de rede de gestão da documentação da AWS, onde a interface primária recebe o tráfego público): índice 0 = NIC de gestão (SSH do plano de controle -> `sshd` -> Unix socket -> Postgres); índice 1 = NIC de usuário (IPs públicos, registro DNS, clientes TCP 5432 / PgBouncer 6432, replicação, uploads de WAL).",
+            "API de fence na AWS: `client.detach_network_interface(attachment_id: network_interface.attachment.attachment_id, force: true)` — seguro porque primários falhos nunca são reutilizados nem reanexados antes da destruição.",
+            "Logs de produção na AWS (26/08/2026): às 21:19:40 `timeout 10 sudo pg_ctlcluster 18 main stop -m immediate` saiu com 2 ('Cluster is not running.') e `timeout 10 sudo postgres/bin/lockout-hba 18` saiu com 1 (falha `CommandFail` em `sudo pg_ctlcluster 18 main reload`) após um SIGKILL; às 21:19:42 `detach_nic` isolou o primário e avançou `wait_representative_lockout` -> `prepare_taking_over`; 13 s depois a NIC de gestão salvou o log do kernel `pcieport 0000:26:00.1: pciehp: Slot(36): Button press: will power off in 5 sec`."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Keeping the management NIC alive on AWS gives operators an underrated reliability dividend: you can retrieve kernel crash logs and OOM/SIGKILL evidence after fencing without ever reopening the database data plane.",
+            "Because the bare-metal `veth` cut also severs WAL uploads to object storage, and the AWS user NIC cut severs WAL uploads too, the old primary cannot overwrite or race WAL segments in the archive against the newly promoted primary."
+          ],
+          "pt": [
+            "Manter a NIC de gestão viva na AWS traz um dividendo subestimado de confiabilidade: é possível coletar logs de crash do kernel e evidências de OOM/SIGKILL após o fencing sem jamais reabrir o plano de dados do banco.",
+            "Como tanto o corte de `veth` em bare metal quanto o corte da NIC de usuário na AWS também cortam uploads de WAL para o object storage, o primário antigo não consegue disputar ou sobrescrever segmentos de WAL no arquivo contra o novo primário promovido."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The AWS dual-NIC Terraform/EC2 provisioning blueprint and force-detach guard below are original creations capturing ClickHouse/Ubicloud's reversed NIC topology and never-reattach invariant.",
+          "pt": "O blueprint de provisionamento dual-NIC no AWS EC2 e a guarda de detach forçado abaixo são criações originais capturando a topologia invertida de NICs e o invariante de nunca reanexar da ClickHouse/Ubicloud."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "AWS Reversed Dual-NIC Provisioning and Force-Detach Fence Handler",
+          "pt": "Provisionamento Dual-NIC Invertido na AWS e Handler de Fence por Detach Forçado"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You are provisioning HA PostgreSQL EC2 instances and need an out-of-guest fence that drops active client, PgBouncer, replication, and WAL-upload flows in ~2 seconds without touching stateful security groups.",
+          "pt": "Você está provisionando instâncias EC2 de PostgreSQL em HA e precisa de um fence fora do guest que derrube fluxos ativos de clientes, PgBouncer, replicação e upload de WAL em ~2 segundos sem depender de security groups stateful."
+        },
+        "implementation": {
+          "en": "Attach the control-plane management ENI at `device_index = 0` (non-detachable) and the database user ENI at `device_index = 1` (detachable), bind Postgres/PgBouncer and DNS strictly to index 1, and fence by force-detaching index 1 while marking the VM terminally fenced.",
+          "pt": "Anexe a ENI de gestão do plano de controle em `device_index = 0` (não removível) e a ENI de usuário do banco em `device_index = 1` (removível), vincule Postgres/PgBouncer e DNS estritamente ao índice 1 e faça o fencing com detach forçado do índice 1 marcando a VM como isolada de forma irreversível."
+        },
+        "codeOrBlueprint": "# 1) EC2 Launch Layout (reversed from standard AWS management-NIC example)\n# device_index 0 -> mgmt_eni (private mgmt subnet, SSH only from control plane; sshd -> Unix socket)\n# device_index 1 -> user_eni (public/DNS IP, TCP 5432/6432, replication, WAL uploads to S3)\n\n# 2) Control-Plane Fence Adapter (AWS EC2)\ndef fence_aws_primary(ec2_client, vm):\n    vm.mark_terminally_fenced()  # Invariant: control plane NEVER re-attaches user_eni\n    ec2_client.detach_network_interface(\n        AttachmentId=vm.user_nic_attachment_id,\n        Force=True,\n    )\n    # Management NIC (device_index 0) remains up -> pull dmesg / kernel logs post-failover\n\n# 3) Control-Plane Fence Adapter (Bare Metal Host)\n# timeout 10 sudo ip link set \"vetho${VM_ID}\" down",
+        "outcome": {
+          "en": "Cuts all existing and new data-plane flows in ~2 seconds even after an in-guest `SIGKILL` breaks `pg_stop` and `lockout-hba`, while leaving index 0 intact on AWS for post-mortem log retrieval.",
+          "pt": "Corta todos os fluxos existentes e novos do plano de dados em ~2 segundos mesmo após um `SIGKILL` no guest quebrar `pg_stop` e `lockout-hba`, mantendo o índice 0 intacto na AWS para coleta de logs pós-falha."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "On bare metal, isolate each Postgres VM in its own network namespace behind a dedicated `veth` pair carrying public IPs, replication, and WAL uploads, and expose `ip link set vetho<vm> down` to the control plane.",
+            "On AWS EC2, reverse the default NIC order at provisioning time: attach management SSH at device index 0 and all database traffic (clients, PgBouncer, replication, WAL archive uploads) at device index 1.",
+            "Point database DNS records exclusively at the index-1 user NIC and ensure Postgres listens for TCP on the user NIC while control-plane in-guest tools connect over the local Unix socket via `sshd`.",
+            "Enforce a control-plane invariant that a force-detached user NIC is never re-attached and the fenced primary VM is scheduled for destruction after collecting diagnostic logs over index 0."
+          ],
+          "pt": [
+            "Em bare metal, isole cada VM Postgres em seu próprio namespace de rede atrás de um par `veth` dedicado carregando IPs públicos, replicação e uploads de WAL, expondo `ip link set vetho<vm> down` ao plano de controle.",
+            "No AWS EC2, inverta a ordem padrão de NICs no provisionamento: anexe o SSH de gestão no índice de dispositivo 0 e todo o tráfego do banco (clientes, PgBouncer, replicação, uploads de WAL) no índice 1.",
+            "Aponte os registros DNS do banco exclusivamente para a NIC de usuário (índice 1) e garanta que o Postgres escute TCP na NIC de usuário enquanto ferramentas internas do plano de controle conectam via Unix socket local pelo `sshd`.",
+            "Imponha um invariante no plano de controle de que uma NIC de usuário desconectada à força nunca é reanexada e a VM primária isolada entra na fila de destruição após coletar logs diagnósticos pelo índice 0."
+          ]
+        },
+        "whereToUse": {
+          "en": "Bare-metal VM fleets managed by a custom control plane and AWS EC2 PostgreSQL deployments requiring sub-5-second split-brain isolation without replacing failed primaries in place.",
+          "pt": "Frotas de VMs em bare metal gerenciadas por plano de controle próprio e implantações de PostgreSQL no AWS EC2 que exigem isolamento contra split-brain abaixo de 5 segundos sem reaproveitar primários falhos no mesmo host."
+        },
+        "whenToAvoid": {
+          "en": "Environments that attempt to rehabilitate and re-attach failed primary instances in place (AWS warns `force: true` detach is a last resort for failed instances) or single-NIC legacy EC2 instances that cannot be reprovisioned with a secondary user ENI.",
+          "pt": "Ambientes que tentam reabilitar e reanexar instâncias primárias falhas no mesmo lugar (a AWS alerta que detach com `force: true` é último recurso para instâncias falhas) ou instâncias EC2 legadas com NIC única que não podem ser reprovisionadas com uma ENI secundária de usuário."
+        },
+        "verificationCheck": {
+          "en": "Kill Postgres with `SIGKILL` (or block guest SSH), trigger failover, and confirm `detach_network_interface(force: true)` drops an active `psql`/PgBouncer TCP session within ~2–5 s while management SSH on index 0 still retrieves `dmesg` showing `pciehp` hotplug removal.",
+          "pt": "Mate o Postgres com `SIGKILL` (ou bloqueie o SSH do guest), dispare o failover e confirme que `detach_network_interface(force: true)` derruba uma sessão TCP ativa de `psql`/PgBouncer em ~2–5 s enquanto o SSH de gestão no índice 0 ainda recupera `dmesg` mostrando a remoção `pciehp`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Reversed dual-NIC force-detach on AWS vs. `StopInstances` with `skipOsShutdown`?", "pt": "Detach forçado de dual-NIC invertido na AWS vs. `StopInstances` com `skipOsShutdown`?" },
+          "analysis": {
+            "en": "Dual-NIC provisioning adds upfront VPC/ENI wiring complexity, but detaches faster during failover and keeps the index-0 management NIC online for post-mortem log retrieval (which `StopInstances` destroys immediately).",
+            "pt": "O provisionamento dual-NIC adiciona complexidade inicial de VPC/ENI, mas desconecta mais rápido durante o failover e mantém a NIC de gestão índice 0 online para coleta de logs pós-falha (o que `StopInstances` elimina imediatamente)."
+          }
+        },
+        {
+          "decision": { "en": "Host-level `veth` cut on bare metal vs. separate out-of-band BMC/IPMI power fence?", "pt": "Corte de `veth` no host em bare metal vs. fence de energia fora de banda via BMC/IPMI?" },
+          "analysis": {
+            "en": "Setting `vetho<vm> down` is instantaneous and surgically isolates one VM without disrupting neighbor VMs on the host, whereas IPMI power-off kills the entire physical host; the trade-off is that if the physical host itself is unreachable, `veth` cannot execute.",
+            "pt": "Executar `vetho<vm> down` é instantâneo e isola cirurgicamente uma única VM sem derrubar VMs vizinhas no host, enquanto desligar via IPMI mata o host físico inteiro; o trade-off é que, se o próprio host físico ficar inalcançável, o `veth` não consegue executar."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Following AWS's default management-network diagram by putting public database traffic on device index 0—which makes the user NIC non-detachable while the EC2 instance is running.",
+          "Using AWS Security Group rule removal as a fencing mechanism, forgetting that Security Groups are stateful and allow already-established client and replication connections to keep writing."
+        ],
+        "pt": [
+          "Seguir o diagrama padrão de rede de gestão da AWS colocando o tráfego público do banco no índice de dispositivo 0 — o que torna a NIC de usuário impossível de desconectar com a instância EC2 rodando.",
+          "Usar remoção de regras de AWS Security Group como mecanismo de fencing, esquecendo que Security Groups são stateful e permitem que conexões já estabelecidas de clientes e replicação continuem escrevendo."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "architecture-decisions",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Exemplifies documenting non-obvious infrastructure constraints (index-0 non-detachability and stateful SGs) as explicit architecture decisions that deliberately invert cloud vendor reference diagrams.",
+            "pt": "Exemplifica documentar restrições não óbvias de infraestrutura (impossibilidade de desconectar o índice 0 e SGs stateful) como decisões arquiteturais explícitas que invertem deliberadamente diagramas de referência do provedor."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "build-your-own-trade-off-analysis",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Illustrates systematic multi-option cloud trade-off evaluation across `StopInstances`, `skipOsShutdown`, Security Groups, NACLs, and secondary ENI detachment.",
+            "pt": "Ilustra uma avaliação sistemática de trade-offs em nuvem comparando `StopInstances`, `skipOsShutdown`, Security Groups, NACLs e detach de ENI secundária."
+          }
+        }
+      ],
+      "searchTerms": "bare metal veth vetho vethi network namespace ip link set down AWS EC2 detach_network_interface force true device index 0 index 1 skipOsShutdown security groups stateful NACL pciehp SIGKILL"
+    },
+    {
+      "id": "gcp-dynamic-nic-fencing",
+      "num": "4",
+      "sourceHeading": "Fencing on Google Cloud",
+      "title": {
+        "en": "Fencing on GCP with Dynamic NICs: Why Standard Compute Engine Options Fail and Empirical Cutoff Timings",
+        "pt": "Fencing no GCP com Dynamic NICs: Por Que Opções Padrão do Compute Engine Falham e Medições Empíricas de Corte"
+      },
+      "plainIdea": {
+        "en": "Standard GCP Compute Engine networking cannot copy AWS's secondary ENI trick because regular secondary NICs on GCP are fixed at VM creation and cannot be detached, firewall rules spare existing connections, and stopping VMs takes 16–19 seconds even with `skipGuestOsShutdown`. GCP Dynamic NICs (GA Oct 30, 2025) solve this by putting user traffic on a hot-removable VLAN 2 sub-interface that stops packets in 0.7–2.5 seconds.",
+        "pt": "A rede padrão do GCP Compute Engine não consegue copiar o truque da ENI secundária da AWS porque NICs secundárias regulares no GCP são fixadas na criação da VM e não podem ser removidas, regras de firewall poupam conexões existentes e parar a VM leva 16–19 segundos mesmo com `skipGuestOsShutdown`. As Dynamic NICs do GCP (GA em 30/10/2025) resolvem isso colocando o tráfego de usuário em uma subinterface VLAN 2 removível a quente que interrompe pacotes em 0,7–2,5 segundos."
+      },
+      "fullTheory": {
+        "en": [
+          "On Google Cloud (GCP), just as on AWS, the control plane has no physical host access and must fence outside the guest via the Compute Engine API. Ubicloud systematically evaluated four obvious Compute Engine options and proved why every single one fails as a fast, complete PostgreSQL fence: (1) a VPC firewall deny rule fails because, per GCP documentation, 'Existing connections persist, and their associated traffic remains unaffected'; (2) removing the external IP fails because streaming replication over the internal IP keeps running, and on a single-NIC VM it also severs the control plane's own SSH over that address.",
+          "(3) Stopping or deleting the VM gives the guest 'up to a maximum of 120 seconds' for graceful shutdown and discards Local SSD data; while GCP's `skipGuestOsShutdown` skips the graceful wait, Ubicloud's empirical tests showed Google still marked the stop operation as done 16 to 19 seconds after the API call—far too slow for a low-downtime failover critical path; and (4) adding a regular secondary NIC fails because Compute Engine fixes regular NICs at VM creation time and does not allow detaching a regular secondary NIC from a running VM.",
+          "The breakthrough arrived on October 30, 2025, when **Dynamic NICs** reached General Availability on GCP. A Dynamic NIC is a VLAN sub-interface of a regular parent NIC that shares its parent NIC's bandwidth and queues—and crucially, as GCP's documentation states, 'Adding or removing Dynamic NICs doesn't require restarting or recreating the instance.' Ubicloud maps its dual-NIC pattern cleanly onto this primitive: `nic0` serves as the permanent management NIC inside a separate VPC that allows control-plane SSH ingress and denies all egress, while the user NIC is a Dynamic NIC on VLAN 2 inside the database's private subnet, carrying public addresses, replication, and the default routes.",
+          "Fencing on GCP then reduces to a single Compute Engine API call: `deleteNetworkInterface` targeting the VLAN 2 Dynamic user NIC. Because GCP's documentation only quotes the typical delay for adding a Dynamic NIC and states nothing about when live traffic actually stops after deletion, Ubicloud measured it directly. Across their trials, the very last packet on any user flow arrived **0.7 to 2.5 seconds** after the `deleteNetworkInterface` request, and Google marked the API operation as done **5.0 to 7.0 seconds** after the request—cutting failover fencing latency roughly 3× compared to `skipGuestOsShutdown` VM stops while preserving management-VPC access and Local SSD integrity during diagnostics."
+        ],
+        "pt": [
+          "No Google Cloud (GCP), assim como na AWS, o plano de controle não tem acesso ao host físico e precisa fazer fencing fora do guest pela API do Compute Engine. A Ubicloud avaliou sistematicamente quatro opções óbvias do Compute Engine e provou por que cada uma delas falha como fence rápido e completo de PostgreSQL: (1) uma regra de bloqueio (deny) no firewall da VPC falha porque, segundo a documentação do GCP, 'Existing connections persist, and their associated traffic remains unaffected' (conexões existentes persistem intactas); (2) remover o IP externo falha porque a replicação pelo endereço interno continua rodando e, em uma VM de NIC única, o plano de controle também perde o próprio SSH que usa esse endereço.",
+          "(3) Parar ou excluir a VM concede ao guest 'até no máximo 120 segundos' para desligamento gracioso e descarta os dados de Local SSD; embora `skipGuestOsShutdown` pule a espera do SO, os testes empíricos da Ubicloud mostraram que o Google ainda marcou a operação de parada como concluída 16 a 19 segundos após a chamada — lento demais para o caminho crítico de um failover de baixo downtime; e (4) adicionar uma NIC secundária regular falha porque o Compute Engine fixa NICs regulares na criação da VM e não permite desconectá-las de uma VM em execução.",
+          "A virada veio em 30 de outubro de 2025, quando as **Dynamic NICs** atingiram disponibilidade geral (GA) no GCP. Uma Dynamic NIC é uma subinterface VLAN de uma NIC pai regular que compartilha a largura de banda e as filas da NIC pai — e, crucialmente, como afirma a documentação do GCP, 'Adding or removing Dynamic NICs doesn't require restarting or recreating the instance'. A Ubicloud mapeia seu padrão dual-NIC de forma limpa sobre essa primitiva: `nic0` funciona como a NIC de gestão permanente em uma VPC separada que permite entrada SSH do plano de controle e nega todo o tráfego de saída (egress), enquanto a NIC de usuário é uma Dynamic NIC na VLAN 2 na sub-rede privada do banco, carregando endereços públicos, replicação e as rotas padrão.",
+          "O fencing no GCP se reduz então a uma única chamada na API do Compute Engine: `deleteNetworkInterface` mirando a Dynamic NIC de usuário na VLAN 2. Como a documentação do GCP cita apenas o atraso usual para adicionar uma Dynamic NIC e não informa quando o tráfego vivo efetivamente para após a exclusão, a Ubicloud mediu isso diretamente. Nos testes, o último pacote em qualquer fluxo de usuário chegou entre **0,7 e 2,5 segundos** após a requisição `deleteNetworkInterface`, e o Google marcou a operação como concluída entre **5,0 e 7,0 segundos** após a chamada — reduzindo a latência de fencing em cerca de 3× em comparação a parar a VM com `skipGuestOsShutdown`, preservando acesso pela VPC de gestão e sem descartar Local SSDs imediatamente."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Match Fencing Primitives to Cloud Hot-Detach Rules—and Benchmark Undocumented Cutoff Latency", "pt": "Alinhe o Fence às Regras de Remoção a Quente da Nuvem — e Meça a Latência de Corte Não Documentada" },
+        "rule": {
+          "en": "On GCP, use a VLAN Dynamic NIC (never a regular secondary NIC or firewall rule) as the database user interface and verify both data-plane packet cutoff and control-plane operation-completion latencies empirically.",
+          "pt": "No GCP, use uma Dynamic NIC VLAN (nunca uma NIC secundária regular nem regra de firewall) como interface de usuário do banco e valide empiricamente tanto o corte real de pacotes no plano de dados quanto o tempo de conclusão da operação na API."
+        },
+        "rationale": {
+          "en": "Cloud networking primitives look deceptively similar across providers yet differ sharply in detachability; furthermore, vendor docs often omit real packet-drop timings needed to budget failover downtime accurately.",
+          "pt": "Primitivas de rede em nuvem parecem enganosamente parecidas entre provedores, mas diferem drasticamente na removibilidade a quente; além disso, documentações raramente informam o tempo real de corte de pacotes necessário para orçar o downtime de failover."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Rejected GCP Compute Engine options: (1) Firewall deny rule — docs state 'Existing connections persist, and their associated traffic remains unaffected'; (2) Remove external IP — internal replication continues and 1-NIC VM loses control-plane SSH; (3) Stop/delete VM — up to 120 s guest shutdown and Local SSD discarded; even with `skipGuestOsShutdown`, Google marked stop done in 16–19 s in tests; (4) Regular secondary NIC — cannot be detached (regular NICs are fixed at VM creation).",
+            "GCP Dynamic NICs became GA on October 30, 2025; a Dynamic NIC is a VLAN sub-interface of a regular NIC sharing its parent's bandwidth and queues, removable without restarting or recreating the instance.",
+            "GCP topology: `nic0` is the management NIC in a separate VPC allowing control-plane SSH in and denying all egress; user NIC is a Dynamic NIC on VLAN 2 in the database's private subnet carrying public addresses, replication, and default routes.",
+            "Fence call: `deleteNetworkInterface`; measured trials showed last packet on any user flow arrived 0.7–2.5 s after the request, and Google marked the operation done 5.0–7.0 s after it."
+          ],
+          "pt": [
+            "Opções rejeitadas no GCP Compute Engine: (1) Regra deny no firewall — docs afirmam 'Existing connections persist, and their associated traffic remains unaffected'; (2) Remover IP externo — replicação interna continua e VM de 1 NIC perde SSH do plano de controle; (3) Parar/excluir VM — até 120 s de shutdown do guest e descarte de Local SSD; mesmo com `skipGuestOsShutdown`, o Google marcou a parada concluída em 16–19 s nos testes; (4) NIC secundária regular — não pode ser desconectada (NICs regulares são fixadas na criação da VM).",
+            "Dynamic NICs do GCP entraram em GA em 30 de outubro de 2025; uma Dynamic NIC é uma subinterface VLAN de uma NIC regular que compartilha largura de banda e filas da NIC pai, removível sem reiniciar ou recriar a instância.",
+            "Topologia no GCP: `nic0` é a NIC de gestão em uma VPC separada permitindo entrada SSH do plano de controle e negando todo egress; a NIC de usuário é uma Dynamic NIC na VLAN 2 na sub-rede privada do banco, carregando endereços públicos, replicação e rotas padrão.",
+            "Chamada de fence: `deleteNetworkInterface`; testes medidos mostraram que o último pacote em qualquer fluxo de usuário chegou em 0,7–2,5 s após a requisição, e o Google marcou a operação como concluída em 5,0–7,0 s."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Denying all egress on `nic0`'s management VPC is a sharp defense-in-depth choice: once the VLAN 2 Dynamic user NIC (which holds the default routes) is deleted, the old primary cannot sneak outbound WAL uploads or callbacks out through `nic0`.",
+            "Because last user packets stop in 0.7–2.5 s while the GCP API operation finishes in 5.0–7.0 s, waiting for the API operation completion gives an automatic 2.5–4.5 s safety buffer after the last in-flight packet before `pg_promote` runs."
+          ],
+          "pt": [
+            "Negar todo o egress na VPC de gestão de `nic0` é uma escolha afiada de defesa em profundidade: assim que a Dynamic NIC de usuário na VLAN 2 (que detém as rotas padrão) é excluída, o primário antigo não consegue vazar uploads de WAL ou conexões de saída através de `nic0`.",
+            "Como os últimos pacotes de usuário param em 0,7–2,5 s enquanto a operação da API do GCP termina em 5,0–7,0 s, aguardar a conclusão da operação da API oferece automaticamente uma folga de segurança de 2,5–4,5 s após o último pacote em trânsito antes de rodar `pg_promote`."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The GCP Dynamic NIC topology specification and packet-cutoff measurement harness below are original creations translating Ubicloud's GCP fencing architecture and measurement methodology.",
+          "pt": "A especificação de topologia de Dynamic NIC no GCP e o harness de medição de corte de pacotes abaixo são criações originais traduzindo a arquitetura de fencing no GCP e a metodologia de medição da Ubicloud."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "GCP Management VPC + VLAN 2 Dynamic NIC Fencing Blueprint & Cutoff Benchmark",
+          "pt": "Blueprint de Fencing com VPC de Gestão + Dynamic NIC VLAN 2 no GCP e Benchmark de Corte"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You are porting an AWS dual-NIC Postgres failover design to GCP Compute Engine and must achieve sub-10-second fencing without losing Local SSDs or leaving established TCP connections alive.",
+          "pt": "Você está portando um design de failover Postgres dual-NIC da AWS para o GCP Compute Engine e precisa atingir fencing abaixo de 10 segundos sem perder Local SSDs nem deixar conexões TCP estabelecidas vivas."
+        },
+        "implementation": {
+          "en": "Provision `nic0` in an egress-denied management VPC, attach a VLAN 2 Dynamic NIC in the database private subnet for all user/replication/default-route traffic, and benchmark both last-packet arrival and API operation completion on `deleteNetworkInterface`.",
+          "pt": "Provisione `nic0` em uma VPC de gestão com egress negado, anexe uma Dynamic NIC na VLAN 2 na sub-rede privada do banco para todo o tráfego de usuário/replicação/rotas padrão e meça tanto a chegada do último pacote quanto a conclusão da operação na API em `deleteNetworkInterface`."
+        },
+        "codeOrBlueprint": "GCP PRIMARY VM TOPOLOGY:\n  nic0 (parent regular NIC) -> mgmt-vpc\n    - Firewall: ALLOW ingress TCP/22 from control-plane CIDR ONLY\n    - Firewall: DENY ALL egress (prevents WAL/replication leak via nic0)\n  nic0.2 (Dynamic NIC, VLAN 2) -> db-private-subnet\n    - Holds public IP, DNS record, client TCP 5432/6432, replication, default routes\n    - Shares parent nic0 bandwidth & queues; hot-removable without VM restart\n\nFENCE OPERATION & EMPIRICAL VERIFICATION:\n  1. Start continuous TCP writer + packet capture (t0 = API request timestamp)\n  2. Call Compute Engine API: instances.deleteNetworkInterface(nic='nic0.2')\n  3. Measure t_last_packet - t0   (Ubicloud trials: 0.7s – 2.5s)\n  4. Measure t_op_done - t0       (Ubicloud trials: 5.0s – 7.0s vs 16–19s VM stop)",
+        "outcome": {
+          "en": "Delivers a 5–7 second deterministic API fence (with user traffic actually dead in 0.7–2.5 s) that cuts active connections cleanly and preserves `nic0` SSH forensics.",
+          "pt": "Entrega um fence determinístico de API em 5–7 segundos (com tráfego de usuário efetivamente morto em 0,7–2,5 s) que corta conexões ativas de forma limpa e preserva a coleta diagnóstica via SSH em `nic0`."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Provision `nic0` on GCP inside a dedicated management VPC configured to allow only control-plane SSH ingress and deny all egress.",
+            "Attach a Dynamic NIC (e.g., VLAN 2) in the database private subnet for public addresses, client traffic, replication, WAL archive uploads, and default routes.",
+            "Implement the GCP out-of-guest fence via `deleteNetworkInterface` on the Dynamic NIC rather than firewall deny rules, external IP removal, or VM stops.",
+            "Run a live packet-capture trial in your target GCP region to verify both last-packet cutoff time and API operation completion time before relying on it in production SLAs."
+          ],
+          "pt": [
+            "Provisione `nic0` no GCP dentro de uma VPC de gestão dedicada configurada para permitir apenas entrada SSH do plano de controle e negar todo tráfego de saída (egress).",
+            "Anexe uma Dynamic NIC (ex.: VLAN 2) na sub-rede privada do banco para endereços públicos, tráfego de clientes, replicação, uploads de WAL e rotas padrão.",
+            "Implemente o fence fora do guest no GCP via `deleteNetworkInterface` na Dynamic NIC em vez de regras deny de firewall, remoção de IP externo ou parada de VM.",
+            "Execute um teste com captura de pacotes em tempo real na sua região alvo do GCP para confirmar tanto o tempo de corte do último pacote quanto o tempo de conclusão da operação na API antes de assumir SLAs de produção."
+          ]
+        },
+        "whereToUse": {
+          "en": "Managed or self-hosted PostgreSQL HA clusters on GCP Compute Engine where low failover RTO (<10 s) and Local SSD preservation during diagnosis matter.",
+          "pt": "Clusters PostgreSQL em HA gerenciados ou autogerenciados no GCP Compute Engine onde baixo RTO de failover (<10 s) e preservação de Local SSDs durante diagnóstico importam."
+        },
+        "whenToAvoid": {
+          "en": "Legacy GCP machine types or VPC configurations that do not support Dynamic NICs, or workloads requiring separate dedicated physical NIC bandwidth/queues for management vs. data planes (since Dynamic NICs share parent NIC bandwidth and queues).",
+          "pt": "Tipos de máquina ou configurações de VPC legadas no GCP que não suportam Dynamic NICs, ou cargas que exigem largura de banda/filas de NIC física separadas entre gestão e dados (já que Dynamic NICs compartilham largura de banda e filas da NIC pai)."
+        },
+        "verificationCheck": {
+          "en": "During a staging failover test, confirm that `deleteNetworkInterface` drops an active PgBouncer TCP write stream and internal replication within <3 s, completes the GCP API operation in <10 s, and blocks all outbound traffic from `nic0`.",
+          "pt": "Durante um teste de failover em homologação, confirme que `deleteNetworkInterface` derruba um fluxo de escrita TCP ativo do PgBouncer e a replicação interna em <3 s, conclui a operação na API do GCP em <10 s e bloqueia qualquer tráfego de saída por `nic0`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "GCP Dynamic NIC (`deleteNetworkInterface`) vs. VM stop with `skipGuestOsShutdown`?", "pt": "Dynamic NIC no GCP (`deleteNetworkInterface`) vs. parada de VM com `skipGuestOsShutdown`?" },
+          "analysis": {
+            "en": "Dynamic NIC deletion requires VLAN sub-interface and two-VPC plumbing, but cuts user traffic in 0.7–2.5 s (5–7 s API done) and keeps Local SSDs and `nic0` SSH intact, whereas `skipGuestOsShutdown` still takes 16–19 s and discards Local SSD data.",
+            "pt": "Excluir a Dynamic NIC exige configuração de subinterface VLAN e duas VPCs, mas corta o tráfego de usuário em 0,7–2,5 s (5–7 s na API) e preserva Local SSDs e SSH em `nic0`, enquanto `skipGuestOsShutdown` ainda leva 16–19 s e descarta os dados de Local SSD."
+          }
+        },
+        {
+          "decision": { "en": "Shared parent NIC bandwidth/queues (Dynamic NIC) vs. dedicated regular NICs?", "pt": "Largura de banda/filas compartilhadas da NIC pai (Dynamic NIC) vs. NICs regulares dedicadas?" },
+          "analysis": {
+            "en": "Dynamic NICs share the parent `nic0`'s bandwidth and queues, so heavy data-plane saturation could theoretically compete with low-volume management SSH; however, regular GCP secondary NICs cannot be hot-detached at all, making Dynamic NICs the only viable hot-cut option.",
+            "pt": "Dynamic NICs compartilham a largura de banda e as filas de `nic0`, então saturação extrema do plano de dados poderia competir com o baixo volume do SSH de gestão; porém, NICs secundárias regulares do GCP simplesmente não podem ser removidas a quente, tornando Dynamic NICs a única opção viável de corte a quente."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming AWS's secondary ENI detach pattern transfers verbatim to GCP regular secondary NICs—regular GCP NICs are immutable after VM creation and cannot be detached.",
+          "Trusting cloud vendor documentation without benchmarking undocumented data-plane cutoff latencies (packet stop vs. control-plane operation completion)."
+        ],
+        "pt": [
+          "Assumir que o padrão de detach de ENI secundária da AWS se transfere literalmente para NICs secundárias regulares no GCP — NICs regulares do GCP são imutáveis após a criação da VM e não podem ser removidas.",
+          "Confiar na documentação do provedor de nuvem sem medir empiricamente as latências não documentadas de corte no plano de dados (parada de pacotes vs. conclusão da operação no plano de controle)."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Demonstrates empirical verification over assumption: when GCP docs omitted post-delete traffic-cutoff timing, Ubicloud measured both packet drop (0.7–2.5 s) and API completion (5–7 s) directly.",
+            "pt": "Demonstra verificação empírica acima de suposições: quando a documentação do GCP omitiu o tempo de corte de tráfego pós-exclusão, a Ubicloud mediu diretamente tanto a queda de pacotes (0,7–2,5 s) quanto a conclusão da API (5–7 s)."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "no-best-practices",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Proves there is no universal cloud 'best practice': the optimal fencing mechanism depends tightly on each provider's specific API semantics and release timeline (such as GCP Dynamic NICs GA in Oct 2025).",
+            "pt": "Prova que não existe 'melhor prática' universal em nuvem: o mecanismo ótimo de fencing depende estritamente da semântica de API e da linha do tempo de recursos de cada provedor (como Dynamic NICs do GCP em GA em out/2025)."
+          }
+        }
+      ],
+      "searchTerms": "GCP Google Cloud Dynamic NIC VLAN 2 deleteNetworkInterface skipGuestOsShutdown 120 seconds 16 19 seconds 0.7 2.5 seconds 5.0 7.0 seconds nic0 firewall deny Local SSD"
+    },
+    {
+      "id": "fail-open-state-machine-and-portability",
+      "num": "5",
+      "sourceHeading": "When all options fail & Conclusion",
+      "title": {
+        "en": "The Parallel Lockout State Machine, Deliberate Fail-Open Policy, and Portable Takeaways",
+        "pt": "A Máquina de Estados de Lockout Paralelo, Política Fail-Open Deliberada e Lições Portáveis"
+      },
+      "plainIdea": {
+        "en": "When every fencing mechanism fails—say the bare-metal host is unreachable or cloud APIs error out—a failover system faces a hard binary choice: stay down and page a human (fail-closed) or promote anyway (fail-open). Ubicloud/ClickHouse explicitly chose fail-open for availability, pinned that behavior with a test, and kept the failover state machine identical across bare metal, AWS, and GCP.",
+        "pt": "Quando todos os mecanismos de fencing falham — por exemplo, o host bare metal está inalcançável ou as APIs da nuvem retornam erro — um sistema de failover enfrenta uma escolha binária dura: ficar fora do ar e acionar plantão humano (fail-closed) ou promover mesmo assim (fail-open). Ubicloud/ClickHouse escolheram fail-open explicitamente pela disponibilidade, travaram esse comportamento com um teste e mantiveram a máquina de estados de failover idêntica em bare metal, AWS e GCP."
+      },
+      "fullTheory": {
+        "en": [
+          "Across bare metal, AWS, and GCP, the failover orchestration code is completely identical; only the list of lockout mechanisms attached to the primary resource changes per environment. In Ubicloud's state machine, the `lockout` step calls `decr_lockout`, iterates over `resource.lockout_mechanisms`, spawns one concurrent child job per mechanism via `bud Prog::Postgres::PostgresLockout, {\"mechanism\" => mechanism}`, and transitions via `hop_wait_lockout_attempt`.",
+          "Each child job attempts its assigned mechanism and reports `lockout_succeeded` when its command or cloud API call returns cleanly, or `lockout_failed` on an SSH error, a failed or timed-out command, or an EC2/cloud API error. If any child succeeds early, failover advances immediately. Crucially, when no child jobs remain running, the old primary counts as locked out **whatever the children reported**—even if every single mechanism reported `lockout_failed`. Meanwhile, the standby polls this lockout state once per second (`1 s`), and as soon as the primary counts as locked out, the standby promotes.",
+          "Sahin emphasizes that this **fail-open** behavior is completely intentional and explicitly pinned by an automated test in the repository. The alternative—a stricter **fail-closed** design—would refuse to promote when no fence succeeded and page an on-call engineer, leaving the database with zero writable primary (complete write outage) until a human intervened. Facing that classic CAP trade-off between availability and strict split-brain prevention under total control-plane/API failure, ClickHouse Managed Postgres and Ubicloud deliberately chose availability.",
+          "Finally, the article distills two portable engineering lessons that apply to any team running PostgreSQL even outside Ubicloud's control plane. First, on any server packaged with `postgresql-common`, always inspect `start.conf` and verify what a stopped primary will do on its next boot so auto-start never resurrects a fenced node. Second, any NIC-removal fencing design depends strictly on which NICs a cloud provider allows detaching from a running VM: on AWS, every NIC except device index 0; on GCP, exclusively Dynamic NICs, because regular NICs are permanently fixed when the VM is created."
+        ],
+        "pt": [
+          "Em bare metal, AWS e GCP, o código de orquestração de failover é completamente idêntico; muda apenas a lista de mecanismos de lockout associada ao recurso primário em cada ambiente. Na máquina de estados da Ubicloud, o passo `lockout` chama `decr_lockout`, itera sobre `resource.lockout_mechanisms`, dispara um job filho concorrente por mecanismo via `bud Prog::Postgres::PostgresLockout, {\"mechanism\" => mechanism}` e transita via `hop_wait_lockout_attempt`.",
+          "Cada job filho tenta o mecanismo designado e reporta `lockout_succeeded` quando o comando ou chamada de API da nuvem retorna sem erro, ou `lockout_failed` diante de erro de SSH, comando falho ou expirado por timeout, ou erro da API do EC2/nuvem. Se algum filho tiver sucesso cedo, o failover avança de imediato. De forma decisiva, quando nenhum job filho resta em execução, o primário antigo passa a contar como bloqueado (`locked out`) **independentemente do que os filhos reportaram** — mesmo que todos os mecanismos tenham reportado `lockout_failed`. Enquanto isso, o standby consulta esse estado uma vez por segundo (`1 s`) e, assim que o primário conta como bloqueado, promove.",
+          "Sahin enfatiza que esse comportamento **fail-open** é totalmente intencional e explicitamente travado por um teste automatizado no repositório. A alternativa — um desenho **fail-closed** mais estrito — se recusaria a promover quando nenhum fence funcionasse e acionaria um engenheiro de plantão, deixando o banco sem nenhum primário gravável (indisponibilidade total de escrita) até a intervenção humana. Diante desse trade-off clássico de CAP entre disponibilidade e prevenção estrita de split-brain sob falha total do plano de controle/API, ClickHouse Managed Postgres e Ubicloud escolheram deliberadamente a disponibilidade.",
+          "Por fim, o artigo destila duas lições portáveis de engenharia válidas para qualquer time operando PostgreSQL mesmo fora do plano de controle da Ubicloud. Primeiro, em qualquer servidor empacotado com `postgresql-common`, inspecione sempre o `start.conf` e verifique o que um primário parado fará no próximo boot para que o auto-start nunca ressuscite um nó isolado. Segundo, qualquer design de fencing baseado em remoção de NIC depende estritamente de quais NICs o provedor de nuvem permite desconectar de uma VM em execução: na AWS, toda NIC exceto a do índice de dispositivo 0; no GCP, exclusivamente Dynamic NICs, porque NICs regulares são fixadas permanentemente na criação da VM."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Keep Failover Orchestration Unified and Pin the All-Fences-Failed Policy in Code and Tests", "pt": "Mantenha a Orquestração de Failover Unificada e Trave a Política de Falha Total em Código e Testes" },
+        "rule": {
+          "en": "Isolate platform differences behind a uniform `lockout_mechanisms` fan-out interface, and write an explicit regression test pinning whether total fence failure promotes (fail-open for availability) or halts and pages (fail-closed for strict single-writer safety).",
+          "pt": "Isole diferenças de plataforma atrás de uma interface uniforme de fan-out `lockout_mechanisms` e escreva um teste de regressão explícito travando se a falha total dos fences promove (fail-open para disponibilidade) ou paralisa e aciona plantão (fail-closed para segurança estrita de escritor único)."
+        },
+        "rationale": {
+          "en": "Treating fail-open vs. fail-closed as a tested contract prevents accidental policy flips during refactors and ensures operators know the exact blast radius when a host or cloud API outage coincides with failover.",
+          "pt": "Tratar fail-open vs. fail-closed como um contrato testado evita inversões acidentais de política em refatorações e garante que operadores conheçam o raio de impacto exato quando uma queda de host ou API de nuvem coincide com um failover."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "State machine snippet: `label def lockout` calls `decr_lockout`, spawns one `Prog::Postgres::PostgresLockout` child per entry in `resource.lockout_mechanisms` via `bud`, and transitions via `hop_wait_lockout_attempt`.",
+            "Each child reports `lockout_succeeded` when command/API returns, or `lockout_failed` on SSH error, failed/timed-out command, or EC2 API error.",
+            "When no child is left, the old primary counts as locked out whatever the children reported; the standby checks once per second and then promotes.",
+            "Fail-open is deliberate and pinned by a test in the repository; a stricter design would page a human and leave the database with no primary until someone acted—Ubicloud/ClickHouse chose availability.",
+            "Conclusion: failover code is identical across AWS, bare metal, and GCP (only the fence differs); two portable takeaways: (1) check `postgresql-common` `start.conf` reboot behavior, and (2) hot-detachable NICs depend on provider rules (AWS: every NIC except device index 0; GCP: only Dynamic NICs because regular NICs are set at VM creation)."
+          ],
+          "pt": [
+            "Trecho da máquina de estados: `label def lockout` chama `decr_lockout`, dispara um filho `Prog::Postgres::PostgresLockout` para cada item em `resource.lockout_mechanisms` via `bud` e transita via `hop_wait_lockout_attempt`.",
+            "Cada filho reporta `lockout_succeeded` quando o comando/API retorna, ou `lockout_failed` em erro de SSH, comando falho/expirado ou erro da API do EC2.",
+            "Quando nenhum filho resta, o primário antigo conta como bloqueado independentemente do que os filhos reportaram; o standby verifica uma vez por segundo e então promove.",
+            "O fail-open é deliberado e travado por um teste no repositório; um desenho mais estrito acionaria uma pessoa deixando o banco sem primário até alguém agir — Ubicloud/ClickHouse escolheram disponibilidade.",
+            "Conclusão: o código de failover é idêntico na AWS, bare metal e GCP (só o fence muda); duas lições portáveis: (1) verificar comportamento de reboot do `start.conf` no `postgresql-common`, e (2) NICs removíveis a quente dependem das regras do provedor (AWS: toda NIC exceto índice 0; GCP: apenas Dynamic NICs, pois NICs regulares são fixadas na criação da VM)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Financial ledgers, healthcare systems, or strict regulatory workloads with zero tolerance for divergent commits may rationally choose the opposite branch (fail-closed + automated paging + external STONITH/quorum lease) while still reusing the exact same parallel-fence fan-out architecture.",
+            "Whenever a fail-open promotion actually executes after 100% `lockout_failed` results, emitting a high-severity alert is still essential so operators can manually verify and terminate any surviving zombie primary."
+          ],
+          "pt": [
+            "Livros-razão financeiros, sistemas de saúde ou cargas regulatórias estritas com tolerância zero a commits divergentes podem escolher racionalmente o ramo oposto (fail-closed + alerta automático + STONITH/lease de quórum externo), ainda reaproveitando exatamente a mesma arquitetura de fan-out paralelo de fences.",
+            "Sempre que uma promoção fail-open efetivamente rodar após 100% de resultados `lockout_failed`, emitir um alerta de alta severidade continua essencial para que operadores verifiquem e encerrem manualmente qualquer primário zumbi sobrevivente."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The configurable policy state machine and regression test below are original creations adapting Ubicloud's parallel `PostgresLockout` fan-out to explicitly assert and alert on fail-open vs. fail-closed policy.",
+          "pt": "A máquina de estados com política configurável e o teste de regressão abaixo são criações originais adaptando o fan-out paralelo `PostgresLockout` da Ubicloud para asserir e alertar explicitamente sobre a política fail-open vs. fail-closed."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Test-Pinned Parallel Lockout Orchestrator with Explicit Fail-Open / Fail-Closed Contract",
+          "pt": "Orquestrador Paralelo de Lockout Travado por Teste com Contrato Explícito Fail-Open / Fail-Closed"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your platform team runs one failover orchestrator across bare metal, AWS, and GCP and wants to prevent future refactors from accidentally flipping the behavior when all parallel fences fail.",
+          "pt": "Seu time de plataforma roda um único orquestrador de failover em bare metal, AWS e GCP e quer impedir que refatorações futuras invertam acidentalmente o comportamento quando todos os fences paralelos falham."
+        },
+        "implementation": {
+          "en": "Fan out all configured mechanisms concurrently, short-circuit to `locked_out` on the first `lockout_succeeded`, and handle total failure via an explicit policy (`fail_open` vs. `fail_closed`) verified by a unit test.",
+          "pt": "Faça fan-out de todos os mecanismos configurados em paralelo, faça curto-circuito para `locked_out` no primeiro `lockout_succeeded` e trate a falha total por uma política explícita (`fail_open` vs. `fail_closed`) verificada por teste unitário."
+        },
+        "codeOrBlueprint": "class LockoutCoordinator:\n    def resolve(self, outcomes: list[str], policy: str) -> str:\n        if \"lockout_succeeded\" in outcomes:\n            return \"PROMOTE_STANDBY\"        # First success wins immediately\n        if policy == \"fail_open\":\n            emit_critical_alert(\"ALL_FENCES_FAILED_FAIL_OPEN_PROMOTE\")\n            return \"PROMOTE_STANDBY\"        # Ubicloud/ClickHouse availability choice\n        emit_critical_page(\"ALL_FENCES_FAILED_MANUAL_INTERVENTION_REQUIRED\")\n        return \"HALT_WAIT_OPERATOR\"         # Fail-closed consistency choice\n\ndef test_all_fences_failed_policy_is_pinned():\n    c = LockoutCoordinator()\n    assert c.resolve([\"lockout_failed\", \"lockout_failed\", \"lockout_failed\"], \"fail_open\") == \"PROMOTE_STANDBY\"\n    assert c.resolve([\"lockout_failed\", \"lockout_failed\", \"lockout_failed\"], \"fail_closed\") == \"HALT_WAIT_OPERATOR\"",
+        "outcome": {
+          "en": "Guarantees unified multi-cloud orchestration, makes the availability-vs-consistency choice auditable in code review, and ensures total fence failures always trigger operator visibility.",
+          "pt": "Garante orquestração multi-cloud unificada, torna a escolha entre disponibilidade e consistência auditável em code review e assegura que falhas totais de fence sempre gerem visibilidade operacional."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Keep Steps 01–07 of your failover state machine identical across environments, injecting only the platform-specific `lockout_mechanisms` list.",
+            "Launch every mechanism in parallel as isolated child jobs with bounded timeouts and short-circuit to promotion on the first `lockout_succeeded`.",
+            "Decide explicitly with product/SRE stakeholders whether your tier uses fail-open (promote for availability when all fences fail) or fail-closed (halt and page), and pin that choice with an automated test.",
+            "Emit a high-severity alert whenever promotion proceeds via fail-open so on-call engineers immediately verify the fate of the unreachable old primary."
+          ],
+          "pt": [
+            "Mantenha os passos 01–07 da sua máquina de estados de failover idênticos entre ambientes, injetando apenas a lista `lockout_mechanisms` específica de cada plataforma.",
+            "Dispare cada mecanismo em paralelo como jobs filhos isolados com timeouts limitados e faça curto-circuito para a promoção no primeiro `lockout_succeeded`.",
+            "Decida explicitamente com stakeholders de produto/SRE se sua camada usa fail-open (promover pela disponibilidade quando todos os fences falham) ou fail-closed (paralisar e acionar plantão), travando essa escolha com um teste automatizado.",
+            "Emita um alerta de alta severidade sempre que a promoção avançar via fail-open para que a engenharia de plantão verifique imediatamente o destino do primário antigo inalcançável."
+          ]
+        },
+        "whereToUse": {
+          "en": "Multi-cloud database control planes, Kubernetes HA operators, and custom failover state machines managing stateful primaries.",
+          "pt": "Planos de controle de bancos de dados multi-cloud, operadores de HA em Kubernetes e máquinas de estados customizadas de failover gerenciando primários com estado."
+        },
+        "whenToAvoid": {
+          "en": "Applying fail-open blindly to financial clearing, ledger, or double-spend-sensitive databases where a brief split-brain causes higher business damage than waiting for on-call confirmation.",
+          "pt": "Aplicar fail-open cegamente em sistemas de liquidação financeira, livros-razão ou bancos sensíveis a gasto duplo onde um breve split-brain causa dano de negócio maior do que esperar confirmação humana."
+        },
+        "verificationCheck": {
+          "en": "Run an automated test where every `PostgresLockout` child returns `lockout_failed` (simulated SSH timeout + cloud API 500) and verify the state machine executes your exact pinned policy and emits the expected telemetry alert.",
+          "pt": "Execute um teste automatizado em que todos os filhos `PostgresLockout` retornam `lockout_failed` (simulando timeout de SSH + erro 500 da API de nuvem) e verifique se a máquina de estados executa exatamente a política travada e emite o alerta de telemetria esperado."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Fail-open promotion vs. fail-closed halt-and-page when all fences fail?", "pt": "Promoção fail-open vs. paralisar e acionar plantão (fail-closed) quando todos os fences falham?" },
+          "analysis": {
+            "en": "Fail-open maximizes uptime during catastrophic host or control-plane/cloud-API outages (preventing extended zero-primary downtime waiting on humans), at the bounded risk of split-brain if the unreachable primary is actually still serving partitioned writers; fail-closed eliminates split-brain at the cost of indefinite write outage until manual intervention.",
+            "pt": "Fail-open maximiza o uptime durante quedas catastróficas de host ou de API da nuvem (evitando longo tempo sem primário esperando humanos), ao risco limitado de split-brain caso o primário inalcançável ainda esteja atendendo escritores particionados; fail-closed elimina split-brain ao custo de indisponibilidade indefinida de escrita até intervenção manual."
+          }
+        },
+        {
+          "decision": { "en": "1-second standby polling of lockout state vs. direct push callback?", "pt": "Polling de 1 segundo pelo standby do estado de lockout vs. callback push direto?" },
+          "analysis": {
+            "en": "A 1-second poll adds at most ~1 second of jitter while keeping state transitions simple, crash-resilient, and decoupled across independent state-machine strands (`PostgresServerNexus`), avoiding lost wakeup signals.",
+            "pt": "Um polling de 1 segundo adiciona no máximo ~1 segundo de jitter mantendo as transições de estado simples, resilientes a crashes e desacopladas entre strands independentes da máquina de estados (`PostgresServerNexus`), evitando sinais perdidos de wakeup."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Leaving the all-fences-failed behavior implicit or untested so nobody discovers until a major cloud outage whether failover will promote or hang forever.",
+          "Duplicating the entire failover state machine per cloud provider instead of sharing one unified workflow and swapping only the fencing adapter."
+        ],
+        "pt": [
+          "Deixar o comportamento para falha total de fences implícito ou sem testes, fazendo com que ninguém descubra até uma grande queda da nuvem se o failover vai promover ou travar para sempre.",
+          "Duplicar a máquina de estados inteira de failover por provedor de nuvem em vez de compartilhar um fluxo unificado trocando apenas o adaptador de fencing."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "build-your-own-trade-off-analysis",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Textbook real-world trade-off analysis: explicitly naming availability vs. split-brain risk, selecting fail-open for a managed Postgres SaaS, and pinning the decision in automated tests.",
+            "pt": "Análise clássica de trade-offs no mundo real: nomear explicitamente disponibilidade vs. risco de split-brain, escolher fail-open para um Postgres gerenciado SaaS e travar a decisão em testes automatizados."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "modules-should-be-deep",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Hiding bare-metal `veth`, AWS secondary ENI, and GCP Dynamic NIC mechanics behind a single `lockout_mechanisms` abstraction keeps the 7-step failover engine deep and uniform.",
+            "pt": "Esconder a mecânica de `veth` em bare metal, ENI secundária na AWS e Dynamic NIC no GCP atrás de uma única abstração `lockout_mechanisms` mantém o motor de failover em 7 passos profundo e uniforme."
+          }
+        }
+      ],
+      "searchTerms": "fail-open fail-closed PostgresLockout lockout_mechanisms lockout_succeeded lockout_failed bud hop_wait_lockout_attempt availability split-brain CAP postgresql-common start.conf"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-failover-seven-steps",
+      "figRef": "Figure 1 (Inspected Visual)",
+      "sourceContext": "ClickHouse post hero diagram: 'The failover in seven steps' (postgres_fencing_nov2026_failover_sequence)",
+      "title": {
+        "en": "Seven-Step Managed PostgreSQL Failover Sequence (Unified Across Bare Metal, AWS, and GCP)",
+        "pt": "Sequência de Failover em Sete Passos para PostgreSQL Gerenciado (Unificada em Bare Metal, AWS e GCP)"
+      },
+      "whatItShows": {
+        "en": "A seven-stage directed pipeline running identical orchestration code across bare metal, AWS, and GCP: 01 Detect -> 02 Confirm -> 03 Pick a standby -> 04 Fence the old primary (highlighted critical gate) -> 05 Promote (`pg_promote(true, 300)`), which then forks in parallel into 06 DNS cutover and 07 Fill the WAL archive.",
+        "pt": "Um pipeline direcionado de sete estágios executando código idêntico de orquestração em bare metal, AWS e GCP: 01 Detect -> 02 Confirm -> 03 Pick a standby -> 04 Fence the old primary (barreira crítica destacada) -> 05 Promote (`pg_promote(true, 300)`), que então ramifica em paralelo para 06 DNS cutover e 07 Fill the WAL archive."
+      },
+      "howToRead": {
+        "en": "Read strictly left to right from failure detection through promotion; note that Step 04 sits directly on the serial critical path before Step 05 (every second spent fencing extends write downtime), while Steps 06 and 07 launch concurrently right after promotion completes.",
+        "pt": "Leia estritamente da esquerda para a direita da detecção de falha até a promoção; note que o passo 04 está diretamente no caminho crítico serial antes do passo 05 (cada segundo no fencing prolonga o downtime de escrita), enquanto os passos 06 e 07 iniciam em paralelo logo após a promoção."
+      },
+      "keyInsight": {
+        "en": "The control plane keeps Steps 01–07 completely platform-agnostic; only Step 04 fans out into parallel environment-specific fencing adapters, racing to the first success to minimize total downtime.",
+        "pt": "O plano de controle mantém os passos 01–07 totalmente agnósticos à plataforma; apenas o passo 04 faz fan-out para adaptadores paralelos de fencing específicos do ambiente, correndo pelo primeiro sucesso para minimizar o downtime total."
+      },
+      "asciiDiagram": "                                                                               +-----------------------+\n                                                                            +->| 06 DNS cutover        |\n+---------+   +---------+   +-----------+   +===============+   +---------+ |  +-----------------------+\n| 01      |   | 02      |   | 03 Pick a |   | 04 FENCE THE  |   | 05      |-+  (06 & 07 start together)\n| Detect  |-->| Confirm |-->| standby   |-->| OLD PRIMARY   |-->| Promote |-+  +-----------------------+\n+---------+   +---------+   +-----------+   +===============+   +---------+ +->| 07 Fill WAL archive   |\n                                            (parallel race:                    +-----------------------+\n                                             pg_stop + hba +\n                                             veth / AWS NIC /\n                                             GCP Dynamic NIC)\n[Same orchestration code runs on bare metal, AWS, and GCP]"
+    },
+    {
+      "id": "fig-dual-nic-fencing-architecture",
+      "figRef": "Figures 2 & 3 (Inspected Cloud & Bare-Metal Topologies)",
+      "sourceContext": "Synthesized from inspected ClickHouse diagrams: 'Two paths into the primary VM' (cloud_user_nic) and 'The fence on bare metal' (bare_metal_veth)",
+      "title": {
+        "en": "Dual-NIC Cloud Isolation (AWS/GCP) vs. Bare-Metal `veth` Namespace Cut",
+        "pt": "Isolamento Dual-NIC em Nuvem (AWS/GCP) vs. Corte de Namespace `veth` em Bare Metal"
+      },
+      "whatItShows": {
+        "en": "The two network paths entering a cloud Primary VM—Control Plane SSH on the permanent management NIC (`sshd` -> local Unix socket -> Postgres) vs. Clients (`TCP 5432/6432` via DNS), Standby replication, and WAL archive uploads on the hot-removable user NIC—contrasted with bare metal where host-side `vetho<vm>` down severs the entire VM network namespace at once.",
+        "pt": "Os dois caminhos de rede entrando em uma VM Primária em nuvem — SSH do plano de controle na NIC de gestão permanente (`sshd` -> Unix socket local -> Postgres) vs. Clientes (`TCP 5432/6432` via DNS), replicação do Standby e uploads de WAL na NIC de usuário removível a quente — contrastados com bare metal, onde derrubar `vetho<vm>` no host desconecta o namespace inteiro da VM de uma vez."
+      },
+      "howToRead": {
+        "en": "Trace the top path (management) versus the bottom three data-plane flows (clients, standby, WAL archive). On AWS/GCP, cutting the `[X] user NIC` kills all three data-plane paths instantly while keeping the top management SSH path alive for post-mortem logs; on bare metal, cutting `vetho<vm>` severs both management SSH and data flows inside the namespace while the host can still destroy the VM.",
+        "pt": "Acompanhe o caminho superior (gestão) versus os três fluxos inferiores do plano de dados (clientes, standby, arquivo de WAL). Na AWS/GCP, cortar a `[X] user NIC` encerra os três caminhos de dados na hora mantendo o SSH de gestão vivo para logs pós-falha; em bare metal, derrubar `vetho<vm>` corta gestão e dados no namespace enquanto o host ainda consegue destruir a VM."
+      },
+      "keyInsight": {
+        "en": "Separating management SSH onto the non-detachable primary NIC (`index 0` / `nic0`) and placing clients, replication, and WAL uploads onto a hot-removable NIC turns cloud L2 interface removal into a 1–7 second split-brain kill switch.",
+        "pt": "Separar o SSH de gestão na NIC primária não removível (`índice 0` / `nic0`) e colocar clientes, replicação e uploads de WAL em uma NIC removível a quente transforma a remoção de interface L2 na nuvem em um interruptor de corte contra split-brain de 1–7 segundos."
+      },
+      "asciiDiagram": "CLOUD PRIMARY VM (AWS / GCP)                      +---- Primary VM ----------------------------+\n+------------------+  SSH (health, lockout)       |                                            |\n| Control plane    |----------------------------->| [mgmt NIC]-----> sshd                      |\n+------------------+  (AWS idx 0 / GCP nic0)      |                   | (Unix socket)          |\n                                                  |                   v                        |\n+------------------+  TCP 5432/6432 (DNS)         |            +------------------------+      |\n| Clients          |-----------------------+      |            | Postgres 5432          |      |\n+------------------+                       |      |            | PgBouncer 6432         |      |\n+------------------+  WAL replication      +----->| [X user]---+------------------------+      |\n| Standby          |<----------------------+      |  NIC (AWS idx 1: force-detach;             |\n+------------------+                       |      |       GCP VLAN 2 Dynamic NIC: delete)      |\n+------------------+  WAL uploads          |      +--------------------------------------------+\n| WAL archive (S3) |<----------------------+      BARE METAL: host runs `ip link set vetho<vm> down`\n+------------------+                               -> severs vetho<vm><->vethi<vm> (cuts ALL traffic)"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "PostgreSQL Primary Fencing Mechanisms Across Environments",
+      "pt": "Mecanismos de Fencing de Primário PostgreSQL Entre Ambientes"
+    },
+    "columns": {
+      "en": ["Mechanism / Platform", "Cuts Existing Connections?", "Survives VM Reboot?", "Works Without Guest SSH?", "Speed & Key Caveat"],
+      "pt": ["Mecanismo / Plataforma", "Corta Conexões Ativas?", "Sobrevive a Reboot?", "Funciona Sem SSH no Guest?", "Velocidade e Ressalva Principal"]
+    },
+    "rows": [
+      {
+        "en": ["`pg_stop` (`pg_ctlcluster stop -m immediate`) — All", "Yes", "No (`start.conf` auto-start resurrects it)", "No", "Fast when SSH works; fails after `SIGKILL` (exit 2) or hung OS"],
+        "pt": ["`pg_stop` (`pg_ctlcluster stop -m immediate`) — Todos", "Sim", "Não (`start.conf` com auto-start ressuscita)", "Não", "Rápido com SSH vivo; falha após `SIGKILL` (exit 2) ou SO travado"]
+      },
+      {
+        "en": ["`hba` (`pg_hba.conf` rewrite + reload) — All", "No (spares open & PgBouncer sessions)", "Yes", "No", "Fast when Postgres can reload; zero effect on active writers"],
+        "pt": ["`hba` (reescrita + reload de `pg_hba.conf`) — Todos", "Não (poupa sessões abertas e PgBouncer)", "Sim", "Não", "Rápido se o Postgres recarrega; efeito zero em escritores ativos"]
+      },
+      {
+        "en": ["Host `ip link set vetho<vm> down` — Bare Metal", "Yes (clients, replication, WAL, SSH)", "Yes (host namespace link stays down)", "Yes (needs host access)", "Near-instant; fails only if the physical host itself is unreachable"],
+        "pt": ["`ip link set vetho<vm> down` no host — Bare Metal", "Sim (clientes, replicação, WAL, SSH)", "Sim (link no host segue derrubado)", "Sim (exige acesso ao host)", "Quase instantâneo; só falha se o próprio host físico cair"]
+      },
+      {
+        "en": ["Secondary User NIC `detach_network_interface(force: true)` — AWS", "Yes (clients, replication, WAL)", "Yes (never re-attached)", "Yes (EC2 API)", "~2 s in production logs; requires reversed dual-NIC (mgmt=idx 0, user=idx 1) and never reusing VM"],
+        "pt": ["`detach_network_interface(force: true)` na NIC de usuário — AWS", "Sim (clientes, replicação, WAL)", "Sim (nunca reanexada)", "Sim (API do EC2)", "~2 s em logs de produção; exige dual-NIC invertido (gestão=idx 0, usuário=idx 1) e não reutilizar a VM"]
+      },
+      {
+        "en": ["VLAN 2 Dynamic NIC `deleteNetworkInterface` — GCP", "Yes (clients, replication, WAL)", "Yes (NIC deleted)", "Yes (Compute Engine API)", "Last packet 0.7–2.5 s, op done 5.0–7.0 s; GA Oct 30, 2025; shares parent `nic0` bandwidth/queues"],
+        "pt": ["`deleteNetworkInterface` em Dynamic NIC VLAN 2 — GCP", "Sim (clientes, replicação, WAL)", "Sim (NIC excluída)", "Sim (API Compute Engine)", "Último pacote em 0,7–2,5 s, op concluída em 5,0–7,0 s; GA em 30/10/2025; compartilha banda/filas de `nic0`"]
+      },
+      {
+        "en": ["Stateful Cloud Firewalls / SGs or VM Stop (`skipGuestOsShutdown`)", "Firewall/SG: No · VM Stop: Yes", "VM Stop: Yes (discards Local SSD)", "Yes (Cloud API)", "Firewalls/SGs spare tracked TCP flows; GCP VM stop takes up to 120 s (16–19 s even with `skipGuestOsShutdown`)"],
+        "pt": ["Firewalls/SGs Stateful ou Stop de VM (`skipGuestOsShutdown`)", "Firewall/SG: Não · Stop de VM: Sim", "Stop de VM: Sim (descarta Local SSD)", "Sim (API da nuvem)", "Firewalls/SGs poupam fluxos TCP rastreados; stop de VM no GCP leva até 120 s (16–19 s mesmo com `skipGuestOsShutdown`)"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "data-ownership-distributed-transactions",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates single-writer data-ownership enforcement with Nov 2026 cloud-native PostgreSQL fencing mechanics: proves why synchronous replication (`ANY 1` quorum, session overrides, WAL-written commit visibility after `Ctrl+C`/crash) cannot prevent split-brain, and introduces reversed dual-NIC force-detach (AWS) and Oct 2025 Dynamic NIC deletion (GCP, 0.7–2.5 s packet cutoff) as fast out-of-guest fences.",
+        "pt": "Atualiza a garantia de dono único de escrita com mecânicas cloud-native de fencing para PostgreSQL de nov/2026: prova por que replicação síncrona (quórum `ANY 1`, overrides de sessão, visibilidade de commit no WAL após `Ctrl+C`/crash) não impede split-brain e introduz detach forçado de dual-NIC invertido (AWS) e exclusão de Dynamic NIC de out/2025 (GCP, corte de pacotes em 0,7–2,5 s) como fences rápidos fora do guest."
+      },
+      "evidenceDate": "2026-11-04"
+    },
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "build-your-own-trade-off-analysis",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms trade-off-driven architecture through two explicit quantitative decisions in ClickHouse/Ubicloud's control plane: choosing 0.7–2.5 s Dynamic NIC deletion over 16–19 s `skipGuestOsShutdown` VM stops on GCP, and choosing a test-pinned fail-open policy (prioritizing availability) over fail-closed human paging when every fencing mechanism fails.",
+        "pt": "Confirma arquitetura orientada a trade-offs por meio de duas decisões quantitativas explícitas no plano de controle da ClickHouse/Ubicloud: escolher exclusão de Dynamic NIC em 0,7–2,5 s em vez de paradas de VM com `skipGuestOsShutdown` em 16–19 s no GCP, e escolher política fail-open travada por teste (priorizando disponibilidade) em vez de plantão humano fail-closed quando todos os mecanismos falham."
+      },
+      "evidenceDate": "2026-11-04"
+    },
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "analyzing-architecture-risk",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms deep architectural risk analysis by exposing three silent failure modes in textbook failover designs: stateful Security Groups and GCP firewall deny rules sparing active TCP connections, `pg_hba.conf` reloads ignoring long-lived PgBouncer connections, and `postgresql-common` `start.conf` resurrecting stopped primaries upon reboot.",
+        "pt": "Confirma análise profunda de risco arquitetural ao expor três modos de falha silenciosos em desenhos clássicos de failover: Security Groups stateful e regras deny de firewall no GCP poupando conexões TCP ativas, reloads de `pg_hba.conf` ignorando conexões longas do PgBouncer e o `start.conf` do `postgresql-common` ressuscitando primários parados após reboot."
+      },
+      "evidenceDate": "2026-11-04"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-paranoia",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms pragmatic defensive engineering: never trust an unreachable node to be dead, race heterogeneous in-guest and out-of-guest fences in parallel, and empirically benchmark undocumented vendor behavior (0.7–2.5 s packet drop vs. 5–7 s API completion on GCP Dynamic NICs) instead of guessing from docs.",
+        "pt": "Confirma engenharia defensiva pragmática: nunca assuma que um nó inalcançável está morto, coloque fences internos e externos heterogêneos em corrida paralela e meça empiricamente comportamentos não documentados do provedor (0,7–2,5 s de queda de pacotes vs. 5–7 s de conclusão na API em Dynamic NICs do GCP) em vez de supor pela documentação."
+      },
+      "evidenceDate": "2026-11-04"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/36-clickhouse-fencing-postgres-primary.ledger.json",
+    "ledgerStats": { "total": 18, "extracted": 15, "merged": 1, "skipped": 2 },
+    "initialScore": 9.5,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [
+      "Q4 (partial 0.5 -> 1.0): Explicitly separated the four rejected AWS EC2 API fencing options in sections[2] (EN & PT), clarifying that the author's 'three ways' group stopping instances (`stop-instances --force` and the July 2025 `StopInstances` `skipOsShutdown` parameter, which skips the OS shutdown) alongside Security Groups and Network ACLs with no unrecorded fourth category; also explicitly added AWS management-network doc contrast ('where the primary interface takes the public traffic') and exact logged commands (`timeout 10 sudo postgres/bin/lockout-hba 18`, `timeout 10 sudo pg_ctlcluster 18 main stop -m immediate`)."
+    ],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Three Postgres scenarios where stopping promoted-standby ACKs still allows old primary writes",
+        "passed": true,
+        "note": "Exact match: single-standby async + `SET synchronous_commit = local`/`off`, two-standby `ANY 1` quorum, and disconnected-standby local WAL commit visibility on query cancel (`Ctrl+C` in `psql`) or crash/restart."
+      },
+      {
+        "num": 2,
+        "question": "Failure modes and shared SSH dependency of in-guest `pg_stop` and `hba`",
+        "passed": true,
+        "note": "Exact match: `pg_stop` reboot resurrection via `postgresql-common` `start.conf` auto-start, `hba` ignoring already-open sessions including long-lived PgBouncer connections, and shared guest SSH dependency."
+      },
+      {
+        "num": 3,
+        "question": "Bare-metal `veth` network fencing command, traffic cut, remaining capabilities, and unreachable-host impact",
+        "passed": true,
+        "note": "Exact match: network namespace + `vethi<vm>`/`vetho<vm>`, `timeout 10 sudo ip link set vetho<vm> down`, `veth(4)` link state, all cut traffic, host VM destruction still possible, and all three mechanisms failing if host is unreachable."
+      },
+      {
+        "num": 4,
+        "question": "Four rejected AWS EC2 API fencing options, reasons, and `skipOsShutdown` release date",
+        "passed": true,
+        "note": "Pass 1 scored 0.5 due to omitting explicit 'skips the OS shutdown' description and ambiguous 'three conventional EC2 mechanisms' grouping causing a missingDetails hedge; remediated cleanly in sections[2] (EN & PT)."
+      },
+      {
+        "num": 5,
+        "question": "AWS reversed dual-NIC indices 0 vs. 1, `detach_network_interface(force: true)` call, and safety rationale",
+        "passed": true,
+        "note": "Exact match on EC2 index-0 restriction, reversed layout, exact API call, and never-reusing failed primaries; also enriched AWS doc contrast ('where the primary interface takes the public traffic') in EN & PT."
+      },
+      {
+        "num": 6,
+        "question": "AWS `SIGKILL` failover logs: `pg_stop`/`hba` exit codes, `detach_nic` transition, and 13s kernel log",
+        "passed": true,
+        "note": "Exact match: exit 2 (`Cluster is not running.`), exit 1 (reload failed), `detach_nic` at 21:19:42 transitioning `wait_representative_lockout` -> `prepare_taking_over`, and `pciehp` Slot(36) kernel log over management NIC 13s later."
+      },
+      {
+        "num": 7,
+        "question": "Four rejected GCP Compute Engine options, 120s timeout, Local SSD discard, and `skipGuestOsShutdown` timings",
+        "passed": true,
+        "note": "Exact match: firewall deny preserving existing flows, external IP removal leaving internal replication and breaking 1-NIC SSH, VM stop up to 120s + Local SSD discard + 16-19s `skipGuestOsShutdown`, and non-detachable regular secondary NIC."
+      },
+      {
+        "num": 8,
+        "question": "GCP Dynamic NIC architecture (GA date, parent NIC relation, VPC/VLAN layout, API) and deletion latency trials",
+        "passed": true,
+        "note": "Exact match: Oct 30, 2025 GA, VLAN sub-interface sharing parent bandwidth/queues, `nic0` management VPC (SSH ingress, deny all egress), VLAN 2 Dynamic user NIC in DB private subnet, `deleteNetworkInterface`, 0.7-2.5s last packet, 5.0-7.0s done."
+      },
+      {
+        "num": 9,
+        "question": "Parallel `lockout` state machine execution, standby polling, all-failed fail-open behavior, and trade-off",
+        "passed": true,
+        "note": "Exact match: `decr_lockout`, parallel `bud Prog::Postgres::PostgresLockout`, `hop_wait_lockout_attempt`, `lockout_succeeded`/`lockout_failed`, 1s standby poll, test-pinned fail-open favoring availability over human paging."
+      },
+      {
+        "num": 10,
+        "question": "Two portable conclusion lessons outside Ubicloud/ClickHouse control plane",
+        "passed": true,
+        "note": "Exact match: checking `postgresql-common` `start.conf` reboot behavior and cloud-specific hot-detachable NIC rules (AWS non-index-0 vs. GCP Dynamic NICs only)."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "postgres-primary-fencing-architecture",
+      "domain": "systems-reliability",
+      "sectionIds": [
+        "why-promotion-alone-risks-split-brain",
+        "parallel-fencing-and-in-guest-limits",
+        "bare-metal-and-aws-nic-fencing",
+        "gcp-dynamic-nic-fencing",
+        "fail-open-state-machine-and-portability"
+      ],
+      "title": {
+        "en": "PostgreSQL Primary Fencing & Split-Brain Prevention Architecture",
+        "pt": "Arquitetura de Fencing de Primário PostgreSQL e Prevenção de Split-Brain"
+      },
+      "description": "Use when designing, auditing, or hardening PostgreSQL high-availability failover and primary fencing across bare metal, AWS EC2, or GCP Compute Engine. Eliminates split-brain write windows by racing in-guest lockouts against out-of-guest L2 network cuts (veth down, AWS reversed secondary ENI force-detach, GCP VLAN Dynamic NIC deletion) with an explicit, tested fail-open vs. fail-closed policy.",
+      "descriptionPt": "Use ao projetar, auditar ou endurecer failover de alta disponibilidade e fencing de primário PostgreSQL em bare metal, AWS EC2 ou GCP Compute Engine. Elimina janelas de escrita em split-brain colocando lockouts no guest em corrida com cortes de rede L2 fora do guest (veth down, detach forçado de ENI secundária invertida na AWS, exclusão de Dynamic NIC VLAN no GCP) com política explícita e testada de fail-open vs. fail-closed.",
+      "defaultRule": "Always fence the old PostgreSQL primary before running `pg_promote` by racing in-guest lockouts with a hot-removable data-plane network cut—never rely on DNS TTLs, synchronous replication, stateful firewalls, or `pg_hba.conf` alone.",
+      "defaultRulePt": "Faça sempre o fencing do primário PostgreSQL antigo antes de executar `pg_promote`, colocando lockouts no guest em corrida com um corte removível a quente da rede do plano de dados — nunca confie apenas em TTLs de DNS, replicação síncrona, firewalls stateful ou `pg_hba.conf`.",
+      "checklist": {
+        "en": [
+          "Place an explicit `fence_old_primary` stage strictly before `SELECT pg_promote(true, 300)` in the failover pipeline, and start DNS cutover plus WAL archive backfill in parallel immediately after promotion.",
+          "Launch all applicable fencing mechanisms concurrently (`pg_stop`, `pg_hba.conf` reload, and the platform's out-of-guest network cut) with bounded timeouts and advance failover as soon as the first succeeds.",
+          "Audit `/etc/postgresql/<ver>/<cluster>/start.conf` on `postgresql-common` hosts so auto-start cannot resurrect a stopped primary after a VM reboot, and never treat `pg_hba.conf` reload as closing active PgBouncer or client TCP sessions.",
+          "On bare metal, isolate each VM in a network namespace behind a `veth` pair carrying public IPs, replication, and WAL uploads, fencing from the host via `timeout 10 sudo ip link set vetho<vm> down`.",
+          "On AWS EC2, reverse the default NIC order: keep management SSH on permanent device index 0 (`sshd` -> Unix socket) and place clients (`5432`/`6432`), DNS, replication, and WAL uploads on detachable device index 1; fence via `detach_network_interface(..., force: true)` and never re-attach or reuse the failed VM.",
+          "On GCP Compute Engine, place `nic0` in an egress-denied management VPC (SSH ingress only) and place all user/replication/default-route traffic on a VLAN Dynamic NIC; fence via `deleteNetworkInterface` and empirically measure last-packet cutoff and API completion latency.",
+          "Make the all-fences-failed policy explicit (fail-open for availability vs. fail-closed halting for operator paging), pin it with an automated regression test, and fire a high-severity alert whenever every fence fails."
+        ],
+        "pt": [
+          "Coloque um estágio explícito `fence_old_primary` estritamente antes de `SELECT pg_promote(true, 300)` no pipeline de failover, e inicie a troca de DNS junto com o preenchimento do arquivo de WAL em paralelo logo após a promoção.",
+          "Dispare todos os mecanismos de fencing aplicáveis em paralelo (`pg_stop`, reload de `pg_hba.conf` e o corte de rede fora do guest da plataforma) com timeouts limitados e avance o failover assim que o primeiro vencer.",
+          "Audite `/etc/postgresql/<ver>/<cluster>/start.conf` em hosts com `postgresql-common` para que o auto-start não ressuscite um primário parado após reboot da VM, e nunca trate reload de `pg_hba.conf` como encerramento de sessões TCP ativas do PgBouncer ou clientes.",
+          "Em bare metal, isole cada VM em um namespace de rede atrás de um par `veth` carregando IPs públicos, replicação e uploads de WAL, fazendo fencing pelo host com `timeout 10 sudo ip link set vetho<vm> down`.",
+          "No AWS EC2, inverta a ordem padrão de NICs: mantenha o SSH de gestão no índice 0 permanente (`sshd` -> Unix socket) e coloque clientes (`5432`/`6432`), DNS, replicação e uploads de WAL no índice 1 removível; faça fencing com `detach_network_interface(..., force: true)` e nunca reanexe nem reutilize a VM falha.",
+          "No GCP Compute Engine, coloque `nic0` em uma VPC de gestão com egress negado (apenas entrada SSH) e coloque todo tráfego de usuário/replicação/rotas padrão em uma Dynamic NIC VLAN; faça fencing com `deleteNetworkInterface` e meça empiricamente o corte do último pacote e a conclusão na API.",
+          "Torne explícita a política para falha total dos fences (fail-open pela disponibilidade vs. fail-closed paralisando para plantão humano), trave-a com teste automatizado de regressão e dispare alerta de alta severidade sempre que todos os fences falharem."
+        ]
+      },
+      "blueprint": "Failover Pipeline (Unified Across Bare Metal / AWS / GCP):\n  01 Detect -> 02 Confirm -> 03 Pick standby -> 04 Parallel Fence -> 05 Promote -> 06 DNS + 07 WAL fill\n\nStep 04 Parallel Fan-Out (first success wins; policy pinned on total failure):\n  ├── In-Guest (SSH): pg_stop (pg_ctlcluster -m immediate)  [kills sessions; watch start.conf reboot]\n  ├── In-Guest (SSH): lockout-hba (pg_hba.conf reload)      [survives reboot; ignores open PgBouncer]\n  └── Out-of-Guest L2 Network Cut (kills clients 5432/6432 + replication + WAL uploads):\n        ├── Bare Metal : host `timeout 10 sudo ip link set vetho<vm> down`\n        ├── AWS EC2    : mgmt=idx 0 (SSH intact) | user=idx 1 -> `detach_network_interface(force: true)`\n        └── GCP CE     : nic0=mgmt VPC (deny egress) | VLAN 2 Dynamic NIC -> `deleteNetworkInterface`",
+      "gotchas": {
+        "en": [
+          "Assuming synchronous replication prevents split-brain: single-standby async configs, `SET synchronous_commit = local/off`, `ANY 1` quorum peers, and WAL-written commits exposed after `Ctrl+C` or crash recovery all leak writes.",
+          "Putting public database traffic on AWS device index 0 or a GCP regular secondary NIC—neither can be detached while the VM is running.",
+          "Using stateful AWS Security Groups, GCP Firewall deny rules, or `pg_hba.conf` reloads to fence live primaries; all three allow existing TCP sessions (including PgBouncer pools) to keep writing.",
+          "Using `pg_ctlcluster stop` without accounting for `postgresql-common`'s default `start.conf` auto-start, which revives the old primary if the VM reboots.",
+          "Relying on cloud VM stops (`StopInstances` / Compute Engine stop) on the failover critical path without measuring real latency (up to 120 s graceful wait, 16–19 s on GCP even with `skipGuestOsShutdown`, plus Local SSD loss).",
+          "Leaving all-fences-failed behavior implicit instead of testing and alerting on an explicit fail-open or fail-closed contract."
+        ],
+        "pt": [
+          "Assumir que replicação síncrona impede split-brain: standby único assíncrono, `SET synchronous_commit = local/off`, pares de quórum `ANY 1` e commits gravados no WAL expostos após `Ctrl+C` ou crash recovery vazam escritas.",
+          "Colocar o tráfego público do banco no índice de dispositivo 0 da AWS ou em uma NIC secundária regular do GCP — nenhuma das duas pode ser desconectada com a VM rodando.",
+          "Usar AWS Security Groups stateful, regras deny de Firewall no GCP ou reloads de `pg_hba.conf` para isolar primários vivos; os três permitem que sessões TCP existentes (incluindo pools do PgBouncer) continuem escrevendo.",
+          "Usar `pg_ctlcluster stop` sem tratar o `start.conf` com auto-start padrão do `postgresql-common`, que ressuscita o primário antigo caso a VM reinicie.",
+          "Depender de paradas de VM na nuvem (`StopInstances` / stop do Compute Engine) no caminho crítico do failover sem medir a latência real (até 120 s de shutdown gracioso, 16–19 s no GCP mesmo com `skipGuestOsShutdown`, além da perda de Local SSD).",
+          "Deixar implícito o comportamento quando todos os fences falham em vez de testar e alertar sobre um contrato explícito fail-open ou fail-closed."
+        ]
+      },
+      "validation": {
+        "en": "Run an asymmetric-partition failover drill with a continuous writer (including a pooled PgBouncer session and a `SET synchronous_commit = local` session): verify the out-of-guest network fence drops the writer in <5 s even after `SIGKILL` breaks in-guest commands, confirm management SSH still collects post-mortem kernel logs on AWS/GCP, and verify an automated unit test pins the all-fences-failed policy.",
+        "pt": "Execute um exercício de failover sob partição assimétrica com um escritor contínuo (incluindo sessão em pool no PgBouncer e sessão com `SET synchronous_commit = local`): valide que o fence de rede fora do guest derruba o escritor em <5 s mesmo após `SIGKILL` quebrar comandos internos, confirme que o SSH de gestão ainda coleta logs de kernel pós-falha na AWS/GCP e confirme um teste unitário travando a política para falha total dos fences."
+      },
+      "aiEraTip": {
+        "en": "When asking an AI coding agent to generate Terraform, Pulumi, or failover state-machine code for PostgreSQL HA, explicitly specify the cloud provider's hot-detachable NIC rules (AWS index 1 vs. GCP VLAN Dynamic NIC), forbid stateful firewall/SG fencing, and require a unit test pinning fail-open vs. fail-closed—otherwise models default to AWS's standard single-NIC or security-group templates that silently fail under real partitions.",
+        "pt": "Ao pedir a um agente de código de IA para gerar Terraform, Pulumi ou máquinas de estados de failover para PostgreSQL em HA, especifique explicitamente as regras de NIC removível a quente do provedor (índice 1 na AWS vs. Dynamic NIC VLAN no GCP), proíba fencing via firewall/SG stateful e exija um teste unitário travando fail-open vs. fail-closed — caso contrário, modelos recorrem aos templates padrão de NIC única ou security group que falham silenciosamente sob partições reais."
+      }
+    }
+  ]
+}
