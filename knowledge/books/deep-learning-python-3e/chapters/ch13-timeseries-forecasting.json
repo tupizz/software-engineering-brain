@@ -1,0 +1,1191 @@
+{
+  "schemaVersion": "1.1.0",
+  "bookId": "deep-learning-python-3e",
+  "code": "DLWP3-CH13",
+  "chapter": {
+    "id": "timeseries-forecasting",
+    "num": 13,
+    "partId": "part-4-sequences",
+    "printedPages": "434–470",
+    "pdfPages": "439–475",
+    "edition": "3rd Edition MEAP V03 (Manning Publications, 2025)",
+    "focus": {
+      "en": "Timeseries Task Taxonomy, Chronological Leak-Free Splits & Periodicity on Jena Weather, `timeseries_dataset_from_array()`, Common-Sense Baseline vs. Dense & 1D ConvNet Failures, RNN Mechanics (SimpleRNN, LSTM Carry Track, GRU), Yarin Gal's Time-Constant Recurrent Dropout & cuDNN/Unrolling, Stacked GRUs, Bidirectional RNNs, and Why Financial Markets Resist ML",
+      "pt": "Taxonomia de Séries Temporais, Divisões Cronológicas sem Vazamento e Periodicidade no Clima de Jena, `timeseries_dataset_from_array()`, Baseline de Bom Senso vs. Falhas de Dense e Conv1D, Mecânica de RNNs (SimpleRNN, Trilha de Transporte LSTM, GRU), Dropout Recorrente de Yarin Gal e cuDNN/Unrolling, GRUs Empilhadas, RNNs Bidirecionais e Por que Mercados Financeiros Resistem a ML"
+    },
+    "title": {
+      "en": "Timeseries forecasting",
+      "pt": "Previsão de séries temporais"
+    },
+    "coreIdea": {
+      "en": "Timeseries modeling requires understanding temporal dynamics, periodicity, and causality: always split chronologically (val/test strictly newer than train), compute normalization statistics on train only, and benchmark against a common-sense baseline before adding complexity. Flattened Dense networks erase time and 1D convnets break when translation invariance fails or pooling destroys recency; Recurrent Neural Networks (LSTM and GRU) preserve temporal order and defeat vanishing gradients via a parallel carry track, reaching peak accuracy when regularized with time-constant `recurrent_dropout` and careful layer stacking—while financial markets remain an information-arbitrage dead end for public historical data.",
+      "pt": "Modelar séries temporais exige compreender dinâmica temporal, periodicidade e causalidade: divida sempre em ordem cronológica (validação/teste estritamente mais recentes que treino), calcule normalização apenas no treino e vença um baseline de bom senso antes de escalar complexidade. Redes densas achatadas apagam o tempo e convnets 1D falham quando invariância à translação não vale ou pooling destrói a recência; Redes Neurais Recorrentes (LSTM e GRU) preservam a ordem temporal e vencem gradientes evanescentes via trilha paralela de transporte (carry track), alcançando o melhor resultado com `recurrent_dropout` constante no tempo e empilhamento disciplinado — enquanto mercados financeiros seguem sendo um beco sem saída de arbitragem de informação para dados históricos públicos."
+    },
+    "inspectedPdfPages": [
+      441,
+      442,
+      443,
+      444,
+      446,
+      447,
+      448,
+      449,
+      450,
+      451,
+      452,
+      453,
+      454,
+      455,
+      456,
+      457,
+      458,
+      459,
+      460,
+      461,
+      462,
+      463,
+      466,
+      467,
+      469,
+      470,
+      472,
+      473
+    ]
+  },
+  "sections": [
+    {
+      "id": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "num": "13.1–13.4",
+      "sourceHeading": "13.1 Different kinds of timeseries tasks, 13.2 Jena example, 13.3 Preparing the data & 13.4 Common-sense baseline",
+      "title": {
+        "en": "Timeseries Tasks, Multi-Scale Periodicity, Leak-Free Chronological Splits, `timeseries_dataset_from_array()` & Common-Sense Baseline",
+        "pt": "Tarefas de Séries Temporais, Periodicidade Multi-Escala, Divisões Cronológicas sem Vazamento, `timeseries_dataset_from_array()` e Baseline de Bom Senso"
+      },
+      "source": {
+        "book": "Deep Learning with Python, 3rd Edition",
+        "edition": "3rd Edition MEAP V03 (Manning Publications, 2025)",
+        "chapter": 13,
+        "section": "13.1–13.4",
+        "printedPages": "pp. 434–444",
+        "pdfPages": "pp. 439–449"
+      },
+      "plainIdea": {
+        "en": "A timeseries is any sequence of measurements taken at regular intervals—supporting forecasting, unsupervised anomaly detection, classification (bot vs. human), and event/hotword detection ('Ok Google', 'Hey Alexa'). Before training any neural network on the 8-year Jena weather dataset, look for multi-scale periodicity, enforce strictly chronological train/val/test splits (`50% / 25% / 25%`), normalize using ONLY training timesteps, generate sliding windows on the fly with `timeseries_dataset_from_array()`, and measure the non-ML common-sense baseline ('tomorrow's temperature = right now': Val MAE `2.44 °C`, Test MAE `2.62 °C`).",
+        "pt": "Uma série temporal é qualquer medição feita em intervalos regulares — suportando previsão (forecasting), detecção não supervisionada de anomalias, classificação (bot vs. humano) e detecção de eventos/hotwords ('Ok Google', 'Hey Alexa'). Antes de treinar qualquer rede neural nos 8 anos de dados climáticos de Jena, procure periodicidade em múltiplas escalas, imponha divisões estritamente cronológicas (`50% / 25% / 25%`), normalize usando APENAS os passos de treino, gere janelas sob demanda com `timeseries_dataset_from_array()` e meça o baseline de bom senso ('temperatura amanhã = agora': MAE de validação `2,44 °C`, teste `2,62 °C`)."
+      },
+      "fullTheory": {
+        "en": [
+          "Sec. 13.1 — Four Core Timeseries Tasks (pp. 434–435): Timeseries capture system dynamics—periodic cycles, trends, regular regimes, and sudden spikes—across nature (seismology, fish populations, weather) and human activity (web traffic, GDP, card transactions). Four main tasks: (1) **Forecasting** (predicting future values—electricity demand, revenue, weather); (2) **Anomaly detection** (flagging unusual events in continuous streams such as network intrusions or factory-line defects—typically **unsupervised**, because you rarely know in advance what anomalies look like); (3) **Classification** (assigning categorical labels to a trajectory, e.g. bot vs. human visitor); and (4) **Event detection** (identifying a specific expected event inside a continuous stream, e.g. audio hotword detection like 'Ok Google' or 'Hey Alexa').",
+          "Sec. 13.2 — Jena Weather Dataset, Multi-Scale Periodicity & Chronological Splits (pp. 435–439, Listings 13.1–13.5, Figs. 13.1–13.2): Recorded every 10 minutes (2009–2016) at the Max Planck Institute for Biogeochemistry in Jena, Germany (`420,551` lines, `Date Time` discarded + `14` numeric weather sensors: `p (mbar)`, `T (degC)` at column index `1`, `Tpot (K)`, `Tdew (degC)`, `rh (%)`, `VPmax`, `VPact`, `VPdef`, `sh`, `H2OC`, `rho`, `wv`, `max. wv`, `wd`). Plotting all 420k points reveals crisp **8-year yearly periodicity** (Fig. 13.1); zooming to the first `1,440` points (`10 days × 144 pts/day`, Fig. 13.2) reveals **daily cycles** (especially clear in days 7–10 of a cold winter period) alongside chaotic day-to-day swings. **Always look for periodicity** (daily, yearly, and weekly for human data!). **Chronological split law (p. 439):** use the first **50% train (`210,225`)**, next **25% val (`105,112`)**, and final **25% test (`105,114`)**—val and test MUST be strictly more recent than train because predicting the future from the past is often much harder than reversing time!",
+          "Sec. 13.3 — Train-Only Normalization & On-the-Fly Sliding Windows (pp. 439–443, Listings 13.6–13.8): Because features span wildly different scales (pressure `~1,000 mbar` vs. `H2OC ~3 mmol/mol`), compute `mean` and `std` STRICTLY on `raw_data[:num_train_samples]` and normalize all rows (`Listing 13.6`). Exact forecasting formulation: given **5 past days sampled hourly (`sampling_rate=6`, `sequence_length=120`)**, predict temperature **24 hours after the end of the sequence (`delay = sampling_rate * (sequence_length + 24 - 1) = 858` raw steps)**. Because consecutive windows overlap by 119/120 steps, materializing all windows in RAM would explode memory; instead `keras.utils.timeseries_dataset_from_array(raw_data[:-delay], targets=temperature[delay:], sampling_rate=6, sequence_length=120, shuffle=True, batch_size=256, start_index=..., end_index=...)` yields sliding windows lazily on the fly with batch shapes **`(256, 120, 14)`** and targets **`(256,)`** (Listing 13.8).",
+          "Sec. 13.4 — Common-Sense Non-ML Baseline (pp. 443–444, Listing 13.9): Always establish a simple, non-ML baseline first (just like predicting the 90% majority class in imbalanced classification). Because temperature is continuous and daily-periodic, predict that temperature 24h from now equals temperature right now: un-normalize the last input step's column 1 (`preds = samples[:, -1, 1] * std[1] + mean[1]`) and compute MAE (`np.mean(np.abs(preds - targets))`). Result: **Validation MAE = `2.44 °C`**, **Test MAE = `2.62 °C`**—our mandatory score to beat!"
+        ],
+        "pt": [
+          "Sec. 13.1 — Quatro Tarefas Centrais de Séries Temporais (pp. 434–435): Séries temporais capturam a dinâmica de um sistema — ciclos periódicos, tendências, regimes regulares e picos súbitos — tanto na natureza (sismologia, populações de peixes, clima) quanto na atividade humana (tráfego web, PIB, cartões). Quatro tarefas principais: (1) **Previsão (forecasting)** (prever o futuro — consumo de energia, receita, clima); (2) **Detecção de anomalias** (flagrar eventos incomuns em fluxos contínuos como invasões de rede ou falhas na fábrica — geralmente **não supervisionada**, pois raramente se sabe de antemão qual anomalia surgirá); (3) **Classificação** (atribuir rótulo categórico a uma trajetória, ex.: bot vs. humano); e (4) **Detecção de eventos** (identificar um evento específico esperado num fluxo contínuo, como detecção de hotwords em áudio: 'Ok Google' ou 'Hey Alexa').",
+          "Sec. 13.2 — Dataset Climático de Jena, Periodicidade Multi-Escala e Divisões Cronológicas (pp. 435–439, Listings 13.1–13.5, Figs. 13.1–13.2): Medido a cada 10 minutos (2009–2016) na Estação Meteorológica do Instituto Max Planck em Jena, Alemanha (`420.551` linhas, `Date Time` descartado + `14` sensores numéricos, com `T (degC)` na coluna de índice `1`). Plotar os 420 mil pontos mostra nítida **periodicidade anual de 8 anos** (Fig. 13.1); ampliar os primeiros `1.440` pontos (`10 dias × 144 pts/dia`, Fig. 13.2) revela **ciclos diários** (claros nos últimos 4 dias de um inverno frio) misturados a frentes caóticas. **Procure sempre periodicidade** (diária, anual e semanal em dados humanos!). **Lei da divisão cronológica (p. 439):** primeiros **50% treino (`210.225`)**, seguintes **25% validação (`105.112`)** e últimos **25% teste (`105.114`)** — validação e teste DEVEM ser estritamente mais recentes que o treino, pois alguns problemas ficam artificialmente fáceis ao inverter o eixo do tempo!",
+          "Sec. 13.3 — Normalização Só no Treino e Janelas Deslizantes Sob Demanda (pp. 439–443, Listings 13.6–13.8): Como as grandezas têm escalas muito diferentes (pressão `~1.000 mbar` vs. `H2OC ~3 mmol/mol`), calcule `mean` e `std` ESTRITAMENTE em `raw_data[:num_train_samples]` e normalize tudo (`Listing 13.6`). Formulação exata: dados **5 dias passados amostrados de hora em hora (`sampling_rate=6`, `sequence_length=120`)**, prever a temperatura **24 horas após o fim da sequência (`delay = sampling_rate * (sequence_length + 24 - 1) = 858` passos brutos)**. Como janelas consecutivas sobrepõem 119/120 passos, materializar todas na RAM desperdiçaria memória; `keras.utils.timeseries_dataset_from_array(...)` gera janelas sob demanda com formato de lote **`(256, 120, 14)`** e alvos **`(256,)`** (Listing 13.8).",
+          "Sec. 13.4 — Baseline de Bom Senso Sem ML (pp. 443–444, Listing 13.9): Crie sempre um baseline elementar antes de redes neurais (como prever a classe de 90% em classificação desbalanceada). Como a temperatura é contínua e tem período diário, preveja que a temperatura daqui a 24h será igual à de agora: desnormalize a coluna 1 do último passo (`preds = samples[:, -1, 1] * std[1] + mean[1]`) e calcule o MAE. Resultado: **MAE de Validação = `2,44 °C`**, **MAE de Teste = `2,62 °C`** — o alvo mínimo a superar!"
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Enforce Chronological Splits, Train-Only Scaling & A Common-Sense Baseline First",
+          "pt": "Imponha Divisões Cronológicas, Escala Só no Treino e um Baseline de Bom Senso Antes de Tudo"
+        },
+        "rule": {
+          "en": "In every forecasting task: (1) place validation and test strictly after training in time, (2) fit feature mean/std on training timesteps only, (3) stream overlapping windows lazily via `timeseries_dataset_from_array()`, and (4) measure a persistence/periodic non-ML baseline before building any neural network.",
+          "pt": "Em toda previsão temporal: (1) coloque validação e teste estritamente após o treino no tempo, (2) ajuste média/desvio apenas nos passos de treino, (3) gere janelas sobrepostas sob demanda via `timeseries_dataset_from_array()` e (4) meça um baseline de persistência sem ML antes de construir qualquer rede."
+        },
+        "rationale": {
+          "en": "Randomly shuffling raw timesteps leaks future weather into training (inflating scores dramatically), while skipping the common-sense baseline hides when a neural model fails to beat a 1-line heuristic.",
+          "pt": "Embaralhar passos brutos aleatoriamente vaza o futuro para o treino (inflando métricas), enquanto pular o baseline esconde quando uma rede neural perde para uma heurística de 1 linha."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Chollet categorizes forecasting, anomaly detection (typically unsupervised), classification, and event/hotword detection; parses Jena weather (`420,551` rows, 14 sensors, 2009–2016); highlights multi-scale periodicity (Figs. 13.1–13.2); mandates chronological `50/25/25` splits (`210,225 / 105,112 / 105,114`) and train-only normalization; explains `timeseries_dataset_from_array()` with `sampling_rate=6`, `sequence_length=120`, `delay=sampling_rate*(sequence_length+24-1)`; and computes the common-sense persistence baseline (`Val MAE 2.44 °C`, `Test MAE 2.62 °C`, pp. 434–444, Listings 13.1–13.9)."
+          ],
+          "pt": [
+            "Chollet categoriza previsão, detecção de anomalias (geralmente não supervisionada), classificação e detecção de eventos/hotwords; analisa o dataset Jena (`420.551` linhas, 14 sensores, 2009–2016); destaca periodicidade multi-escala (Figs. 13.1–13.2); exige divisões cronológicas `50/25/25` (`210.225 / 105.112 / 105.114`) e normalização só no treino; explica `timeseries_dataset_from_array()` com `sampling_rate=6`, `sequence_length=120`, `delay=sampling_rate*(sequence_length+24-1)`; e calcula o baseline de persistência (`MAE Val 2,44 °C`, `MAE Teste 2,62 °C`, pp. 434–444, Listings 13.1–13.9)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Subtle boundary detail in Listing 13.7 (p. 442): passing `start_index=num_train_samples` immediately after `end_index=num_train_samples` leaves a tiny ~6-day (`delay=858` steps) target-window overlap at the split boundary, and passing `shuffle=True` to `val_dataset`/`test_dataset` is unnecessary for evaluation (though harmless when shuffling whole independent windows). In strict financial/production forecasting, add a `delay`-length embargo gap between splits and set `shuffle=False` on val/test! Also note MEAP V03 p. 435 says 'in the next chapter, you'll learn all about anomaly detection' (old outline leftover; Ch. 14 is Deep learning for text)."
+          ],
+          "pt": [
+            "Detalhe sutil de fronteira no Listing 13.7 (p. 442): iniciar `val_dataset` exatamente em `num_train_samples` deixa uma pequena sobreposição de ~6 dias (`delay=858` passos) na fronteira entre o alvo do fim do treino e o início da validação, e `shuffle=True` em `val_dataset`/`test_dataset` é desnecessário para avaliação. Em produção rigorosa, insira um embargo de tamanho `delay` entre divisões e use `shuffle=False` em validação/teste! Note também na p. 435 o resquício editorial mencionando 'detecção de anomalias no próximo capítulo' (o Cap. 14 é texto)."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "Worked example reproduces Listings 13.6, 13.7, and 13.9 directly (verified on PDF pp. 444–449).",
+          "pt": "Exemplo trabalhado reproduz diretamente os Listings 13.6, 13.7 e 13.9 (verificados nas págs. PDF 444–449)."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": false,
+        "title": {
+          "en": "Chronological Splits, `timeseries_dataset_from_array()`, and Common-Sense Persistence Baseline (Listings 13.6–13.9)",
+          "pt": "Divisões Cronológicas, `timeseries_dataset_from_array()` e Baseline de Persistência (Listings 13.6–13.9)"
+        },
+        "scenario": {
+          "en": "Prepare 420,551 Jena weather rows (14 features, 10-min intervals) to predict temperature +24h ahead from 5 past days sampled hourly, and measure the non-ML baseline MAE.",
+          "pt": "Preparar 420.551 linhas do clima de Jena (14 features a cada 10 min) para prever a temperatura +24h a partir de 5 dias passados por hora e medir o MAE do baseline sem ML."
+        },
+        "implementation": {
+          "en": "Compute train-only mean/std over the first 50% (`210,225` rows), create streaming datasets with `delay = 6 * (120 + 24 - 1) = 858`, and evaluate `preds = samples[:, -1, 1] * std[1] + mean[1]`.",
+          "pt": "Calcule média/desvio apenas nos primeiros 50% (`210.225` linhas), crie datasets sob demanda com `delay = 6 * (120 + 24 - 1) = 858` e avalie `preds = samples[:, -1, 1] * std[1] + mean[1]`."
+        },
+        "codeOrBlueprint": "mean = raw_data[:num_train_samples].mean(axis=0)\nraw_data -= mean\nstd = raw_data[:num_train_samples].std(axis=0)\nraw_data /= std\n\nsampling_rate, sequence_length, batch_size = 6, 120, 256\ndelay = sampling_rate * (sequence_length + 24 - 1)  # 858 raw 10-min steps\n\ntrain_dataset = keras.utils.timeseries_dataset_from_array(\n    raw_data[:-delay], targets=temperature[delay:],\n    sampling_rate=sampling_rate, sequence_length=sequence_length,\n    shuffle=True, batch_size=batch_size, start_index=0, end_index=num_train_samples)\n# val_dataset: start_index=num_train_samples, end_index=num_train_samples+num_val_samples\n# test_dataset: start_index=num_train_samples+num_val_samples\n\ndef evaluate_naive_method(dataset):\n    total_abs_err, samples_seen = 0., 0\n    for samples, targets in dataset:\n        preds = samples[:, -1, 1] * std[1] + mean[1]  # un-normalize last T(degC)\n        total_abs_err += np.sum(np.abs(preds - targets))\n        samples_seen += samples.shape[0]\n    return total_abs_err / samples_seen\n# -> Validation MAE: 2.44 °C | Test MAE: 2.62 °C",
+        "outcome": {
+          "en": "Zero-copy streaming `(256, 120, 14)` batches with leak-free scaling and an ironclad `2.44 °C` val / `2.62 °C` test baseline.",
+          "pt": "Lotes `(256, 120, 14)` sob demanda sem cópia extra, escala sem vazamento e um baseline sólido de `2,44 °C` (val) / `2,62 °C` (teste)."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Plot both full-horizon and zoomed short-horizon curves to spot yearly, weekly, and daily periodicity.",
+            "Split indices chronologically (e.g., 50%/25%/25%) with optional embargo gap of `delay` steps so future targets never bleed into train.",
+            "Compute feature mean and standard deviation STRICTLY on the training slice before transforming val and test.",
+            "Verify the `delay` alignment formula on a 10-element toy array (`np.arange(10)`) just like Chollet (p. 441) before touching real data.",
+            "Compute a domain persistence/seasonal baseline MAE before writing a single Keras layer."
+          ],
+          "pt": [
+            "Plote tanto a série inteira quanto recortes curtos para identificar periodicidade anual, semanal e diária.",
+            "Divida índices cronologicamente (ex.: 50%/25%/25%) com embargo opcional de `delay` passos para alvos futuros não vazarem no treino.",
+            "Calcule média e desvio padrão ESTRITAMENTE na fatia de treino antes de transformar validação e teste.",
+            "Valide a fórmula de `delay` em um vetor de teste de 10 elementos (`np.arange(10)`) como faz Chollet (p. 441) antes dos dados reais.",
+            "Calcule o MAE de um baseline de persistência/sazonalidade antes de escrever qualquer camada Keras."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any regular-interval forecasting dataset (energy load, retail sales, sensor telemetry, server traffic, weather).",
+          "pt": "Qualquer dataset de previsão em intervalos regulares (carga elétrica, vendas, telemetria de sensores, tráfego de servidores, clima)."
+        },
+        "whenToAvoid": {
+          "en": "Irregular event logs with erratic timestamps (first resample/aggregate into uniform bins or encode elapsed `dt` deltas explicitly) or adversarial efficient markets (Sec. 13.15).",
+          "pt": "Logs irregulares com timestamps erráticos (primeiro reamostre em janelas uniformes ou codifique deltas `dt` explicitamente) ou mercados financeiros eficientes (Sec. 13.15)."
+        },
+        "verificationCheck": {
+          "en": "Inspect one un-normalized sample (`samples[0, -1, 1] * std[1] + mean[1]`) vs. `targets[0]` and confirm `targets[0]` equals the raw CSV temperature exactly 24 hours after the last timestep of `samples[0]`.",
+          "pt": "Inspecione uma amostra desnormalizada (`samples[0, -1, 1] * std[1] + mean[1]`) contra `targets[0]` e confirme que `targets[0]` bate com a temperatura do CSV exatamente 24h após o último passo de `samples[0]`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "option": {
+            "en": "On-the-Fly `timeseries_dataset_from_array()`",
+            "pt": "`timeseries_dataset_from_array()` Sob Demanda"
+          },
+          "pros": {
+            "en": "Stores only the single raw `(420551, 14)` array in RAM (~47 MB) instead of duplicating overlapping 120-step windows (~5.6 GB!)",
+            "pt": "Mantém apenas o array bruto `(420551, 14)` na RAM (~47 MB) em vez de duplicar janelas sobrepostas de 120 passos (~5,6 GB!)"
+          },
+          "cons": {
+            "en": "Off-by-one errors in `delay = sampling_rate * (sequence_length + horizon - 1)` are easy to make—always sanity-test on `np.arange(10)`",
+            "pt": "Erros de ±1 em `delay = sampling_rate * (sequence_length + horizonte - 1)` são fáceis de cometer — teste sempre em `np.arange(10)`"
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Shuffling raw timestamps before splitting train/val/test—allows the model to interpolate from future neighbors instead of forecasting forward.",
+          "Normalizing the full CSV before splitting—leaks future climate means/variances into training.",
+          "Comparing MSE loss directly to physical error without un-normalizing or tracking MAE in native units (°C)."
+        ],
+        "pt": [
+          "Embaralhar timestamps brutos antes da divisão treino/validação/teste — permite interpolar a partir do futuro em vez de prever adiante.",
+          "Normalizar o CSV inteiro antes de dividir — vaza médias e variâncias futuras no treino.",
+          "Comparar perda MSE diretamente sem acompanhar MAE na unidade física original (°C)."
+        ]
+      },
+      "links": [
+        {
+          "target": "dlwp3-ch05",
+          "relation": "extends",
+          "explanation": {
+            "en": "Directly instantiates Chapter 5's rule of using strictly temporal validation splits whenever the future is predicted from the past.",
+            "pt": "Instancia diretamente a regra do Capítulo 5 de usar divisões estritamente temporais sempre que se prevê o futuro a partir do passado."
+          }
+        },
+        {
+          "target": "dlwp3-ch04",
+          "relation": "extends",
+          "explanation": {
+            "en": "Applies Chapter 4's scalar regression contract (unconstrained linear `Dense(1)`, MSE loss, MAE metric, train-only z-score normalization) to temporal sequences.",
+            "pt": "Aplica o contrato de regressão escalar do Capítulo 4 (`Dense(1)` linear irrestrita, perda MSE, métrica MAE, z-score só no treino) a sequências temporais."
+          }
+        }
+      ],
+      "searchTerms": "timeseries forecasting, anomaly detection, event detection, hotword detection, Jena weather dataset, chronological split, multi-scale periodicity, timeseries_dataset_from_array, delay formula, common-sense baseline MAE 2.44 2.62, séries temporais, divisão cronológica"
+    },
+    {
+      "id": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "num": "13.5–13.9",
+      "sourceHeading": "13.5 Dense baseline, 13.6 1D ConvNet, 13.7 First LSTM, 13.8 Understanding RNNs & 13.9 Recurrent layers in Keras",
+      "title": {
+        "en": "Why Dense & 1D ConvNets Fail on Weather vs. How RNNs, SimpleRNN & the LSTM Carry Track Work",
+        "pt": "Por que Redes Densas e Conv1D Falham no Clima vs. Como Funcionam RNNs, SimpleRNN e a Trilha de Transporte da LSTM"
+      },
+      "source": {
+        "book": "Deep Learning with Python, 3rd Edition",
+        "edition": "3rd Edition MEAP V03 (Manning Publications, 2025)",
+        "chapter": 13,
+        "section": "13.5–13.9",
+        "printedPages": "pp. 444–459",
+        "pdfPages": "pp. 449–464"
+      },
+      "plainIdea": {
+        "en": "Try cheap models first to justify complex ones: on Jena weather, a flattened Dense model (`Val MAE ~2.54–2.73 °C`) fails to beat the `2.44 °C` baseline because flattening erases time and SGD struggles to find a simple heuristic inside a huge hypothesis haystack; a 1D ConvNet (`Val MAE ~2.9–3.05 °C`) performs even worse because weather violates translation invariance (morning != night) and pooling destroys recency/order. A simple 16-unit `LSTM` immediately beats the baseline (`Val MAE 2.39 °C`, `Test MAE 2.55 °C`) because RNNs loop step by step keeping temporal state—and LSTM adds a parallel 'conveyor-belt' carry track (`c_t`) that defeats the vanishing gradient problem.",
+        "pt": "Teste modelos baratos antes de justificar os caros: no clima de Jena, uma rede Dense achatada (`MAE Val ~2,54–2,73 °C`) não vence o baseline de `2,44 °C` porque achatar apaga o tempo e o SGD sofre para achar a heurística simples num espaço de hipóteses gigante; uma Conv1D (`MAE Val ~2,9–3,05 °C`) vai ainda pior porque o clima viola invariância à translação (manhã != noite) e o pooling destrói ordem e recência. Uma `LSTM(16)` simples vence o baseline na hora (`MAE Val 2,39 °C`, `Teste 2,55 °C`) porque RNNs iteram passo a passo mantendo estado — e a LSTM adiciona uma 'esteira transportadora' paralela (`c_t`) que derrota o problema do gradiente evanescente."
+      },
+      "fullTheory": {
+        "en": [
+          "Sec. 13.5–13.6 — Why Cheap Dense & 1D ConvNet Models Lose to Common Sense (pp. 444–448, Listings 13.10–13.11, Figs. 13.3–13.4): Both models compile with `optimizer='adam'`, `loss='mse'` (chosen over MAE because MSE is smooth around zero for gradient descent!), and `metrics=['mae']`, trained 10 epochs. **(1) Dense (`Flatten -> Dense(16, relu) -> Dense(1)`, Fig. 13.3):** Val MAE hovers at `~2.54–2.73 °C` (worse than `2.44 °C`). Key deep lesson (p. 446): *even though the 1-line common-sense heuristic technically exists inside the two-layer Dense hypothesis space, gradient descent fails to find that needle in a haystack*—proving why architecture priors and feature engineering matter! **(2) 1D ConvNet (`Conv1D(8, 24) -> MaxPooling1D(2) -> Conv1D(8, 12) -> MaxPooling1D(2) -> Conv1D(8, 6) -> GlobalAveragePooling1D -> Dense(1)`, Fig. 13.4):** Val MAE degrades further to `~2.9–3.05 °C` for TWO exact reasons (p. 448): (a) weather does NOT satisfy translation invariance (morning follows different physical dynamics than night), and (b) **temporal order & recency matter enormously** (recent hours dominate tomorrow's forecast vs. 5 days ago), which `MaxPooling1D` and `GlobalAveragePooling1D` largely destroy! *(Footnote 2, p. 447: Keras has `Conv1D`, `SeparableConv1D`, and `Conv3D`, with no `SeparableConv3D` simply because Chollet hasn't implemented it.)*",
+          "Sec. 13.7–13.8 — First LSTM Win & How RNNs Work Under the Hood (pp. 449–454, Listings 13.12–13.15, Figs. 13.5–13.7): Replacing flattening/pooling with `layers.LSTM(16)` -> `layers.Dense(1)` (Listing 13.12, Fig. 13.5—omitting epoch 1's `7.75` training MAE to keep scale readable) drops validation MAE to **`2.39 °C`** and test MAE to **`2.55 °C`**, beating the baseline for the first time (though overfitting begins right after epoch 5). Unlike memoryless **feedforward networks**, an **RNN** processes a sequence `(timesteps, input_features)` via an internal `for` loop maintaining a `state_t` (reset to zeros between independent samples, Fig. 13.6). In NumPy (Listing 13.15, `timesteps=100, input_features=32, output_features=64`): `output_t = np.tanh(np.dot(W, input_t) + np.dot(U, state_t) + b); state_t = output_t`, unrolled over time in Fig. 13.7 where output `t` summarizes timesteps `0..t`.",
+          "Sec. 13.9 — Keras Recurrent API (`return_sequences`), Vanishing Gradients & LSTM Anatomy (pp. 454–459, Listings 13.16–13.21, Figs. 13.8–13.10): Keras `SimpleRNN`, `LSTM`, and `GRU` accept 3D batches `(batch_size, timesteps, input_features)`. Setting `shape=(None, num_features)` allows arbitrary variable-length sequences (Listing 13.16), though specifying a fixed `steps` enables clearer `model.summary()` shapes and unrolling optimizations. **`return_sequences`** toggles two output modes: `False` (default, Listing 13.17) returns only the final step `(batch_size, units)`; `True` (Listing 13.18) returns all steps `(batch_size, timesteps, units)`—**mandatory for every intermediate layer when stacking RNNs** (Listing 13.19). Why `SimpleRNN` fails in practice: the **vanishing gradient problem** (studied by Hochreiter, Schmidhuber, and Bengio in the early 1990s)—long-term dependencies cannot be learned across deep unrolled chains. **LSTM (Hochreiter & Schmidhuber, 1997)** solves this by adding a parallel **carry track (`c_t`)**—conceptually a conveyor belt (just like Ch. 9's residual connections!) allowing past information to ride intact across timesteps and modulate `output_t` via `Vo * c_t` (Figs. 13.8–13.9). Three SimpleRNN-like gates (`i_t`, `f_t`, `k_t`, Listing 13.20) update the carry via **`c_{t+1} = i_t * k_t + c_t * f_t`** (Listing 13.21, Fig. 13.10). **Chollet's pragmatic philosophy (p. 459):** do NOT over-interpret 'forget' vs. 'input' gate labels—end-to-end learned weights decide what each operation actually does; treat the cell simply as a hypothesis-space constraint whose sole job is reinjecting past information later to fight vanishing gradients."
+        ],
+        "pt": [
+          "Sec. 13.5–13.6 — Por que Modelos Baratos Dense e Conv1D Perdem do Bom Senso (pp. 444–448, Listings 13.10–13.11, Figs. 13.3–13.4): Ambos compilam com `optimizer='adam'`, `loss='mse'` (escolhida sobre MAE porque MSE é suave em torno do zero para o gradiente descendente!) e `metrics=['mae']`, por 10 épocas. **(1) Dense (`Flatten -> Dense(16, relu) -> Dense(1)`, Fig. 13.3):** MAE de validação fica em `~2,54–2,73 °C` (pior que `2,44 °C`). Lição profunda (p. 446): *mesmo a heurística de 1 linha existindo dentro do espaço de hipóteses da rede Dense, o SGD não consegue achar essa agulha no palheiro* — provando a importância de priors arquiteturais! **(2) Conv1D (`Conv1D(8, 24) -> MaxPooling1D(2) -> Conv1D(8, 12) -> MaxPooling1D(2) -> Conv1D(8, 6) -> GlobalAveragePooling1D -> Dense(1)`, Fig. 13.4):** piora ainda mais para `~2,9–3,05 °C` por DOIS motivos exatos (p. 448): (a) o clima NÃO respeita invariância à translação (manhã tem dinâmica diferente da noite), e (b) **ordem temporal e recência importam muito** (horas recentes preveem amanhã muito melhor do que 5 dias atrás), o que `MaxPooling1D` e `GlobalAveragePooling1D` destroem! *(Nota de rodapé 2, p. 447: existem `Conv1D`, `SeparableConv1D` e `Conv3D`; não há `SeparableConv3D` apenas porque Chollet não implementou.)*",
+          "Sec. 13.7–13.8 — Primeira Vitória da LSTM e Como RNNs Funcionam Por Dentro (pp. 449–454, Listings 13.12–13.15, Figs. 13.5–13.7): Trocar achatamento/pooling por `layers.LSTM(16)` -> `layers.Dense(1)` (Listing 13.12, Fig. 13.5 — omitindo o MAE `7,75` da época 1 para não distorcer a escala) reduz o MAE de validação para **`2,39 °C`** e de teste para **`2,55 °C`**, vencendo o baseline pela primeira vez (mas dando overfitting logo após a época 5). Diferentemente de **redes feedforward** sem memória, uma **RNN** percorre `(timesteps, input_features)` com um laço `for` interno mantendo `state_t` (zerado entre amostras independentes, Fig. 13.6). Em NumPy (Listing 13.15): `output_t = np.tanh(np.dot(W, input_t) + np.dot(U, state_t) + b); state_t = output_t`, desenrolada no tempo na Fig. 13.7 onde cada saída `t` resume os passos `0..t`.",
+          "Sec. 13.9 — API Recorrente no Keras (`return_sequences`), Gradiente Evanescente e Anatomia da LSTM (pp. 454–459, Listings 13.16–13.21, Figs. 13.8–13.10): `SimpleRNN`, `LSTM` e `GRU` recebem lotes 3D `(batch_size, timesteps, input_features)`. Usar `shape=(None, num_features)` aceita sequências de tamanho variável (Listing 13.16), mas fixar `steps` exibe formas completas em `model.summary()` e libera otimizações como unrolling. **`return_sequences`** alterna entre retornar só o último passo (`False`, padrão, `(batch, units)`, Listing 13.17) ou a sequência completa (`True`, `(batch, timesteps, units)`, Listing 13.18 — **obrigatório em toda camada intermediária ao empilhar RNNs**, Listing 13.19). Por que `SimpleRNN` falha na prática: **problema do gradiente evanescente** (estudado por Hochreiter, Schmidhuber e Bengio no início dos anos 1990). A **LSTM (Hochreiter & Schmidhuber, 1997)** resolve isso com uma **trilha paralela de transporte (`c_t`)** — análoga a uma esteira transportadora (e às conexões residuais do Cap. 9!) que leva informação antiga intacta até passos futuros, atualizada por três portões (`i_t`, `f_t`, `k_t`, Listing 13.20) via **`c_{t+1} = i_t * k_t + c_t * f_t`** (Listing 13.21, Fig. 13.10). **Filosofia pragmática de Chollet (p. 459):** não super-interprete rótulos de 'esquecer' ou 'lembrar' — os pesos aprendidos ponta a ponta decidem o papel real; lembre apenas que o objetivo da célula LSTM é reinjetar sinais antigos depois para combater o gradiente evanescente."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Match Sequence Architecture Priors to Causality & Translation Invariance",
+          "pt": "Alinhe o Prior Arquitetural de Sequência à Causalidade e à Invariância à Translação"
+        },
+        "rule": {
+          "en": "Use MSE as a smooth gradient-descent loss while monitoring domain MAE; avoid flattening or pooling away temporal order when recency dominates; and default to `LSTM` or `GRU` (never `SimpleRNN`) so the carry track prevents vanishing gradients.",
+          "pt": "Use MSE como perda suave para o gradiente descendente enquanto monitora o MAE do domínio; evite achatar ou aplicar pooling que destrua ordem/recência; e prefira sempre `LSTM` ou `GRU` (nunca `SimpleRNN`) para que a trilha de transporte impeça gradientes evanescentes."
+        },
+        "rationale": {
+          "en": "Even when a simple predictive rule lives inside a general Dense network's hypothesis space, SGD needs the right structural inductive bias (recurrent state + carry highway) to discover it reliably.",
+          "pt": "Mesmo quando uma regra preditiva simples existe no espaço de hipóteses de uma rede Dense, o SGD precisa do viés indutivo estrutural certo (estado recorrente + via de transporte) para descobri-la de forma confiável."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Chollet tests Dense (`Flatten->Dense(16)->Dense(1)`, Listing 13.10, Fig. 13.3) and Conv1D (`Conv1D(8,24/12/6)+MaxPool1D+GlobalAvgPool1D`, Fig. 13.4) before LSTM (`LSTM(16)->Dense(1)`, Val `2.39 °C`, Test `2.55 °C`, Listing 13.12, Fig. 13.5); derives RNN loops & NumPy forward pass (Listings 13.13–13.15, Figs. 13.6–13.7); explains `return_sequences` & stacking (Listings 13.16–13.19); derives the LSTM carry track & `c_{t+1} = i_t*k_t + c_t*f_t` (Listings 13.20–13.21, Figs. 13.8–13.10); and cautions against over-interpreting gate names (pp. 444–459)."
+          ],
+          "pt": [
+            "Chollet testa Dense (Listing 13.10, Fig. 13.3) e Conv1D (Fig. 13.4) antes da LSTM (`LSTM(16)->Dense(1)`, Val `2,39 °C`, Teste `2,55 °C`, Listing 13.12, Fig. 13.5); deriva o laço RNN e a versão NumPy (Listings 13.13–13.15, Figs. 13.6–13.7); explica `return_sequences` e empilhamento (Listings 13.16–13.19); deriva a trilha de transporte da LSTM e `c_{t+1} = i_t*k_t + c_t*f_t` (Listings 13.20–13.21, Figs. 13.8–13.10); e alerta contra super-interpretar nomes de portões (pp. 444–459)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "MEAP V03 subtle code/print bugs verified visually on PDF pp. 454–460: (1) Listing 13.12 (p. 449) omits the `f` prefix in `print(\"Test MAE: {model.evaluate(test_dataset)[1]:.2f}\")`; (2) Listing 13.15 (p. 453) writes `np.concatenate(successive_outputs, axis=0)` on 1D `(64,)` vectors—which yields shape `(6400,)` instead of `(100, 64)`! Use `np.stack(successive_outputs, axis=0)` to actually obtain `(timesteps, output_features)`; (3) Listing 13.18 (p. 455) prints `(120, 16)` omitting the leading batch dimension—actual Keras output shape is `(None, 120, 16)`; (4) All 3rd-edition listings compile with `optimizer='adam'` (upgraded from 2e's `rmsprop`)."
+          ],
+          "pt": [
+            "Bugs sutis da MEAP V03 verificados nas págs. PDF 454–460: (1) Listing 13.12 (p. 449) esqueceu o prefixo `f` em `print(\"Test MAE: {model.evaluate(test_dataset)[1]:.2f}\")`; (2) Listing 13.15 (p. 453) usa `np.concatenate(successive_outputs, axis=0)` em vetores 1D `(64,)` — o que produz `(6400,)` em vez de `(100, 64)`! Use `np.stack(successive_outputs, axis=0)` para obter `(timesteps, output_features)`; (3) Listing 13.18 (p. 455) imprime `(120, 16)` omitindo o eixo de batch — a forma real no Keras é `(None, 120, 16)`; (4) Todas as listagens da 3ª edição compilam com `optimizer='adam'`."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "Worked example combines Listing 13.12 (first winning LSTM) and Listing 13.15 (with the `np.stack` fix) verified on PDF pp. 454–458.",
+          "pt": "Exemplo trabalhado combina o Listing 13.12 (primeira LSTM vencedora) e o Listing 13.15 (com a correção `np.stack`), verificados nas págs. PDF 454–458."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": false,
+        "title": {
+          "en": "First Winning LSTM Model & Exact RNN Step Function in NumPy (Listings 13.12 & 13.15)",
+          "pt": "Primeiro Modelo LSTM Vencedor e Função de Passo RNN em NumPy (Listings 13.12 e 13.15)"
+        },
+        "scenario": {
+          "en": "Beat the Jena `2.44 °C` validation / `2.62 °C` test baseline while understanding the exact recurrent loop and carry-track mechanics.",
+          "pt": "Vencer o baseline de `2,44 °C` (val) / `2,62 °C` (teste) em Jena compreendendo o laço recorrente e a mecânica da trilha de transporte."
+        },
+        "implementation": {
+          "en": "Wire `Input(shape=(120, 14)) -> LSTM(16) -> Dense(1)` compiled with `adam` + `mse` loss + `mae` metric, and inspect the underlying recurrent loop in NumPy.",
+          "pt": "Conecte `Input(shape=(120, 14)) -> LSTM(16) -> Dense(1)` compilado com `adam` + perda `mse` + métrica `mae`, e inspecione o laço recorrente equivalente em NumPy."
+        },
+        "codeOrBlueprint": "import keras\nfrom keras import layers\n\n# Listing 13.12: First model to beat the common-sense baseline\ninputs = keras.Input(shape=(sequence_length, raw_data.shape[-1]))  # (None, 120, 14)\nx = layers.LSTM(16)(inputs)                                        # return_sequences=False -> (None, 16)\noutputs = layers.Dense(1)(x)                                       # linear scalar regression\nmodel = keras.Model(inputs, outputs)\nmodel.compile(optimizer=\"adam\", loss=\"mse\", metrics=[\"mae\"])\n# -> Val MAE: 2.39 °C | Test MAE: 2.55 °C (beats 2.44 / 2.62 °C!)\n\n# Conceptual LSTM carry update (Listings 13.20-13.21):\n# i_t = act(state_t @ Ui + input_t @ Wi + bi)\n# f_t = act(state_t @ Uf + input_t @ Wf + bf)\n# k_t = act(state_t @ Uk + input_t @ Wk + bk)\n# c_next = i_t * k_t + c_t * f_t",
+        "outcome": {
+          "en": "First model to outperform the persistence baseline (`2.39 °C` val / `2.55 °C` test), immediately exposing overfitting after epoch 5 as the next target to fix.",
+          "pt": "Primeiro modelo a superar o baseline de persistência (`2,39 °C` val / `2,55 °C` teste), revelando overfitting após a época 5 como próximo alvo."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Start with a tiny Dense baseline and/or 1D ConvNet only to verify whether temporal order & non-stationarity actually require recurrence.",
+            "Compile regression sequence models with `loss='mse'` (smooth gradient near zero) and `metrics=['mae']` (interpretable physical units).",
+            "Replace `SimpleRNN` with `LSTM` or `GRU` for any sequence longer than ~10 timesteps.",
+            "Pass fixed `(steps, num_features)` when all sequences share length so `model.summary()` shows concrete shapes and unrolling stays available."
+          ],
+          "pt": [
+            "Comece com um baseline Dense pequeno e/ou Conv1D apenas para confirmar se ordem temporal e não estacionariedade realmente exigem recorrência.",
+            "Compile regressões temporais com `loss='mse'` (gradiente suave perto de zero) e `metrics=['mae']` (unidades físicas legíveis).",
+            "Substitua `SimpleRNN` por `LSTM` ou `GRU` em qualquer sequência com mais de ~10 passos.",
+            "Informe `(steps, num_features)` fixos quando o comprimento for constante para `model.summary()` exibir dimensões concretas e habilitar unrolling."
+          ]
+        },
+        "whereToUse": {
+          "en": "Causal sequences where temporal order and recency drive predictions (weather, sensor telemetry, demand forecasting, physiological signals).",
+          "pt": "Sequências causais em que ordem temporal e recência comandam a predição (clima, telemetria de sensores, demanda, sinais fisiológicos)."
+        },
+        "whenToAvoid": {
+          "en": "Long-context NLP or massive multi-modal sequence datasets where Transformers (Ch. 15) parallelize across GPUs far better than sequential `for`-loop RNNs.",
+          "pt": "NLP de contexto longo ou grandes datasets sequenciais em que Transformers (Cap. 15) paralelizam muito melhor em GPUs do que o laço `for` sequencial das RNNs."
+        },
+        "verificationCheck": {
+          "en": "Verify `LSTM(16)` beats your non-ML baseline MAE on BOTH validation and test splits before scaling width or stacking layers.",
+          "pt": "Verifique se `LSTM(16)` vence o MAE do baseline sem ML TANTO na validação quanto no teste antes de aumentar largura ou empilhar camadas."
+        }
+      },
+      "tradeOffs": [
+        {
+          "option": {
+            "en": "1D ConvNet vs. LSTM/GRU",
+            "pt": "Conv1D vs. LSTM/GRU"
+          },
+          "pros": {
+            "en": "Conv1D is fast and parallelizable when local motifs are translation-invariant (e.g. audio hotwords, vibration bursts)",
+            "pt": "Conv1D é rápida e paralelizável quando motivos locais são invariantes à translação (ex.: hotwords de áudio, pulsos de vibração)"
+          },
+          "cons": {
+            "en": "Fails badly on non-translation-invariant recency-sensitive forecasts like Jena weather (`3.05 °C` vs. LSTM's `2.39 °C`)",
+            "pt": "Falha feio em previsões sensíveis à recência e não invariantes à translação como o clima de Jena (`3,05 °C` vs. `2,39 °C` da LSTM)"
+          }
+        },
+        {
+          "option": {
+            "en": "LSTM vs. SimpleRNN",
+            "pt": "LSTM vs. SimpleRNN"
+          },
+          "pros": {
+            "en": "LSTM's carry track preserves long-range gradients across dozens/hundreds of steps, solving vanishing gradients",
+            "pt": "A trilha de transporte da LSTM preserva gradientes longos ao longo de dezenas/centenas de passos, resolvendo gradientes evanescentes"
+          },
+          "cons": {
+            "en": "~4x more parameters per unit than SimpleRNN (`Wo/Uo/Vo` + `i/f/k` gates)",
+            "pt": "~4x mais parâmetros por unidade que SimpleRNN (`Wo/Uo/Vo` + portões `i/f/k`)"
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Using `SimpleRNN` on 120-step sequences—vanishing gradients erase early timesteps during backpropagation through time.",
+          "Stacking RNN layers without setting `return_sequences=True` on every intermediate recurrent layer (raises a rank-2 vs. rank-3 shape error).",
+          "Assuming a 1D ConvNet will match an RNN just because the data is 1D—always check translation invariance and whether pooling destroys recency."
+        ],
+        "pt": [
+          "Usar `SimpleRNN` em sequências de 120 passos — gradientes evanescentes apagam os passos iniciais na retropropagação no tempo.",
+          "Empilhar camadas RNN sem `return_sequences=True` em cada camada recorrente intermediária (gera erro de dimensão rank-2 vs. rank-3).",
+          "Assumir que uma Conv1D iguala uma RNN só porque o dado é 1D — verifique sempre invariância à translação e impacto do pooling na recência."
+        ]
+      },
+      "links": [
+        {
+          "target": "dlwp3-ch09",
+          "relation": "related",
+          "explanation": {
+            "en": "Chollet explicitly compares LSTM's carry conveyor belt to Chapter 9's residual skip connections: both create an unimpeded gradient highway to defeat vanishing gradients.",
+            "pt": "Chollet compara explicitamente a esteira de transporte da LSTM às conexões residuais do Capítulo 9: ambas criam uma via livre de gradientes contra o gradiente evanescente."
+          }
+        },
+        {
+          "target": "dlwp3-ch05",
+          "relation": "related",
+          "explanation": {
+            "en": "The Dense model's failure to beat the naive baseline exemplifies Chapter 5's hypothesis-space lesson: capacity alone never replaces the right inductive bias.",
+            "pt": "A falha da rede Dense em vencer o baseline exemplifica a lição de espaço de hipóteses do Capítulo 5: capacidade isolada nunca substitui o viés indutivo adequado."
+          }
+        }
+      ],
+      "searchTerms": "Dense vs Conv1D vs LSTM, translation invariance weather, feedforward vs RNN, SimpleRNN NumPy loop, return_sequences, vanishing gradient problem, Hochreiter Schmidhuber Bengio, LSTM carry track conveyor belt, c_t+1 = i_t*k_t + c_t*f_t, MSE smooth around zero"
+    },
+    {
+      "id": "sec-13-10-13-15-recurrent-dropout-stacked-gru-bidirectional-markets",
+      "num": "13.10–13.15",
+      "sourceHeading": "13.10 Advanced RNNs, 13.11 Recurrent dropout, 13.12 Stacked GRU, 13.13 Bidirectional RNNs, 13.14–13.15 Summary & Markets",
+      "title": {
+        "en": "Advanced RNNs: Time-Constant Recurrent Dropout, cuDNN/Unrolling, Stacked GRUs, Bidirectional RNNs & Why Markets Resist ML",
+        "pt": "RNNs Avançadas: Dropout Recorrente Constante no Tempo, cuDNN/Unrolling, GRUs Empilhadas, RNNs Bidirecionais e Por que Mercados Resistem a ML"
+      },
+      "source": {
+        "book": "Deep Learning with Python, 3rd Edition",
+        "edition": "3rd Edition MEAP V03 (Manning Publications, 2025)",
+        "chapter": 13,
+        "section": "13.10–13.15",
+        "printedPages": "pp. 459–470",
+        "pdfPages": "pp. 464–475"
+      },
+      "plainIdea": {
+        "en": "Three techniques push RNNs to their limit: (1) **Recurrent dropout** (Yarin Gal, 2015)—applying the *exact same* dropout mask at every timestep (`dropout` + `recurrent_dropout`) so error propagates cleanly through time (dropping Jena Val MAE to `2.27 °C`, Test `2.45 °C`, at the cost of disabling cuDNN GPU kernels unless unrolled for short sequences); (2) **Stacking recurrent layers** (`GRU`, Cho et al. 2014, with `return_sequences=True` on intermediate layers, reaching best Test MAE `2.39 °C`, an `8.8%` gain near the `~10%` single-station ceiling); and (3) **Bidirectional RNNs** (`layers.Bidirectional`)—the Swiss Army knife for NLP where direction doesn't matter, but harmful on recency-dominated weather! Finally, Chollet warns why applying forecasting ML to public stock/FX prices is a dead end: markets are information arbitrage, not stationary physics.",
+        "pt": "Três técnicas levam RNNs ao limite: (1) **Dropout recorrente** (Yarin Gal, 2015) — aplicar a *exata mesma* máscara de dropout em todos os passos (`dropout` + `recurrent_dropout`) para o erro propagar sem ruído no tempo (baixando o MAE de Jena para `2,27 °C` na validação e `2,45 °C` no teste, ao custo de desabilitar kernels cuDNN na GPU); (2) **Empilhamento de camadas recorrentes** (`GRU`, Cho et al. 2014, com `return_sequences=True` nas camadas intermediárias, atingindo o melhor MAE de teste `2,39 °C`, ganho de `8,8%` próximo ao teto de `~10%` de uma única estação); e (3) **RNNs Bidirecionais** (`layers.Bidirectional`) — o canivete suíço de NLP quando a direção não importa, mas prejudicial no clima dominado pela recência! Por fim, Chollet alerta por que aplicar ML em preços públicos de bolsa/câmbio é um beco sem saída: mercados são arbitragem de informação, não física estacionária."
+      },
+      "fullTheory": {
+        "en": [
+          "Sec. 13.11 — Yarin Gal's Time-Constant Recurrent Dropout & Runtime Performance (pp. 460–463, Listing 13.22, Fig. 13.11): Naive dropout applied before/inside an RNN with a fresh random mask at every timestep disrupts gradient error signals flowing back through time and hurts learning. In his 2015 PhD work (built directly into Keras!), **Yarin Gal** proved the right mechanism: apply a **temporally constant dropout mask** (the exact same dropped units at every timestep) to inputs (`dropout`) AND to inner recurrent gate activations (`recurrent_dropout`). Doubling width to `LSTM(32, recurrent_dropout=0.25)` + `Dropout(0.5)` (to regularize the final `Dense(1)`) and training 5x longer (`epochs=50`, because regularized models converge much more slowly!) eliminates overfitting for the first 20+ epochs (Fig. 13.11), hitting **Val MAE `2.27 °C`** (`-7%` vs. baseline) and **Test MAE `2.45 °C`** (`-6.5%`). **RNN Runtime Performance Box (pp. 462–463):** (a) Tiny RNNs are often faster on **multicore CPU than GPU** because small sequential matmuls in a `for` loop don't parallelize well; (b) Default Keras `LSTM`/`GRU` run fast NVIDIA **cuDNN kernels**, which do NOT support `recurrent_dropout`—adding `recurrent_dropout` falls back to regular TF/backend ops (`2–5×` slower on GPU despite identical FLOPs!); (c) Workaround for short sequences (`<= ~100` steps) with fixed `sequence_length` (no `None`!): pass **`unroll=True`** (`layers.LSTM(32, recurrent_dropout=0.2, unroll=True)`) to inline the `for` loop for graph optimization at higher RAM cost.",
+          "Sec. 13.12 — Stacking Recurrent Layers & Gated Recurrent Units (`GRU`, pp. 463–465, Listing 13.23, Fig. 13.12): Once overfitting is under control, Ch. 6's universal workflow says scale capacity until overfitting returns (e.g., Google Translate once stacked 7 huge LSTMs). Every intermediate stacked RNN layer MUST set `return_sequences=True`. Chollet swaps LSTM for **GRU (Gated Recurrent Unit, Cho et al. 2014)**—a streamlined, slightly cheaper variant of LSTM—in a 2-layer stack: `GRU(32, recurrent_dropout=0.5, return_sequences=True)` -> `GRU(32, recurrent_dropout=0.5)` -> `Dropout(0.5)` -> `Dense(1)` (`epochs=50`). Result (Fig. 13.12): **Test MAE `2.39 °C`** (**`8.8%` improvement** over the `2.62 °C` baseline)—the best score in Chapter 13, though showing diminishing returns past ~epoch 25–30.",
+          "Sec. 13.13 — Bidirectional RNNs: NLP Swiss Army Knife vs. Weather Failure (pp. 465–468, Listing 13.24, Fig. 13.13): RNNs are deeply order-sensitive. If you reverse Jena weather sequences (`samples[:, ::-1, :]`, newest first), an LSTM severely underperforms even the common-sense baseline because recent hours carry far more predictive signal than 5 days ago (and RNNs remember recent steps best). By contrast, in **natural language (text)**, word order matters, *but which direction you read does not*—a reversed-order RNN learns distinct yet equally useful representations (an implicit ensemble!). `layers.Bidirectional(layers.LSTM(16))` creates two independent RNN instances (chronological + reversed) and merges their outputs (`concatenate` or `add`, Fig. 13.13). On Jena weather (Listing 13.24), `Bidirectional(LSTM(16))` performs **worse** than plain `LSTM(16)` because the antichronological half contributes near-zero signal while doubling capacity and accelerating overfitting! On text, however, Bidirectional LSTMs were 2016 NLP SOTA prior to Transformers.",
+          "Sec. 13.14–13.15 — Single-Station Ceiling, Iteration & Why Markets Resist ML (pp. 468–470): Chollet notes a **~10% improvement ceiling** on Jena because predicting local weather without a wide geographic sensor grid hits a physical information limit. Always iterate empirically (tune units/dropout, learning rate/optimizer, multi-layer `Dense` regressor head, sequence length/sampling rate, feature engineering). **Critical Warning — Markets and Machine Learning (pp. 469–470):** Do NOT apply these forecasting models to stock prices or FX rates! Unlike physical phenomena (weather, power grids, foot traffic) where the past predicts the future, **past market performance does not predict future returns** ('looking in the rear-view mirror is a bad way to drive'). All trading is fundamentally **information arbitrage**—winning requires private/unique information or insights other participants lack; running public ML on public market data gives zero information advantage and is a dead end."
+        ],
+        "pt": [
+          "Sec. 13.11 — Dropout Recorrente Constante no Tempo de Yarin Gal e Desempenho em Runtime (pp. 460–463, Listing 13.22, Fig. 13.11): Aplicar dropout ingênuo com máscara aleatória nova a cada passo temporal corrompe o sinal de erro propagado no tempo e prejudica o aprendizado. Em sua tese de 2015 (integrada direto ao Keras!), **Yarin Gal** provou a forma correta: aplicar uma **máscara de dropout constante no tempo** (as mesmas unidades desligadas em todos os passos) nas entradas (`dropout`) E nas ativações recorrentes internas (`recurrent_dropout`). Dobrar a largura para `LSTM(32, recurrent_dropout=0.25)` + `Dropout(0.5)` (para regularizar a `Dense(1)`) e treinar 5x mais (`epochs=50`, pois redes com dropout convergem bem mais devagar!) elimina o overfitting nas primeiras 20+ épocas (Fig. 13.11), alcançando **MAE de Validação `2,27 °C`** (`-7%`) e **MAE de Teste `2,45 °C`** (`-6,5%`). **Quadro de Desempenho de RNN (pp. 462–463):** (a) RNNs pequenas costumam ser mais rápidas em **CPU multicore do que em GPU** devido ao laço `for` pouco paralelizável; (b) `LSTM`/`GRU` com argumentos padrão usam kernels **cuDNN** ultrarrápidos da NVIDIA, que NÃO suportam `recurrent_dropout` — ativá-lo força fallback `2–5×` mais lento na GPU (com o mesmo custo de FLOPs!); (c) Alternativa para sequências curtas (`<= ~100` passos) com `sequence_length` fixo (sem `None`!): use **`unroll=True`** (`layers.LSTM(32, recurrent_dropout=0.2, unroll=True)`) para desenrolar o laço no grafo, trocando RAM por velocidade.",
+          "Sec. 13.12 — Empilhando Camadas Recorrentes e Gated Recurrent Units (`GRU`, pp. 463–465, Listing 13.23, Fig. 13.12): Com o overfitting controlado, o fluxo universal do Cap. 6 manda escalar capacidade até o overfitting voltar (ex.: o Google Tradutor já usou 7 LSTMs empilhadas). Toda camada recorrente intermediária PRECISA de `return_sequences=True`. Chollet troca LSTM por **GRU (Gated Recurrent Unit, Cho et al. 2014)** — variante mais enxuta e barata da LSTM — em duas camadas: `GRU(32, recurrent_dropout=0.5, return_sequences=True)` -> `GRU(32, recurrent_dropout=0.5)` -> `Dropout(0.5)` -> `Dense(1)` (`epochs=50`). Resultado (Fig. 13.12): **MAE de Teste `2,39 °C`** (**ganho de `8,8%`** sobre `2,62 °C`) — o melhor resultado do Capítulo 13, já mostrando retornos decrescentes após ~época 25–30.",
+          "Sec. 13.13 — RNNs Bidirecionais: Canivete Suíço de NLP vs. Falha no Clima (pp. 465–468, Listing 13.24, Fig. 13.13): RNNs dependem fortemente da ordem. Inverter a sequência de Jena (`samples[:, ::-1, :]`, mais recente primeiro) faz a LSTM perder feio até para o baseline de bom senso porque as horas recentes carregam muito mais sinal que 5 dias atrás (e RNNs retêm melhor o passado recente). Já em **linguagem natural (texto)**, a ordem importa, *mas a direção não* — uma RNN reversa aprende representações diferentes e úteis (efeito de ensemble!). `layers.Bidirectional(layers.LSTM(16))` cria duas instâncias independentes (cronológica + invertida) e funde as saídas (`concatenate` ou `add`, Fig. 13.13). No clima de Jena (Listing 13.24), `Bidirectional(LSTM(16))` vai **pior** que `LSTM(16)` simples porque a metade anticronológica quase não agrega sinal, dobra a capacidade e antecipa o overfitting! Em texto, porém, LSTMs bidirecionais foram estado da arte em 2016 antes dos Transformers.",
+          "Sec. 13.14–13.15 — Teto de Estação Única, Iteração e Por que Mercados Resistem a ML (pp. 468–470): Chollet aponta um **teto de ~10% de melhoria** em Jena porque prever clima local sem uma grade geográfica ampla de sensores bate num limite físico de informação. Itere empiricamente (unidades, dropout, taxa de aprendizado/otimizador, pilha `Dense` no topo, janela/amostragem, engenharia de features). **Alerta Crítico — Mercados e Machine Learning (pp. 469–470):** NÃO aplique estas técnicas em preços de ações ou câmbio! Diferentemente de fenômenos físicos (clima, energia, fluxo em loja) onde o passado prevê o futuro, **desempenho passado no mercado não prevê retornos futuros** ('dirigir olhando pelo retrovisor'). Todo trading é fundamentalmente **arbitragem de informação** — vencer exige dados ou insights que outros participantes não têm; rodar ML conhecido sobre dados públicos de mercado dá vantagem informacional zero e é um beco sem saída."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Regularize RNNs with Time-Constant Masks, Stack Only Past Overfit Control, and Match Directionality to Domain Physics",
+          "pt": "Regularize RNNs com Máscaras Constantes no Tempo, Empilhe Só Após Controlar Overfitting e Alinhe Direcionalidade à Física do Domínio"
+        },
+        "rule": {
+          "en": "Use `recurrent_dropout` (plus `Dropout` before `Dense`) and train longer when an RNN overfits; stack `GRU`/`LSTM` with `return_sequences=True` only once underfitting returns; reserve `Bidirectional` for symmetric-order domains like text; and never expect ML on public historical market prices to beat information arbitrage.",
+          "pt": "Use `recurrent_dropout` (e `Dropout` antes da `Dense`) treinando por mais épocas quando a RNN der overfitting; empilhe `GRU`/`LSTM` com `return_sequences=True` apenas quando o underfitting voltar; reserve `Bidirectional` para domínios de ordem simétrica como texto; e nunca espere que ML em preços públicos históricos vença arbitragem de informação."
+        },
+        "rationale": {
+          "en": "Every structural add-on (recurrent dropout, stacking, bidirectionality) trades speed, capacity, or temporal symmetry—each only helps when the domain's physical dynamics match its assumptions.",
+          "pt": "Cada acréscimo estrutural (dropout recorrente, empilhamento, bidirecionalidade) negocia velocidade, capacidade ou simetria temporal — e só ajuda quando a dinâmica física do domínio casa com suas premissas."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Chollet introduces Yarin Gal's (2015) time-constant `dropout`/`recurrent_dropout` (Val `2.27 °C`, Test `2.45 °C`, Listing 13.22, Fig. 13.11), explains CPU vs. GPU & cuDNN kernel fallback + `unroll=True` (pp. 462–463), stacks two `GRU` layers (Cho et al., 2014; Test `2.39 °C`, `-8.8%`, Listing 13.23, Fig. 13.12), explains why `Bidirectional` shines on NLP but fails on recency-dominated weather (Listing 13.24, Fig. 13.13), estimates the `~10%` single-station weather ceiling, and delivers the 'Markets and machine learning' information-arbitrage warning (pp. 459–470)."
+          ],
+          "pt": [
+            "Chollet apresenta `dropout`/`recurrent_dropout` constante no tempo de Yarin Gal (2015; Val `2,27 °C`, Teste `2,45 °C`, Listing 13.22, Fig. 13.11), explica CPU vs. GPU, fallback de cuDNN e `unroll=True` (pp. 462–463), empilha duas camadas `GRU` (Cho et al., 2014; Teste `2,39 °C`, `-8,8%`, Listing 13.23, Fig. 13.12), explica por que `Bidirectional` brilha em NLP mas falha no clima (Listing 13.24, Fig. 13.13), estima o teto de `~10%` de estação única e apresenta o alerta de arbitragem de informação em 'Mercados e machine learning' (pp. 459–470)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "MEAP V03 errata verified visually on PDF pp. 467–473: (1) Figs. 13.11–13.12 captions say 'Training and validation loss' while the plots actually graph MAE (and omit epochs 1–2 for scale); (2) Fig. 13.13 (p. 467) mislabels the top output arrow as 'Input data' (corrected to 'Merged Output Representation' in our SVG redraw); (3) p. 468 Sec. 13.14 bullet #2 still mentions 'RMSprop optimizer' (2e carryover; every Ch. 13 listing in 3e uses `adam`); (4) p. 466 cites 'ensembling in chapter 13' (2e numbering; moved later in 3e); (5) p. 462 has typos 'signifiant', 'NIVIDA', 'isn't support', and p. 463 'vworkflow'."
+          ],
+          "pt": [
+            "Erratas da MEAP V03 verificadas nas págs. PDF 467–473: (1) Legendas das Figs. 13.11–13.12 dizem 'perda' mas os gráficos plotam MAE (omitindo épocas 1–2 pela escala); (2) Fig. 13.13 (p. 467) rotula erroneamente a saída superior como 'Input data' (corrigido em nosso SVG); (3) A p. 468 Sec. 13.14 item #2 ainda cita 'otimizador RMSprop' (resquício da 2ª ed.; todas as listagens do Cap. 13 na 3ª ed. usam `adam`); (4) A p. 466 cita 'ensembling no capítulo 13' (numeração da 2ª ed.); (5) Typos editoriais nas pp. 462–463 ('NIVIDA', 'vworkflow')."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "Worked example reproduces Listing 13.23 (best-performing stacked dropout GRU) plus the `unroll=True` speedup option (verified on PDF pp. 468–469).",
+          "pt": "Exemplo trabalhado reproduz o Listing 13.23 (GRU empilhada com dropout, melhor modelo do capítulo) mais a opção `unroll=True` (verificados nas págs. PDF 468–469)."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": false,
+        "title": {
+          "en": "Best Chapter 13 Model: Dropout-Regularized Stacked GRU (`Test MAE 2.39 °C`, Listing 13.23)",
+          "pt": "Melhor Modelo do Capítulo 13: GRU Empilhada com Dropout Recorrente (`MAE Teste 2,39 °C`, Listing 13.23)"
+        },
+        "scenario": {
+          "en": "Scale capacity cleanly beyond single-layer `LSTM(32, recurrent_dropout=0.25)` (`Test MAE 2.45 °C`) to push Jena temperature forecasting to its best Chapter 13 score.",
+          "pt": "Escalar capacidade além da `LSTM(32, recurrent_dropout=0.25)` de camada única (`MAE Teste 2,45 °C`) para atingir o melhor resultado do Capítulo 13 em Jena."
+        },
+        "implementation": {
+          "en": "Stack two 32-unit `GRU` layers with `recurrent_dropout=0.5` (setting `return_sequences=True` on the first layer!), follow with `Dropout(0.5)` before `Dense(1)`, compile with `adam` + `mse`, train 50 epochs with `ModelCheckpoint`, and evaluate the best saved model.",
+          "pt": "Empilhe duas camadas `GRU(32)` com `recurrent_dropout=0.5` (usando `return_sequences=True` na primeira!), adicione `Dropout(0.5)` antes da `Dense(1)`, compile com `adam` + `mse`, treine 50 épocas com `ModelCheckpoint` e avalie o melhor checkpoint."
+        },
+        "codeOrBlueprint": "inputs = keras.Input(shape=(sequence_length, raw_data.shape[-1]))\nx = layers.GRU(32, recurrent_dropout=0.5, return_sequences=True)(inputs)\nx = layers.GRU(32, recurrent_dropout=0.5)(x)\nx = layers.Dropout(0.5)(x)\noutputs = layers.Dense(1)(x)\nmodel = keras.Model(inputs, outputs)\n\ncallbacks = [keras.callbacks.ModelCheckpoint(\"jena_stacked_gru_dropout.keras\", save_best_only=True)]\nmodel.compile(optimizer=\"adam\", loss=\"mse\", metrics=[\"mae\"])\nhistory = model.fit(train_dataset, epochs=50, validation_data=val_dataset, callbacks=callbacks)\n\nmodel = keras.models.load_model(\"jena_stacked_gru_dropout.keras\")\nprint(f\"Test MAE: {model.evaluate(test_dataset)[1]:.2f}\")  # -> 2.39 °C (-8.8% vs. 2.62 °C baseline)\n# Tip for short fixed-length sequences (<=100 steps) when recurrent_dropout disables cuDNN:\n# x = layers.LSTM(32, recurrent_dropout=0.2, unroll=True)(inputs)",
+        "outcome": {
+          "en": "Achieves `2.39 °C` Test MAE (`8.8%` improvement over `2.62 °C` baseline)—approaching the `~10%` single-station physical predictability limit.",
+          "pt": "Alcança MAE de teste de `2,39 °C` (`8,8%` melhor que o baseline de `2,62 °C`) — aproximando-se do limite físico de `~10%` para uma estação isolada."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "When an unregularized LSTM/GRU overfits quickly, add `recurrent_dropout` (0.2–0.5) plus `Dropout` before the output `Dense`, double capacity, and train 3–5× more epochs.",
+            "Benchmark CPU vs. GPU runtime for small RNNs; if `recurrent_dropout` causes a 2–5× cuDNN fallback slowdown on short fixed-length sequences (`<= ~100` steps), test `unroll=True`.",
+            "Once overfitting is tamed, test a 2-layer stacked `GRU` (`return_sequences=True` on layer 1) and check whether gains justify extra compute.",
+            "Test `Bidirectional` ONLY when reversed-order processing is meaningful (text/offline signal segmentation—NEVER causal live forecasting where recency dominates).",
+            "Before starting any financial forecasting project, ask: *what unique information advantage do we hold over market participants?* If none, stop."
+          ],
+          "pt": [
+            "Quando uma LSTM/GRU sem regularização der overfitting rápido, adicione `recurrent_dropout` (0,2–0,5) + `Dropout` antes da `Dense`, dobre a largura e treine 3–5× mais épocas.",
+            "Compare tempo em CPU vs. GPU para RNNs pequenas; se `recurrent_dropout` causar queda de 2–5× por perder cuDNN em sequências curtas fixas (`<= ~100` passos), teste `unroll=True`.",
+            "Com o overfitting sob controle, teste 2 camadas `GRU` empilhadas (`return_sequences=True` na camada 1) e valide se o ganho compensa o custo.",
+            "Teste `Bidirectional` SOMENTE quando ler de trás para frente fizer sentido (texto/segmentação offline — NUNCA previsão causal dominada pela recência).",
+            "Antes de iniciar qualquer previsão financeira, pergunte: *qual vantagem informacional única temos sobre o mercado?* Se nenhuma, pare."
+          ]
+        },
+        "whereToUse": {
+          "en": "Medium-length physical/operational timeseries where overfitting limits single-layer RNNs, and (for `Bidirectional`) NLP or full-sequence classification tasks.",
+          "pt": "Séries temporais físicas/operacionais de médio porte onde overfitting limita RNNs de 1 camada e (para `Bidirectional`) tarefas de NLP ou classificação de sequência completa."
+        },
+        "whenToAvoid": {
+          "en": "Do not use `unroll=True` on long sequences (`>100` steps) or `None`-length inputs (memory blowup / unsupported); do not use `Bidirectional` on strictly causal recency-dominated forecasts; do not apply public-data RNNs to beat liquid stock/FX markets.",
+          "pt": "Não use `unroll=True` em sequências longas (`>100` passos) ou comprimento `None`; não use `Bidirectional` em previsões causais dominadas pela recência; não tente vencer bolsas/câmbio líquidos só com RNN em histórico público."
+        },
+        "verificationCheck": {
+          "en": "Confirm regularized validation MAE stays below `2.30 °C` past epoch 20 without immediate divergence, and verify whether stacking or bidirectionality actually lowers held-out test MAE.",
+          "pt": "Confirme que o MAE de validação regularizado permanece abaixo de `2,30 °C` após a época 20 sem divergência imediata e verifique se empilhar ou usar bidirecionalidade realmente reduz o MAE no teste."
+        }
+      },
+      "tradeOffs": [
+        {
+          "option": {
+            "en": "`recurrent_dropout` vs. cuDNN GPU Speed",
+            "pt": "`recurrent_dropout` vs. Velocidade cuDNN em GPU"
+          },
+          "pros": {
+            "en": "Cuts Jena validation MAE from `2.39 °C` -> `2.27 °C` by stopping early RNN overfitting cleanly",
+            "pt": "Reduz o MAE de validação em Jena de `2,39 °C` -> `2,27 °C` eliminando o overfitting precoce"
+          },
+          "cons": {
+            "en": "Disables NVIDIA cuDNN fused RNN kernels, running `2–5×` slower on GPU (mitigate with multicore CPU or `unroll=True` on short fixed sequences)",
+            "pt": "Desativa kernels fundidos cuDNN da NVIDIA, rodando `2–5×` mais lento na GPU (mitigue com CPU multicore ou `unroll=True` em sequências curtas fixas)"
+          }
+        },
+        {
+          "option": {
+            "en": "GRU vs. LSTM & Stacked vs. Single-Layer",
+            "pt": "GRU vs. LSTM e Empilhada vs. Camada Única"
+          },
+          "pros": {
+            "en": "GRU is simpler/cheaper than LSTM; stacking 2 dropout GRUs pushes Test MAE from `2.45 °C` -> `2.39 °C`",
+            "pt": "GRU é mais simples/barata que LSTM; empilhar 2 GRUs com dropout leva o MAE de teste de `2,45 °C` -> `2,39 °C`"
+          },
+          "cons": {
+            "en": "Diminishing returns on small/single-station problems—extra compute may not pay off vs. adding richer spatial features",
+            "pt": "Retornos decrescentes em problemas pequenos/de estação única — cômputo extra rende menos do que adicionar sensores externos"
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Applying a standard `Dropout` layer before an RNN expecting per-step randomness to regularize recurrence—only time-constant masks (`dropout` / `recurrent_dropout`) preserve temporal gradient flow.",
+          "Stopping a dropout-regularized RNN at 10 epochs—dropout slows convergence, so Chollet trains 5× longer (`50` epochs).",
+          "Adding `Bidirectional` blindly to a causal forecasting model—wastes half the capacity on the useless reversed direction and accelerates overfitting.",
+          "Building a stock-price predictor on public OHLCV history ignoring information arbitrage."
+        ],
+        "pt": [
+          "Colocar `Dropout` comum antes de uma RNN esperando regularizar recorrência — apenas máscaras constantes no tempo (`dropout`/`recurrent_dropout`) preservam o fluxo temporal de gradientes.",
+          "Parar uma RNN com dropout na época 10 — dropout desacelera a convergência, por isso Chollet treina 5× mais (`50` épocas).",
+          "Adicionar `Bidirectional` às cegas em previsão causal — desperdiça metade da capacidade na direção reversa inútil e acelera overfitting.",
+          "Construir previsor de ações só em histórico público OHLCV ignorando arbitragem de informação."
+        ]
+      },
+      "links": [
+        {
+          "target": "dlwp3-ch05",
+          "relation": "extends",
+          "explanation": {
+            "en": "Applies Chapter 5's regularization loop (overfit first with `LSTM(16)`, regularize with `recurrent_dropout` + `Dropout(0.5)`, then scale capacity via stacked `GRU`) directly to sequence models.",
+            "pt": "Aplica diretamente a modelos de sequência o ciclo de regularização do Capítulo 5 (dar overfitting primeiro com `LSTM(16)`, regularizar com `recurrent_dropout` + `Dropout(0.5)` e depois escalar com `GRU` empilhada)."
+          }
+        },
+        {
+          "target": "dlwp3-ch06",
+          "relation": "related",
+          "explanation": {
+            "en": "Reinforces Chapter 6's Stage 1 warning that not all targets are predictable from inputs—specifically reiterating why stock price history lacks predictive information arbitrage.",
+            "pt": "Reforça o alerta da Etapa 1 do Capítulo 6 de que nem todo alvo é previsível pelas entradas — reiterando por que histórico de ações carece de vantagem informacional."
+          }
+        },
+        {
+          "target": "ai-engineering",
+          "relation": "related",
+          "explanation": {
+            "en": "Aligns with *AI Engineering*'s data-centric ceiling insight: once a single Jena station hits ~10% gain over baseline, better features/spatial sensors beat deeper architectures.",
+            "pt": "Alinha-se ao insight centrado em dados de *AI Engineering*: quando uma única estação em Jena bate no teto de ~10%, sensores espaciais extras vencem arquiteturas mais profundas."
+          }
+        }
+      ],
+      "searchTerms": "recurrent dropout, Yarin Gal 2015, time-constant dropout mask, cuDNN kernel fallback, unroll=True, stacked RNN, GRU Cho 2014, Bidirectional RNN, antichronological reversed sequence, single-station 10% ceiling, markets and machine learning information arbitrage, dropout recorrente"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-13-01",
+      "figRef": "Figure 13.1",
+      "printedPage": 437,
+      "pdfPage": 442,
+      "svgFile": "figures/fig-13-01.svg",
+      "title": {
+        "en": "Temperature over the full temporal range of the dataset (°C)",
+        "pt": "Temperatura ao longo de todo o período do dataset (°C)"
+      },
+      "whatItShows": {
+        "en": "All 420,551 10-minute Jena temperature readings across 8 years (2009–2016) showing crisp annual seasonal oscillation overlaid with the chronological 50%/25%/25% train/val/test split.",
+        "pt": "Todas as 420.551 leituras de temperatura em Jena ao longo de 8 anos (2009–2016) exibindo oscilação sazonal anual nítida sobreposta à divisão cronológica 50%/25%/25%."
+      },
+      "howToRead": {
+        "en": "Count the 8 yearly summer/winter peaks and verify that validation (`105,112`) and test (`105,114`) sit strictly later in time than training (`210,225`).",
+        "pt": "Conte os 8 ciclos anuais de verão/inverno e verifique que validação (`105.112`) e teste (`105.114`) vêm estritamente após o treino (`210.225`)."
+      },
+      "keyInsight": {
+        "en": "Yearly periodicity is strong and predictable, while strict chronological splitting prevents future-to-past data leakage.",
+        "pt": "A periodicidade anual é forte e previsível, enquanto a divisão estritamente cronológica impede vazamento do futuro para o passado."
+      },
+      "asciiDiagram": "Train 50% (0..210k) | Val 25% (210k..315k) | Test 25% (315k..420k) — 8 annual cycles (-20°C..+38°C)"
+    },
+    {
+      "id": "fig-13-02",
+      "figRef": "Figure 13.2",
+      "printedPage": 438,
+      "pdfPage": 443,
+      "svgFile": "figures/fig-13-02.svg",
+      "title": {
+        "en": "Temperature over the first 10 days of the dataset (°C)",
+        "pt": "Temperatura nos primeiros 10 dias do dataset (°C)"
+      },
+      "whatItShows": {
+        "en": "First 1,440 10-minute readings (`10 days × 144 pts/day`) from a cold winter stretch (`0 °C` down to `-23 °C`), revealing chaotic swings plus clear 24-hour daily cycles in days 7–10.",
+        "pt": "Primeiras 1.440 leituras de 10 minutos (`10 dias × 144 pts/dia`) de um período frio de inverno (`0 °C` a `-23 °C`), mostrando variações caóticas e ciclos diários claros nos dias 7–10."
+      },
+      "howToRead": {
+        "en": "Compare the erratic cold front in days 1–6 against the four sharp diurnal peaks in the shaded right region (steps 960–1440).",
+        "pt": "Compare a frente fria errática nos dias 1–6 com os quatro picos diurnos nítidos na região sombreada à direita (passos 960–1440)."
+      },
+      "keyInsight": {
+        "en": "Daily-scale weather is far noisier than annual seasonality, justifying both a 24h persistence baseline and multi-day hourly lookback (`120` hours).",
+        "pt": "O clima em escala diária é bem mais ruidoso que a sazonalidade anual, justificando tanto o baseline de persistência 24h quanto a janela de 120 horas."
+      },
+      "asciiDiagram": "Steps 0..1440 (10 days): chaotic drop to -23°C (day 6), then 4 clear 24h cycles (days 7..10)"
+    },
+    {
+      "id": "fig-13-03",
+      "figRef": "Figure 13.3",
+      "printedPage": 446,
+      "pdfPage": 451,
+      "svgFile": "figures/fig-13-03.svg",
+      "title": {
+        "en": "Training and validation MAE with a densely connected network",
+        "pt": "MAE de treino e validação com rede densamente conectada"
+      },
+      "whatItShows": {
+        "en": "10-epoch MAE curves for `Flatten -> Dense(16, relu) -> Dense(1)`: training MAE drops to `~1.96 °C`, while validation MAE stays above the `2.44 °C` common-sense baseline (`~2.54–2.73 °C`).",
+        "pt": "Curvas de MAE em 10 épocas para `Flatten -> Dense(16, relu) -> Dense(1)`: MAE de treino cai a `~1,96 °C`, mas validação permanece acima do baseline de `2,44 °C` (`~2,54–2,73 °C`)."
+      },
+      "howToRead": {
+        "en": "Notice the blue validation curve never drops below the dashed green `2.44 °C` naive baseline line.",
+        "pt": "Note que a curva azul de validação nunca fica abaixo da linha verde tracejada do baseline de `2,44 °C`."
+      },
+      "keyInsight": {
+        "en": "Flattening erases temporal structure, and SGD fails to locate a simple heuristic inside an unconstrained hypothesis space.",
+        "pt": "Achatar destrói a estrutura temporal, e o SGD falha em achar a heurística simples dentro de um espaço de hipóteses sem viés indutivo adequado."
+      },
+      "asciiDiagram": "Dense(16): Train MAE 2.93->1.96 | Val MAE 2.57->2.54->2.69 (FAILS 2.44°C baseline)"
+    },
+    {
+      "id": "fig-13-04",
+      "figRef": "Figure 13.4",
+      "printedPage": 448,
+      "pdfPage": 453,
+      "svgFile": "figures/fig-13-04.svg",
+      "title": {
+        "en": "Training and validation MAE with a 1D convnet",
+        "pt": "MAE de treino e validação com convnet 1D"
+      },
+      "whatItShows": {
+        "en": "10-epoch MAE curves for `Conv1D(8, 24/12/6) + MaxPooling1D + GlobalAveragePooling1D`: validation MAE stalls around `3.05–3.23 °C` (worse than Dense and far worse than `2.44 °C`).",
+        "pt": "Curvas de MAE em 10 épocas para `Conv1D(8, 24/12/6) + MaxPooling1D + GlobalAveragePooling1D`: validação estaciona em `3,05–3,23 °C` (pior que Dense e muito pior que `2,44 °C`)."
+      },
+      "howToRead": {
+        "en": "Compare the wide vertical gap between the blue validation curve (`~3.05 °C`) and the green naive baseline (`2.44 °C`) near the bottom.",
+        "pt": "Observe o grande fosso vertical entre a curva azul de validação (`~3,05 °C`) e o baseline verde (`2,44 °C`) perto da base."
+      },
+      "keyInsight": {
+        "en": "1D convnets fail here because weather lacks full translation invariance (morning != night) and pooling destroys recency order.",
+        "pt": "Convnets 1D falham aqui porque o clima não é invariante à translação (manhã != noite) e o pooling destrói a ordem de recência."
+      },
+      "asciiDiagram": "Conv1D(8,24/12/6)+Pool: Train 3.68->2.37 | Val ~3.05–3.23 (WORSE than Dense & 2.44°C baseline)"
+    },
+    {
+      "id": "fig-13-05",
+      "figRef": "Figure 13.5",
+      "printedPage": 450,
+      "pdfPage": 455,
+      "svgFile": "figures/fig-13-05.svg",
+      "title": {
+        "en": "Training and validation MAE with a simple LSTM model",
+        "pt": "MAE de treino e validação com modelo LSTM simples"
+      },
+      "whatItShows": {
+        "en": "Epochs 2–10 MAE for `LSTM(16) -> Dense(1)` (epoch 1 train MAE `7.75` omitted for scale): validation MAE dips below the `2.44 °C` baseline to **`2.39 °C`** at epoch 5 (`Test MAE 2.55 °C`) before overfitting.",
+        "pt": "Épocas 2–10 de MAE para `LSTM(16) -> Dense(1)` (época 1 com `7,75` omitida pela escala): validação cai abaixo de `2,44 °C` para **`2,39 °C`** na época 5 (`Teste 2,55 °C`) antes de dar overfitting."
+      },
+      "howToRead": {
+        "en": "Watch the blue curve cross cleanly under the green `2.44 °C` baseline at epochs 4–6, then tick back up past epoch 6.",
+        "pt": "Veja a curva azul cruzar claramente abaixo do baseline verde de `2,44 °C` nas épocas 4–6 e voltar a subir após a época 6."
+      },
+      "keyInsight": {
+        "en": "Preserving causality and recency via recurrence delivers the first genuine ML win over common sense—making overfitting the next clear bottleneck.",
+        "pt": "Preservar causalidade e recência via recorrência entrega a primeira vitória real de ML sobre o bom senso — deixando o overfitting como próximo gargalo."
+      },
+      "asciiDiagram": "LSTM(16): Val MAE 2.59(ep2) -> 2.39(ep5, BEATS 2.44°C!) -> 2.47(ep10) | Test MAE 2.55°C"
+    },
+    {
+      "id": "fig-13-06",
+      "figRef": "Figure 13.6",
+      "printedPage": 451,
+      "pdfPage": 456,
+      "svgFile": "figures/fig-13-06.svg",
+      "title": {
+        "en": "A recurrent network: a network with a loop",
+        "pt": "Uma rede recorrente: uma rede com um laço interno"
+      },
+      "whatItShows": {
+        "en": "Minimalist block diagram of an RNN taking `input_t`, emitting `output_t`, and feeding `state_t = output_t` back into itself across timesteps alongside Listings 13.13–13.15 pseudocode.",
+        "pt": "Diagrama minimalista de uma RNN recebendo `input_t`, emitindo `output_t` e realimentando `state_t = output_t` no próximo passo ao lado do pseudocódigo dos Listings 13.13–13.15."
+      },
+      "howToRead": {
+        "en": "Follow the vertical blue/green input->RNN->output flow and the orange recurrent feedback loop returning the prior output as state.",
+        "pt": "Siga o fluxo vertical entrada->RNN->saída e o laço laranja de realimentação devolvendo a saída anterior como estado."
+      },
+      "keyInsight": {
+        "en": "Conceptually, an RNN is simply a `for` loop over sequence timesteps that reuses its own previous output as state (resetting to zero between samples).",
+        "pt": "Conceitualmente, uma RNN é apenas um laço `for` sobre os passos da sequência que reutiliza a saída anterior como estado (zerado entre amostras)."
+      },
+      "asciiDiagram": "input_t -> [ RNN ] -> output_t\n             ^           |\n             +--(state)--+"
+    },
+    {
+      "id": "fig-13-07",
+      "figRef": "Figure 13.7",
+      "printedPage": 454,
+      "pdfPage": 459,
+      "svgFile": "figures/fig-13-07.svg",
+      "title": {
+        "en": "A simple RNN, unrolled over time",
+        "pt": "Uma RNN simples desenrolada no tempo"
+      },
+      "whatItShows": {
+        "en": "Three consecutive timesteps (`t-1`, `t`, `t+1`) sharing the exact same weights `(Wo, Uo, bo)` with `output_t = activation(Wo*input_t + Uo*state_t + bo)` passing `State t -> State t+1`.",
+        "pt": "Três passos consecutivos (`t-1`, `t`, `t+1`) compartilhando os mesmos pesos `(Wo, Uo, bo)` com `output_t = activation(Wo*input_t + Uo*state_t + bo)` propagando `State t -> State t+1`."
+      },
+      "howToRead": {
+        "en": "Trace how each cell combines the current bottom input with the horizontal orange state arriving from the previous timestep.",
+        "pt": "Acompanhe como cada célula combina a entrada inferior atual com o estado laranja horizontal vindo do passo anterior."
+      },
+      "keyInsight": {
+        "en": "Each `output_t` accumulates information from `0..t`, which is why the final step alone (`return_sequences=False`) often suffices for many-to-one forecasting.",
+        "pt": "Cada `output_t` acumula informação de `0..t`, motivo pelo qual apenas o último passo (`return_sequences=False`) costuma bastar em previsões muitos-para-um."
+      },
+      "asciiDiagram": "in(t-1)->[Cell]->out(t-1) --state_t--> in(t)->[Cell]->out(t) --state_{t+1}--> in(t+1)->[Cell]"
+    },
+    {
+      "id": "fig-13-08",
+      "figRef": "Figure 13.8",
+      "printedPage": 457,
+      "pdfPage": 462,
+      "svgFile": "figures/fig-13-08.svg",
+      "title": {
+        "en": "The starting point of an LSTM layer: a SimpleRNN",
+        "pt": "O ponto de partida de uma camada LSTM: uma SimpleRNN"
+      },
+      "whatItShows": {
+        "en": "SimpleRNN cell with output-indexed weights `(Wo, Uo, bo)` paired with why repeated multiplication causes the vanishing gradient problem across long sequences.",
+        "pt": "Célula SimpleRNN com pesos indexados por `o` (`Wo, Uo, bo`) ao lado da explicação do problema do gradiente evanescente em sequências longas."
+      },
+      "howToRead": {
+        "en": "Note that only ONE state pathway (`state_t`) flows left-to-right, forcing every old signal through repeated matrix multiplications and nonlinearities.",
+        "pt": "Observe que existe apenas UM caminho de estado (`state_t`) da esquerda para a direita, submetendo sinais antigos a multiplicações e não linearidades repetidas."
+      },
+      "keyInsight": {
+        "en": "Because every timestep overwrites and multiplies `state_t`, gradients from distant past inputs vanish—motivating the LSTM carry track.",
+        "pt": "Como cada passo sobrescreve e multiplica `state_t`, gradientes de entradas distantes desaparecem — motivando a trilha de transporte da LSTM."
+      },
+      "asciiDiagram": "state_t + input_t -> [act(Wo*in + Uo*state + bo)] -> output_t / state_{t+1}  (vanishes over long t!)"
+    },
+    {
+      "id": "fig-13-09",
+      "figRef": "Figure 13.9",
+      "printedPage": 457,
+      "pdfPage": 462,
+      "svgFile": "figures/fig-13-09.svg",
+      "title": {
+        "en": "Going from a SimpleRNN to an LSTM: adding a carry track",
+        "pt": "Indo de uma SimpleRNN para uma LSTM: adicionando a trilha de transporte"
+      },
+      "whatItShows": {
+        "en": "Adds a green parallel conveyor-belt carry track (`c_{t-1} -> c_t -> c_{t+1}`) running above the cell and feeding `Vo * c_t` into `output_t = activation(Wo*input_t + Uo*state_t + Vo*c_t + bo)`.",
+        "pt": "Adiciona uma esteira paralela verde de transporte (`c_{t-1} -> c_t -> c_{t+1}`) acima da célula alimentando `Vo * c_t` em `output_t = activation(Wo*input_t + Uo*state_t + Vo*c_t + bo)`."
+      },
+      "howToRead": {
+        "en": "Follow the green top conveyor belt bypassing the heavy nonlinear cell so past information can jump off intact at timestep `t`.",
+        "pt": "Siga a esteira verde superior contornando a célula não linear para que informação passada chegue intacta ao passo `t`."
+      },
+      "keyInsight": {
+        "en": "The carry track is the temporal twin of Chapter 9's residual connection—providing an additive highway for long-range memory.",
+        "pt": "A trilha de transporte é o gêmeo temporal da conexão residual do Capítulo 9 — criando uma via aditiva para memória de longo alcance."
+      },
+      "asciiDiagram": "Carry belt: c_{t-1} ========> c_t ========> c_{t+1}\n                              | (Vo*c_t)\n            state_t -> [LSTM Output Cell] -> state_{t+1}"
+    },
+    {
+      "id": "fig-13-10",
+      "figRef": "Figure 13.10",
+      "printedPage": 458,
+      "pdfPage": 463,
+      "svgFile": "figures/fig-13-10.svg",
+      "title": {
+        "en": "Anatomy of an LSTM",
+        "pt": "Anatomia de uma LSTM"
+      },
+      "whatItShows": {
+        "en": "Complete LSTM cell showing `Compute new carry (c_{t+1})` driven by gates `i_t`, `f_t`, `k_t` (`c_{t+1} = i_t * k_t + c_t * f_t`) alongside Chollet's warning not to over-anthropomorphize gate names.",
+        "pt": "Célula LSTM completa mostrando `Compute new carry (c_{t+1})` guiado pelos portões `i_t`, `f_t`, `k_t` (`c_{t+1} = i_t * k_t + c_t * f_t`) ao lado do alerta de Chollet contra super-interpretar nomes de portões."
+      },
+      "howToRead": {
+        "en": "Trace the green carry line entering `Compute new carry` on the left while reading the four exact Listing 13.20–13.21 equations on the right.",
+        "pt": "Siga a linha verde de transporte entrando em `Compute new carry` à esquerda enquanto lê as quatro equações exatas dos Listings 13.20–13.21 à direita."
+      },
+      "keyInsight": {
+        "en": "Don't memorize gate folklore—just know the cell's core function: reinjecting past information at later timesteps to defeat vanishing gradients.",
+        "pt": "Não decore folclore de portões — guarde apenas a função central da célula: reinjetar informação antiga em passos futuros para vencer o gradiente evanescente."
+      },
+      "asciiDiagram": "c_t -> [Compute new carry: c_{t+1} = i_t*k_t + c_t*f_t] -> c_{t+1}\nstate_t + in_t + c_t -> [output_t = act(Wo*in + Uo*st + Vo*c_t + bo)]"
+    },
+    {
+      "id": "fig-13-11",
+      "figRef": "Figure 13.11",
+      "printedPage": 462,
+      "pdfPage": 467,
+      "svgFile": "figures/fig-13-11.svg",
+      "title": {
+        "en": "Training and validation MAE with a dropout-regularized LSTM",
+        "pt": "MAE de treino e validação com LSTM regularizada por dropout"
+      },
+      "whatItShows": {
+        "en": "50-epoch curves for `LSTM(32, recurrent_dropout=0.25) -> Dropout(0.5) -> Dense(1)`: validation MAE drops to **`2.27 °C`** (`-7%` vs. baseline) and stays flat past epoch 20 (`Test MAE 2.45 °C`).",
+        "pt": "Curvas de 50 épocas para `LSTM(32, recurrent_dropout=0.25) -> Dropout(0.5) -> Dense(1)`: MAE de validação cai para **`2,27 °C`** (`-7%`) e fica plano após a época 20 (`Teste 2,45 °C`)."
+      },
+      "howToRead": {
+        "en": "Notice how the blue validation curve sits cleanly BELOW the red training curve (classic strong-dropout signature!) and well under the green `2.44 °C` baseline.",
+        "pt": "Note que a curva azul de validação fica abaixo da vermelha de treino (assinatura clássica de dropout forte!) e bem abaixo do baseline verde de `2,44 °C`."
+      },
+      "keyInsight": {
+        "en": "Yarin Gal's time-constant recurrent dropout defeats overfitting completely—at the cost of needing ~5× more epochs and losing cuDNN GPU acceleration.",
+        "pt": "O dropout recorrente constante no tempo de Yarin Gal elimina o overfitting — ao custo de precisar de ~5× mais épocas e perder aceleração cuDNN na GPU."
+      },
+      "asciiDiagram": "LSTM(32, r_drop=0.25)+Drop(0.5): Val MAE 2.36 -> 2.27 (ep16-26, -7%!) | Test MAE 2.45°C"
+    },
+    {
+      "id": "fig-13-12",
+      "figRef": "Figure 13.12",
+      "printedPage": 465,
+      "pdfPage": 470,
+      "svgFile": "figures/fig-13-12.svg",
+      "title": {
+        "en": "Training and validation MAE with a stacked GRU network",
+        "pt": "MAE de treino e validação com rede GRU empilhada"
+      },
+      "whatItShows": {
+        "en": "50-epoch curves for 2 stacked `GRU(32, recurrent_dropout=0.5)` layers + `Dropout(0.5)`: validation MAE bottoms around `~2.25 °C` near epochs 10–16 and yields the chapter's best **Test MAE of `2.39 °C` (`-8.8%`)** before mild late overfitting past epoch 30.",
+        "pt": "Curvas de 50 épocas para 2 camadas `GRU(32, recurrent_dropout=0.5)` empilhadas + `Dropout(0.5)`: validação atinge piso de `~2,25 °C` entre épocas 10–16 e entrega o melhor **MAE de teste do capítulo (`2,39 °C`, `-8,8%`)** antes de leve overfitting após a época 30."
+      },
+      "howToRead": {
+        "en": "Track validation MAE staying near `~2.25–2.29 °C` through epoch 25 before climbing slowly to `~2.43 °C` by epoch 50.",
+        "pt": "Acompanhe o MAE de validação perto de `~2,25–2,29 °C` até a época 25 antes de subir lentamente até `~2,43 °C` na época 50."
+      },
+      "keyInsight": {
+        "en": "Stacking GRU layers adds a real but modest gain (`2.45 -> 2.39 °C`), signaling diminishing returns near the ~10% single-station physical ceiling.",
+        "pt": "Empilhar camadas GRU traz ganho real porém modesto (`2,45 -> 2,39 °C`), sinalizando retornos decrescentes perto do teto físico de ~10%."
+      },
+      "asciiDiagram": "2x GRU(32, r_drop=0.5)+Drop(0.5): Val MAE ~2.25 (ep10-16) -> 2.43 (ep50) | Test MAE 2.39°C (-8.8%!)"
+    },
+    {
+      "id": "fig-13-13",
+      "figRef": "Figure 13.13",
+      "printedPage": 467,
+      "pdfPage": 472,
+      "svgFile": "figures/fig-13-13.svg",
+      "title": {
+        "en": "How a bidirectional RNN layer works",
+        "pt": "Como funciona uma camada RNN bidirecional"
+      },
+      "whatItShows": {
+        "en": "Splits input `a, b, c, d, e` into a chronological Forward RNN (`a..e`) and a reversed Backward RNN (`e..a`), merging both representations (`concatenate` or `add`) upward—paired with why it shines on NLP yet hurts weather forecasting.",
+        "pt": "Divide a entrada `a, b, c, d, e` em uma RNN Direta (`a..e`) e uma RNN Reversa (`e..a`), fundindo ambas (`concatenate` ou `add`) na saída — ao lado do porquê brilha em NLP mas piora a previsão climática."
+      },
+      "howToRead": {
+        "en": "Trace bottom-to-top from input sequence -> dual directional branches -> merge -> output, then check the green (NLP) vs. red (weather) domain cards on the right.",
+        "pt": "Siga de baixo para cima da entrada -> dois ramos direcionais -> fusão -> saída e confira os cartões verde (NLP) vs. vermelho (clima) à direita."
+      },
+      "keyInsight": {
+        "en": "Bidirectionality only helps when reversed-order reading is informative (like text); on recency-driven weather it doubles capacity with a useless branch and accelerates overfitting.",
+        "pt": "Bidirecionalidade só ajuda quando ler ao contrário traz informação útil (como em texto); no clima dominado pela recência, dobra a capacidade com um ramo inútil e acelera overfitting."
+      },
+      "asciiDiagram": "Input [a,b,c,d,e] -> {Forward RNN(a..e), Backward RNN(e..a)} -> Merge(concat/add) -> Output"
+    }
+  ],
+  "comparisonTables": [
+    {
+      "id": "tbl-13-1-jena-benchmark-progression",
+      "title": {
+        "en": "Jena 24-Hour Temperature Forecasting Progression (Chapter 13, 3rd Edition)",
+        "pt": "Progressão de Modelos na Previsão de Temperatura +24h em Jena (Capítulo 13, 3ª Edição)"
+      },
+      "columns": {
+        "en": [
+          "Model / Method",
+          "Val MAE (°C)",
+          "Test MAE (°C)",
+          "vs. Baseline & Key Lesson"
+        ],
+        "pt": [
+          "Modelo / Método",
+          "MAE Val (°C)",
+          "MAE Teste (°C)",
+          "vs. Baseline e Lição Principal"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "Common-sense persistence (Sec. 13.4)",
+            "2.44",
+            "2.62",
+            "Mandatory non-ML sanity check (tomorrow = right now)"
+          ],
+          "pt": [
+            "Persistência de bom senso (Sec. 13.4)",
+            "2,44",
+            "2,62",
+            "Teste obrigatório sem ML (amanhã = agora)"
+          ]
+        },
+        {
+          "en": [
+            "Dense (`Flatten -> Dense(16) -> Dense(1)`, 10 ep)",
+            "~2.54–2.73",
+            "Fails",
+            "Flattening erases time; SGD misses simple rule in huge space"
+          ],
+          "pt": [
+            "Dense (`Flatten -> Dense(16) -> Dense(1)`, 10 ép)",
+            "~2,54–2,73",
+            "Falha",
+            "Achatar apaga o tempo; SGD perde regra simples no espaço gigante"
+          ]
+        },
+        {
+          "en": [
+            "1D ConvNet (`Conv1D(8, 24/12/6)` + Pool, 10 ep)",
+            "~2.9–3.05",
+            "Worse",
+            "Weather breaks translation invariance; pooling destroys recency"
+          ],
+          "pt": [
+            "Conv1D (`Conv1D(8, 24/12/6)` + Pool, 10 ép)",
+            "~2,9–3,05",
+            "Pior",
+            "Clima quebra invariância à translação; pooling destrói recência"
+          ]
+        },
+        {
+          "en": [
+            "Simple LSTM (`LSTM(16) -> Dense(1)`, 10 ep)",
+            "2.39",
+            "2.55",
+            "First win! Preserves order/causality; overfits after ep 5"
+          ],
+          "pt": [
+            "LSTM Simples (`LSTM(16) -> Dense(1)`, 10 ép)",
+            "2,39",
+            "2,55",
+            "Primeira vitória! Preserva ordem/causalidade; overfit após ép 5"
+          ]
+        },
+        {
+          "en": [
+            "Dropout LSTM (`LSTM(32, r_drop=0.25) + Drop(0.5)`, 50 ep)",
+            "2.27",
+            "2.45",
+            "-7% val / -6.5% test; Yarin Gal time-constant mask stops early overfit"
+          ],
+          "pt": [
+            "LSTM c/ Dropout (`LSTM(32, r_drop=0.25) + Drop(0.5)`, 50 ép)",
+            "2,27",
+            "2,45",
+            "-7% val / -6,5% teste; máscara constante de Gal vence overfit"
+          ]
+        },
+        {
+          "en": [
+            "Stacked Dropout GRU (`2× GRU(32, r_drop=0.5) + Drop(0.5)`, 50 ep)",
+            "~2.25",
+            "2.39",
+            "BEST (-8.8% test); diminishing returns near ~10% single-station cap"
+          ],
+          "pt": [
+            "GRU Empilhada c/ Dropout (`2× GRU(32, r_drop=0.5) + Drop(0.5)`, 50 ép)",
+            "~2,25",
+            "2,39",
+            "MELHOR (-8,8% teste); retornos decrescentes perto do teto de ~10%"
+          ]
+        },
+        {
+          "en": [
+            "Bidirectional LSTM (`Bidirectional(LSTM(16))`, 10 ep)",
+            "Worse than LSTM",
+            "Worse",
+            "Reversed branch fails on recency-driven weather & doubles overfit"
+          ],
+          "pt": [
+            "LSTM Bidirecional (`Bidirectional(LSTM(16))`, 10 ép)",
+            "Pior que LSTM",
+            "Pior",
+            "Ramo reverso falha no clima e dobra capacidade/overfitting"
+          ]
+        }
+      ]
+    }
+  ],
+  "bookListingsIndex": [
+    {
+      "listing": "Listing 13.1",
+      "printedPage": 436,
+      "sectionId": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "title": "Inspecting the data of the Jena weather dataset (420,551 lines, 14 sensors)"
+    },
+    {
+      "listing": "Listing 13.2",
+      "printedPage": 437,
+      "sectionId": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "title": "Parsing the data into temperature and raw_data NumPy arrays"
+    },
+    {
+      "listing": "Listing 13.3",
+      "printedPage": 437,
+      "sectionId": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "title": "Plotting the 8-year temperature timeseries (Fig. 13.1)"
+    },
+    {
+      "listing": "Listing 13.4",
+      "printedPage": 438,
+      "sectionId": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "title": "Plotting the first 10 days (1,440 steps) of temperature (Fig. 13.2)"
+    },
+    {
+      "listing": "Listing 13.5",
+      "printedPage": 439,
+      "sectionId": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "title": "Computing chronological 50/25/25 split sizes (210,225 / 105,112 / 105,114)"
+    },
+    {
+      "listing": "Listing 13.6",
+      "printedPage": 439,
+      "sectionId": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "title": "Normalizing all features using training-slice mean & std only"
+    },
+    {
+      "listing": "Listing 13.7",
+      "printedPage": 442,
+      "sectionId": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "title": "Instantiating streaming train/val/test Datasets via timeseries_dataset_from_array()"
+    },
+    {
+      "listing": "Listing 13.8",
+      "printedPage": 443,
+      "sectionId": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "title": "Inspecting batch shapes: (256, 120, 14) and (256,)"
+    },
+    {
+      "listing": "Listing 13.9",
+      "printedPage": 444,
+      "sectionId": "sec-13-1-13-4-timeseries-tasks-jena-prep-baseline",
+      "title": "Computing the common-sense baseline MAE (Val 2.44 °C, Test 2.62 °C)"
+    },
+    {
+      "listing": "Listing 13.10",
+      "printedPage": 445,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "Training & evaluating a densely connected baseline (Adam + MSE)"
+    },
+    {
+      "listing": "Listing 13.11",
+      "printedPage": 445,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "Plotting training and validation MAE curves"
+    },
+    {
+      "listing": "Listing 13.12",
+      "printedPage": 449,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "A simple LSTM-based model (Val MAE 2.39 °C, Test MAE 2.55 °C)"
+    },
+    {
+      "listing": "Listing 13.13",
+      "printedPage": 452,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "Pseudocode RNN loop"
+    },
+    {
+      "listing": "Listing 13.14",
+      "printedPage": 452,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "More detailed pseudocode for the RNN (W, U, b)"
+    },
+    {
+      "listing": "Listing 13.15",
+      "printedPage": 453,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "NumPy implementation of a simple RNN forward pass"
+    },
+    {
+      "listing": "Listing 13.16",
+      "printedPage": 454,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "RNN layer accepting variable-length sequences via shape=(None, num_features)"
+    },
+    {
+      "listing": "Listing 13.17",
+      "printedPage": 455,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "RNN layer returning only its last step (return_sequences=False)"
+    },
+    {
+      "listing": "Listing 13.18",
+      "printedPage": 455,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "RNN layer returning its full sequence (return_sequences=True)"
+    },
+    {
+      "listing": "Listing 13.19",
+      "printedPage": 456,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "Stacking RNN layers with return_sequences=True on intermediate layers"
+    },
+    {
+      "listing": "Listing 13.20",
+      "printedPage": 458,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "Pseudocode details of the LSTM architecture (1/2: output_t, i_t, f_t, k_t)"
+    },
+    {
+      "listing": "Listing 13.21",
+      "printedPage": 458,
+      "sectionId": "sec-13-5-13-9-dense-conv1d-vs-rnn-lstm-mechanics",
+      "title": "Pseudocode details of the LSTM architecture (2/2: c_{t+1} = i_t*k_t + c_t*f_t)"
+    },
+    {
+      "listing": "Listing 13.22",
+      "printedPage": 461,
+      "sectionId": "sec-13-10-13-15-recurrent-dropout-stacked-gru-bidirectional-markets",
+      "title": "Dropout-regularized LSTM(32, recurrent_dropout=0.25) + Dropout(0.5), 50 epochs"
+    },
+    {
+      "listing": "Listing 13.23",
+      "printedPage": 464,
+      "sectionId": "sec-13-10-13-15-recurrent-dropout-stacked-gru-bidirectional-markets",
+      "title": "Stacked dropout-regularized GRU(32, recurrent_dropout=0.5), 50 epochs (Test MAE 2.39 °C)"
+    },
+    {
+      "listing": "Listing 13.24",
+      "printedPage": 468,
+      "sectionId": "sec-13-10-13-15-recurrent-dropout-stacked-gru-bidirectional-markets",
+      "title": "Bidirectional(LSTM(16)) on Jena temperature forecasting"
+    }
+  ],
+  "verification": {
+    "status": "extracted_pending_step4",
+    "ledgerStats": {
+      "total": 58,
+      "extracted": 52,
+      "merged": 6,
+      "skipped": 0
+    },
+    "testScore": null,
+    "testTotal": 10,
+    "testDate": null,
+    "protocol": "Pending independent blind 2-session Step 4 exam."
+  }
+}
