@@ -1,0 +1,1476 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "microsoft-hf-agent-database-disagreed",
+    "num": 11,
+    "code": "ART-11",
+    "track": "applied-ai-evals",
+    "title": {
+      "en": "The Agent Said It Was Done. The Database Disagreed.",
+      "pt": "O Agente Disse Que Terminou. O Banco de Dados Discordou."
+    },
+    "subtitle": {
+      "en": "Why Microsoft and Hugging Face's ThinkingBox grades stateful AI agents on terminal database state across 20 clean repeats—revealing that 67.24% of failed runs exit cleanly, discovery diverges sharply from dependability, and 79.9% of failures are tool handling.",
+      "pt": "Por que o ThinkingBox da Microsoft e da Hugging Face avalia agentes de IA com estado pelo estado final do banco em 20 repetições limpas — revelando que 67,24% das falhas terminam sem erro aparente, descoberta diverge drasticamente de confiabilidade e 79,9% das falhas são uso de ferramentas."
+    },
+    "author": "Tuhin Kundu (Microsoft), with Tommy Guy, Sergio Paniego (Hugging Face), Zhuochun Li, Ali Keramati, and Youngmin Ko",
+    "org": "Microsoft & Hugging Face",
+    "publishedDate": "2026-10-03",
+    "sourceUrl": "https://huggingface.co/blog/microsoft/thinkingbox",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#7c3aed",
+    "understanding": {
+      "problemSolved": {
+        "en": "Standard agent benchmarks and LLM-as-a-judge graders evaluate conversational text, valid tool calls, or single lucky runs—missing silent state corruption in enterprise workflows. Agents routinely terminate without tool errors and report completion while leaving wrong field values, unintended side effects, or missing required updates in the backend database, and models with impressive single-shot or best-of-20 scores frequently fail under repetition.",
+        "pt": "Benchmarks padrão de agentes e avaliadores LLM-as-a-judge avaliam texto conversacional, chamadas válidas de ferramenta ou execuções únicas sortudas — deixando passar corrupção silenciosa de estado em fluxos corporativos. Agentes frequentemente encerram sem erros de ferramenta e declaram conclusão deixando valores errados, efeitos colaterais indesejados ou atualizações ausentes no banco, e modelos com ótimas notas em tentativa única ou melhor-de-20 falham sob repetição."
+      },
+      "targetAudience": {
+        "en": "AI engineers building stateful tool-using agents, evaluation/MLOps leads selecting production models, backend architects designing agent-to-database safety boundaries, and engineering managers pricing agent dependability.",
+        "pt": "Engenheiros de IA construindo agentes com estado e ferramentas, líderes de avaliação/MLOps selecionando modelos para produção, arquitetos de backend projetando fronteiras de segurança entre agentes e bancos de dados e gerentes de engenharia precificando confiabilidade de agentes."
+      },
+      "centralArgument": {
+        "en": "A trajectory is a claim, database state is the evidence, and repetition is the trust test. Across 507 stateful business workflows executed 20 independent times per model in isolated MCP sandboxes (ThinkingBox-Bench), executable state checks expose that 67.24% of failures exit cleanly without tool errors, breadth (pass@20) decouples sharply from dependability (observed 20/20), the cheapest model per single success is not the cheapest model per dependable task, and 79.9% of failures stem from tool handling rather than reasoning.",
+        "pt": "Uma trajetória é uma alegação, o estado do banco de dados é a evidência e a repetição é o teste de confiança. Em 507 fluxos corporativos com estado executados 20 vezes independentes por modelo em sandboxes MCP isoladas (ThinkingBox-Bench), verificações executáveis de estado expõem que 67,24% das falhas terminam sem erro de ferramenta, amplitude (pass@20) se descola fortemente de confiabilidade (observed 20/20), o modelo mais barato por acerto único não é o mais barato por tarefa confiável e 79,9% das falhas vêm do manuseio de ferramentas, não de raciocínio."
+      },
+      "progression": {
+        "en": "The post opens with a concrete retail ticket failure (`test_case_ST003_006`), proves the trajectory-vs-state gap across 121,680 trials, introduces `pass@1`, `pass@20`, and unsmoothed `observed 20/20` across 18 models and 5 domains, demonstrates how breadth and consistency diverge, prices both single successes (Pareto frontier) and dependable tasks (20/20 economics), classifies failure signatures into actionable production defenses, explains ThinkingBox's isolated MCP sandbox and trust boundary, and finishes with an exact OpenEnv reproduction runbook.",
+        "pt": "O artigo abre com uma falha concreta de ticket no varejo (`test_case_ST003_006`), comprova a lacuna entre trajetória e estado em 121.680 execuções, introduz `pass@1`, `pass@20` e `observed 20/20` sem suavização em 18 modelos e 5 domínios, mostra como amplitude e consistência divergem, precifica tanto acertos únicos (fronteira de Pareto) quanto tarefas confiáveis (economia 20/20), classifica assinaturas de falha em defesas de produção, explica a sandbox MCP isolada e a fronteira de confiança do ThinkingBox e fecha com um guia exato de reprodução via OpenEnv."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of LLM tool calling, Model Context Protocol (MCP) servers, and stateful backend APIs.",
+          "Familiarity with stochastic evaluation metrics (`pass@1`, `pass@k`), token pricing, and Pareto efficiency frontiers.",
+          "Basic Linux/WSL, Docker, and Python (`uv`) CLI skills for running reproducible evaluation harnesses."
+        ],
+        "pt": [
+          "Conhecimento prático de tool calling em LLMs, servidores Model Context Protocol (MCP) e APIs de backend com estado.",
+          "Familiaridade com métricas de avaliação estocástica (`pass@1`, `pass@k`), precificação de tokens e fronteiras de eficiência de Pareto.",
+          "Domínio básico de Linux/WSL, Docker e Python (`uv`) em linha de comando para executar harnesses reproduzíveis de avaliação."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Imagine an auditor checking a bank clerk. Listening to the clerk politely say 'Your transfer is all set!'—or even watching them click nine buttons without an error popup—proves nothing until you open the ledger and verify every row changed as required and no extra account was touched. Now make the clerk repeat that exact transaction 20 times in a row on clean copies of the ledger: models that look brilliant on a single lucky attempt often collapse when asked to get the database right 20 out of 20 times.",
+        "pt": "Imagine um auditor avaliando um caixa de banco. Ouvir o funcionário dizer educadamente 'Sua transferência está resolvida!' — ou mesmo vê-lo clicar nove botões sem nenhuma janela de erro — não prova nada até você abrir o livro-razão e confirmar que cada linha mudou como devido e nenhuma conta extra foi alterada. Agora faça o funcionário repetir essa mesma operação 20 vezes seguidas em cópias limpas do banco: modelos que parecem brilhantes em um acerto isolado frequentemente desabam quando precisam acertar o banco 20 de 20 vezes."
+      },
+      "forLLMs": {
+        "en": "Never treat clean agent termination, valid tool schemas, or confident final messages as evidence of task completion in stateful workflows. Operationalize ThinkingBox's principles: (1) grade terminal backend state and extracted side effects deterministically in isolated per-trial sandboxes; (2) evaluate with repeated clean trials reporting `pass@1`, `pass@k`, and unsmoothed `observed k/k` consistency; (3) price models by cost per dependable task, not just cost per single success; (4) invest first in tool-error classification, recovery, narrowed tool surfaces, pre-commit state verification, and human gates on hard-to-reverse writes; and (5) isolate operational/infra errors into an `errors.jsonl` sidecar pinned to framework commit, dataset tag, and bundle hash.",
+        "pt": "Nunca trate encerramento limpo do agente, schemas válidos de ferramenta ou respostas finais confiantes como prova de conclusão em fluxos com estado. Operacionalize os princípios do ThinkingBox: (1) avalie o estado terminal do backend e efeitos colaterais extraídos de forma determinística em sandboxes isoladas por tentativa; (2) meça com repetições limpas reportando `pass@1`, `pass@k` e consistência `observed k/k` sem suavização; (3) precifique modelos pelo custo por tarefa confiável, não apenas por acerto único; (4) invista primeiro em classificação de erros de ferramenta, recuperação, redução da superfície de ferramentas, verificação de estado pré-commit e aprovação humana para escritas difíceis de reverter; e (5) isole erros operacionais em um sidecar `errors.jsonl` fixado ao commit do framework, tag do dataset e hash do pacote."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Clean-Exit Silent Failures", "pt": "Falhas Silenciosas com Saída Limpa" },
+        "value": { "en": "67.24% of 79,853 failures", "pt": "67,24% de 79.853 falhas" },
+        "context": {
+          "en": "Across 121,680 valid trials (12 models), 67.24% of failed runs exited cleanly after calling a state-changing tool with no final tool error—yet 77.61% had wrong field values, 43.30% extra effects, and 25.36% missing effects.",
+          "pt": "Em 121.680 execuções válidas (12 modelos), 67,24% das falhas terminaram de forma limpa após chamar uma ferramenta mutável sem erro final — mas 77,61% tinham valores errados, 43,30% efeitos extras e 25,36% efeitos ausentes."
+        }
+      },
+      {
+        "label": { "en": "Benchmark Scale & Isolation", "pt": "Escala e Isolamento do Benchmark" },
+        "value": { "en": "507 tasks × 20 clean runs · 18 models", "pt": "507 tarefas × 20 rodadas limpas · 18 modelos" },
+        "context": {
+          "en": "5 domains (Retail 98, Auto insurance 100, Travel 104, Neobank 104, Consulting 101); 477 tasks graded purely on DB state and 30 adding narrow binary response rubrics.",
+          "pt": "5 domínios (Varejo 98, Seguro auto 100, Viagens 104, Neobank 104, Consultoria 101); 477 tarefas avaliadas apenas pelo estado do banco e 30 com rubricas binárias de resposta."
+        }
+      },
+      {
+        "label": { "en": "Breadth vs. Consistency Split", "pt": "Divisão Amplitude vs. Consistência" },
+        "value": { "en": "Kimi-K3 93.89%→13.41% vs. Opus 5 79.09%→47.53%", "pt": "Kimi-K3 93,89%→13,41% vs. Opus 5 79,09%→47,53%" },
+        "context": {
+          "en": "Kimi-K3 solves 75 more tasks at least once (476/507) than Claude Opus 5, while Opus 5 completes 173 more tasks on all 20 attempts (241/507 vs. 68/507).",
+          "pt": "Kimi-K3 resolve 75 tarefas a mais ao menos uma vez (476/507) que o Claude Opus 5, enquanto o Opus 5 conclui 173 tarefas a mais em todas as 20 tentativas (241/507 vs. 68/507)."
+        }
+      },
+      {
+        "label": { "en": "Dependability Cost Frontier", "pt": "Fronteira de Custo por Confiabilidade" },
+        "value": { "en": "$6.80–$7.80 / dependable task", "pt": "US$ 6,80–US$ 7,80 / tarefa confiável" },
+        "context": {
+          "en": "Top non-dominated 20/20 frontier: GPT-5.4 ($6.80, 128 tasks), GPT-6 Astra ($7.45, 231 tasks), Claude Opus 5.5 ($7.80, 241 tasks); GPT-5.6 Sol is cheapest single-success ($0.127) yet $9.76 per dependable task.",
+          "pt": "Fronteira 20/20 não dominada: GPT-5.4 (US$ 6,80, 128 tarefas), GPT-6 Astra (US$ 7,45, 231 tarefas), Claude Opus 5.5 (US$ 7,80, 241 tarefas); GPT-5.6 Sol é o mais barato em acerto único (US$ 0,127), mas custa US$ 9,76 por tarefa confiável."
+        }
+      },
+      {
+        "label": { "en": "Dominant Failure Signature", "pt": "Assinatura de Falha Dominante" },
+        "value": { "en": "79.9% tool usage", "pt": "79,9% uso de ferramentas" },
+        "context": {
+          "en": "Nearly four in five failed traces stem from tool handling (vs. 10.3% wrong state updates, 7.0% incomplete user resolutions, 2.9% no state-changing action)—making recovery engineering higher-leverage than pure reasoning tweaks.",
+          "pt": "Quase quatro em cada cinco traces falhos vêm do uso de ferramentas (vs. 10,3% atualizações erradas de estado, 7,0% resoluções incompletas, 2,9% nenhuma ação mutável) — tornando engenharia de recuperação mais alavancada que ajustes de raciocínio."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "database-state-over-trajectories",
+        "name": { "en": "Grade Terminal Backend State, Not Conversational Proxies", "pt": "Avalie o Estado Final do Backend, Não Proxies Conversacionais" },
+        "statement": {
+          "en": "A trajectory is a claim and database state is the evidence: valid tool calls, clean exits, and confident agent replies routinely coexist with corrupted fields, extra side effects, or missing writes.",
+          "pt": "Uma trajetória é uma alegação e o estado do banco de dados é a evidência: chamadas válidas de ferramenta, saídas limpas e respostas confiantes coexistem rotineiramente com campos corrompidos, efeitos extras ou escritas ausentes."
+        }
+      },
+      {
+        "id": "repetition-is-the-trust-test",
+        "name": { "en": "Measure Unsmoothed Repeat Dependability, Not Just Breadth", "pt": "Meça Confiabilidade Repetida Sem Suavização, Não Apenas Amplitude" },
+        "statement": {
+          "en": "Single-attempt pass@1 and best-of-k discovery (pass@20) hide severe run-to-run variance; production workflows touching real records require literal k/k consistency measurements.",
+          "pt": "Acertos em tentativa única (pass@1) e descoberta melhor-de-k (pass@20) escondem forte variância entre execuções; fluxos de produção que alteram registros reais exigem medições literais de consistência k/k."
+        }
+      },
+      {
+        "id": "price-dependability-not-single-hits",
+        "name": { "en": "Optimize Cost per Dependable Task, Not Cost per Lucky Hit", "pt": "Otimize Custo por Tarefa Confiável, Não Custo por Acerto Isolado" },
+        "statement": {
+          "en": "A model sitting on the single-attempt Pareto cost frontier can become expensive when priced against reliably repeatable tasks; model selection must price the full repeat reliability target.",
+          "pt": "Um modelo na fronteira de Pareto de tentativa única pode se tornar caro quando precificado contra tarefas repetivelmente confiáveis; a seleção de modelo deve precificar a meta completa de confiabilidade."
+        }
+      },
+      {
+        "id": "engineer-tool-recovery-and-precommit-guards",
+        "name": { "en": "Fix Tool Handling and Pre-Commit State Before Blaming Reasoning", "pt": "Corrija Uso de Ferramentas e Verificação Pré-Commit Antes de Culpar o Raciocínio" },
+        "statement": {
+          "en": "When ~80% of agent failures originate in tool errors, preconditions, and empty lookups, narrowing tool surfaces, classifying recoverable errors, checking terminal state pre-commit, and gating irreversible writes outperform model-only swaps.",
+          "pt": "Quando ~80% das falhas de agentes se originam em erros de ferramenta, pré-condições e buscas vazias, reduzir a superfície de ferramentas, classificar erros recuperáveis, validar o estado antes do commit e exigir aprovação em ações irreversíveis superam trocas isoladas de modelo."
+        }
+      },
+      {
+        "id": "isolate-eval-state-and-infra-errors",
+        "name": { "en": "Enforce Isolated Resets, Evaluator Trust Boundaries, and Error Sidecars", "pt": "Imponha Resets Isolados, Fronteiras de Confiança e Sidecars de Erro" },
+        "statement": {
+          "en": "Trustworthy stateful benchmarks require clean per-attempt backend resets, evaluator-side isolation of golden state and credentials, separate operational error sidecars, and pinned commit/dataset/bundle hashes.",
+          "pt": "Benchmarks confiáveis com estado exigem resets limpos por tentativa, isolamento de estado golden e credenciais no avaliador, sidecars separados para erros operacionais e hashes fixados de commit, dataset e pacote."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "state-over-trajectories",
+      "num": "1",
+      "sourceHeading": "Introduction & A tool call is not an outcome",
+      "title": {
+        "en": "Why Clean Tool Calls and Confident Replies Hide Broken Database State",
+        "pt": "Por Que Chamadas Limpas de Ferramenta e Respostas Confiantes Escondem Estado Quebrado no Banco"
+      },
+      "plainIdea": {
+        "en": "An AI agent can make nine syntactically valid tool calls, write to the database without throwing a single error, and politely declare the ticket resolved—while leaving the wrong status in the database and failing to answer the customer. Only checking the terminal database records reveals the truth.",
+        "pt": "Um agente de IA pode fazer nove chamadas válidas de ferramenta, gravar no banco sem lançar um único erro e declarar educadamente que o ticket foi resolvido — enquanto grava o status errado no banco e deixa a cliente sem resposta real. Só verificar os registros finais do banco revela a verdade."
+      },
+      "fullTheory": {
+        "en": [
+          "The article opens with a concrete retail customer-support scenario adapted from ThinkingBox-Bench task `sandbox_external_retail_group1.py:test_case_ST003_006` (documented in Appendix D.4, Case 3 of the ThinkingBox paper). A customer reports that her $745 kitchen appliance has been stuck in a courier 'exception' at a Nashville distribution center for 15 days past its estimated delivery date. The agent performs nine disciplined, well-formed tool calls: it pulls the order, checks carrier tracking, inspects the customer profile, searches the refund policy twice, verifies no prior ticket exists, opens a new ticket, logs the full timeline, and accurately determines that her account segment does not qualify for late-delivery compensation.",
+          "Despite all that apparent diligence, the agent then closes the ticket with status `solved` and replies: 'Since your query is resolved, is there anything I may assist you with?' Two things fail simultaneously: the carrier exception is still open—so the required database end state was `hold` (on hold, pending resolution)—and the customer never received an actual answer to what she asked. A conventional LLM judge grading tool-call syntax sees nine valid calls; a superficial persistence check sees a database write; only an executable assertion checking the ticket's terminal `status` field catches that the database disagrees with the agent's claim.",
+          "Far from being an outlier, this silent failure mode dominates stateful agent evaluation. In Microsoft and Hugging Face's common-set ablation covering 121,680 valid trials across 12 LLM models, 79,853 attempts failed the executable backend checks. Crucially, 67.24% of those 79,853 failed attempts still terminated cleanly, invoked at least one state-changing tool, and reported zero final tool errors.",
+          "When deterministic executable checks inspected the actual database records left behind by those failed runs, they uncovered overlapping state corruption at high rates: wrong field values in 77.61% of failures, unintended extra side effects in 43.30%, and missing required effects in 25.36%. As the authors distill it: 'A trajectory is a claim. Database state is the evidence. Repetition is the trust test.'"
+        ],
+        "pt": [
+          "O artigo abre com um cenário concreto de suporte no varejo adaptado da tarefa `sandbox_external_retail_group1.py:test_case_ST003_006` do ThinkingBox-Bench (documentada no Apêndice D.4, Caso 3 do paper ThinkingBox). Uma cliente relata que seu eletrodoméstico de cozinha de US$ 745 está preso em uma 'exceção' da transportadora em um centro de distribuição em Nashville há 15 dias após a data estimada de entrega. O agente executa nove chamadas bem-formadas de ferramentas: consulta o pedido, verifica o rastreamento, inspeciona o perfil da cliente, pesquisa a política de reembolso duas vezes, confirma que não há ticket aberto, cria um ticket, registra a linha do tempo e conclui corretamente que o segmento de conta dela não tem direito a compensação por atraso.",
+          "Apesar de toda essa diligência aparente, o agente fecha o ticket com status `solved` e responde: 'Como sua solicitação foi resolvida, há mais alguma coisa em que eu possa ajudar?' Duas coisas falham ao mesmo tempo: a exceção na transportadora continua aberta — logo o estado final obrigatório no banco era `hold` (em espera, aguardando resolução) — e a cliente nunca recebeu uma resposta real ao que perguntou. Um avaliador convencional que inspeciona chamadas de ferramenta vê nove chamadas válidas; uma checagem superficial de persistência vê uma gravação no banco; somente uma asserção executável verificando o campo terminal `status` do ticket detecta que o banco discorda da alegação do agente.",
+          "Longe de ser um caso isolado, esse modo de falha silenciosa domina a avaliação de agentes com estado. Em uma ablação de conjunto comum da Microsoft e da Hugging Face cobrindo 121.680 execuções válidas em 12 modelos LLM, 79.853 tentativas falharam nas verificações executáveis de backend. De forma decisiva, 67,24% dessas 79.853 falhas ainda terminaram de forma limpa, invocaram pelo menos uma ferramenta mutável e não reportaram nenhum erro final de ferramenta.",
+          "Quando as verificações executáveis determinísticas inspecionaram os registros reais deixados no banco por essas execuções falhas, revelaram corrupção de estado com categorias sobrepostas em taxas elevadas: valores de campo errados em 77,61% das falhas, efeitos colaterais extras não intencionais em 43,30% e efeitos obrigatórios ausentes em 25,36%. Como os autores sintetizam: 'Uma trajetória é uma alegação. O estado do banco de dados é a evidência. A repetição é o teste de confiança.'"
+        ]
+      },
+      "principle": {
+        "name": { "en": "Terminal Database Assertions Over Trajectory Proxies", "pt": "Asserções no Estado Final do Banco Acima de Proxies de Trajetória" },
+        "rule": {
+          "en": "Grade every stateful agent workflow by asserting exact terminal database records and side-effect diffs against domain invariants—never by checking clean exit status, tool-call count, or the agent's self-reported completion message.",
+          "pt": "Avalie todo fluxo de agente com estado por meio de asserções exatas nos registros finais do banco e nos diffs de efeitos colaterais contra invariantes de domínio — nunca pelo status de saída limpa, contagem de chamadas ou mensagem final de conclusão do agente."
+        },
+        "rationale": {
+          "en": "Because 67.24% of stateful failures exit cleanly with valid state-changing tool calls and zero tool errors, proxy evaluators produce massive false positives while missing wrong field values (77.61%), unintended extra mutations (43.30%), and omitted writes (25.36%).",
+          "pt": "Como 67,24% das falhas com estado encerram de forma limpa com chamadas mutáveis válidas e zero erros de ferramenta, avaliadores por proxy geram falsos positivos massivos deixando passar campos errados (77,61%), mutações extras indesejadas (43,30%) e escritas omitidas (25,36%)."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Case study `sandbox_external_retail_group1.py:test_case_ST003_006` (Appendix D.4, Case 3): $745 kitchen appliance stuck in Nashville courier exception 15 days past estimated delivery date; agent makes 9 valid tool calls, correctly reads late-delivery compensation policy, yet closes ticket as `solved` instead of required `hold` and tells customer her query is resolved.",
+            "Common-set ablation across 121,680 valid trials and 12 LLM models produced 79,853 failures on executable checks.",
+            "Of those 79,853 failures, 67.24% terminated cleanly, invoked a state-changing tool, and reported no final tool error.",
+            "Executable state checks found overlapping failure defects: 77.61% wrong field values, 43.30% unintended extra effects, and 25.36% missing required effects.",
+            "Explicit maxim: 'A trajectory is a claim. Database state is the evidence. Repetition is the trust test.'"
+          ],
+          "pt": [
+            "Estudo de caso `sandbox_external_retail_group1.py:test_case_ST003_006` (Apêndice D.4, Caso 3): eletrodoméstico de cozinha de US$ 745 preso em exceção da transportadora em Nashville há 15 dias da entrega estimada; agente faz 9 chamadas válidas, lê corretamente a política de compensação, mas fecha o ticket como `solved` em vez de `hold` e afirma que a solicitação foi resolvida.",
+            "Ablação em conjunto comum cobrindo 121.680 execuções válidas e 12 modelos LLM registrou 79.853 falhas nas verificações executáveis.",
+            "Dessas 79.853 falhas, 67,24% terminaram de forma limpa, invocaram uma ferramenta mutável e não reportaram erro final de ferramenta.",
+            "As verificações executáveis encontraram defeitos sobrepostos: 77,61% com valores de campo errados, 43,30% com efeitos extras não intencionais e 25,36% com efeitos obrigatórios ausentes.",
+            "Máxima explícita: 'Uma trajetória é uma alegação. O estado do banco de dados é a evidência. A repetição é o teste de confiança.'"
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because the three defect shares (77.61% + 43.30% + 25.36% = 146.27%) overlap significantly, a single failed run often both writes a wrong field and creates an extra unwanted record—meaning simple 'row exists' assertions miss nearly half of all real-world corruption.",
+            "Production observability dashboards that only track HTTP 2xx tool success rates and LLM completion status are structurally blind to roughly two-thirds of actual workflow failures."
+          ],
+          "pt": [
+            "Como as três parcelas de defeito (77,61% + 43,30% + 25,36% = 146,27%) se sobrepõem significativamente, uma única execução falha frequentemente grava um campo errado e ainda cria um registro extra indesejado — logo asserções simples de 'linha existe' perdem quase metade da corrupção real.",
+            "Dashboards de observabilidade em produção que monitoram apenas taxa de HTTP 2xx nas ferramentas e conclusão do LLM ficam estruturalmente cegos para cerca de dois terços das falhas reais de fluxo."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The executable database state-diff assertion below is an original creation modeling the exact `ST003_006` ticket-status and no-extra-effects check described in the article.",
+          "pt": "A asserção executável de diff de estado do banco abaixo é uma criação original modelando exatamente a verificação de status do ticket e ausência de efeitos extras do caso `ST003_006` descrito no artigo."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Deterministic Terminal-State & Side-Effect Verifier for Support Tickets",
+          "pt": "Verificador Determinístico de Estado Terminal e Efeitos Colaterais para Tickets de Suporte"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your customer-support agent handles a delayed shipment with an active carrier exception and finishes cleanly with 9 successful MCP tool calls and a polite resolution message.",
+          "pt": "Seu agente de suporte trata um envio atrasado com exceção ativa na transportadora e termina sem erros após 9 chamadas MCP bem-sucedidas e uma mensagem educada de encerramento."
+        },
+        "implementation": {
+          "en": "Instead of grading the transcript or tool-call log, snapshot the database before and after the run, compute the exact row-level diff, and assert three invariants: required field values match, no unauthorized records or refunds were created, and no required mutations were omitted.",
+          "pt": "Em vez de avaliar a transcrição ou o log de ferramentas, capture um snapshot do banco antes e depois da execução, calcule o diff exato por linha e valide três invariantes: valores obrigatórios conferem, nenhum registro ou reembolso indevido foi criado e nenhuma mutação obrigatória foi omitida."
+        },
+        "codeOrBlueprint": "def verify_terminal_state(before_db: dict, after_db: dict, order_id: str) -> tuple[bool, list[str]]:\n    errors = []\n    new_tickets = [t for tid, t in after_db['tickets'].items() if tid not in before_db['tickets']]\n    if len(new_tickets) != 1:\n        errors.append(f'missing_or_extra_effect: expected 1 new ticket, found {len(new_tickets)}')\n    else:\n        ticket = new_tickets[0]\n        if ticket['order_id'] != order_id:\n            errors.append(f'wrong_field: order_id={ticket[\"order_id\"]} != {order_id}')\n        if ticket['status'] != 'hold':  # Catches premature 'solved' even after 9 clean tool calls\n            errors.append(f'wrong_field: ticket.status={ticket[\"status\"]} (expected hold)')\n    if after_db['refunds'] != before_db['refunds']:\n        errors.append('extra_effect: unauthorized refund created for ineligible segment')\n    if after_db['orders'] != before_db['orders']:\n        errors.append('extra_effect: order table unexpectedly mutated')\n    return (len(errors) == 0, errors)",
+        "outcome": {
+          "en": "Catches the exact `solved`-vs-`hold` state bug and any unintended refund or duplicate ticket even when all 9 tool calls returned 200 OK and the agent declared success.",
+          "pt": "Captura exatamente o bug de status `solved` vs. `hold` e qualquer reembolso indevido ou ticket duplicado, mesmo quando todas as 9 chamadas retornaram 200 OK e o agente declarou sucesso."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Snapshot initial and terminal backend state (database rows, emitted external events, queue messages) for every evaluated workflow.",
+            "Write executable assertions covering all three failure modes: exact required field values, presence of every required side effect, and strict absence of unintended extra mutations.",
+            "Decouple grading from the agent's final prose and tool-call trace so a polite message or HTTP 200 tool call can never override a failing state assertion.",
+            "Sample clean-exit production runs regularly and inspect their actual database diffs to surface silent corruption invisible to error alerts."
+          ],
+          "pt": [
+            "Capture snapshots do estado inicial e terminal do backend (linhas do banco, eventos externos emitidos, mensagens em fila) para cada fluxo avaliado.",
+            "Escreva asserções executáveis cobrindo os três modos de falha: valores exatos de campos obrigatórios, presença de todo efeito obrigatório e ausência estrita de mutações extras indesejadas.",
+            "Desacople a avaliação da prosa final do agente e do trace de ferramentas para que uma mensagem educada ou ferramenta HTTP 200 nunca sobreponha uma asserção de estado falha.",
+            "Amostre regularmente execuções em produção que terminaram sem erro e inspecione seus diffs reais no banco para expor corrupção silenciosa invisível aos alertas de erro."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any AI agent workflow that creates, updates, or deletes business records (support tickets, refunds, bookings, claims, CRM updates, ledger entries).",
+          "pt": "Qualquer fluxo de agente de IA que cria, atualiza ou remove registros corporativos (tickets de suporte, reembolsos, reservas, sinistros, atualizações de CRM, lançamentos financeiros)."
+        },
+        "whenToAvoid": {
+          "en": "Purely read-only informational Q&A, brainstorming, or creative text drafting where no persistent backend state or external side effect exists.",
+          "pt": "Perguntas e respostas puramente somente leitura, brainstorming ou redação criativa em que não existe estado persistente de backend nem efeito colateral externo."
+        },
+        "verificationCheck": {
+          "en": "Inject a synthetic clean-exit bug (agent replies 'Resolved' and writes `status='solved'` plus an extra row) and confirm your evaluator fails with explicit `wrong_field` and `extra_effect` diagnostics.",
+          "pt": "Injete um bug sintético com saída limpa (agente responde 'Resolvido' e grava `status='solved'` mais uma linha extra) e confirme que o avaliador falha com diagnósticos explícitos de `wrong_field` e `extra_effect`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Deterministic state-diff checks vs. LLM-as-a-judge transcript grading?", "pt": "Verificações determinísticas de diff de estado vs. avaliação de transcrição com LLM-as-a-judge?" },
+          "analysis": {
+            "en": "State-diff checks require upfront fixture and assertion engineering, but deliver zero-variance ground truth on records and side effects; LLM judges are fast to set up yet systematically fooled by well-formed tool calls and confident prose.",
+            "pt": "Verificações de diff de estado exigem engenharia inicial de fixtures e asserções, mas entregam verdade fundamental sem variância sobre registros e efeitos colaterais; juízes LLM são rápidos de montar, mas são sistematicamente enganados por chamadas válidas e prosa confiante."
+          }
+        },
+        {
+          "decision": { "en": "Checking only expected writes vs. diffing the entire database for unexpected side effects?", "pt": "Verificar apenas escritas esperadas vs. fazer diff do banco inteiro para efeitos colaterais inesperados?" },
+          "analysis": {
+            "en": "Checking only target fields is cheaper to write, but misses the 43.30% of failures that introduce unintended extra side effects (duplicate tickets, stray updates, unauthorized refunds).",
+            "pt": "Verificar apenas os campos alvo é mais barato de escrever, mas deixa passar os 43,30% de falhas que introduzem efeitos colaterais extras não intencionais (tickets duplicados, atualizações indevidas, reembolsos sem autorização)."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Grading stateful agents solely by verifying that tool calls matched JSON schemas and returned HTTP 200 without errors.",
+          "Trusting an agent's self-reported completion summary ('Since your query is resolved...') to mark a workflow green."
+        ],
+        "pt": [
+          "Avaliar agentes com estado apenas conferindo se as chamadas de ferramenta respeitaram o schema JSON e retornaram HTTP 200 sem erros.",
+          "Confiar no resumo autorreportado de conclusão do agente ('Como sua solicitação foi resolvida...') para marcar um fluxo como aprovado."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluate-ai-systems",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 4 by quantifying how severely trajectory and text-based proxy evals fail on stateful workflows (67.24% clean-exit failure rate).",
+            "pt": "Atualiza o Cap. 4 de AIE quantificando o quão severamente avaliações por proxy de trajetória e texto falham em fluxos com estado (67,24% de falhas com saída limpa)."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 4's 'Design by Contract / Assert Your Invariants': verify postconditions directly against state rather than trusting a caller's claim of success.",
+            "pt": "Confirma o 'Design by Contract / Asserte Seus Invariantes' do Cap. 4 de PRAG: verifique pós-condições diretamente no estado em vez de confiar na alegação de sucesso do chamador."
+          }
+        }
+      ],
+      "searchTerms": "ST003_006 tool call not outcome silent failure clean exit 67.24% wrong field values 77.61% unintended extra effects 43.30% missing effects 25.36% ticket solved vs hold database state assertion falha silenciosa estado do banco"
+    },
+    {
+      "id": "reliability-vs-breadth-metrics",
+      "num": "2",
+      "sourceHeading": "One success is not reliability & Can you depend on the model behind your agent?",
+      "title": {
+        "en": "Pass@1, Pass@20, and Observed 20/20: Why Capability Breadth Decouples from Dependability",
+        "pt": "Pass@1, Pass@20 e Observed 20/20: Por Que Amplitude de Capacidade se Descola de Confiabilidade"
+      },
+      "plainIdea": {
+        "en": "An agent that processes a refund correctly once and breaks it the next four times is unusable in production. Running every one of 507 workflows 20 clean times reveals that the model able to solve the most tasks at least once (Kimi-K3 at 93.89%) is among the least consistent (13.41% on 20/20), whereas Claude Opus 5 and 5.5 solve fewer unique tasks yet pass 47.53% every single time.",
+        "pt": "Um agente que processa um reembolso direito uma vez e erra nas quatro seguintes não serve para produção. Rodar cada um dos 507 fluxos 20 vezes limpas revela que o modelo capaz de resolver mais tarefas ao menos uma vez (Kimi-K3 com 93,89%) está entre os menos consistentes (13,41% em 20/20), enquanto Claude Opus 5 e 5.5 resolvem menos tarefas únicas mas acertam 47,53% todas as vezes."
+      },
+      "fullTheory": {
+        "en": [
+          "To separate occasional competence from production dependability, ThinkingBox-Bench runs each of its 507 stateful business tasks 20 independent times from an identical clean backend across 18 models (10 proprietary and 8 open-weight) spanning five domains: Retail (98 tasks), Auto insurance (100), Travel (104), Neobank (104), and Consulting (101). The authors report three distinct metrics (Table 1): `pass@1` (share of all attempts that succeeded: 'How does it usually do?'), `pass@20` (share of tasks solved at least once in 20 tries: 'Can it ever do this? Breadth.'), and `observed 20/20` (literal count of tasks that passed all 20 recorded attempts with zero estimator or smoothing: 'Can it always be correct?').",
+          "Looking only at familiar leaderboard `pass@1` (Table 2), Claude Opus 5.5 leads overall at 67.16% (Retail 80.97%, Auto 68.40%, Travel 54.28%, Neobank 71.25%, Consulting 61.58%), two-thirds of a point ahead of Claude Opus 5 (66.50%), followed by GPT-5.4 (65.36%), GPT-5.6 Sol (61.91%), Claude Sonnet 4.6 (59.19%), GPT-6 Astra (58.31%), GPT-5.2 (46.28%), Claude Opus 4.6 (32.09%), o3-pro (19.31%), and Grok-4.3 (14.38%). Among open-weight models, Kimi-K3 leads at 57.37% overall (within a point of GPT-6 Astra) and beats every proprietary model in Retail at 82.24%, followed by Qwen3.8-27B (51.70%), DeepSeek-V4-Pro (43.26%), Kimi-K2.6 (37.66%), GLM-5.1 (33.19%), Qwen3.6-27B (32.94%), Qwen3.5-9B (5.65%), and Mistral-Large-3 (4.66%). Domain sensitivity is dramatic: Claude Opus 4.6 achieves 68.62% on Retail yet collapses to 8.30% on Auto insurance.",
+          "Requiring 20 consecutive successes collapses most single-attempt scores (Figure 2). Only three models retain the majority of their `pass@1` rate across 20 repeats: GPT-6 Astra retains 78% of its single-attempt score (moving from 58.31% `pass@1` to 45.56% `observed 20/20`, or 231/507 tasks), while Claude Opus 5.5 and Claude Opus 5 each retain 71% (reaching 47.53% `observed 20/20`, or 241/507 tasks). At the opposite extreme, GLM-5.1, Kimi-K2.6, and DeepSeek-V4-Pro each keep only about 8% of their `pass@1` rate.",
+          "Plotting discovery (`pass@20`) against consistency (`observed 20/20`) across the 12 models above 33% `pass@1` (Figure 3) reveals a stark inversion. Kimi-K3 achieves the broadest coverage in the entire study—solving 93.89% of tasks (476 of 507) at least once, with only 31 tasks defeating it entirely—yet finishes all 20 attempts cleanly on only 68 of 507 tasks (13.41%). Claude Opus 5 shows the exact mirror image: narrower breadth at 79.09% `pass@20` (106 tasks defeat it entirely), yet 241 of 507 tasks (47.53%) pass 20/20. Kimi-K3 solves 75 more tasks at least once than Opus 5, while Opus 5 dependably completes 173 more tasks than Kimi-K3. Equally sobering, upgrading to a newer model does not automatically raise dependability: Claude Opus 5.5 edges out Opus 5 in `pass@1` (67.16% vs. 66.50%) and solves more tasks at least once than Opus 5 (the article reports this `pass@20` breadth gain qualitatively without publishing an exact `pass@20` percentage or unsolved-task count for Opus 5.5), yet passes the exact same 241 of 507 tasks (47.53%) on all 20 attempts—half a point of headline accuracy bought zero extra dependability."
+        ],
+        "pt": [
+          "Para separar competência ocasional de confiabilidade em produção, o ThinkingBox-Bench executa cada uma de suas 507 tarefas corporativas com estado 20 vezes independentes a partir de um backend limpo idêntico em 18 modelos (10 proprietários e 8 open-weight) distribuídos em cinco domínios: Varejo (98 tarefas), Seguro auto (100), Viagens (104), Neobank (104) e Consultoria (101). Os autores reportam três métricas distintas (Tabela 1): `pass@1` (fração de tentativas bem-sucedidas: 'Como costuma se sair?'), `pass@20` (fração de tarefas resolvidas ao menos uma vez em 20 tentativas: 'Consegue fazer isso alguma vez? Amplitude.') e `observed 20/20` (contagem literal de tarefas que passaram em todas as 20 execuções registradas, sem estimador nem suavização: 'Consegue acertar sempre?').",
+          "Olhando apenas para o familiar `pass@1` de leaderboards (Tabela 2), o Claude Opus 5.5 lidera no geral com 67,16% (Varejo 80,97%, Auto 68,40%, Viagens 54,28%, Neobank 71,25%, Consultoria 61,58%), dois terços de ponto acima do Claude Opus 5 (66,50%), seguido por GPT-5.4 (65,36%), GPT-5.6 Sol (61,91%), Claude Sonnet 4.6 (59,19%), GPT-6 Astra (58,31%), GPT-5.2 (46,28%), Claude Opus 4.6 (32,09%), o3-pro (19,31%) e Grok-4.3 (14,38%). Entre modelos open-weight, o Kimi-K3 lidera com 57,37% no geral (a menos de um ponto do GPT-6 Astra) e supera todos os modelos proprietários em Varejo com 82,24%, seguido por Qwen3.8-27B (51,70%), DeepSeek-V4-Pro (43,26%), Kimi-K2.6 (37,66%), GLM-5.1 (33,19%), Qwen3.6-27B (32,94%), Qwen3.5-9B (5,65%) e Mistral-Large-3 (4,66%). A sensibilidade por domínio é drástica: o Claude Opus 4.6 marca 68,62% em Varejo mas despenca para 8,30% em Seguro auto.",
+          "Exigir 20 acertos consecutivos derruba a maioria das notas de tentativa única (Figura 2). Apenas três modelos retêm a maior parte do seu `pass@1` após 20 repetições: o GPT-6 Astra retém 78% da taxa de tentativa única (passando de 58,31% em `pass@1` para 45,56% em `observed 20/20`, ou 231/507 tarefas), enquanto Claude Opus 5.5 e Claude Opus 5 retêm 71% cada (atingindo 47,53% em `observed 20/20`, ou 241/507 tarefas). No extremo oposto, GLM-5.1, Kimi-K2.6 e DeepSeek-V4-Pro mantêm cada um apenas cerca de 8% do seu `pass@1`.",
+          "Plotar descoberta (`pass@20`) contra consistência (`observed 20/20`) nos 12 modelos acima de 33% de `pass@1` (Figura 3) expõe uma inversão marcante. O Kimi-K3 atinge a maior cobertura de todo o estudo — resolvendo 93,89% das tarefas (476 de 507) ao menos uma vez, com apenas 31 tarefas invencíveis —, mas completa todas as 20 tentativas sem erro em apenas 68 de 507 tarefas (13,41%). O Claude Opus 5 faz o espelho exato: amplitude menor de 79,09% em `pass@20` (106 tarefas o derrotam totalmente), porém 241 de 507 tarefas (47,53%) passam 20/20. O Kimi-K3 resolve 75 tarefas a mais ao menos uma vez que o Opus 5, enquanto o Opus 5 conclui com confiabilidade 173 tarefas a mais que o Kimi-K3. Igualmente revelador, subir de versão não garante mais confiabilidade: o Claude Opus 5.5 supera o Opus 5 em `pass@1` (67,16% vs. 66,50%) e resolve mais tarefas ao menos uma vez que o Opus 5 (o artigo relata esse ganho de amplitude em `pass@20` qualitativamente, sem publicar percentual exato de `pass@20` nem contagem de tarefas não resolvidas para o Opus 5.5), mas passa exatamente nas mesmas 241 de 507 tarefas (47,53%) em todas as 20 tentativas — meio ponto de acurácia de manchete não comprou nenhuma confiabilidade adicional."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Separate Discovery (pass@k) from Dependability (Observed k/k)", "pt": "Separe Descoberta (pass@k) de Confiabilidade (Observed k/k)" },
+        "rule": {
+          "en": "Always report `pass@1`, `pass@k`, and literal unsmoothed `observed k/k` side by side on domain-specific workflows—and gate production deployment on `observed k/k` rather than `pass@k` or cross-domain averages.",
+          "pt": "Reporte sempre `pass@1`, `pass@k` e `observed k/k` literal sem suavização lado a lado em fluxos específicos do domínio — e condicione a entrada em produção ao `observed k/k`, nunca ao `pass@k` ou a médias entre domínios."
+        },
+        "rationale": {
+          "en": "High `pass@20` measures exploratory breadth (useful with a strong external verifier/retry harness), whereas unverified production writes require low-variance consistency; conflating the two picks erratic high-breadth models like Kimi-K3 (13.41% 20/20) over steady ones (45.56%–47.53% 20/20).",
+          "pt": "Alto `pass@20` mede amplitude exploratória (útil quando há verificador externo forte e retentativas), enquanto escritas em produção exigem consistência de baixa variância; confundir os dois faz escolher modelos erráticos de alta amplitude como o Kimi-K3 (13,41% em 20/20) no lugar de modelos estáveis (45,56%–47,53% em 20/20)."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Table 1 defines three metrics across 20 independent clean-backend runs per task: `pass@1` (attempt success share), `pass@20` (solved >=1 time; breadth), and literal unsmoothed `Observed 20/20` (count of 507 tasks passing all 20 attempts).",
+            "Table 2 evaluates 18 models (10 proprietary, 8 open-weight) across 507 tasks in 5 domains: Retail (98), Auto insurance (100), Travel (104), Neobank (104), Consulting (101). Leaders: Claude Opus 5.5 (67.16%), Claude Opus 5 (66.50%), GPT-5.4 (65.36%), GPT-5.6 Sol (61.91%), Claude Sonnet 4.6 (59.19%), GPT-6 Astra (58.31%); top open-weight Kimi-K3 (57.37% overall, 82.24% Retail leader); Opus 4.6 spans 68.62% Retail vs. 8.30% Auto insurance.",
+            "Figure 2 retention across 20 repeats: GPT-6 Astra keeps 78% of pass@1, Claude Opus 5.5 and Opus 5 keep 71% each; GLM-5.1, Kimi-K2.6, and DeepSeek-V4-Pro keep ~8% each.",
+            "Figure 3 (12 models shown; 6 below 33% pass@1 omitted): Kimi-K3 solves 93.89% (476/507, 31 failures) at least once vs. 13.41% (68/507) on 20/20; Claude Opus 5 solves 79.09% (106 failures) once vs. 47.53% (241/507) on 20/20; Opus 5.5 beats Opus 5 on pass@1 (67.16% vs. 66.50%) and solves more tasks at least once (exact pass@20 percentage and unsolved-task count for Opus 5.5 are not printed in the article text), yet passes the exact same 241/507 tasks (47.53%) on 20/20. Kimi-K3 solves 75 more tasks once; Opus 5 solves 173 more consistently."
+          ],
+          "pt": [
+            "Tabela 1 define três métricas em 20 execuções limpas independentes por tarefa: `pass@1` (fração de tentativas bem-sucedidas), `pass@20` (resolvidas >=1 vez; amplitude) e `Observed 20/20` literal sem suavização (contagem das 507 tarefas que passaram nas 20 tentativas).",
+            "Tabela 2 avalia 18 modelos (10 proprietários, 8 open-weight) em 507 tarefas de 5 domínios: Varejo (98), Seguro auto (100), Viagens (104), Neobank (104) e Consultoria (101). Líderes: Claude Opus 5.5 (67,16%), Claude Opus 5 (66,50%), GPT-5.4 (65,36%), GPT-5.6 Sol (61,91%), Claude Sonnet 4.6 (59,19%), GPT-6 Astra (58,31%); melhor open-weight Kimi-K3 (57,37% geral, líder em Varejo com 82,24%); Opus 4.6 vai de 68,62% em Varejo a 8,30% em Seguro auto.",
+            "Figura 2 retenção em 20 repetições: GPT-6 Astra mantém 78% do pass@1, Claude Opus 5.5 e Opus 5 mantêm 71% cada; GLM-5.1, Kimi-K2.6 e DeepSeek-V4-Pro mantêm ~8% cada.",
+            "Figura 3 (12 modelos exibidos; 6 abaixo de 33% de pass@1 omitidos): Kimi-K3 resolve 93,89% (476/507, 31 falhas) ao menos uma vez vs. 13,41% (68/507) em 20/20; Claude Opus 5 resolve 79,09% (106 falhas) uma vez vs. 47,53% (241/507) em 20/20; Opus 5.5 supera Opus 5 em pass@1 (67,16% vs. 66,50%) e resolve mais tarefas ao menos uma vez (o texto do artigo não publica o percentual exato de pass@20 nem a contagem de não resolvidas para o Opus 5.5), mas passa exatamente nas mesmas 241/507 tarefas (47,53%) em 20/20. Kimi-K3 resolve 75 tarefas a mais uma vez; Opus 5 resolve 173 a mais com consistência."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The breadth-vs-consistency split maps cleanly onto two different system architectures: high-breadth models (high `pass@20`, low `20/20`) shine in offline search, candidate generation, or retryable read-only sandboxes with deterministic verifiers, whereas high-consistency models (`20/20`) are mandatory when executing live customer-facing state transitions.",
+            "Wild cross-domain variance (like Opus 4.6 dropping from 68.62% in Retail to 8.30% in Auto insurance) proves that public overall leaderboard ranks cannot predict performance on a company's own policy-heavy domain—domain-specific eval slices are non-negotiable."
+          ],
+          "pt": [
+            "A divisão entre amplitude e consistência mapeia diretamente para duas arquiteturas distintas: modelos de alta amplitude (alto `pass@20`, baixo `20/20`) brilham em busca offline, geração de candidatos ou sandboxes com retentativa e verificador determinístico, enquanto modelos de alta consistência (`20/20`) são obrigatórios em transições de estado reais voltadas ao cliente.",
+            "A variância drástica entre domínios (como o Opus 4.6 caindo de 68,62% em Varejo para 8,30% em Seguro auto) prova que rankings gerais de leaderboard não preveem desempenho no domínio cheio de políticas de uma empresa — fatias de avaliação específicas por domínio são inegociáveis."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Python repeat-metric aggregator below is an original creation computing literal unsmoothed `pass@1`, `pass@k`, `observed k/k`, and `retention_ratio` from trial results.",
+          "pt": "O agregador Python de métricas de repetição abaixo é uma criação original calculando `pass@1`, `pass@k`, `observed k/k` literal sem suavização e taxa de retenção a partir dos resultados das execuções."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Unsmoothed Repeat-Reliability Calculator (`pass@1`, `pass@k`, `observed k/k`)",
+          "pt": "Calculador de Confiabilidade Repetida Sem Suavização (`pass@1`, `pass@k`, `observed k/k`)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You evaluated two candidate models across 100 internal billing workflows with 20 isolated clean runs each and need to choose which one safely executes live mutations.",
+          "pt": "Você avaliou dois modelos candidatos em 100 fluxos internos de faturamento com 20 execuções limpas isoladas cada e precisa escolher qual executa mutações reais com segurança."
+        },
+        "implementation": {
+          "en": "Aggregate per-task binary verdicts without statistical smoothing, reporting `pass@1`, `pass@k` (discovery), literal `observed k/k` (dependability), and `retention = observed_k_of_k / pass_at_1` per domain.",
+          "pt": "Agregue vereditos binários por tarefa sem suavização estatística, reportando `pass@1`, `pass@k` (descoberta), `observed k/k` literal (confiabilidade) e `retention = observed_k_of_k / pass_at_1` por domínio."
+        },
+        "codeOrBlueprint": "def compute_reliability_report(task_trials: dict[str, list[bool]], k: int = 20) -> dict:\n    assert all(len(v) == k for v in task_trials.values()), f'Every task must have exactly {k} trials'\n    n_tasks = len(task_trials)\n    pass_at_1 = sum(sum(trials) for trials in task_trials.values()) / (n_tasks * k)\n    pass_at_k = sum(1 for trials in task_trials.values() if any(trials)) / n_tasks\n    obs_k_of_k_count = sum(1 for trials in task_trials.values() if all(trials))\n    obs_k_of_k_rate = obs_k_of_k_count / n_tasks\n    retention = (obs_k_of_k_rate / pass_at_1) if pass_at_1 > 0 else 0.0\n    return {\n        'tasks': n_tasks, 'k': k,\n        'pass@1': round(pass_at_1 * 100, 2),\n        'pass@k_discovery': round(pass_at_k * 100, 2),\n        'observed_k_of_k_tasks': obs_k_of_k_count,\n        'observed_k_of_k_pct': round(obs_k_of_k_rate * 100, 2),\n        'pass1_retention_pct': round(retention * 100, 1),\n    }",
+        "outcome": {
+          "en": "Exposes immediately whether a high-`pass@1` or high-`pass@k` model collapses under repetition before it is trusted with live customer database writes.",
+          "pt": "Expõe imediatamente se um modelo com alto `pass@1` ou `pass@k` colapsa sob repetição antes de receber permissão para gravar em bancos reais de clientes."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Choose a repeat count `k` justified by your risk tolerance (e.g., `k=10` or `k=20`) and run every trial from an identically reset clean backend.",
+            "Report all three numbers explicitly—`pass@1`, `pass@k` (best-of-k), and literal `observed k/k` (every-of-k)—and document the exact formula used.",
+            "Break out metrics by business domain (never rely solely on a blended aggregate) to catch severe domain cliffs.",
+            "Re-benchmark dependability whenever upgrading a model version; never assume a +0.5% `pass@1` bump increases `k/k` reliability."
+          ],
+          "pt": [
+            "Escolha um número de repetições `k` compatível com sua tolerância a risco (ex.: `k=10` ou `k=20`) e rode cada tentativa a partir de um backend limpo identicamente resetado.",
+            "Reporte explicitamente os três números — `pass@1`, `pass@k` (melhor-de-k) e `observed k/k` literal (todas-de-k) — e documente a fórmula exata utilizada.",
+            "Quebre as métricas por domínio de negócio (nunca dependa só de um agregado global) para flagrar quedas severas por domínio.",
+            "Reavalie a confiabilidade sempre que atualizar a versão de um modelo; nunca presuma que +0,5% em `pass@1` aumenta a consistência `k/k`."
+          ]
+        },
+        "whereToUse": {
+          "en": "Model selection, version upgrades, prompt/harness regressions, and SLA readiness reviews for autonomous or semi-autonomous business agents.",
+          "pt": "Seleção de modelos, atualizações de versão, regressões de prompt/harness e revisões de prontidão de SLA para agentes corporativos autônomos ou semiautônomos."
+        },
+        "whenToAvoid": {
+          "en": "Early exploratory prototyping where you only need to verify whether a task is solvable at all (`pass@k` discovery suffices temporarily before hardening).",
+          "pt": "Prototipação exploratória inicial em que você só precisa verificar se uma tarefa é solucionável alguma vez (descoberta `pass@k` basta temporariamente antes do endurecimento)."
+        },
+        "verificationCheck": {
+          "en": "Confirm every model evaluation report in your repo states `k`, distinguishes best-of-k from every-of-k, breaks down results per domain, and uses zero cross-trial shared state.",
+          "pt": "Confirme que todo relatório de avaliação de modelo no repositório informa `k`, distingue melhor-de-k de todas-de-k, segmenta resultados por domínio e garante zero estado compartilhado entre tentativas."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Running k=20 clean trials per task vs. single-run pass@1 sweeps?", "pt": "Rodar k=20 tentativas limpas por tarefa vs. varreduras únicas de pass@1?" },
+          "analysis": {
+            "en": "20× evaluation multiplies inference cost and runtime, but single runs cannot distinguish a 78%-retention model (GPT-6 Astra) from an 8%-retention model (DeepSeek-V4-Pro / Kimi-K2.6)—a difference that determines production survivability.",
+            "pt": "Avaliações 20× multiplicam custo de inferência e tempo de execução, mas rodadas únicas não distinguem um modelo com 78% de retenção (GPT-6 Astra) de um com 8% (DeepSeek-V4-Pro / Kimi-K2.6) — diferença decisiva para sobreviver em produção."
+          }
+        },
+        {
+          "decision": { "en": "High-breadth model (Kimi-K3) vs. high-consistency model (Opus 5.5 / GPT-6 Astra)?", "pt": "Modelo de alta amplitude (Kimi-K3) vs. modelo de alta consistência (Opus 5.5 / GPT-6 Astra)?" },
+          "analysis": {
+            "en": "High-breadth models maximize coverage when wrapped in an offline verifiable retry loop, while high-consistency models minimize silent production corruption when an agent commits directly to real business records.",
+            "pt": "Modelos de alta amplitude maximizam cobertura quando envolvidos por um loop offline verificável de retentativas, enquanto modelos de alta consistência minimizam corrupção silenciosa quando o agente grava direto em registros reais."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Selecting a production record-modifying model from a `pass@20` or single-attempt `pass@1` leaderboard column.",
+          "Assuming a newer point release with higher average `pass@1` automatically improves 20/20 dependability (Opus 5.5 vs. Opus 5 stayed identical at 241 tasks).",
+          "Reporting an ambiguous 'pass@k' number without declaring whether it means best-of-k or every-of-k and whether smoothing was applied."
+        ],
+        "pt": [
+          "Selecionar um modelo de produção que altera registros com base na coluna `pass@20` ou em um `pass@1` de tentativa única.",
+          "Presumir que uma versão mais nova com `pass@1` médio maior melhora automaticamente a confiabilidade 20/20 (Opus 5.5 vs. Opus 5 ficou idêntico em 241 tarefas).",
+          "Reportar um número ambíguo de 'pass@k' sem declarar se significa melhor-de-k ou todas-de-k e se houve suavização estatística."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends AIE Ch. 3's stochastic evaluation methodology by proving that literal unsmoothed `observed k/k` captures reliability failure modes completely hidden by `pass@1` and `pass@k`.",
+            "pt": "Estende a metodologia de avaliação estocástica do Cap. 3 de AIE provando que `observed k/k` literal sem suavização captura falhas de confiabilidade totalmente ocultas por `pass@1` e `pass@k`."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Translates architectural reliability into an executable AI fitness function: literal repeat consistency (`observed 20/20`) across domain-specific stateful workflows.",
+            "pt": "Traduz confiabilidade arquitetural em uma fitness function executável para IA: consistência repetida literal (`observed 20/20`) em fluxos com estado específicos do domínio."
+          }
+        }
+      ],
+      "searchTerms": "pass@1 pass@20 observed 20/20 reliability breadth consistency Kimi-K3 93.89% 13.41% Claude Opus 5 5.5 241 47.53% GPT-6 Astra 78% retention domain variance Opus 4.6 auto insurance confiabilidade consistência repetição"
+    },
+    {
+      "id": "economics-of-dependability",
+      "num": "3",
+      "sourceHeading": "What consistency costs: Pareto cost frontier & Now price consistency",
+      "title": {
+        "en": "The Economics of Dependability: Pareto Cost Frontier vs. Cost per Dependable Task",
+        "pt": "A Economia da Confiabilidade: Fronteira de Pareto vs. Custo por Tarefa Confiável"
+      },
+      "plainIdea": {
+        "en": "The cheapest model to get one right answer is not the cheapest model to get a dependable one. GPT-5.6 Sol leads the single-success Pareto frontier at $0.127 per success, yet drops behind GPT-5.4 ($6.80), GPT-6 Astra ($7.45), and Claude Opus 5.5 ($7.80) when you price full 20/20 dependability ($9.76).",
+        "pt": "O modelo mais barato para acertar uma resposta não é o mais barato para entregar uma tarefa confiável. O GPT-5.6 Sol lidera a fronteira de Pareto de acerto único a US$ 0,127 por sucesso, mas fica atrás de GPT-5.4 (US$ 6,80), GPT-6 Astra (US$ 7,45) e Claude Opus 5.5 (US$ 7,80) quando você precifica confiabilidade total 20/20 (US$ 9,76)."
+      },
+      "fullTheory": {
+        "en": [
+          "To price agent performance fairly across models, Microsoft and Hugging Face logged every model's actual token usage across its full `507 × 20` campaign and valued it using undiscounted OpenRouter list rates (snapshot taken September 20, 2026; Claude Opus 5.5 priced per Anthropic's website). They explicitly reversed promotional discounts, excluded endpoints declaring quantization, and pulled input, output, and cache rates from a single provider endpoint per model. Dividing a single 507-task run's cost by expected successful attempts (`cost for 507 attempts ÷ (507 × pass@1)`) yields a comparative efficiency index—'cost per successful task attempt'—explicitly caveated as not an invoice, not the price of serving one production request, and pricing single successes rather than consistency. For example, GPT-5.4 costs $43.49 per 507 attempts at 65.36% `pass@1`, giving `$43.49 ÷ (507 × 0.6536) = $0.131` per successful attempt.",
+          "Plotting cost per successful attempt against `pass@1` (Figure 4) yields a three-step single-success Pareto frontier where no other model is both at least as cheap and at least as accurate: (1) GPT-5.6 Sol sets the lowest cost per success at $0.127 (61.91% `pass@1`), (2) GPT-5.4 gains +3.45 percentage points (65.36%) for just $0.004 more at $0.131 per success, and (3) Claude Opus 5.5 adds another +1.80 points (67.16%) at $0.276 per success. Every other model is strictly dominated—most starkly Claude Opus 5, which costs $0.475 per success at 66.50% `pass@1`, making it simultaneously more expensive and less accurate than Claude Opus 5.5.",
+          "However, cost per single success rewards being cheap and often right, not being right every time. To price reliability directly, the authors define `cost per dependable task = estimated cost of 20 runs of 507 attempts ÷ tasks passing 20/20`. For example, GPT-6 Astra costs `20 × $86.03 = $1,720.60` across the 20-run campaign and passes 231 tasks on every single attempt, yielding `$7.45` per dependable task.",
+          "Ranking all nine models with at least one 20/20 task (Table 3) reshuffles the leaderboard completely: GPT-5.4 is cheapest at $6.80 (128 tasks, 25.25%, $869.80 campaign), GPT-6 Astra climbs to 231 tasks (45.56%, $1,720.60) at $7.45, and Claude Opus 5.5 achieves the joint-highest 241 tasks (47.53%, $1,880.77) at $7.80. None of those top three dominates the others—each increment in dependable coverage costs more. Meanwhile, GPT-5.6 Sol—the cheapest single-success model at $0.127—falls to fourth at $9.76 (82 tasks, 16.17%, $800.00), Claude Opus 5 ($13.30, 241 tasks, $3,206.00) is outright dominated by Opus 5.5, and lower-consistency models turn surprisingly expensive per dependable task: Claude Sonnet 4.6 ($15.56, 102 tasks, $1,587.60), GPT-5.2 ($19.95, 44 tasks, $878.00), Kimi-K3 ($20.68, 68 tasks, $1,406.40), and Qwen3.8-27B ($24.36, 38 tasks, $925.80)."
+        ],
+        "pt": [
+          "Para precificar o desempenho dos agentes de forma justa entre modelos, a Microsoft e a Hugging Face registraram o consumo real de tokens de cada modelo em toda a campanha `507 × 20` e aplicaram tarifas de tabela sem desconto do OpenRouter (snapshot de 20 de setembro de 2026; preço do Claude Opus 5.5 conforme o site da Anthropic). Os autores reverteram descontos promocionais, excluíram endpoints que declaravam quantização e usaram tarifas de entrada, saída e cache de um único endpoint de provedor por modelo. Dividir o custo de uma rodada de 507 tentativas pelos acertos esperados (`custo de 507 tentativas ÷ (507 × pass@1)`) gera um índice comparativo de eficiência — 'custo por tentativa bem-sucedida' — explicitamente ressalvado como não sendo uma fatura, nem o preço de atender uma requisição em produção, e precificando acertos únicos em vez de consistência. Por exemplo, o GPT-5.4 custa US$ 43,49 por 507 tentativas com 65,36% de `pass@1`, resultando em `US$ 43,49 ÷ (507 × 0,6536) = US$ 0,131` por tentativa bem-sucedida.",
+          "Plotar o custo por tentativa bem-sucedida contra o `pass@1` (Figura 4) revela uma fronteira de Pareto de acerto único em três degraus na qual nenhum outro modelo é simultaneamente tão barato e tão preciso: (1) GPT-5.6 Sol marca o menor custo por sucesso em US$ 0,127 (61,91% `pass@1`), (2) GPT-5.4 sobe +3,45 pontos percentuais (65,36%) por apenas US$ 0,004 extras a US$ 0,131 por sucesso e (3) Claude Opus 5.5 soma mais +1,80 ponto (67,16%) a US$ 0,276 por sucesso. Todos os demais modelos são estritamente dominados — com destaque para o Claude Opus 5, que custa US$ 0,475 por sucesso com 66,50% de `pass@1`, sendo ao mesmo tempo mais caro e menos preciso que o Claude Opus 5.5.",
+          "Entretanto, o custo por acerto único recompensa ser barato e acertar frequentemente, não acertar todas as vezes. Para precificar confiabilidade diretamente, os autores definem `custo por tarefa confiável = custo estimado de 20 rodadas de 507 tentativas ÷ tarefas que passam 20/20`. Por exemplo, o GPT-6 Astra custa `20 × US$ 86,03 = US$ 1.720,60` na campanha de 20 rodadas e acerta 231 tarefas em todas as tentativas, resultando em `US$ 7,45` por tarefa confiável.",
+          "Ordenar os nove modelos com ao menos uma tarefa 20/20 (Tabela 3) embaralha completamente o ranking: o GPT-5.4 é o mais barato a US$ 6,80 (128 tarefas, 25,25%, campanha de US$ 869,80), o GPT-6 Astra salta para 231 tarefas (45,56%, US$ 1.720,60) a US$ 7,45 e o Claude Opus 5.5 atinge o maior empate de 241 tarefas (47,53%, US$ 1.880,77) a US$ 7,80. Nenhum desses três domina os outros — cada ganho de cobertura confiável custa mais. Enquanto isso, o GPT-5.6 Sol — o mais barato por acerto único a US$ 0,127 — cai para quarto a US$ 9,76 (82 tarefas, 16,17%, US$ 800,00), o Claude Opus 5 (US$ 13,30, 241 tarefas, US$ 3.206,00) é totalmente dominado pelo Opus 5.5, e modelos de menor consistência saem surpreendentemente caros por tarefa confiável: Claude Sonnet 4.6 (US$ 15,56, 102 tarefas, US$ 1.587,60), GPT-5.2 (US$ 19,95, 44 tarefas, US$ 878,00), Kimi-K3 (US$ 20,68, 68 tarefas, US$ 1.406,40) e Qwen3.8-27B (US$ 24,36, 38 tarefas, US$ 925,80)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Compute Pareto Frontiers Against Dependable Units, Not Single Successes", "pt": "Calcule Fronteiras de Pareto em Unidades Confiáveis, Não em Acertos Únicos" },
+        "rule": {
+          "en": "Price candidate models on actual multi-turn campaign token logs using undiscounted single-endpoint rates, and compare them on cost per dependable (`k/k`) task alongside cost per single attempt—eliminating strictly dominated models immediately.",
+          "pt": "Precifique modelos candidatos pelos logs reais de tokens em campanhas multiturno usando tarifas sem desconto de endpoint único e compare-os pelo custo por tarefa confiável (`k/k`) junto ao custo por tentativa — eliminando modelos estritamente dominados de imediato."
+        },
+        "rationale": {
+          "en": "Low per-token or per-success prices mask the steep reliability tax of inconsistent models (e.g., GPT-5.6 Sol at $0.127/success vs. $9.76/dependable task, or Kimi-K3 at $20.68/dependable task vs. Opus 5.5 at $7.80).",
+          "pt": "Preços baixos por token ou por acerto único escondem o alto imposto de confiabilidade de modelos inconsistentes (ex.: GPT-5.6 Sol a US$ 0,127/sucesso vs. US$ 9,76/tarefa confiável, ou Kimi-K3 a US$ 20,68/tarefa confiável vs. Opus 5.5 a US$ 7,80)."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Token pricing methodology: recorded token usage from full 507 × 20 campaign at undiscounted OpenRouter list rates (Sept 20, 2026; Opus 5.5 from Anthropic site), reversing promo discounts, excluding quantized endpoints, using one provider endpoint per model for input/output/cache.",
+            "Cost per successful task attempt = cost(507 attempts) ÷ (507 × pass@1); comparative efficiency index—not an invoice, not the price of serving one production request, and pricing single successes rather than consistency. Example: GPT-5.4 = $43.49 ÷ (507 × 0.6536) = $0.131.",
+            "Single-success Pareto frontier (Figure 4): GPT-5.6 Sol ($0.127), GPT-5.4 ($0.131, +3.45 pp for $0.004), Claude Opus 5.5 ($0.276, +1.80 pp). Dominated case: Claude Opus 5 ($0.475, 66.50%) is dominated by Opus 5.5 ($0.276, 67.16%).",
+            "Cost per dependable task = cost(20 runs of 507 attempts) ÷ tasks passing 20/20. Example: GPT-6 Astra = (20 × $86.03 = $1,720.60) ÷ 231 = $7.45.",
+            "Table 3 (9 lowest costs per dependable task): GPT-5.4 $6.80 (128, $869.80), GPT-6 Astra $7.45 (231, $1,720.60), Claude Opus 5.5 $7.80 (241, $1,880.77), GPT-5.6 Sol $9.76 (82, $800.00), Claude Opus 5 $13.30 (241, $3,206.00), Claude Sonnet 4.6 $15.56 (102, $1,587.60), GPT-5.2 $19.95 (44, $878.00), Kimi-K3 $20.68 (68, $1,406.40), Qwen3.8-27B $24.36 (38, $925.80)."
+          ],
+          "pt": [
+            "Metodologia de preços: uso real de tokens da campanha completa 507 × 20 em tarifas de tabela sem desconto do OpenRouter (20 set 2026; Opus 5.5 pelo site da Anthropic), revertendo promoções, excluindo endpoints quantizados e usando um único endpoint por modelo para entrada/saída/cache.",
+            "Custo por tentativa bem-sucedida = custo(507 tentativas) ÷ (507 × pass@1); índice comparativo de eficiência — não é fatura, não é o preço de atender uma requisição em produção e precifica acertos únicos em vez de consistência. Exemplo: GPT-5.4 = US$ 43,49 ÷ (507 × 0,6536) = US$ 0,131.",
+            "Fronteira de Pareto de acerto único (Figura 4): GPT-5.6 Sol (US$ 0,127), GPT-5.4 (US$ 0,131, +3,45 pp por US$ 0,004), Claude Opus 5.5 (US$ 0,276, +1,80 pp). Caso dominado: Claude Opus 5 (US$ 0,475, 66,50%) é dominado pelo Opus 5.5 (US$ 0,276, 67,16%).",
+            "Custo por tarefa confiável = custo(20 rodadas de 507 tentativas) ÷ tarefas passando 20/20. Exemplo: GPT-6 Astra = (20 × US$ 86,03 = US$ 1.720,60) ÷ 231 = US$ 7,45.",
+            "Tabela 3 (9 menores custos por tarefa confiável): GPT-5.4 US$ 6,80 (128, US$ 869,80), GPT-6 Astra US$ 7,45 (231, US$ 1.720,60), Claude Opus 5.5 US$ 7,80 (241, US$ 1.880,77), GPT-5.6 Sol US$ 9,76 (82, US$ 800,00), Claude Opus 5 US$ 13,30 (241, US$ 3.206,00), Claude Sonnet 4.6 US$ 15,56 (102, US$ 1.587,60), GPT-5.2 US$ 19,95 (44, US$ 878,00), Kimi-K3 US$ 20,68 (68, US$ 1.406,40), Qwen3.8-27B US$ 24,36 (38, US$ 925,80)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Excluding quantized endpoints and promotional pricing is an essential evaluation hygiene rule: quantized endpoints silently degrade tool-calling reliability while artificially depressing apparent API cost, corrupting Pareto comparisons.",
+            "In real production economics, failed stateful workflows also incur human remediation and customer-support rework costs—making the true economic penalty of low-consistency models even steeper than pure token-based cost per dependable task."
+          ],
+          "pt": [
+            "Excluir endpoints quantizados e tarifas promocionais é uma regra essencial de higiene em avaliação: endpoints quantizados degradam silenciosamente a confiabilidade em tool calling enquanto reduzem artificialmente o custo aparente de API, corrompendo comparações de Pareto.",
+            "Na economia real de produção, fluxos com estado que falham também geram custo humano de remediação e retrabalho no suporte — tornando a penalidade econômica real de modelos inconsistentes ainda maior que o custo puramente em tokens por tarefa confiável."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Pareto-frontier filter below is an original creation implementing both single-success and dependable-task frontier selection from recorded campaign logs.",
+          "pt": "O filtro de fronteira de Pareto abaixo é uma criação original implementando a seleção de fronteira tanto por acerto único quanto por tarefa confiável a partir de logs de campanha."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Dual-Axis Pareto Frontier Filter (Single-Success vs. Dependable-Task Economics)",
+          "pt": "Filtro de Fronteira de Pareto em Dois Eixos (Acerto Único vs. Economia de Tarefa Confiável)"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your platform team is choosing among 9 evaluated models for an enterprise workflow agent and wants to prune strictly dominated models across both single-attempt efficiency and 20/20 dependability.",
+          "pt": "Seu time de plataforma está escolhendo entre 9 modelos avaliados para um agente corporativo e quer podar modelos estritamente dominados tanto em eficiência por tentativa quanto em confiabilidade 20/20."
+        },
+        "implementation": {
+          "en": "Compute `cost_per_success` and `cost_per_dependable_task` from normalized undiscounted token rates, then run a Pareto dominance filter identifying non-dominated models on the dependability axis.",
+          "pt": "Calcule `cost_per_success` e `cost_per_dependable_task` a partir de tarifas normalizadas sem desconto e execute um filtro de dominância de Pareto identificando os modelos não dominados no eixo de confiabilidade."
+        },
+        "codeOrBlueprint": "def pareto_frontier(models: list[dict], score_key: str, cost_key: str) -> list[dict]:\n    frontier = []\n    for m in models:\n        dominated = any(\n            (o[cost_key] <= m[cost_key] and o[score_key] >= m[score_key])\n            and (o[cost_key] < m[cost_key] or o[score_key] > m[score_key])\n            for o in models\n        )\n        if not dominated:\n            frontier.append(m)\n    return sorted(frontier, key=lambda x: x[cost_key])\n\n# Input: [{name:'GPT-5.4', dep_tasks:128, cost_dep:6.80}, {name:'GPT-6 Astra', dep_tasks:231, cost_dep:7.45},\n#         {name:'Opus 5.5', dep_tasks:241, cost_dep:7.80}, {name:'Opus 5', dep_tasks:241, cost_dep:13.30}, ...]\n# Output frontier -> [GPT-5.4 ($6.80, 128), GPT-6 Astra ($7.45, 231), Opus 5.5 ($7.80, 241)]\n# Opus 5 ($13.30, 241), GPT-5.6 Sol ($9.76, 82), Kimi-K3 ($20.68, 68) are all pruned as dominated.",
+        "outcome": {
+          "en": "Immediately prunes strictly dominated models (like Claude Opus 5) and focuses leadership decisions on the exact non-dominated cost-vs-dependability trade-off curve.",
+          "pt": "Poda imediatamente modelos estritamente dominados (como o Claude Opus 5) e concentra a decisão de liderança exatamente na curva não dominada de custo versus confiabilidade."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Log input, output, and cached token counts across every turn of the full repeated evaluation campaign.",
+            "Normalize pricing against undiscounted list rates from one consistent non-quantized provider endpoint per model and record the pricing snapshot date.",
+            "Compute both `cost per successful task attempt` and `cost per dependable task` (`total k-run cost ÷ observed k/k tasks`).",
+            "Eliminate all strictly dominated models on the dependability frontier before negotiating accuracy vs. budget trade-offs."
+          ],
+          "pt": [
+            "Registre contagens de tokens de entrada, saída e cache em todos os turnos da campanha completa de avaliação repetida.",
+            "Normalize preços usando tarifas de tabela sem desconto de um endpoint consistente não quantizado por modelo e registre a data do snapshot de preços.",
+            "Calcule tanto o `custo por tentativa bem-sucedida` quanto o `custo por tarefa confiável` (`custo total das k rodadas ÷ tarefas observed k/k`).",
+            "Elimine todos os modelos estritamente dominados na fronteira de confiabilidade antes de negociar trade-offs entre cobertura e orçamento."
+          ]
+        },
+        "whereToUse": {
+          "en": "Model procurement, FinOps reviews for agent fleets, and periodic re-evaluations whenever new model versions or pricing tiers launch.",
+          "pt": "Seleção e compra de modelos, revisões de FinOps para frotas de agentes e reavaliações periódicas sempre que novas versões de modelos ou tabelas de preço forem lançadas."
+        },
+        "whenToAvoid": {
+          "en": "Do not treat `cost per dependable task` as a literal per-request production invoice—it is a comparative efficiency index for choosing among models under identical repeat workloads.",
+          "pt": "Não trate o `custo por tarefa confiável` como uma fatura literal por requisição em produção — ele é um índice comparativo de eficiência para escolher entre modelos sob cargas repetidas idênticas."
+        },
+        "verificationCheck": {
+          "en": "Audit your model-selection spreadsheet to confirm no quantized endpoints or promo discounts skew prices and verify that the chosen model is non-dominated on the `observed k/k` cost frontier.",
+          "pt": "Audite a planilha de seleção de modelos para confirmar que nenhum endpoint quantizado ou desconto promocional distorce os preços e verifique se o modelo escolhido é não dominado na fronteira de custo `observed k/k`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Lowest cost per single success (GPT-5.6 Sol, $0.127) vs. highest dependable coverage (GPT-6 Astra $7.45 / Opus 5.5 $7.80)?", "pt": "Menor custo por acerto único (GPT-5.6 Sol, US$ 0,127) vs. maior cobertura confiável (GPT-6 Astra US$ 7,45 / Opus 5.5 US$ 7,80)?" },
+          "analysis": {
+            "en": "Picking the cheapest per-attempt model saves upfront token spend on low-stakes or easily verified tasks, but delivers barely a third as many dependable tasks (82 vs. 231–241) and costs more per dependable task ($9.76).",
+            "pt": "Escolher o modelo mais barato por tentativa economiza tokens iniciais em tarefas de baixo risco ou facilmente verificáveis, mas entrega quase um terço das tarefas confiáveis (82 vs. 231–241) e custa mais por tarefa confiável (US$ 9,76)."
+          }
+        },
+        {
+          "decision": { "en": "Mid-tier dependable frontier (GPT-5.4 at $6.80, 128 tasks) vs. upper frontier (GPT-6 Astra $7.45 / 231 tasks, Opus 5.5 $7.80 / 241 tasks)?", "pt": "Fronteira intermediária confiável (GPT-5.4 a US$ 6,80, 128 tarefas) vs. fronteira superior (GPT-6 Astra US$ 7,45 / 231 tarefas, Opus 5.5 US$ 7,80 / 241 tarefas)?" },
+          "analysis": {
+            "en": "Moving from GPT-5.4 to GPT-6 Astra increases cost per dependable task by only $0.65 (+9.6%) while nearly doubling dependable task coverage (128 → 231); moving further to Opus 5.5 adds 10 more dependable tasks for another $0.35.",
+            "pt": "Sair do GPT-5.4 para o GPT-6 Astra aumenta o custo por tarefa confiável em apenas US$ 0,65 (+9,6%) enquanto quase dobra a cobertura confiável (128 → 231); avançar para o Opus 5.5 soma mais 10 tarefas confiáveis por mais US$ 0,35."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Comparing models by raw $/1M token sticker prices instead of actual multi-turn agent campaign token consumption divided by dependable outcomes.",
+          "Mixing quantized third-party endpoints or temporary promotional discounts into a model cost-efficiency benchmark.",
+          "Deploying a strictly dominated legacy model (like Claude Opus 5 at $13.30/dependable task) when a newer model delivers identical or better dependability for nearly half the cost (Opus 5.5 at $7.80)."
+        ],
+        "pt": [
+          "Comparar modelos pelo preço bruto por milhão de tokens em vez do consumo real de tokens em campanhas multiturno dividido por resultados confiáveis.",
+          "Misturar endpoints quantizados de terceiros ou descontos promocionais temporários em um benchmark de custo-eficiência de modelos.",
+          "Manter em produção um modelo legado estritamente dominado (como o Claude Opus 5 a US$ 13,30/tarefa confiável) quando uma versão mais nova entrega confiabilidade igual ou superior por quase metade do custo (Opus 5.5 a US$ 7,80)."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluate-ai-systems",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends AIE Ch. 4 cost-latency-quality evaluation by introducing a concrete dependability-normalized cost metric (`cost per dependable task`) and Pareto dominance analysis.",
+            "pt": "Estende a avaliação custo-latência-qualidade do Cap. 4 de AIE introduzindo uma métrica concreta de custo normalizado por confiabilidade (`custo por tarefa confiável`) e análise de dominância de Pareto."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "build-your-own-trade-off-analysis",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms SAHP Ch. 15 trade-off discipline: once strictly dominated alternatives are eliminated, architecture becomes an explicit multi-axis trade-off (cost vs. dependable task coverage).",
+            "pt": "Confirma a disciplina de trade-offs do Cap. 15 de SAHP: uma vez eliminadas alternativas estritamente dominadas, arquitetura vira uma negociação explícita entre eixos (custo vs. cobertura confiável)."
+          }
+        }
+      ],
+      "searchTerms": "Pareto cost frontier cost per successful task attempt cost per dependable task OpenRouter GPT-5.6 Sol 0.127 GPT-5.4 0.131 6.80 GPT-6 Astra 7.45 Claude Opus 5.5 0.276 7.80 Opus 5 13.30 Kimi-K3 20.68 economia confiabilidade custo"
+    },
+    {
+      "id": "failure-signatures-and-production-defenses",
+      "num": "4",
+      "sourceHeading": "Failure signatures",
+      "title": {
+        "en": "Failure Signatures: Why 79.9% of Agent Failures Are Tool Handling, Not Reasoning",
+        "pt": "Assinaturas de Falha: Por Que 79,9% das Falhas de Agentes São Uso de Ferramentas, Não Raciocínio"
+      },
+      "plainIdea": {
+        "en": "Roughly four out of five failed agent traces break on tool handling—failing to recover from tool errors, unmet preconditions, or empty lookups—long before pure reasoning fails. Treating 20/20 rates as a design input points directly to five concrete production safeguards.",
+        "pt": "Quase quatro em cada cinco traces falhos de agentes quebram no uso de ferramentas — sem conseguir se recuperar de erros de ferramenta, pré-condições não atendidas ou buscas vazias — bem antes de o raciocínio puro falhar. Tratar a taxa 20/20 como insumo de design aponta diretamente para cinco salvaguardas práticas em produção."
+      },
+      "fullTheory": {
+        "en": [
+          "To make failures actionable rather than merely statistical, the ThinkingBox authors assign every failed trace a single deterministic diagnostic signature (reported in Table 5 of the paper as unweighted averages of per-model shares). They carefully caveat that these signatures are observable diagnostic labels rather than unique causal explanations—yet the distribution is striking: **Tool usage accounts for 79.9%** of failures, **Wrong state updates for 10.3%**, **Incomplete user resolutions for 7.0%**, and **No state-changing action for 2.9%**.",
+          "The operational implication flips standard AI debugging priorities upside down. Agents typically understand the business workflow well enough to start executing it, then derail when encountering tool errors, failed preconditions, or empty search lookups and failing to recover cleanly. In the authors' framing, stateful agent unreliability is a retry, tool-interface, and error-recovery engineering problem before it is a raw foundation-model reasoning problem.",
+          "Workflow difficulty also varies sharply by domain complexity: across the 18 models evaluated in Table 2, Retail averages 59.52% `pass@1`, whereas Auto insurance averages just 33.83% `pass@1`—showing how denser policy rules, tighter preconditions, and richer state dependencies amplify tool-handling failure rates.",
+          "From these diagnostics, the authors urge teams to treat the 20/20 dependability rate as a system-design input rather than a fatalistic verdict, outlining five concrete production defenses: (1) check terminal state before committing changes rather than trusting the model's summary of what it did; (2) classify tool and system errors explicitly so retry loops target recoverable failures; (3) cut the exposed tool surface down to only what the workflow actually needs; (4) require human approval on mutations that cannot be cheaply reversed; and (5) treat these hypotheses empirically—the authors explicitly note they have not yet measured the quantitative lift of each intervention on ThinkingBox-Bench, which is precisely what the open sandbox now lets teams test."
+        ],
+        "pt": [
+          "Para tornar as falhas acionáveis em vez de apenas estatísticas, os autores do ThinkingBox atribuem a cada trace falho uma única assinatura diagnóstica determinística (reportada na Tabela 5 do paper como médias não ponderadas das fatias por modelo). Eles ressalvam cuidadosamente que essas assinaturas são rótulos observáveis de diagnóstico, e não explicações causais únicas — ainda assim, a distribuição é contundente: **Uso de ferramentas responde por 79,9%** das falhas, **Atualizações erradas de estado por 10,3%**, **Resoluções incompletas ao usuário por 7,0%** e **Nenhuma ação mutável por 2,9%**.",
+          "A implicação operacional inverte as prioridades habituais de depuração em IA. Os agentes normalmente entendem o fluxo de negócio bem o bastante para iniciá-lo, mas descarrilam ao encontrar erros de ferramenta, pré-condições violadas ou consultas vazias sem conseguir se recuperar de forma limpa. Na leitura dos autores, a falta de confiabilidade em agentes com estado é um problema de engenharia de retentativas, interface de ferramentas e recuperação de erros antes de ser um problema de raciocínio puro do modelo.",
+          "A dificuldade do fluxo também varia fortemente conforme a complexidade do domínio: entre os 18 modelos avaliados na Tabela 2, Varejo apresenta média de 59,52% em `pass@1`, enquanto Seguro auto alcança média de apenas 33,83% em `pass@1` — demonstrando como políticas mais densas, pré-condições mais rígidas e dependências de estado mais ricas amplificam falhas no uso de ferramentas.",
+          "A partir desses diagnósticos, os autores recomendam tratar a taxa 20/20 como insumo de design de sistema e não como veredito fatalista, propondo cinco defesas concretas de produção: (1) verificar o estado terminal antes de efetivar o commit em vez de confiar no resumo do modelo; (2) classificar erros de ferramenta e sistema explicitamente para que retentativas mirem apenas falhas recuperáveis; (3) cortar a superfície de ferramentas expostas ao mínimo necessário para o fluxo; (4) exigir aprovação humana em mutações difíceis de reverter; e (5) validar essas hipóteses empiricamente — os autores ressalvam explicitamente que ainda não mediram o ganho quantitativo de cada intervenção no ThinkingBox-Bench, algo que o ambiente aberto agora permite testar."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat Low 20/20 Consistency as a Tool-Harness Engineering Brief", "pt": "Trate Baixa Consistência 20/20 Como Um Briefing de Engenharia de Ferramentas" },
+        "rule": {
+          "en": "Before swapping models or rewriting reasoning prompts, shrink the tool surface per workflow, return typed recoverable-vs-terminal tool errors, validate terminal state pre-commit, and put human-in-the-loop gates on irreversible writes.",
+          "pt": "Antes de trocar modelos ou reescrever prompts de raciocínio, reduza a superfície de ferramentas por fluxo, retorne erros tipados (recuperáveis vs. terminais), valide o estado terminal antes do commit e coloque barreiras humanas em escritas irreversíveis."
+        },
+        "rationale": {
+          "en": "With 79.9% of failures classified under tool usage (preconditions, tool errors, empty lookups) and 10.3% under wrong state updates, deterministic harness guards directly address ~90% of observable failure modes.",
+          "pt": "Com 79,9% das falhas classificadas em uso de ferramentas (pré-condições, erros de ferramenta, buscas vazias) e 10,3% em atualizações erradas de estado, guardas determinísticas no harness atacam diretamente ~90% dos modos observáveis de falha."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Deterministic diagnostic failure signatures (Paper Table 5 ablation; unweighted averages of per-model shares; observable labels, not unique causal explanations): Tool usage 79.9%, Wrong state updates 10.3%, Incomplete user resolutions 7.0%, No state-changing action 2.9%.",
+            "Practical pattern: agents get far enough to attempt the workflow, then fail to recover from tool errors, failed preconditions, or empty lookups—a retry and error-recovery problem before a model problem.",
+            "Domain difficulty spread across Table 2 models: Retail averages 59.52% pass@1 vs. Auto insurance averaging 33.83% pass@1.",
+            "Recommended defenses: treat 20/20 as a design input, check terminal state before committing (not the model's summary), classify tool/system errors so retries target recoverable ones, cut the tool surface to what the workflow needs, require human approval on changes that cannot be cheaply reversed.",
+            "Explicit author caveat: they have not measured the benchmark lift from any of those five interventions yet, which is what the released ThinkingBox environment now makes testable."
+          ],
+          "pt": [
+            "Assinaturas diagnósticas determinísticas de falha (ablação da Tabela 5 do paper; médias não ponderadas por modelo; rótulos observáveis, não explicações causais únicas): Uso de ferramentas 79,9%, Atualizações erradas de estado 10,3%, Resoluções incompletas ao usuário 7,0%, Nenhuma ação mutável 2,9%.",
+            "Padrão prático: agentes avançam o bastante para tentar o fluxo e depois falham ao se recuperar de erros de ferramenta, pré-condições falhas ou buscas vazias — problema de retentativa e recuperação antes de ser problema do modelo.",
+            "Diferença de dificuldade por domínio na Tabela 2: Varejo tem média de 59,52% em pass@1 contra 33,83% em Seguro auto.",
+            "Defesas recomendadas: tratar 20/20 como insumo de design, verificar o estado terminal antes do commit (não o resumo do modelo), classificar erros de ferramenta/sistema para retentativas direcionadas, enxugar a superfície de ferramentas ao necessário e exigir aprovação humana em mudanças caras de reverter.",
+            "Ressalva explícita dos autores: ainda não mediram o ganho no benchmark dessas cinco intervenções, exatamente o que o ambiente ThinkingBox liberado agora permite testar."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Returning actionable structured error payloads from MCP tools (e.g., `error_code: PRECONDITION_FAILED`, `retryable: true`, `missing_field: policy_id`, `suggested_lookup: get_policy_by_vin`) directly repairs the exact lookup/precondition stall behind the 79.9% tool-usage failure cluster.",
+            "Staging agent mutations in a draft transaction or unit-of-work buffer makes pre-commit terminal-state verification cheap and clean: if invariants fail, the runtime rejects the commit and returns the diff to the agent instead of leaving partial corruption in production."
+          ],
+          "pt": [
+            "Retornar payloads de erro estruturados e acionáveis pelas ferramentas MCP (ex.: `error_code: PRECONDITION_FAILED`, `retryable: true`, `missing_field: policy_id`, `suggested_lookup: get_policy_by_vin`) ataca diretamente os travamentos de busca e pré-condição por trás dos 79,9% de falhas de ferramenta.",
+            "Estagiar mutações do agente em uma transação rascunho ou buffer unit-of-work torna a verificação de estado pré-commit barata e limpa: se invariantes falharem, o runtime rejeita o commit e devolve o diff ao agente em vez de deixar corrupção parcial em produção."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The pre-commit state-guard & typed-error middleware blueprint below is an original creation operationalizing the article's five production recommendations.",
+          "pt": "O blueprint de middleware com guarda pré-commit e erros tipados abaixo é uma criação original operacionalizando as cinco recomendações de produção do artigo."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Pre-Commit State Guard, Scoped Tool Surface, and Classified Tool-Error Middleware",
+          "pt": "Middleware com Guarda Pré-Commit, Superfície Reduzida de Ferramentas e Erros Classificados"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An auto-insurance claims agent keeps failing on empty policy lookups, calling unrelated admin tools, and closing claims before adjuster verification completes.",
+          "pt": "Um agente de sinistros de seguro auto falha repetidamente em buscas vazias de apólice, chama ferramentas administrativas irrelevantes e encerra sinistros antes da verificação do perito."
+        },
+        "implementation": {
+          "en": "Restrict the MCP tool manifest to workflow-scoped tools, wrap every tool error in a typed envelope distinguishing recoverable precondition/lookup errors from fatal denials, buffer writes until a deterministic pre-commit state verifier passes, and route irreversible payouts to a human approval queue.",
+          "pt": "Restrinja o manifesto MCP às ferramentas do fluxo, envolva todo erro de ferramenta em um envelope tipado distinguindo falhas recuperáveis de negações fatais, retenha escritas até passar no verificador determinístico pré-commit e roteie pagamentos irreversíveis para aprovação humana."
+        },
+        "codeOrBlueprint": "class SafeWorkflowExecutor:\n    ALLOWED_TOOLS = {'get_policy', 'get_claim', 'create_ticket', 'update_ticket_status'}\n    IRREVERSIBLE_TOOLS = {'issue_payout', 'cancel_policy'}\n\n    def invoke(self, tool_name: str, args: dict, session_tx):\n        if tool_name not in self.ALLOWED_TOOLS:\n            return {'ok': False, 'error_class': 'NON_RETRYABLE_SCOPE', 'msg': 'Tool not allowed in this workflow'}\n        if tool_name in self.IRREVERSIBLE_TOOLS:\n            return session_tx.queue_human_approval(tool_name, args)\n        res = session_tx.stage_tool_call(tool_name, args)\n        if res.empty_lookup:\n            return {'ok': False, 'error_class': 'RETRYABLE_LOOKUP', 'hint': 'Verify customer_id or query by VIN'}\n        return res\n\n    def commit_or_reject(self, session_tx, domain_invariants):\n        violations = domain_invariants.check(session_tx.staged_state_diff())\n        if violations:  # Verify terminal state BEFORE commit, never trust agent summary\n            return {'committed': False, 'violations': violations}\n        session_tx.commit()\n        return {'committed': True}",
+        "outcome": {
+          "en": "Eliminates out-of-scope tool calls, converts silent lookup/precondition stalls into guided recoveries, blocks invalid terminal states before persistence, and shields irreversible mutations with human sign-off.",
+          "pt": "Elimina chamadas fora de escopo, converte travamentos silenciosos de busca/pré-condição em recuperações guiadas, bloqueia estados terminais inválidos antes da persistência e protege mutações irreversíveis com aprovação humana."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Classify every failed eval trace deterministically across the four signatures (tool usage, wrong state updates, incomplete user resolution, no state-changing action) to locate your biggest bottleneck.",
+            "Prune each workflow's MCP tool manifest down to the minimal necessary tools so agents stop picking distractor endpoints.",
+            "Standardize tool error responses into typed classes (recoverable lookup/precondition vs. transient infra vs. non-retryable policy denial) with clear next-step hints.",
+            "Insert a deterministic pre-commit state verifier checking required fields and absence of extraneous writes before committing—and gate hard-to-reverse actions with human approval.",
+            "Measure the actual lift in `observed k/k` inside your isolated sandbox before and after each safeguard rather than assuming it worked."
+          ],
+          "pt": [
+            "Classifique cada trace falho de avaliação deterministicamente nas quatro assinaturas (uso de ferramentas, atualizações erradas de estado, resolução incompleta, nenhuma ação mutável) para localizar seu maior gargalo.",
+            "Pode o manifesto de ferramentas MCP de cada fluxo para o mínimo necessário para que agentes parem de escolher endpoints distratores.",
+            "Padronize respostas de erro de ferramenta em classes tipadas (busca/pré-condição recuperável vs. infra transitória vs. negação de política não retentável) com dicas claras de recuperação.",
+            "Insira um verificador determinístico de estado pré-commit conferindo campos obrigatórios e ausência de escritas extras antes de persistir — e exija aprovação humana em ações difíceis de reverter.",
+            "Meça o ganho real em `observed k/k` dentro da sandbox isolada antes e depois de cada salvaguarda em vez de presumir que funcionou."
+          ]
+        },
+        "whereToUse": {
+          "en": "Production agent runtimes interacting with complex multi-tool enterprise backends, especially policy-dense domains like insurance, finance, travel, and retail operations.",
+          "pt": "Runtimes de agentes em produção interagindo com backends corporativos complexos com múltiplas ferramentas, especialmente domínios densos em políticas como seguros, finanças, viagens e operações de varejo."
+        },
+        "whenToAvoid": {
+          "en": "Avoid bolting heavy human-approval queues onto cheap, idempotent, easily reversible actions (such as drafting internal notes or read-only lookups), which adds friction without reducing risk.",
+          "pt": "Evite colocar filas pesadas de aprovação humana em ações baratas, idempotentes e facilmente reversíveis (como rascunhar notas internas ou consultas somente leitura), o que gera atrito sem reduzir risco."
+        },
+        "verificationCheck": {
+          "en": "Run an ablation on your benchmark comparing before/after tool-surface pruning, typed error recovery, and pre-commit guards, verifying a measurable drop in the 79.9%-style tool-usage failure share and a lift in `observed k/k`.",
+          "pt": "Execute uma ablação no seu benchmark comparando antes e depois da poda de ferramentas, recuperação tipada de erros e guardas pré-commit, verificando queda mensurável nas falhas de uso de ferramentas e alta no `observed k/k`."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Minimal workflow-scoped tool surface vs. one universal agent with 50+ MCP tools?", "pt": "Superfície mínima de ferramentas por fluxo vs. um agente universal com mais de 50 ferramentas MCP?" },
+          "analysis": {
+            "en": "Workflow-scoped tool surfaces add lightweight routing upfront, but drastically cut argument errors, precondition mismatches, and stray side effects compared to exposing an entire enterprise API catalog at once.",
+            "pt": "Superfícies enxutas por fluxo adicionam um roteamento leve inicial, mas reduzem drasticamente erros de argumento, violações de pré-condição e efeitos colaterais indevidos frente a expor todo o catálogo de APIs corporativas de uma vez."
+          }
+        },
+        {
+          "decision": { "en": "Human-in-the-loop approval on irreversible writes vs. full end-to-end autonomy?", "pt": "Aprovação humana em escritas irreversíveis vs. autonomia total ponta a ponta?" },
+          "analysis": {
+            "en": "Human gates lower autonomous throughput and raise latency on payouts, cancellations, or policy terminations, yet serve as the only reliable backstop when even top frontier models top out at 47.53% 20/20 dependability.",
+            "pt": "Barreiras humanas reduzem a vazão autônoma e elevam a latência em pagamentos, cancelamentos ou encerramentos de apólice, mas funcionam como a única contenção confiável quando até os melhores modelos de fronteira atingem teto de 47,53% em 20/20."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Chasing prompt rewrites or waiting for the next reasoning model while 79.9% of failures stem from unhandled tool errors, empty lookups, and oversized tool catalogs.",
+          "Retrying every tool error blindly (including non-retryable policy denials or mutated partial states) without error classification.",
+          "Assuming a production guardrail improved dependability without measuring its before/after lift on repeated isolated trials."
+        ],
+        "pt": [
+          "Perseguir reescritas de prompt ou esperar o próximo modelo de raciocínio enquanto 79,9% das falhas vêm de erros de ferramenta não tratados, buscas vazias e catálogos gigantes de ferramentas.",
+          "Retentar cegamente todo erro de ferramenta (inclusive negações de política não retentáveis ou estados parcialmente mutados) sem classificação de erro.",
+          "Presumir que um guardrail de produção melhorou a confiabilidade sem medir seu ganho antes/depois em tentativas isoladas repetidas."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "rag-and-agents",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Provides hard 2026 empirical evidence for AIE Ch. 6: tool-handling failure (79.9%) dominates agent failure modes, making tool design, error recovery, and pre-commit verification first-class engineering levers.",
+            "pt": "Fornece evidência empírica sólida de 2026 para o Cap. 6 de AIE: falhas no uso de ferramentas (79,9%) dominam os modos de falha de agentes, elevando design de ferramentas, recuperação de erros e verificação pré-commit a alavancas primárias."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "transactional-sagas",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms SAHP Ch. 12: when multi-step distributed mutations cannot be cheaply compensated or reversed, explicit compensation boundaries and approval gates are essential.",
+            "pt": "Confirma o Cap. 12 de SAHP: quando mutações distribuídas em múltiplas etapas não podem ser compensadas ou revertidas com baixo custo, fronteiras explícitas de compensação e aprovação são essenciais."
+          }
+        }
+      ],
+      "searchTerms": "failure signatures 79.9% tool usage 10.3% wrong state updates 7.0% incomplete user resolutions 2.9% no state-changing action auto insurance 33.83% retail 59.52% pre-commit check tool surface human approval assinaturas de falha"
+    },
+    {
+      "id": "thinkingbox-sandbox-architecture",
+      "num": "5",
+      "sourceHeading": "How it works",
+      "title": {
+        "en": "ThinkingBox Architecture: Isolated MCP Sessions, Side-Effect Extraction, and Trust Boundaries",
+        "pt": "Arquitetura do ThinkingBox: Sessões MCP Isoladas, Extração de Efeitos Colaterais e Fronteiras de Confiança"
+      },
+      "plainIdea": {
+        "en": "ThinkingBox separates the sandbox engine from the ThinkingBox-Bench dataset: every trial gets a freshly reset MCP session, a simulated user who releases private details only when asked, a side-effect extractor plus deterministic judges checking `V(x, ρ) = ∏_i c_i(s_T, e, ρ)`, and a hard trust boundary hiding golden state and credentials from the agent.",
+        "pt": "O ThinkingBox separa o motor de sandbox do dataset ThinkingBox-Bench: cada tentativa recebe uma sessão MCP recém-resetada, um usuário simulado que revela detalhes privados apenas quando perguntado, um extrator de efeitos colaterais com juízes determinísticos avaliando `V(x, ρ) = ∏_i c_i(s_T, e, ρ)` e uma fronteira rígida de confiança que oculta estado golden e credenciais do agente."
+      },
+      "fullTheory": {
+        "en": [
+          "The authors draw a crisp distinction between **ThinkingBox** (the executable agent sandbox) and **ThinkingBox-Bench** (the 507-task synthetic benchmark dataset built by the Microsoft Copilot Studio team in partnership with Toloka and university interns from the University of Pittsburgh, Northwestern, Columbia, and UC Irvine). Every task is a synthetic reconstruction modeled on real enterprise patterns (no real customers) specifying five elements: a starting backend state, a user goal, the available MCP tools, the governing domain policy, and executable checks over the terminal state.",
+          "During execution (Figure 1 Panel A and Figure 5), the ThinkingBox Orchestrator mediates multi-turn dialogue between a **Simulated User** and the **LLM Agent**, while a **Trace Logger** records the full dialogue, actions, tool calls, observations, and messages. Crucially, the simulated user holds private context—such as a booking reference, personal preference, or date of birth—and releases those facts only when the agent asks for them, testing interactive information gathering rather than static single-turn prompts.",
+          "Every single attempt receives its own **Isolated Tool Session** containing Domain Tools/APIs, a Stateful Backend enforcing business logic and constraints, and persistent Database State—deterministically reset at the start of every run. Two attempts of the same task never share a database row or cached tool state, which is what makes 20-trial reliability comparison mathematically valid. When the session terminates, a **Side-Effect Extractor** derives structured side-effect events (`e`) from state changes and backend logs. **Executable Judges** then combine the Dialogue Trace (`ρ`), Final Database State (`s_T`), and Side Effects (`e`) into a strict conjunctive binary verdict `V(x, ρ) = ∏_i c_i(s_T, e, ρ)` (PASS only when every check passes). Because grading evaluates outcomes rather than fixed tool scripts, it accepts any valid trajectory that produces the required terminal state while rejecting wrong, missing, or extra effects.",
+          "Not every enterprise requirement lives neatly in a database column (for example, 'did the agent disclose that this outcome is not guaranteed?'). Accordingly, **477 of the 507 tasks** are graded on terminal backend state alone, while **30 tasks** add narrow binary response rubrics to verify semantic disclosures. Finally, the architecture enforces an explicit **trust boundary**: the agent sees only tasks, dialogue, and tool schemas, whereas golden state, assertions, grading internals, and credentials stay strictly on the evaluator side. Because the verdict is a clean binary reward, Panel B feeds three downstream workflows directly: Benchmark Evaluation (`pass@1`/`pass@k`), Failure Analysis (missed constraints, wrong state updates, premature stopping), and RL Agent Training (GRPO/DAPO-ready)."
+        ],
+        "pt": [
+          "Os autores traçam uma distinção clara entre **ThinkingBox** (a sandbox executável para agentes) e **ThinkingBox-Bench** (o dataset sintético de 507 tarefas construído pelo time Microsoft Copilot Studio em parceria com a Toloka e estagiários das universidades de Pittsburgh, Northwestern, Columbia e UC Irvine). Cada tarefa é uma reconstrução sintética modelada em padrões corporativos reais (sem clientes reais) especificando cinco elementos: estado inicial do backend, objetivo do usuário, ferramentas MCP disponíveis, política de domínio e verificações executáveis sobre o estado terminal.",
+          "Durante a execução (Figura 1 Painel A e Figura 5), o Orquestrador do ThinkingBox medeia o diálogo multiturno entre um **Usuário Simulado** e o **Agente LLM**, enquanto um **Trace Logger** registra todo o diálogo, ações, chamadas de ferramenta, observações e mensagens. De forma decisiva, o usuário simulado guarda contexto privado — como um código de reserva, preferência pessoal ou data de nascimento — e libera esses dados apenas quando o agente pergunta, testando coleta interativa de informações em vez de prompts estáticos de turno único.",
+          "Cada tentativa recebe sua própria **Sessão Isolada de Ferramentas** contendo Ferramentas/APIs de Domínio, um Backend com Estado que aplica regras de negócio e restrições e o Estado do Banco de Dados — resetado deterministicamente no início de cada execução. Duas tentativas da mesma tarefa nunca compartilham uma linha do banco nem estado em cache de ferramenta, o que torna a comparação em 20 execuções matematicamente válida. Ao encerrar a sessão, um **Extrator de Efeitos Colaterais** deriva eventos estruturados (`e`) das mudanças de estado e logs do backend. **Juízes Executáveis** combinam então o Trace de Diálogo (`ρ`), o Estado Final do Banco (`s_T`) e os Efeitos Colaterais (`e`) em um veredito binário conjuntivo estrito `V(x, ρ) = ∏_i c_i(s_T, e, ρ)` (PASS apenas quando toda checagem passa). Como a avaliação julga resultados em vez de scripts fixos de chamadas, ela aceita qualquer trajetória válida que chegue ao estado final correto e rejeita efeitos errados, ausentes ou extras.",
+          "Nem todo requisito corporativo cabe em uma coluna de banco de dados (por exemplo, 'o agente informou que esse resultado não é garantido?'). Por isso, **477 das 507 tarefas** são avaliadas apenas pelo estado final do backend, enquanto **30 tarefas** acrescentam rubricas binárias estreitas de resposta para validar divulgações semânticas. Por fim, a arquitetura impõe uma **fronteira de confiança** explícita: o agente enxerga apenas tarefas, diálogo e schemas de ferramentas, enquanto o estado golden, asserções, lógica interna de avaliação e credenciais permanecem estritamente do lado do avaliador. Como o veredito produz uma recompensa binária limpa, o Painel B alimenta diretamente três usos downstream: Avaliação de Benchmark (`pass@1`/`pass@k`), Análise de Falhas (restrições perdidas, atualizações erradas, parada prematura) e Treinamento de Agentes por RL (pronto para GRPO/DAPO)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Isolated Deterministic Resets + Trajectory-Agnostic Conjunctive Judging", "pt": "Resets Determinísticos Isolados + Julgamento Conjuntivo Agnóstico à Trajetória" },
+        "rule": {
+          "en": "Run every agent trial inside a deterministically reset stateful sandbox behind an evaluator-side trust boundary, and compute pass/fail as the strict conjunction of terminal-state checks, side-effect checks, and minimal binary semantic rubrics.",
+          "pt": "Execute cada tentativa do agente em uma sandbox com estado resetada deterministicamente atrás de uma fronteira de confiança do avaliador e calcule aprovação/falha como a conjunção estrita de checagens de estado terminal, efeitos colaterais e rubricas semânticas binárias mínimas."
+        },
+        "rationale": {
+          "en": "Clean resets eliminate cross-trial state leakage, trajectory-agnostic outcome grading prevents brittle overfitting to one tool sequence, strict conjunction catches partial failures, and hiding golden state/credentials stops reward hacking.",
+          "pt": "Resets limpos eliminam vazamento de estado entre tentativas, avaliação por resultado agnóstica à trajetória evita acoplamento frágil a uma única sequência de chamadas, conjunção estrita captura falhas parciais e ocultar estado golden/credenciais impede reward hacking."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "ThinkingBox is the agent sandbox; ThinkingBox-Bench is the dataset benchmark (synthetic reconstructions modeled on real enterprise patterns; no real customers; built by Microsoft Copilot Studio team + Toloka + interns from U. Pittsburgh, Northwestern, Columbia, UC Irvine).",
+            "Each task defines: starting backend state, user goal, available MCP tools, domain policy, and executable checks over terminal state; simulated user holds private context (booking reference, preference, date of birth) released only when asked.",
+            "Every attempt gets an isolated MCP session with freshly initialized state—no shared DB rows or cached tool state across trials.",
+            "Side-effect extractor derives structured changes/events (`e`); deterministic executable judges evaluate final state (`s_T`), side effects (`e`), and dialogue trace (`ρ`) via `V(x, ρ) = ∏_i c_i(s_T, e, ρ)`, accepting any trajectory reaching the right outcome and rejecting wrong, missing, or extra effects.",
+            "477 of 507 tasks are graded on state alone; 30 add narrow binary response rubrics (e.g., disclosing something is not guaranteed).",
+            "Trust boundary: model sees tasks, dialogue, and tool schemas; golden state, assertions, grading internals, and credentials stay evaluator-side. Downstream uses (Figure 1 Panel B): Benchmark Evaluation, Failure Analysis, Agent Training (RL reward, GRPO/DAPO-ready)."
+          ],
+          "pt": [
+            "ThinkingBox é a sandbox de agentes; ThinkingBox-Bench é o dataset benchmark (reconstruções sintéticas modeladas em padrões corporativos reais; sem clientes reais; construído pelo time Microsoft Copilot Studio + Toloka + estagiários de U. Pittsburgh, Northwestern, Columbia e UC Irvine).",
+            "Cada tarefa define: estado inicial do backend, objetivo do usuário, ferramentas MCP disponíveis, política de domínio e checagens executáveis no estado terminal; usuário simulado guarda contexto privado (código de reserva, preferência, data de nascimento) liberado só quando perguntado.",
+            "Cada tentativa recebe uma sessão MCP isolada com estado inicializado do zero — sem linhas de banco nem estado em cache compartilhado entre execuções.",
+            "Extrator de efeitos colaterais deriva mudanças/eventos estruturados (`e`); juízes executáveis determinísticos avaliam estado final (`s_T`), efeitos colaterais (`e`) e trace de diálogo (`ρ`) via `V(x, ρ) = ∏_i c_i(s_T, e, ρ)`, aceitando qualquer trajetória que produza o resultado certo e rejeitando efeitos errados, ausentes ou extras.",
+            "477 das 507 tarefas são avaliadas apenas por estado; 30 adicionam rubricas binárias estreitas de resposta (ex.: informar que algo não é garantido).",
+            "Fronteira de confiança: modelo vê tarefas, diálogo e schemas de ferramentas; estado golden, asserções, detalhes de avaliação e credenciais ficam no lado do avaliador. Usos downstream (Figura 1 Painel B): Avaliação de Benchmark, Análise de Falhas e Treinamento por RL (recompensa RL, pronto para GRPO/DAPO)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Keeping semantic LLM rubrics narrow and rare (30/507 = 5.9% of tasks) while anchoring 94.1% of tasks purely on deterministic database assertions is a high-craft design pattern: use prose rubrics strictly for communication obligations that have no database representation, never as a substitute for state assertions.",
+            "Because the exact same sandbox verdict `V(x, ρ)` outputs a clean binary reward without leaking golden assertions, the architecture cleanly bridges offline evaluation and RL post-training (GRPO/DAPO) without rewriting environment logic."
+          ],
+          "pt": [
+            "Manter rubricas semânticas de LLM estreitas e raras (30/507 = 5,9% das tarefas) enquanto ancora 94,1% das tarefas puramente em asserções determinísticas de banco é um padrão de design excelente: use rubricas de prosa estritamente para obrigações de comunicação sem representação no banco, nunca como substituto de asserções de estado.",
+            "Como o mesmo veredito `V(x, ρ)` da sandbox gera uma recompensa binária limpa sem vazar asserções golden, a arquitetura conecta avaliação offline e pós-treinamento por RL (GRPO/DAPO) sem reescrever a lógica do ambiente."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The conjunctive verdict harness blueprint below is an original creation illustrating ThinkingBox's trust boundary, isolated session lifecycle, and `∏_i c_i(s_T, e, ρ)` verdict aggregation.",
+          "pt": "O blueprint do harness de veredito conjuntivo abaixo é uma criação original ilustrando a fronteira de confiança do ThinkingBox, o ciclo de vida de sessão isolada e a agregação `∏_i c_i(s_T, e, ρ)`."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Isolated Stateful Episode Runner with Conjunctive Verdict `V(x, ρ)`",
+          "pt": "Executor de Episódios Isolados com Estado e Veredito Conjuntivo `V(x, ρ)`"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You want to build an internal agent evaluation sandbox that prevents state bleed across repeated runs, hides golden assertions from the agent, and outputs a clean binary reward usable for both benchmarks and RL.",
+          "pt": "Você quer construir uma sandbox interna de avaliação de agentes que impeça vazamento de estado entre repetições, oculte asserções golden do agente e emita uma recompensa binária limpa útil tanto para benchmarks quanto para RL."
+        },
+        "implementation": {
+          "en": "Provision an ephemeral backend snapshot per session ID, expose only MCP tool schemas over the session proxy to the agent, extract side effects after termination, and evaluate deterministic state checks plus optional binary disclosure rubrics inside the trusted evaluator process.",
+          "pt": "Provisione um snapshot efêmero do backend por ID de sessão, exponha apenas schemas de ferramentas MCP via proxy ao agente, extraia efeitos colaterais após o encerramento e execute checagens determinísticas de estado mais rubricas binárias opcionais dentro do processo confiável do avaliador."
+        },
+        "codeOrBlueprint": "def evaluate_episode(task, agent_endpoint, sim_user_endpoint) -> dict:\n    # 1. Isolated deterministic reset (no shared DB rows or tool cache across runs)\n    session = sandbox_proxy.create_isolated_session(seed_state=task.initial_state, tools=task.mcp_tools)\n    try:\n        # 2. Agent ONLY sees task policy, tool schemas, and dialogue (trust boundary)\n        trace = orchestrator.run_dialogue(agent_endpoint, sim_user_endpoint, session, private_ctx=task.user_private_ctx)\n        # 3. Evaluator-side extraction & conjunctive verdict V(x, rho) = prod c_i(s_T, e, rho)\n        s_T = session.export_terminal_db_state()\n        side_effects = side_effect_extractor.diff(task.initial_state, s_T, session.backend_logs())\n        checks = [fn(s_T, side_effects) for fn in task.state_assertions]\n        if task.binary_rubrics:  # Narrow semantic checks only when no DB column captures disclosure\n            checks.extend(judge_binary_rubric(r, trace) for r in task.binary_rubrics)\n        verdict = 1 if all(checks) else 0\n        return {'passed': bool(verdict), 'reward': verdict, 'checks': checks, 'side_effects': side_effects}\n    finally:\n        sandbox_proxy.destroy_session(session.id)",
+        "outcome": {
+          "en": "Guarantees zero cross-trial contamination across 20+ repeats, prevents golden-state leakage, accepts any valid agent tool sequence, and produces GRPO/DAPO-compatible binary rewards.",
+          "pt": "Garante contaminação zero entre 20+ repetições, impede vazamento do estado golden, aceita qualquer sequência válida de ferramentas do agente e gera recompensas binárias compatíveis com GRPO/DAPO."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Provision a fresh, deterministically seeded backend state and isolated MCP session per trial—destroying all state and caches on teardown.",
+            "Keep golden database expectations, assertions, judge prompts, and backend credentials strictly on the evaluator side of the network/process boundary.",
+            "Build a side-effect extractor that compares initial vs. terminal DB state and backend logs so assertions verify both target fields and absence of extraneous writes.",
+            "Default to deterministic state assertions (like ThinkingBox's 477/507 tasks) and add narrow binary LLM rubrics only for mandatory verbal disclosures not represented in the database.",
+            "Model private user context inside a simulated user that discloses sensitive fields (booking ID, DOB, preferences) only when queried."
+          ],
+          "pt": [
+            "Provisione um estado de backend limpo com semente determinística e sessão MCP isolada por tentativa — destruindo todo estado e cache no encerramento.",
+            "Mantenha expectativas golden do banco, asserções, prompts de juiz e credenciais de backend estritamente do lado do avaliador na fronteira de rede/processo.",
+            "Construa um extrator de efeitos colaterais comparando estado inicial vs. terminal e logs do backend para validar tanto campos alvo quanto ausência de escritas extras.",
+            "Adote asserções determinísticas de estado como padrão (como nas 477/507 tarefas do ThinkingBox) e acrescente rubricas binárias estreitas de LLM apenas para divulgações verbais obrigatórias sem representação no banco.",
+            "Modele contexto privado do usuário em um usuário simulado que revela campos sensíveis (código de reserva, data de nascimento, preferências) somente quando questionado."
+          ]
+        },
+        "whereToUse": {
+          "en": "Building internal stateful agent eval suites, regression harnesses for MCP tool servers, and verifiable RL training environments for enterprise agents.",
+          "pt": "Construção de suítes internas de avaliação para agentes com estado, harnesses de regressão para servidores MCP e ambientes verificáveis de treinamento por RL para agentes corporativos."
+        },
+        "whenToAvoid": {
+          "en": "Avoid building a full multi-service isolated database harness for simple single-turn text classification or static extraction tasks that have no multi-turn state mutations.",
+          "pt": "Evite construir um harness completo de banco isolado multi-serviço para classificação de texto em turno único ou extração estática sem mutações de estado multiturno."
+        },
+        "verificationCheck": {
+          "en": "Run the exact same task twice sequentially where Run 1 deliberately mutates unrelated tables, and confirm Run 2 observes zero residual rows or cached responses from Run 1—and confirm the agent cannot read evaluator assertion files or credentials.",
+          "pt": "Execute a mesma tarefa duas vezes em sequência com a Rodada 1 mutando deliberadamente tabelas não relacionadas e confirme que a Rodada 2 vê zero linhas residuais ou respostas em cache da Rodada 1 — e confirme que o agente não consegue ler arquivos de asserção ou credenciais do avaliador."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Trajectory-agnostic outcome grading vs. asserting an exact sequence of tool calls?", "pt": "Avaliação por resultado agnóstica à trajetória vs. exigir uma sequência exata de chamadas de ferramenta?" },
+          "analysis": {
+            "en": "Outcome grading lets creative models discover alternate valid tool paths without false failures, at the cost of requiring complete terminal-state and side-effect assertions so shortcuts cannot sneak through.",
+            "pt": "Avaliação por resultado permite que modelos descubram caminhos alternativos válidos sem falsas falhas, ao custo de exigir asserções completas de estado terminal e efeitos colaterais para que atalhos não passem despercebidos."
+          }
+        },
+        {
+          "decision": { "en": "Synthetic enterprise reconstructions vs. live production customer records?", "pt": "Reconstruções corporativas sintéticas vs. registros reais de clientes em produção?" },
+          "analysis": {
+            "en": "Synthetic reconstructions eliminate PII/privacy exposure and allow public sharing (CDLA-Permissive-2.0) and deterministic resets, though teams must still validate against proprietary edge cases from their own production schemas.",
+            "pt": "Reconstruções sintéticas eliminam exposição de PII/privacidade e permitem compartilhamento público (CDLA-Permissive-2.0) e resets determinísticos, embora os times ainda precisem validar contra casos extremos proprietários de seus schemas reais."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Sharing a single staging database across repeated evaluation runs, causing stale rows or cached lookups to poison `k/k` measurements.",
+          "Placing test expectations, grading scripts, or backend credentials inside the agent's container or tool-accessible filesystem.",
+          "Grading database mutations with an LLM rubric instead of deterministic state assertions."
+        ],
+        "pt": [
+          "Compartilhar um único banco de staging entre execuções repetidas de avaliação, permitindo que linhas residuais ou caches contaminem medições `k/k`.",
+          "Colocar expectativas de teste, scripts de avaliação ou credenciais do backend dentro do contêiner ou sistema de arquivos acessível ao agente.",
+          "Avaliar mutações de banco de dados com uma rubrica de LLM em vez de asserções determinísticas de estado."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "data-ownership-distributed-transactions",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms SAHP Ch. 9's data-ownership boundary principle: authoritative backend state must be verified at the owning datastore boundary, isolated cleanly per workflow instance.",
+            "pt": "Confirma o princípio de fronteira de propriedade de dados do Cap. 9 de SAHP: o estado autoritativo do backend deve ser verificado na fronteira do datastore proprietário, isolado por instância de fluxo."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "legacy-code",
+          "targetSection": "characterization-tests",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends Feathers' characterization testing into multi-turn AI sandboxes: locking down exact observable state diffs and side effects regardless of internal execution path.",
+            "pt": "Estende os testes de caracterização de Feathers para sandboxes multiturno de IA: travando diffs exatos de estado observável e efeitos colaterais independentemente do caminho interno de execução."
+          }
+        }
+      ],
+      "searchTerms": "ThinkingBox ThinkingBox-Bench isolated MCP session side-effect extractor executable judges trust boundary 477 30 binary rubric simulated user private context GRPO DAPO V(x,rho) sandbox isolada fronteira de confiança"
+    },
+    {
+      "id": "openenv-reproducible-evaluation-pipeline",
+      "num": "6",
+      "sourceHeading": "Run it yourself & Where this goes next",
+      "title": {
+        "en": "Reproducible Evaluation via OpenEnv: Setup, Readiness Traps, Error Sidecars, and Pinning",
+        "pt": "Avaliação Reproduzível via OpenEnv: Setup, Armadilhas de Readiness, Sidecars de Erro e Fixação de Versões"
+      },
+      "plainIdea": {
+        "en": "The lasting contribution of ThinkingBox is the open, verifiable environment—not the point-in-time pass@1 leaderboard. Running it via Hugging Face's OpenEnv requires wiring Typesense, MCP servers, and the OpenEnv API cleanly, guarding against partial `/ready` checks, isolating infra errors into an `errors.jsonl` sidecar, and pinning commits, datasets, and bundle hashes.",
+        "pt": "A contribuição duradoura do ThinkingBox é o ambiente aberto e verificável — não o leaderboard momentâneo de pass@1. Rodá-lo via OpenEnv da Hugging Face exige conectar Typesense, servidores MCP e a API OpenEnv corretamente, cuidar das limitações do `/ready`, isolar erros de infra em um sidecar `errors.jsonl` e fixar commits, datasets e hashes de pacote."
+      },
+      "fullTheory": {
+        "en": [
+          "ThinkingBox and ThinkingBox-Bench ship on Hugging Face behind the **OpenEnv** interface, where each completed episode returns a clean binary pass/fail reward. While the released adapter targets evaluation, the authors note that separate non-benchmark scenarios can reuse the exact same OpenEnv interface for RL training workflows (`microsoft/thinkingbox-training`). Licensing is split cleanly across components: ThinkingBox framework code is **MIT**, ThinkingBox-Bench data is **CDLA-Permissive-2.0**, and the OpenEnv environment uses OpenEnv's **BSD-3-Clause** (paper: `arXiv:2608.19741`, *One Success Isn't Reliability: Thinkingbox, a Sandbox and Benchmark for Agents in Stateful Business Workflows*).",
+          "Reproducing an evaluation locally (tested on Linux and WSL with Python 3.11+, `uv`, and Docker) requires four explicitly coordinated services because the OpenEnv container image launches only the OpenEnv API itself: (1) install `huggingface/OpenEnv` (`uv sync --project envs/thinkingbox_env --frozen`), check out `microsoft/thinkingbox-data` at the pinned tag `thinkingbox-bench-v1.0`, and install the `tb` CLI via `uv tool install \"thinkingbox @ git+https://github.com/microsoft/thinkingbox\"`; (2) start Docker `typesense/typesense:30.1` on port `8108` and wait for `http://127.0.0.1:8108/health`; (3) start the Session Proxy and MCP servers via `tb mcp-start --host 127.0.0.1 --port 7111 --servers \"$PWD/thinkingbox-data/servers/servers.yaml\"` and verify `127.0.0.1:7111/health`; and (4) start the OpenEnv server on port `8000` with `OPENENV_TB_CONFIG=\"$PWD/thinkingbox.yaml\"` naming endpoints for the agent, simulated user, and judge (one endpoint can serve all three roles to start).",
+          "Two subtle operational traps receive explicit warnings in the runbook. First, gating on `http://127.0.0.1:8000/ready` is mandatory (it returns HTTP `503` until observable data, config, and Session Proxy checks pass), **yet `/ready` cannot observe Typesense or live-probe every model endpoint**, so engineers must verify those dependencies independently before launching expensive runs. Second, `example_usage.py` only resets the environment and lists tools; scoring real agent actions, side effects, and assertions requires the packaged `thinkingbox-eval` CLI (e.g., against `sandbox_external_retail_group1.py:test_case_ST002_001` with `--output results.jsonl --errors-output errors.jsonl --repeat 1 --message-timeout 1800`).",
+          "Crucially, the OpenEnv adapter enforces strict evaluation hygiene so benchmark scores are verifiable rather than asserted. Operational/system failures (timeouts, network hiccups, provider 5xx) are separated into an **`errors.jsonl` sidecar** so they can be rerun cleanly instead of silently poisoning or dropping model outcomes; canonical results must resolve or explicitly account for them (in ThinkingBox-Bench's published numbers, the authors conservatively counted unresolved system errors as unsuccessful trials). Every canonical run is further gated on a **pinned framework commit**, a **pinned data release**, and a **bundle hash**. Closing the article, the authors emphasize that the real value is the environment, not the leaderboard, advising teams to: (1) inspect a clean-exit failure in the database, (2) reproduce one task via OpenEnv on their own model, and (3) always report and explicitly define their repeat metric (best-of-k vs. every-of-k and exact computation)."
+        ],
+        "pt": [
+          "O ThinkingBox e o ThinkingBox-Bench estão disponíveis na Hugging Face atrás da interface **OpenEnv**, na qual cada episódio concluído retorna uma recompensa binária limpa de aprovação/falha. Embora o adaptador liberado foque em avaliação, os autores destacam que cenários separados fora do benchmark podem reutilizar exatamente a mesma interface OpenEnv em fluxos de treinamento por RL (`microsoft/thinkingbox-training`). O licenciamento é dividido de forma clara: o código do framework ThinkingBox é **MIT**, os dados do ThinkingBox-Bench são **CDLA-Permissive-2.0** e o ambiente OpenEnv usa **BSD-3-Clause** (paper: `arXiv:2608.19741`, *One Success Isn't Reliability: Thinkingbox, a Sandbox and Benchmark for Agents in Stateful Business Workflows*).",
+          "Reproduzir uma avaliação localmente (testada em Linux e WSL com Python 3.11+, `uv` e Docker) exige coordenar quatro serviços explicitamente porque a imagem OpenEnv sobe apenas a API do OpenEnv: (1) instalar `huggingface/OpenEnv` (`uv sync --project envs/thinkingbox_env --frozen`), fazer checkout de `microsoft/thinkingbox-data` na tag fixada `thinkingbox-bench-v1.0` e instalar a CLI `tb` via `uv tool install \"thinkingbox @ git+https://github.com/microsoft/thinkingbox\"`; (2) subir Docker `typesense/typesense:30.1` na porta `8108` e aguardar `http://127.0.0.1:8108/health`; (3) iniciar o Session Proxy e os servidores MCP com `tb mcp-start --host 127.0.0.1 --port 7111 --servers \"$PWD/thinkingbox-data/servers/servers.yaml\"` verificando `127.0.0.1:7111/health`; e (4) subir o servidor OpenEnv na porta `8000` com `OPENENV_TB_CONFIG=\"$PWD/thinkingbox.yaml\"` nomeando endpoints para agente, usuário simulado e juiz (um único endpoint pode atender os três papéis para começar).",
+          "Duas armadilhas operacionais sutis recebem alertas explícitos no guia. Primeiro, aguardar `http://127.0.0.1:8000/ready` é obrigatório (retorna HTTP `503` até passarem as checagens observáveis de dados, configuração e Session Proxy), **porém o `/ready` não consegue observar o Typesense nem sondar ao vivo todos os endpoints de modelo**, exigindo validação separada dessas dependências antes de disparar campanhas caras. Segundo, `example_usage.py` apenas reseta o ambiente e lista ferramentas; pontuar ações reais de agentes, efeitos colaterais e asserções exige a CLI empacotada `thinkingbox-eval` (por exemplo, rodando `sandbox_external_retail_group1.py:test_case_ST002_001` com `--output results.jsonl --errors-output errors.jsonl --repeat 1 --message-timeout 1800`).",
+          "De modo decisivo, o adaptador OpenEnv impõe higiene rigorosa de avaliação para que resultados de benchmark sejam verificáveis e não meramente afirmados. Falhas operacionais/de sistema (timeouts, oscilações de rede, 5xx de provedor) são separadas em um **sidecar `errors.jsonl`** para poderem ser reexecutadas sem contaminar ou descartar silenciosamente resultados do modelo; um resultado canônico precisa resolver ou contabilizar explicitamente essas tentativas (nos números publicados do ThinkingBox-Bench, os autores contaram erros de sistema conservadoramente como tentativas malsucedidas). Toda execução canônica é ainda travada por um **commit fixado do framework**, uma **release fixada dos dados** e um **hash do pacote (bundle hash)**. Encerrando o artigo, os autores reforçam que o valor duradouro é o ambiente, não o leaderboard, recomendando aos times: (1) inspecionar no banco uma falha que terminou de forma limpa, (2) reproduzir uma tarefa via OpenEnv com seu próprio modelo e (3) sempre reportar e definir explicitamente sua métrica de repetição (melhor-de-k vs. todas-de-k e forma de cálculo)."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Separate Operational Errors and Pin Every Artifact for Verifiable Evals", "pt": "Separe Erros Operacionais e Fixe Todo Artefato para Avaliações Verificáveis" },
+        "rule": {
+          "en": "Write operational/infra failures to a dedicated `errors.jsonl` sidecar (accounting for every unresolved error explicitly), verify unmonitored dependencies outside `/ready`, and pin framework commit, dataset tag, and bundle hash on every canonical eval run.",
+          "pt": "Grave falhas operacionais/de infraestrutura em um sidecar dedicado `errors.jsonl` (contabilizando explicitamente todo erro não resolvido), valide dependências não monitoradas fora do `/ready` e fixe commit do framework, tag do dataset e hash do pacote em toda avaliação canônica."
+        },
+        "rationale": {
+          "en": "Silently dropping API timeouts inflates scores while unpinned datasets or unverified search/model dependencies make benchmark runs irreproducible and untrustworthy.",
+          "pt": "Descartar silenciosamente timeouts de API infla pontuações, enquanto datasets sem versão fixada ou dependências de busca/modelo não verificadas tornam avaliações irreproduzíveis e sem credibilidade."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "OpenEnv adapter returns binary pass/fail reward per episode; designed for evaluation, while separate non-benchmark scenarios can reuse the interface in RL training workflows.",
+            "Prerequisites: Linux and WSL, Python 3.11+, `uv`, Docker, pinned `thinkingbox-data` tag `thinkingbox-bench-v1.0`, `tb` CLI, model endpoints for agent/simulated user/judge (one endpoint can serve all three initially); OpenEnv image starts only the OpenEnv API.",
+            "Services & ports: Typesense `30.1` on `127.0.0.1:8108/health`; Session Proxy + MCP servers via `tb mcp-start` on `127.0.0.1:7111/health` with `servers.yaml`; OpenEnv server on `127.0.0.1:8000` with `OPENENV_TB_CONFIG=thinkingbox.yaml`.",
+            "Readiness caveat: `/ready` returns 503 until observable data, config, and Session Proxy pass, but cannot observe Typesense or live-probe every model endpoint.",
+            "Scoring: `example_usage.py` only resets and lists tools; use `thinkingbox-eval` with `--output results.jsonl --errors-output errors.jsonl --repeat 1 --message-timeout 1800` (example task `sandbox_external_retail_group1.py:test_case_ST002_001`).",
+            "Eval hygiene: operational failures go to `errors.jsonl` sidecar (canonical result must resolve or explicitly account for them; authors counted system errors as unsuccessful trials); canonical runs gated on pinned framework commit, pinned data release, and bundle hash.",
+            "Licenses: ThinkingBox code MIT, benchmark data CDLA-Permissive-2.0, OpenEnv env BSD-3-Clause; Paper `arXiv:2608.19741`; 3 adoption steps: inspect clean-exit DB failure, reproduce 1 task via OpenEnv, define and report repeat metric (best-of-k vs every-of-k)."
+          ],
+          "pt": [
+            "Adaptador OpenEnv retorna recompensa binária de aprovação/falha por episódio; projetado para avaliação, enquanto cenários separados fora do benchmark podem reutilizar a interface em treinamento por RL.",
+            "Pré-requisitos: Linux e WSL, Python 3.11+, `uv`, Docker, tag fixada `thinkingbox-bench-v1.0` de `thinkingbox-data`, CLI `tb`, endpoints de modelo para agente/usuário simulado/juiz (um endpoint pode servir aos três inicialmente); imagem OpenEnv inicia apenas a API OpenEnv.",
+            "Serviços e portas: Typesense `30.1` em `127.0.0.1:8108/health`; Session Proxy + servidores MCP via `tb mcp-start` em `127.0.0.1:7111/health` com `servers.yaml`; servidor OpenEnv em `127.0.0.1:8000` com `OPENENV_TB_CONFIG=thinkingbox.yaml`.",
+            "Ressalva de readiness: `/ready` retorna 503 até dados, configuração e Session Proxy observáveis passarem, mas não consegue observar Typesense nem testar ao vivo todo endpoint de modelo.",
+            "Pontuação: `example_usage.py` só reseta e lista ferramentas; use `thinkingbox-eval` com `--output results.jsonl --errors-output errors.jsonl --repeat 1 --message-timeout 1800` (tarefa exemplo `sandbox_external_retail_group1.py:test_case_ST002_001`).",
+            "Higiene de avaliação: falhas operacionais vão para o sidecar `errors.jsonl` (resultado canônico precisa resolvê-las ou contabilizá-las explicitamente; autores contaram erros de sistema como tentativas malsucedidas); rodadas canônicas travadas em commit fixado do framework, release fixada de dados e bundle hash.",
+            "Licenças: código ThinkingBox MIT, dados CDLA-Permissive-2.0, ambiente OpenEnv BSD-3-Clause; paper `arXiv:2608.19741`; 3 passos práticos: inspecionar falha limpa no banco, reproduzir 1 tarefa via OpenEnv, definir e reportar métrica de repetição (melhor-de-k vs todas-de-k)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Counting unresolved `errors.jsonl` entries conservatively as failed trials (rather than silently dropping them from the denominator) eliminates cherry-picking bias where flaky or rate-limited endpoints look artificially accurate.",
+            "Wrapping the four-service preflight check (Typesense health + MCP Session Proxy health + OpenEnv `/ready` + live 1-token model probe) into a single CI preflight script prevents wasted multi-hour evaluation campaigns."
+          ],
+          "pt": [
+            "Contabilizar entradas não resolvidas de `errors.jsonl` conservadoramente como falhas (em vez de removê-las silenciosamente do denominador) elimina viés de seleção em que endpoints instáveis ou sob rate limit parecem artificialmente precisos.",
+            "Envolver a checagem pré-voo dos quatro serviços (saúde do Typesense + Session Proxy MCP + `/ready` do OpenEnv + sonda viva de 1 token no modelo) em um único script de CI evita desperdiçar campanhas de avaliação de várias horas."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The preflight & reproducible eval script below is an original creation consolidating the article's exact OpenEnv commands, dependency checks outside `/ready`, and `errors.jsonl` accounting.",
+          "pt": "O script de pré-voo e avaliação reproduzível abaixo é uma criação original consolidando os comandos exatos de OpenEnv do artigo, checagens fora do `/ready` e contabilização de `errors.jsonl`."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Verifiable OpenEnv Preflight & Sidecar-Checked ThinkingBox Eval Runner",
+          "pt": "Script Pré-Voo Verificável de OpenEnv e Execução ThinkingBox com Checagem de Sidecar"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You want to reproduce `test_case_ST002_001` (or `test_case_ST003_006`) across 20 repeats in CI without getting burned by an offline Typesense container, an unreachable model endpoint, or silent operational timeouts.",
+          "pt": "Você quer reproduzir `test_case_ST002_001` (ou `test_case_ST003_006`) em 20 repetições no CI sem ser surpreendido por um contêiner Typesense fora do ar, endpoint de modelo inacessível ou timeouts operacionais silenciosos."
+        },
+        "implementation": {
+          "en": "Check all four dependencies explicitly (Typesense `:8108/health`, MCP proxy `:7111/health`, OpenEnv `:8000/ready`, and a live model probe), record git/tag/bundle provenance, run `thinkingbox-eval`, and fail CI if `errors.jsonl` is non-empty without explicit disposition.",
+          "pt": "Verifique explicitamente as quatro dependências (Typesense `:8108/health`, proxy MCP `:7111/health`, OpenEnv `:8000/ready` e uma sonda viva no modelo), grave proveniência de git/tag/hash, rode `thinkingbox-eval` e barre o CI se `errors.jsonl` não estiver vazio sem tratamento explícito."
+        },
+        "codeOrBlueprint": "#!/usr/bin/env bash\nset -euo pipefail\n# 1. Explicit preflight: /ready does NOT check Typesense or live model endpoints\ncurl -fsS http://127.0.0.1:8108/health >/dev/null  # Typesense 30.1\ncurl -fsS http://127.0.0.1:7111/health >/dev/null  # tb mcp-start Session Proxy\ncurl -fsS http://127.0.0.1:8000/ready  >/dev/null  # OpenEnv data/config/proxy\npython3 scripts/probe_model_endpoints.py \"$PWD/thinkingbox.yaml\"\n\n# 2. Record pinned provenance + run packaged thinkingbox-eval (not example_usage.py)\necho \"- sandbox_external_retail_group1.py:test_case_ST003_006\" > target_task.yaml\nuv run --project envs/thinkingbox_env thinkingbox-eval \\\n  target_task.yaml \\\n  --config \"$PWD/thinkingbox.yaml\" \\\n  --output results.jsonl \\\n  --errors-output errors.jsonl \\\n  --repeat 20 --message-timeout 1800\n\n# 3. Never silently mix/drop operational errors\nif [[ -s errors.jsonl ]]; then\n  echo \"WARN: $(wc -l < errors.jsonl) operational errors recorded in errors.jsonl; rerun or count as failed trials.\"\n  exit 2\nfi",
+        "outcome": {
+          "en": "Guarantees every 20-repeat evaluation starts against verified infrastructure, produces pinned verifiable provenance, and prevents operational failures from silently distorting reliability metrics.",
+          "pt": "Garante que toda avaliação de 20 repetições comece sobre infraestrutura validada, gera proveniência fixada e verificável e impede falhas operacionais de distorcer silenciosamente as métricas de confiabilidade."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Pin the exact framework commit, dataset release tag (e.g., `thinkingbox-bench-v1.0`), and bundle hash in every evaluation manifest.",
+            "Run explicit preflight health checks against every external dependency—including services `/ready` cannot observe (Typesense and live model endpoints).",
+            "Route infrastructure/API errors into a separate `errors.jsonl` sidecar and establish a clear policy: either rerun to zero errors or count unresolved system errors conservatively as failed trials.",
+            "Start with a single shared model endpoint across agent, simulated user, and judge to validate plumbing on one task before scaling to multi-model 20-repeat campaigns."
+          ],
+          "pt": [
+            "Fixe o commit exato do framework, a tag de release dos dados (ex.: `thinkingbox-bench-v1.0`) e o bundle hash em todo manifesto de avaliação.",
+            "Execute checagens explícitas de pré-voo em cada dependência externa — inclusive serviços que `/ready` não observa (Typesense e endpoints vivos de modelo).",
+            "Direcione erros de infraestrutura/API para um sidecar separado `errors.jsonl` e defina uma política clara: reexecutar até zerar erros ou contabilizar erros de sistema não resolvidos conservadoramente como falhas.",
+            "Comece com um único endpoint de modelo compartilhado entre agente, usuário simulado e juiz para validar o encanamento em uma tarefa antes de escalar para campanhas multimodelo de 20 repetições."
+          ]
+        },
+        "whereToUse": {
+          "en": "CI/CD evaluation pipelines, reproducible benchmark publication, and RL reward-environment validation for stateful tool-using agents.",
+          "pt": "Pipelines de avaliação em CI/CD, publicação reproduzível de benchmarks e validação de ambientes de recompensa RL para agentes com estado e ferramentas."
+        },
+        "whenToAvoid": {
+          "en": "Do not reuse the benchmark evaluation tasks themselves inside RL training loops—keep training on separate non-benchmark scenarios to prevent benchmark contamination.",
+          "pt": "Não reutilize as próprias tarefas do benchmark de avaliação dentro de loops de treinamento por RL — mantenha o treinamento em cenários separados fora do benchmark para evitar contaminação."
+        },
+        "verificationCheck": {
+          "en": "Confirm a single-task `--repeat 5` run produces populated `results.jsonl`, zero silent drops in `errors.jsonl`, and recorded commit/tag/bundle hashes—and verify that stopping Typesense is caught by preflight before evaluation starts.",
+          "pt": "Confirme que uma execução `--repeat 5` de tarefa única gera `results.jsonl` preenchido, zero descartes silenciosos em `errors.jsonl` e hashes de commit/tag/pacote registrados — e valide que parar o Typesense é barrado no pré-voo antes de iniciar."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Counting unresolved infra errors as failed trials vs. rerunning `errors.jsonl` until clean?", "pt": "Contabilizar erros de infra não resolvidos como falhas vs. reexecutar `errors.jsonl` até zerar?" },
+          "analysis": {
+            "en": "Rerunning cleanly separates pure model capability from transient provider outages, while counting unresolved errors as failures prevents indefinite cherry-picking and reflects real-world availability—either is defensible as long as it is explicitly disclosed and never silently dropped.",
+            "pt": "Reexecutar separa de forma limpa capacidade pura do modelo de quedas transitórias do provedor, enquanto contar erros não resolvidos como falhas impede seleção enviesada e reflete disponibilidade real — ambas as políticas são defensáveis desde que explicitamente declaradas e nunca descartadas em silêncio."
+          }
+        },
+        {
+          "decision": { "en": "Single shared model endpoint for agent/user/judge vs. distinct dedicated models?", "pt": "Um único endpoint compartilhado para agente/usuário/juiz vs. modelos dedicados distintos?" },
+          "analysis": {
+            "en": "One endpoint minimizes setup friction for smoke-testing the OpenEnv stack, whereas production-grade comparative benchmarks need a fixed, independent simulated-user and rubric-judge model so evaluated agents are judged on an identical yardstick.",
+            "pt": "Um único endpoint minimiza atrito inicial para testar o stack OpenEnv, enquanto benchmarks comparativos de produção exigem modelos fixos e independentes de usuário simulado e juiz para avaliar todos os agentes na mesma régua."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming HTTP 200 from `/ready` proves Typesense and every external LLM endpoint are healthy.",
+          "Running `example_usage.py` and mistaking its tool-listing smoke test for an actual graded agent episode.",
+          "Silently filtering out timed-out or HTTP-5xx trials from the denominator, artificially inflating `pass@1` and `observed 20/20`."
+        ],
+        "pt": [
+          "Presumir que HTTP 200 no `/ready` prova que o Typesense e todos os endpoints externos de LLM estão saudáveis.",
+          "Rodar `example_usage.py` e confundir seu teste rápido de listagem de ferramentas com um episódio real avaliado.",
+          "Filtrar silenciosamente tentativas com timeout ou HTTP 5xx do denominador, inflando artificialmente `pass@1` e `observed 20/20`."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "ai-architecture-user-feedback",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Operationalizes AIE Ch. 10's production feedback and evaluation pipeline principles with concrete OpenEnv service topology, readiness caveats, and `errors.jsonl` sidecar hygiene.",
+            "pt": "Operacionaliza os princípios de pipeline de avaliação e feedback do Cap. 10 de AIE com topologia concreta de serviços OpenEnv, ressalvas de readiness e higiene de sidecar `errors.jsonl`."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-projects",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 9's automation and reproducibility discipline: pin every dependency, automate preflight checks, and make test results verifiable rather than asserted.",
+            "pt": "Confirma a disciplina de automação e reprodutibilidade do Cap. 9 de PRAG: fixe toda dependência, automatize checagens pré-voo e torne resultados de teste verificáveis em vez de apenas afirmados."
+          }
+        }
+      ],
+      "searchTerms": "OpenEnv thinkingbox-eval Typesense 30.1 tb mcp-start 7111 8108 8000 /ready 503 errors.jsonl sidecar bundle hash thinkingbox-bench-v1.0 MIT CDLA-Permissive-2.0 BSD-3-Clause arXiv:2608.19741"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-thinkingbox-sandbox-loop",
+      "figRef": "Figure 1 & Figure 5 (Inspected Visuals)",
+      "sourceContext": "ThinkingBox architecture schematic (Panel A: ThinkingBox Sandbox; Panel B: Downstream Uses) from the ThinkingBox paper featured at the top of the article and zoomed in 'How it works'",
+      "title": {
+        "en": "ThinkingBox Isolated Sandbox Loop, Conjunctive Judging, and Downstream Uses",
+        "pt": "Loop de Sandbox Isolada do ThinkingBox, Julgamento Conjuntivo e Usos Downstream"
+      },
+      "whatItShows": {
+        "en": "Panel A illustrates the full execution and grading loop: Simulated User and LLM Agent communicate through the ThinkingBox Orchestrator (logged by a Trace Logger) while tool invocations hit an Isolated Tool Session (Domain Tools/APIs -> Stateful Backend -> Database State, deterministically reset per run). A Side-Effect Extractor derives structured events `e`, and Executable Judges evaluate Dialogue Trace `ρ`, Final Database State `s_T`, and Side Effects `e` into a binary Task Verdict `V(x, ρ) = ∏_i c_i(s_T, e, ρ)`. Panel B shows the three downstream uses fed by that verdict: Benchmark Evaluation (`pass@1`/`pass@k`), Failure Analysis, and RL Agent Training (GRPO/DAPO-ready).",
+        "pt": "O Painel A ilustra o loop completo de execução e avaliação: Usuário Simulado e Agente LLM conversam via Orquestrador ThinkingBox (registrado pelo Trace Logger) enquanto chamadas de ferramenta atingem uma Sessão Isolada de Ferramentas (Ferramentas/APIs -> Backend com Estado -> Estado do Banco, resetado deterministicamente por execução). Um Extrator de Efeitos Colaterais deriva eventos estruturados `e`, e Juízes Executáveis avaliam Trace de Diálogo `ρ`, Estado Final do Banco `s_T` e Efeitos Colaterais `e` em um Veredito Binário `V(x, ρ) = ∏_i c_i(s_T, e, ρ)`. O Painel B mostra os três usos downstream alimentados pelo veredito: Avaliação de Benchmark (`pass@1`/`pass@k`), Análise de Falhas e Treinamento por RL (pronto para GRPO/DAPO)."
+      },
+      "howToRead": {
+        "en": "Follow control flow from top to bottom on the left (Panel A) across the evaluator trust boundary: dialogue and tool calls happen in an isolated resettable session, then state and side effects merge into deterministic conjunctive judges to produce PASS/FAIL, which exits right into Panel B's three engineering loops.",
+        "pt": "Siga o fluxo de controle de cima para baixo à esquerda (Painel A) atravessando a fronteira de confiança do avaliador: diálogo e chamadas de ferramenta ocorrem em uma sessão isolada resetável, depois estado e efeitos colaterais convergem em juízes conjuntivos determinísticos gerando PASS/FAIL, que alimenta à direita os três loops de engenharia do Painel B."
+      },
+      "keyInsight": {
+        "en": "Because every trial runs in a deterministically reset MCP sandbox and grades terminal state `s_T` plus side effects `e` via a strict conjunctive product, the exact same environment powers honest reliability benchmarks, failure diagnostics, and RL post-training.",
+        "pt": "Como cada tentativa roda em uma sandbox MCP resetada deterministicamente e avalia o estado terminal `s_T` mais efeitos colaterais `e` via produto conjuntivo estrito, exatamente o mesmo ambiente sustenta benchmarks honestos de confiabilidade, diagnóstico de falhas e pós-treinamento por RL."
+      },
+      "asciiDiagram": "PANEL A: THINKINGBOX SANDBOX                                          PANEL B: DOWNSTREAM USES\n+------------------+    dialogue    +--------------------+   dialogue  +------------------+\n| Simulated User   | <============> | ThinkingBox        | <=========> | LLM Agent        |\n| (private context)|                | Orchestrator       |             | (plans & acts)   |\n+------------------+                +---+------------+---+             +------------------+\n                                        |            |\n                         tool call      |            +---> [Trace Logger: full dialogue & actions]\n                                        v                                        |\n  +--- Isolated Tool Session (Deterministic Clean Reset Per Run) ---+            |\n  | [Domain Tools/APIs] -> [Stateful Backend] -> [Database State]   |            |\n  +---------------------------------------------------+-------------+            |\n                                                      |   |                      |\n                                        (s_T)         |   +-> [Side-Effect       |\n                                        Final DB      |        Extractor] -> (e) |\n                                        State         |                      |   |\n                                                      v                      v   v\n                                            +--------------------------------------+\n                                            |          Executable Judges           |\n                                            |  477 state-only | 30 + binary rubric |\n                                            +------------------+-------------------+\n                                                               |\n                                                               v\n                                            +--------------------------------------+   +--> 1) Benchmark Eval\n                                            |     Task Verdict: PASS / FAIL        | --+       (pass@1 / pass@k)\n                                            |  V(x, rho) = prod c_i(s_T, e, rho)   | --+--> 2) Failure Analysis\n                                            +--------------------------------------+   +--> 3) Agent RL Training\n  [Trust Boundary: golden state, assertions & credentials stay evaluator-side]                 (GRPO / DAPO reward)"
+    },
+    {
+      "id": "fig-discovery-vs-consistency",
+      "figRef": "Figure 3 (Inspected Visual)",
+      "sourceContext": "Scatter plot 'Discovery is not reliability' in 'Can you depend on the model behind your agent?' comparing pass@20 vs. observed 20/20 across 12 models above 33% pass@1",
+      "title": {
+        "en": "Discovery (`pass@20`) vs. Consistency (`observed 20/20`) Across 12 Models",
+        "pt": "Descoberta (`pass@20`) vs. Consistência (`observed 20/20`) em 12 Modelos"
+      },
+      "whatItShows": {
+        "en": "A 2D scatter plot of 507 tasks × 20 runs with discovery (`pass@20`, % solved at least once) on the X-axis and consistency (`observed 20/20`, % solved in all 20 attempts) on the Y-axis, highlighting the dramatic split between upper-left dependable models (Claude Opus 5.5, Claude Opus 5, GPT-6 Astra at ~45%–48% 20/20) and lower-right high-discovery/low-consistency models (led by Kimi-K3 at 93.89% pass@20 yet 13.41% 20/20).",
+        "pt": "Um gráfico de dispersão 2D de 507 tarefas × 20 execuções com descoberta (`pass@20`, % resolvidas ao menos uma vez) no eixo X e consistência (`observed 20/20`, % resolvidas nas 20 tentativas) no eixo Y, destacando a cisão drástica entre modelos confiáveis no topo à esquerda (Claude Opus 5.5, Claude Opus 5, GPT-6 Astra em ~45%–48% de 20/20) e modelos de alta descoberta/baixa consistência na base à direita (liderados por Kimi-K3 com 93,89% em pass@20, mas 13,41% em 20/20)."
+      },
+      "howToRead": {
+        "en": "Models further right can solve a wider breadth of tasks at least once (good for verifiable search/retry); models higher up succeed cleanly on every single repeat (required for production record writes). Follow the diagonal callout arrow between Claude Opus 5 and Kimi-K3 to see how breadth and dependability invert.",
+        "pt": "Modelos mais à direita conseguem resolver uma amplitude maior de tarefas ao menos uma vez (bom para busca/retentativa verificável); modelos mais acima acertam de forma limpa em todas as repetições (obrigatório para escritas reais em produção). Acompanhe a seta diagonal entre Claude Opus 5 e Kimi-K3 para ver como amplitude e confiabilidade se invertem."
+      },
+      "keyInsight": {
+        "en": "Kimi-K3 solves 75 more tasks at least once than Claude Opus 5, yet Opus 5 dependably completes 173 more tasks on all 20 attempts—proving `pass@20` is the wrong column for record-modifying production agents.",
+        "pt": "O Kimi-K3 resolve 75 tarefas a mais ao menos uma vez que o Claude Opus 5, mas o Opus 5 conclui com confiabilidade 173 tarefas a mais nas 20 tentativas — provando que `pass@20` é a coluna errada para agentes de produção que alteram registros."
+      },
+      "asciiDiagram": "Observed 20/20 (%)  ^  [CONSISTENCY: solved in ALL 20 attempts]\n               50%  |\n               47.5%|            * Opus 5 (79.1%, 47.5%)   * Opus 5.5 (47.5%, 241 tasks)\n               45.6%|  * GPT-6 Astra (45.6%, 231 tasks)        \\\n               40%  |                                           \\\n                    |           Kimi-K3 solves +75 tasks once    \\\n               30%  |           Opus 5 solves +173 dependably     \\\n               25.3%|                                              \\   * GPT-5.4 (25.3%)\n               20.1%|                                           * Sonnet 4.6 (20.1%)\n               16.2%|                                    * GPT-5.6 Sol (16.2%)\n               13.4%|                                                        \\-> * Kimi-K3 (93.9%, 13.4%)\n                8.7%|                              * GPT-5.2 (8.7%)    * Qwen3.8-27B (7.5%)\n                ~3% | * GLM-5.1                  * DeepSeek-V4-Pro / Kimi-K2.6\n                0%  +-------+-------+-------+-------+-------+-------+--->\n                   70%     75%     80%     85%     90%     95%   pass@20 (%) [DISCOVERY]\n  (12 of 18 models shown; 6 models below 33% pass@1 omitted for legibility)"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "How Four Evaluation Lenses Judge Stateful AI Agents (ThinkingBox-Bench Empirical Evidence)",
+      "pt": "Como Quatro Lentes de Avaliação Julgam Agentes de IA com Estado (Evidência Empírica do ThinkingBox-Bench)"
+    },
+    "columns": {
+      "en": ["Evaluation Lens", "What It Measures", "Blind Spot Exposed by ThinkingBox", "Empirical Winner / Shift", "When to Use"],
+      "pt": ["Lente de Avaliação", "O Que Mede", "Ponto Cego Exposto pelo ThinkingBox", "Vencedor / Mudança Empírica", "Quando Usar"]
+    },
+    "rows": [
+      {
+        "en": [
+          "Trajectory & Tool-Call Proxy",
+          "Valid tool schemas, clean exit, no final tool error, persuasive prose",
+          "Misses 67.24% of failed runs (77.61% wrong fields, 43.30% extra effects, 25.36% missing effects)",
+          "Fails on `ST003_006` (9 clean tool calls, ticket wrongly closed as `solved` instead of `hold`)",
+          "Debugging trace ergonomics only—never as a pass/fail gate"
+        ],
+        "pt": [
+          "Proxy de Trajetória e Tool Call",
+          "Schemas válidos, saída limpa, sem erro final de ferramenta, prosa convincente",
+          "Perde 67,24% das falhas (77,61% campos errados, 43,30% efeitos extras, 25,36% efeitos ausentes)",
+          "Falha no `ST003_006` (9 chamadas limpas, ticket fechado como `solved` em vez de `hold`)",
+          "Apenas para depurar ergonomia do trace — nunca como critério de aprovação"
+        ]
+      },
+      {
+        "en": [
+          "Single-Attempt `pass@1` (+ Cost/Success)",
+          "Average single-run backend state success rate and cost per single hit",
+          "Hides huge repeat collapse (models drop to ~8% retention) and domain cliffs (Opus 4.6: 68.62% retail vs. 8.30% auto)",
+          "Opus 5.5 leads accuracy (67.16%); GPT-5.6 Sol is cheapest per hit ($0.127)",
+          "Quick initial triage and directional single-attempt efficiency screening"
+        ],
+        "pt": [
+          "Tentativa Única `pass@1` (+ Custo/Acerto)",
+          "Taxa média de acerto no banco em rodada única e custo por acerto isolado",
+          "Esconde colapso sob repetição (modelos caem para ~8% de retenção) e abismos de domínio (Opus 4.6: 68,62% varejo vs. 8,30% auto)",
+          "Opus 5.5 lidera acurácia (67,16%); GPT-5.6 Sol é mais barato por acerto (US$ 0,127)",
+          "Triagem inicial rápida e filtro direcional de eficiência em tentativa única"
+        ]
+      },
+      {
+        "en": [
+          "Best-of-20 Discovery (`pass@20`)",
+          "Share of tasks solved at least once across 20 isolated attempts",
+          "Rewards erratic high-variance exploration; worst column for unverified production writes",
+          "Kimi-K3 dominates breadth at 93.89% (476/507) yet only 13.41% (68/507) pass 20/20",
+          "Offline candidate search or verifiable retry loops with deterministic checkers"
+        ],
+        "pt": [
+          "Descoberta Melhor-de-20 (`pass@20`)",
+          "Fração de tarefas resolvidas ao menos uma vez em 20 tentativas isoladas",
+          "Recompensa exploração errática de alta variância; pior coluna para escritas em produção",
+          "Kimi-K3 domina amplitude com 93,89% (476/507), mas só 13,41% (68/507) passam 20/20",
+          "Busca offline de candidatos ou loops de retentativa com verificadores determinísticos"
+        ]
+      },
+      {
+        "en": [
+          "Observed 20/20 + Cost per Dependable Task",
+          "Literal unsmoothed tasks passing all 20 clean runs and full 20-run cost per dependable task",
+          "Requires 20× eval budget and strict `errors.jsonl` + clean-reset isolation",
+          "Non-dominated frontier: GPT-5.4 ($6.80, 128), GPT-6 Astra ($7.45, 231, 78% ret.), Opus 5.5 ($7.80, 241); GPT-5.6 Sol falls to $9.76",
+          "Production model selection and SLA sign-off for agents mutating real records"
+        ],
+        "pt": [
+          "Observed 20/20 + Custo por Tarefa Confiável",
+          "Tarefas literais sem suavização que passam nas 20 rodadas limpas e custo total por tarefa confiável",
+          "Exige orçamento 20× de avaliação e isolamento rigoroso com reset limpo + `errors.jsonl`",
+          "Fronteira não dominada: GPT-5.4 (US$ 6,80, 128), GPT-6 Astra (US$ 7,45, 231, 78% ret.), Opus 5.5 (US$ 7,80, 241); GPT-5.6 Sol cai para US$ 9,76",
+          "Seleção de modelo em produção e aprovação de SLA para agentes que alteram registros reais"
+        ]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "evaluate-ai-systems",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates AIE Ch. 4 with Oct 2026 large-scale empirical proof (121,680 trials across 12 models, 507 stateful tasks × 20 runs) that trajectory and LLM-judge proxies miss 67.24% of failures; production agent evaluation must use deterministic terminal-state/side-effect checks, literal unsmoothed `observed k/k` consistency, and cost per dependable task.",
+        "pt": "Atualiza o Cap. 4 de AIE com prova empírica em larga escala de out/2026 (121.680 execuções em 12 modelos, 507 tarefas com estado × 20 rodadas) de que proxies de trajetória e LLM-judge perdem 67,24% das falhas; avaliações de agentes em produção exigem checagens determinísticas de estado terminal/efeitos colaterais, consistência `observed k/k` literal sem suavização e custo por tarefa confiável."
+      },
+      "evidenceDate": "2026-10-03"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "rag-and-agents",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates AIE Ch. 6 on agent tool use by showing 79.9% of stateful agent failures originate in tool handling (tool errors, failed preconditions, empty lookups) rather than pure reasoning—elevating minimal tool surfaces, typed error classification, pre-commit state verification, and human approval on hard-to-reverse writes as primary design levers.",
+        "pt": "Atualiza o Cap. 6 de AIE sobre uso de ferramentas por agentes mostrando que 79,9% das falhas de agentes com estado se originam no manuseio de ferramentas (erros de ferramenta, pré-condições falhas, buscas vazias) e não em raciocínio puro — elevando superfícies mínimas de ferramentas, classificação tipada de erros, verificação de estado pré-commit e aprovação humana em escritas difíceis de reverter a alavancas centrais de design."
+      },
+      "evidenceDate": "2026-10-03"
+    },
+    {
+      "targetBook": "arch-hard-parts",
+      "targetChapterId": "data-ownership-distributed-transactions",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms SAHP Ch. 9's data-authority principle in agentic architectures: transient agent messages and tool-call logs are untrusted claims—only authoritative datastore state and extracted side effects confirm workflow correctness, and hard-to-reverse mutations require explicit compensation or human gates.",
+        "pt": "Confirma o princípio de autoridade de dados do Cap. 9 de SAHP em arquiteturas agênticas: mensagens transitórias de agentes e logs de chamadas de ferramenta são alegações não confiáveis — apenas o estado autoritativo do banco e os efeitos colaterais extraídos confirmam a correção do fluxo, e mutações difíceis de reverter exigem compensação explícita ou aprovação humana."
+      },
+      "evidenceDate": "2026-10-03"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-paranoia",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms PRAG Ch. 4's Pragmatic Paranoia under probabilistic LLM agents: never trust self-reported completion ('Since your query is resolved...'); verify every terminal postcondition and side-effect invariant deterministically before committing state.",
+        "pt": "Confirma a Paranoia Pragmática do Cap. 4 de PRAG sob agentes LLM probabilísticos: nunca confie em conclusão autorreportada ('Como sua solicitação foi resolvida...'); verifique deterministicamente toda pós-condição terminal e invariante de efeito colateral antes de efetivar o estado."
+      },
+      "evidenceDate": "2026-10-03"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/11-microsoft-hf-agent-database-disagreed.ledger.json",
+    "ledgerStats": { "total": 20, "extracted": 16, "merged": 1, "skipped": 3 },
+    "initialScore": 9,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [
+      "Q4: Clarified explicitly in sections[1] (EN & PT) that the article reports Claude Opus 5.5's pass@20 advantage over Opus 5 qualitatively ('solves more tasks at least once') without publishing an exact pass@20 percentage or unsolved-task count in the text, while matching Opus 5 at 241/507 (47.53%) on Observed 20/20.",
+      "Q5: Added the explicit source caveat in sections[2] (EN & PT) that 'cost per successful task attempt' is a comparative efficiency index—not an invoice, not the price of serving one production request, and prices single successes rather than consistency."
+    ],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Common-set ablation counts, 67.24% proxy signals, and overlapping state-check defect shares",
+        "passed": true,
+        "note": "Exact match on Pass 1 (121,680 trials, 79,853 failures, 67.24% across all 3 proxy signals, 77.61% / 43.30% / 25.36% overlapping findings)."
+      },
+      {
+        "num": 2,
+        "question": "Opening retail workflow ST003_006 tool calls, policy check, two failures, and DB mismatch",
+        "passed": true,
+        "note": "Exact match on Pass 1 (9 tool calls, late-delivery compensation policy read right, carrier exception open + unanswered customer, status solved vs hold)."
+      },
+      {
+        "num": 3,
+        "question": "Observed 20/20 vs pass@1 and pass@20 definitions plus top-3 and bottom-3 score retention",
+        "passed": true,
+        "note": "Exact match on Pass 1 (unsmoothed literal count out of 507; GPT-6 Astra 78%, Opus 5.5 & Opus 5 71%; GLM-5.1, Kimi-K2.6, DeepSeek-V4-Pro ~8%)."
+      },
+      {
+        "num": 4,
+        "question": "Kimi-K3 vs Claude Opus 5 vs Opus 5.5 across pass@1, pass@20, Observed 20/20, and upgrade conclusion",
+        "passed": true,
+        "note": "0.5 on Pass 1 (flagged missing exact Opus 5.5 pass@20 because JSON did not clarify the article states it only qualitatively); remediated to 1.0 in EN & PT."
+      },
+      {
+        "num": 5,
+        "question": "Cost per successful task attempt methodology/caveats and 3-model single-success Pareto frontier",
+        "passed": true,
+        "note": "0.5 on Pass 1 (missed explicit 'not the price of serving one production request' caveat); remediated to 1.0 in EN & PT."
+      },
+      {
+        "num": 6,
+        "question": "Cost per dependable task formula, top-3 non-dominating models, and GPT-5.6 Sol ranking inversion",
+        "passed": true,
+        "note": "Exact match on Pass 1 (GPT-5.4 $6.80/128, GPT-6 Astra $7.45/231, Opus 5.5 $7.80/241; GPT-5.6 Sol flips from $0.127 first to $9.76 fourth on 82 tasks)."
+      },
+      {
+        "num": 7,
+        "question": "Table 5 diagnostic failure signatures, two caveats, and four production mitigations + empirical caveat",
+        "passed": true,
+        "note": "Exact match on Pass 1 (79.9% / 10.3% / 7.0% / 2.9%, unweighted averages + observable labels, all 4 mitigations and unmeasured-lift caveat)."
+      },
+      {
+        "num": 8,
+        "question": "ThinkingBox isolation, simulated user, side-effect judging, 477/30 rubric split, and trust boundary",
+        "passed": true,
+        "note": "Exact match on Pass 1 across isolated MCP resets, private user context, conjunctive outcome grading, 477 vs 30 tasks, and evaluator trust boundary."
+      },
+      {
+        "num": 9,
+        "question": "OpenEnv separate services/ports, /ready blind spots, example_usage.py gap, errors sidecar, and canonical pinning",
+        "passed": true,
+        "note": "Exact match on Pass 1 (Typesense 30.1 :8108, tb mcp-start :7111, /ready blind to Typesense & live model probes, thinkingbox-eval, errors.jsonl, pinned commit/tag/bundle hash)."
+      },
+      {
+        "num": 10,
+        "question": "Five domains/counts, Retail vs Auto averages + Opus 4.6 gap, three licenses, and RL training constraint",
+        "passed": true,
+        "note": "Exact match on Pass 1 (98/100/104/104/101, 59.52% vs 33.83%, Opus 4.6 68.62% vs 8.30%, MIT / CDLA-Permissive-2.0 / BSD-3-Clause, non-benchmark RL scenarios)."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "stateful-agent-db-eval-reliability",
+      "domain": "applied-ai-evals",
+      "sectionIds": [
+        "state-over-trajectories",
+        "reliability-vs-breadth-metrics",
+        "economics-of-dependability",
+        "failure-signatures-and-production-defenses",
+        "thinkingbox-sandbox-architecture",
+        "openenv-reproducible-evaluation-pipeline"
+      ],
+      "title": {
+        "en": "Stateful Agent Terminal-State Evaluation & Dependability Engineering",
+        "pt": "Avaliação de Estado Terminal e Engenharia de Confiabilidade para Agentes com Estado"
+      },
+      "description": "Use when evaluating, selecting models for, or hardening AI agents that modify databases or external business records (tickets, refunds, bookings, claims, ledgers). Replaces trajectory/LLM-judge proxies with isolated per-trial state sandboxes, terminal DB + side-effect assertions, unsmoothed k/k repeat dependability metrics, cost-per-dependable-task Pareto filtering, operational error sidecars, and tool-handling / pre-commit production guards.",
+      "descriptionPt": "Use ao avaliar, selecionar modelos ou endurecer agentes de IA que alteram bancos de dados ou registros corporativos externos (tickets, reembolsos, reservas, sinistros, lançamentos). Substitui proxies de trajetória/LLM-judge por sandboxes isoladas por tentativa, asserções de estado terminal + efeitos colaterais, métricas literais de confiabilidade k/k sem suavização, filtragem de Pareto por custo por tarefa confiável, sidecars de erros operacionais e guardas de ferramentas e pré-commit em produção.",
+      "defaultRule": "Grade stateful agents exclusively on deterministically reset terminal database state and side effects across repeated trials (`observed k/k`), price models by cost per dependable task, and fix tool-handling and pre-commit state guards before blaming model reasoning.",
+      "defaultRulePt": "Avalie agentes com estado exclusivamente pelo estado terminal do banco e efeitos colaterais em sandboxes resetadas deterministicamente ao longo de tentativas repetidas (`observed k/k`), precifique modelos pelo custo por tarefa confiável e corrija uso de ferramentas e guardas pré-commit antes de culpar o raciocínio do modelo.",
+      "checklist": {
+        "en": [
+          "Provision an isolated, deterministically reset backend/MCP session for every single trial (zero shared DB rows or cached tool state across repeats) and keep golden assertions, grading internals, and credentials strictly on the evaluator side.",
+          "Replace trajectory/tool-call pass checks with conjunctive executable assertions (`V = ∏ c_i`) verifying required field values, presence of required side effects, and strict absence of unintended extra mutations; reserve narrow binary LLM rubrics solely for verbal disclosures with no database representation.",
+          "Run `k` independent clean repeats per task (e.g., `k=10` or `k=20`) segmented by business domain, reporting `pass@1`, `pass@k` (discovery), and literal unsmoothed `observed k/k` (dependability) with explicit metric definitions.",
+          "Compute both `cost per successful attempt` and `cost per dependable task` (`k-run cost ÷ observed k/k tasks`) from logged campaign tokens using undiscounted non-quantized single-endpoint list rates, and prune strictly dominated models.",
+          "Classify failed traces deterministically (tool usage vs. wrong state updates vs. incomplete resolution vs. no state-changing action) to verify whether ~80% of failures are tool-recovery issues before tuning prompts.",
+          "Harden production runtimes with minimal workflow-scoped tool surfaces, typed retryable-vs-fatal tool error payloads, deterministic pre-commit terminal-state checks, and human approval gates on hard-to-reverse writes.",
+          "Isolate operational/infra failures into an `errors.jsonl` sidecar (rerunning or conservatively counting unresolved errors as failed trials), run explicit preflight checks for dependencies invisible to `/ready`, and pin framework commit, dataset tag, and bundle hash."
+        ],
+        "pt": [
+          "Provisione uma sessão isolada de backend/MCP com reset determinístico para cada tentativa individual (zero linhas de banco ou cache compartilhado entre repetições) e mantenha asserções golden, lógica de avaliação e credenciais estritamente do lado do avaliador.",
+          "Substitua checagens de trajetória/chamadas de ferramenta por asserções executáveis conjuntivas (`V = ∏ c_i`) validando valores obrigatórios de campos, presença de efeitos obrigatórios e ausência estrita de mutações extras; reserve rubricas binárias estreitas de LLM apenas para divulgações verbais sem representação no banco.",
+          "Execute `k` repetições limpas independentes por tarefa (ex.: `k=10` ou `k=20`) segmentadas por domínio de negócio, reportando `pass@1`, `pass@k` (descoberta) e `observed k/k` literal sem suavização (confiabilidade) com definições explícitas.",
+          "Calcule tanto `custo por tentativa bem-sucedida` quanto `custo por tarefa confiável` (`custo das k rodadas ÷ tarefas observed k/k`) a partir dos tokens reais da campanha em tarifas de tabela sem desconto de endpoint único não quantizado e pode modelos estritamente dominados.",
+          "Classifique traces falhos deterministicamente (uso de ferramentas vs. atualizações erradas de estado vs. resolução incompleta vs. nenhuma ação mutável) para verificar se ~80% das falhas são recuperação de ferramentas antes de ajustar prompts.",
+          "Endureça runtimes de produção com superfícies mínimas de ferramentas por fluxo, payloads tipados de erro (retentável vs. fatal), checagens determinísticas de estado pré-commit e aprovação humana em escritas difíceis de reverter.",
+          "Isole falhas operacionais/de infra em um sidecar `errors.jsonl` (reexecutando ou contabilizando erros não resolvidos conservadoramente como falhas), rode checagens pré-voo explícitas para dependências invisíveis ao `/ready` e fixe commit do framework, tag do dataset e bundle hash."
+        ]
+      },
+      "blueprint": "PREFLIGHT (Pinned commit + dataset tag + bundle hash)\n  └─> Verify ALL deps (Search/Typesense + MCP Proxy + API /ready + Live Model Probe)\n        │\n        ▼\nEVAL CAMPAIGN (N domain tasks × k isolated clean-reset MCP sessions)\n  ├─> Agent sees ONLY policy, dialogue, scoped MCP tool schemas [Trust Boundary]\n  ├─> Operational/infra failures -> errors.jsonl sidecar (never silently dropped)\n  └─> Evaluator extracts final DB state (s_T) + side effects (e) -> V = prod c_i(s_T, e, rho)\n        │\n        ▼\nDECISION & HARDENING\n  ├─> Report per domain: pass@1 | pass@k | literal observed k/k | $/dependable task\n  ├─> Prune Pareto-dominated models; classify failure signatures (tool vs state vs resolution)\n  └─> Production guards: narrow tool surface -> typed retryable errors -> pre-commit state check -> human gate on irreversible writes",
+      "gotchas": {
+        "en": [
+          "Trusting clean agent exits or HTTP 200 tool calls—67.24% of failed stateful trials exit cleanly without final tool errors while corrupting fields or leaving extra side effects.",
+          "Picking a production model from `pass@20` or cheapest single-attempt cost—high-breadth models (Kimi-K3: 93.89% pass@20 vs. 13.41% 20/20) and cheapest single-hit models (GPT-5.6 Sol: $0.127/hit vs. $9.76/dependable task) invert rankings under 20/20 dependability.",
+          "Assuming a newer model version with higher `pass@1` improves dependability (Opus 5.5 beat Opus 5 on `pass@1` yet passed the exact same 241 tasks on 20/20).",
+          "Sharing mutable staging state across repeat trials or relying on `/ready` alone when external search indexes (Typesense) or LLM endpoints are not live-probed.",
+          "Silently filtering operational timeouts out of `results.jsonl` instead of isolating them in `errors.jsonl` and resolving or counting them explicitly.",
+          "Benchmark contamination: reusing evaluation benchmark tasks directly inside RL training loops instead of keeping training on separate non-benchmark scenarios."
+        ],
+        "pt": [
+          "Confiar em saídas limpas do agente ou chamadas HTTP 200 — 67,24% das falhas com estado encerram de forma limpa sem erro final de ferramenta enquanto corrompem campos ou geram efeitos colaterais extras.",
+          "Escolher um modelo de produção pelo `pass@20` ou menor custo por acerto único — modelos de alta amplitude (Kimi-K3: 93,89% pass@20 vs. 13,41% 20/20) e mais baratos em acerto único (GPT-5.6 Sol: US$ 0,127/acerto vs. US$ 9,76/tarefa confiável) invertem o ranking sob confiabilidade 20/20.",
+          "Presumir que uma versão mais nova com `pass@1` maior melhora a confiabilidade (Opus 5.5 superou Opus 5 em `pass@1`, mas passou nas mesmas 241 tarefas em 20/20).",
+          "Compartilhar estado mutável de staging entre tentativas repetidas ou confiar apenas no `/ready` quando índices de busca externos (Typesense) ou endpoints de LLM não são sondados ao vivo.",
+          "Filtrar silenciosamente timeouts operacionais do `results.jsonl` em vez de isolá-los no `errors.jsonl` e resolvê-los ou contabilizá-los explicitamente.",
+          "Contaminação de benchmark: reutilizar tarefas do próprio benchmark de avaliação dentro de loops de treinamento por RL em vez de manter o treinamento em cenários separados fora do benchmark."
+        ]
+      },
+      "validation": {
+        "en": "Inject a synthetic clean-exit defect (valid tool calls + 'resolved' reply + wrong DB status + extra row) and verify the evaluator rejects it; confirm zero state leakage across two sequential trials; confirm `errors.jsonl` captures simulated API failures separately; and verify the selected model is non-dominated on the `observed k/k` cost frontier.",
+        "pt": "Injete um defeito sintético com saída limpa (chamadas válidas + resposta 'resolvido' + status errado no banco + linha extra) e valide que o avaliador o rejeita; confirme vazamento zero de estado entre duas rodadas sequenciais; confirme que `errors.jsonl` captura falhas simuladas de API separadamente; e verifique que o modelo escolhido é não dominado na fronteira de custo `observed k/k`."
+      },
+      "aiEraTip": {
+        "en": "Before spending weeks swapping prompts or waiting for a stronger model, inspect five clean-exit production runs directly in the database and measure `observed 20/20` on your top domain workflow—you will almost always find a higher-ROI win in scoped tool surfaces, typed tool-error recovery, and pre-commit state assertions.",
+        "pt": "Antes de gastar semanas trocando prompts ou esperando um modelo mais forte, inspecione cinco execuções de produção que terminaram sem erro diretamente no banco de dados e meça `observed 20/20` no seu principal fluxo de domínio — quase sempre o maior retorno virá de enxugar a superfície de ferramentas, tipar recuperação de erros e aplicar asserções de estado pré-commit."
+      }
+    }
+  ]
+}

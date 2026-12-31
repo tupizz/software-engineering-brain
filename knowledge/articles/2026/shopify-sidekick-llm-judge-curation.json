@@ -1,0 +1,1238 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "shopify-sidekick-llm-judge-curation",
+    "num": 12,
+    "code": "ART-12",
+    "track": "applied-ai-evals",
+    "title": {
+      "en": "Teaching Sidekick to say no: automated data curation with LLM judge consensus",
+      "pt": "Ensinando o Sidekick a dizer não: curadoria automatizada de dados com consenso de juízes LLM"
+    },
+    "subtitle": {
+      "en": "How Shopify overcame the success-only blind spot in production fine-tuning corpora using a ~1,200-example Toloka seed, a 4-model calibrated frontier LLM judge ensemble under strict unanimous consensus, a mutually exclusive taxonomy, and a closed-loop data flywheel.",
+      "pt": "Como a Shopify superou o ponto cego de logs só de sucesso em corpora de fine-tuning usando uma semente de ~1.200 exemplos da Toloka, um comitê calibrado de 4 LLMs de fronteira sob consenso unânime estrito, taxonomia mutuamente exclusiva e um flywheel fechado de dados."
+    },
+    "author": "Shuang Xie",
+    "org": "Shopify",
+    "publishedDate": "2026-06-15",
+    "sourceUrl": "https://shopify.engineering/sidekick-curation",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#008060",
+    "understanding": {
+      "problemSolved": {
+        "en": "Fine-tuning specialized domain LLMs on production logs creates an inherent blind spot: production corpora only capture successful queries that passed evaluation, leaving zero refusal examples. When merchants ask for impossible customer segments (such as filtering by occupation when Shopify does not store occupation data), over-helpful skill models hallucinate valid-looking queries that return zero results—misleading users—while naively merging a small human refusal dataset into tens of thousands of production logs injects contradictory labels that destabilize training.",
+        "pt": "Fazer fine-tuning de LLMs especializados em logs de produção cria um ponto cego estrutural: corpora de produção capturam apenas consultas bem-sucedidas que passaram na avaliação, deixando zero exemplos de recusa. Quando lojistas pedem segmentos impossíveis (como filtrar por profissão quando a Shopify não armazena ocupação), modelos excessivamente solícitos alucinam consultas aparentemente válidas que retornam zero resultados — enganando usuários — enquanto mesclar ingenuamente um pequeno dataset humano de recusas a dezenas de milhares de logs de produção injeta rótulos contraditórios que desestabilizam o treinamento."
+      },
+      "targetAudience": {
+        "en": "Applied AI/ML engineers fine-tuning domain-specific skill models, data-curation and evaluation platform engineers, AI product architects building planner-plus-skill agentic systems, and engineering leads designing production data flywheels.",
+        "pt": "Engenheiros de IA/ML aplicada fazendo fine-tuning de modelos especializados de domínio, engenheiros de curadoria de dados e avaliação, arquitetos de produto de IA construindo sistemas agênticos com planejador + habilidades e líderes de engenharia projetando flywheels de dados em produção."
+      },
+      "centralArgument": {
+        "en": "In domain LLM fine-tuning, teaching a model when to say no is a data-infrastructure problem rather than a modeling problem: a small, high-quality human seed (~1,200 examples) can calibrate an ensemble of four frontier LLM judges operating over a strictly mutually exclusive taxonomy and a 4/4 unanimous consensus gate (requiring agreement on both verdict and reasoning) to resolve corpus label conflicts at scale and power a continuous production-to-training data flywheel.",
+        "pt": "No fine-tuning de LLMs de domínio, ensinar um modelo quando dizer não é um problema de infraestrutura de dados, não de modelagem: uma semente humana pequena e de alta qualidade (~1.200 exemplos) consegue calibrar um comitê de quatro juízes LLM de fronteira operando sobre uma taxonomia estritamente mutuamente exclusiva e uma barreira de consenso unânime 4/4 (exigindo acordo em veredito e justificativa) para resolver conflitos de rótulos em escala e alimentar um flywheel contínuo de produção para treinamento."
+      },
+      "progression": {
+        "en": "The article introduces Sidekick's two-layer planner/skill architecture and the success-only blind spot in customer segmentation logs, diagnoses the over-helpful zero-result failure mode, explains why naively merging a 1,202-example Toloka refusal dataset caused label conflicts, details Shopify's 4-judge few-shot calibrated consensus pipeline with its 4 mutually exclusive categories and 3-gate decision flow, closes the loop into a production data flywheel, presents controlled offline/manual metrics (0.619→0.798, 0.762→0.798, 86.3% refusal accuracy, 4.6% FPR, kappa > 0.75), and distills four architectural lessons for scaling across other skills.",
+        "pt": "O artigo apresenta a arquitetura de duas camadas do Sidekick (planejador externo + habilidades) e o ponto cego de logs de sucesso na segmentação de clientes, diagnostica a falha de excesso de zelo com retorno vazio, explica por que a mesclagem ingênua de 1.202 exemplos da Toloka gerou conflitos de rótulos, detalha o pipeline calibrado de 4 juízes com consenso unânime, taxonomia de 4 categorias mutuamente exclusivas e fluxo de 3 portas, fecha o ciclo em um flywheel de dados, apresenta métricas controladas (0,619→0,798, 0,762→0,798, 86,3% de acurácia de recusa, 4,6% de falsos positivos, kappa > 0,75) e sintetiza quatro lições para escalar a outras habilidades."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of supervised fine-tuning (SFT) for domain-specific LLMs and text-to-DSL / query generation.",
+          "Familiarity with LLM-as-a-judge evaluation, few-shot prompting, and inter-annotator agreement metrics (precision, false positive rate, Cohen's kappa).",
+          "Understanding of multi-layer agentic architectures separating an outer intent planner from specialized skill models."
+        ],
+        "pt": [
+          "Conhecimento prático de supervised fine-tuning (SFT) para LLMs de domínio e geração texto-para-DSL / consultas.",
+          "Familiaridade com avaliação LLM-as-a-judge, prompting few-shot e métricas de concordância entre anotadores (precisão, taxa de falsos positivos, kappa de Cohen).",
+          "Entendimento de arquiteturas agênticas em camadas separando um planejador externo de intenção de modelos de habilidades especializadas."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of training a junior analyst exclusively on past reports that worked: they never saw a boss reject an impossible request, so when asked 'list customers who are doctors' in a database with no occupation column, they run a bogus filter and report 'zero doctors found' instead of saying 'we don't track occupation'. Simply stapling 600 refusal examples onto 50,000 old logs confuses the model because identical requests get opposite labels. Instead, Shopify used those ~1,200 gold human examples to train four independent frontier AI editors who only relabel a log when all four agree on both the verdict and the reason—throwing ambiguous cases back to humans.",
+        "pt": "Imagine treinar um analista júnior apenas com relatórios antigos que deram certo: ele nunca viu ninguém recusar um pedido impossível, então quando pedem 'liste clientes que são médicos' em um banco sem coluna de profissão, ele roda um filtro inventado e responde 'zero médicos encontrados' em vez de dizer 'não armazenamos ocupação'. Apenas grampear 600 recusas em 50.000 logs antigos confunde o modelo porque pedidos iguais recebem rótulos opostos. Em vez disso, a Shopify usou esses ~1.200 exemplos humanos de ouro para calibrar quatro editores de IA independentes que só alteram um rótulo quando os quatro concordam no veredito e no motivo — devolvendo impasses para humanos."
+      },
+      "forLLMs": {
+        "en": "Apply this curation pattern whenever fine-tuning a domain skill model on production logs that under-represent refusals or edge-case failures: never naively concatenate a small human refusal dataset onto a large production corpus; instead, invest in a small high-precision human seed (~1,000–1,500 balanced examples), define a strictly mutually exclusive taxonomy (e.g., solvable-with-more-context, missing-capability, wrong-skill, ambiguous), calibrate an ensemble of multiple distinct frontier LLM judges via few-shot seed examples, enforce 100% unanimous consensus on both verdict and reasoning (dropping/escalating disagreements to prioritize precision over recall), validate individual judges against seed ground truth (target Cohen's kappa > 0.75), and wire live production traffic back into the same consensus gate as a continuous data flywheel.",
+        "pt": "Aplique este padrão de curadoria sempre que fizer fine-tuning de um modelo especializado sobre logs de produção que sub-representam recusas ou casos extremos: nunca concatene ingenuamente um pequeno dataset humano de recusas a um corpus massivo de produção; em vez disso, invista em uma semente humana pequena e de alta precisão (~1.000–1.500 exemplos balanceados), defina uma taxonomia estritamente mutuamente exclusiva (ex.: solucionável-com-mais-contexto, capacidade-ausente, habilidade-errada, ambíguo), calibre um comitê de múltiplos juízes LLM distintos via few-shot da semente, imponha consenso unânime de 100% em veredito e justificativa (descartando/escalando divergências para priorizar precisão sobre recall), valide juízes contra a verdade-base (meta kappa de Cohen > 0,75) e conecte o tráfego de produção de volta à mesma porta de consenso como um flywheel contínuo."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Human Seed Dataset (Toloka)", "pt": "Dataset Semente Humano (Toloka)" },
+        "value": { "en": "~600 standard + 602 refusal", "pt": "~600 padrão + 602 recusas" },
+        "context": {
+          "en": "Balanced human-annotated seed (~1,202 examples) used to calibrate 4 frontier LLM judges across tens of thousands of de-identified production queries.",
+          "pt": "Semente humana balanceada (~1.202 exemplos) usada para calibrar 4 juízes LLM de fronteira sobre dezenas de milhares de consultas de produção anonimizadas."
+        }
+      },
+      {
+        "label": { "en": "Segmentation Eval Lift (Prod vs. Flywheel)", "pt": "Ganho na Avaliação (Prod vs. Flywheel)" },
+        "value": { "en": "0.619 -> 0.798 (+28.9% rel.)", "pt": "0,619 -> 0,798 (+28,9% rel.)" },
+        "context": {
+          "en": "Overall segmentation score gain vs. zero-refusal production baseline; controlled same-baseline lift over naive merging was 0.762 -> 0.798.",
+          "pt": "Ganho geral sobre o baseline de produção sem recusas; na comparação controlada a partir da mesma base, a curadoria subiu de 0,762 (mesclagem ingênua) para 0,798."
+        }
+      },
+      {
+        "label": { "en": "Manual Refusal Validation", "pt": "Validação Manual de Recusas" },
+        "value": { "en": "86.3% acc · 4.6% FPR", "pt": "86,3% acurácia · 4,6% FPR" },
+        "context": {
+          "en": "Human-audited production behavior showing high refusal accuracy while keeping erroneous refusals of valid merchant requests below 5%.",
+          "pt": "Auditoria manual mostrando alta acurácia de recusa mantendo recusas indevidas de pedidos legítimos abaixo de 5%."
+        }
+      },
+      {
+        "label": { "en": "4-Judge Agreement vs. Ground Truth", "pt": "Concordância dos 4 Juízes vs. Verdade-Base" },
+        "value": { "en": "88.4%–90.4% acc · kappa > 0.75", "pt": "88,4%–90,4% acur. · kappa > 0,75" },
+        "context": {
+          "en": "All four frontier judges (A/B/C/D) achieved substantial agreement (Cohen's kappa > 0.75) and 87.5%–95.6% refusal precision against the Toloka seed.",
+          "pt": "Todos os quatro juízes (A/B/C/D) atingiram concordância substancial (kappa de Cohen > 0,75) e 87,5%–95,6% de precisão em recusas frente à semente Toloka."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "production-logs-survivorship-bias",
+        "name": { "en": "Production Logs Encode Survivorship Bias", "pt": "Logs de Produção Carregam Viés de Sobrevivência" },
+        "statement": {
+          "en": "Production training corpora capture evaluated successes by construction; they systematically omit impossible requests and correct refusals, causing fine-tuned models to improvise misleading answers.",
+          "pt": "Corpora de treinamento vindos de produção capturam sucessos avaliados por construção; eles omitem sistematicamente pedidos impossíveis e recusas corretas, levando modelos ajustados a improvisar respostas enganosas."
+        }
+      },
+      {
+        "id": "resolve-label-conflicts-dont-merge",
+        "name": { "en": "Resolve Corpus Conflicts Instead of Naive Merging", "pt": "Resolva Conflitos do Corpus em Vez de Mesclar Ingenuamente" },
+        "statement": {
+          "en": "Concatenating a small human refusal dataset onto a large production corpus assigns opposite labels to semantically identical queries, poisoning gradients and degrading generation stability.",
+          "pt": "Concatenar um pequeno dataset humano de recusas a um corpus grande de produção atribui rótulos opostos a consultas semanticamente idênticas, envenenando gradientes e degradando a estabilidade da geração."
+        }
+      },
+      {
+        "id": "small-seed-high-leverage",
+        "name": { "en": "Small High-Quality Seeds Anchor Automated Curation", "pt": "Sementes Pequenas de Alta Qualidade Ancoram a Curadoria Automatizada" },
+        "statement": {
+          "en": "A meticulously labeled ~1,200-example seed calibrates frontier LLM judges far better than massive noisy labeling—and because judges inherit every seed bias, seed quality is non-negotiable.",
+          "pt": "Uma semente meticulosamente anotada de ~1.200 exemplos calibra juízes LLM de fronteira muito melhor que grandes volumes ruidosos — e como juízes herdam todo viés da semente, qualidade é inegociável."
+        }
+      },
+      {
+        "id": "unanimous-consensus-over-confidence",
+        "name": { "en": "Strict Unanimous Consensus Beats Loose Confidence", "pt": "Consenso Unânime Estrito Vence Confiança Frouxa" },
+        "statement": {
+          "en": "In early-stage curation pipelines, requiring 4/4 independent judges to agree on both verdict and reasoning—and escalating disagreements to humans—protects precision over recall far better than single-model confidence scores.",
+          "pt": "Em pipelines iniciais de curadoria, exigir que 4 de 4 juízes independentes concordem tanto no veredito quanto na justificativa — escalando divergências para humanos — protege a precisão muito melhor que escores de confiança isolados."
+        }
+      },
+      {
+        "id": "mutually-exclusive-taxonomy",
+        "name": { "en": "Mutually Exclusive Taxonomies Prevent Downstream Drift", "pt": "Taxonomias Mutuamente Exclusivas Evitam Deriva a Jusante" },
+        "statement": {
+          "en": "Every refusal and routing category must have crisp, non-overlapping boundaries; ambiguous taxonomies multiply inter-judge disagreement and propagate inconsistent labels into fine-tuning.",
+          "pt": "Toda categoria de recusa e roteamento precisa ter fronteiras nítidas e sem sobreposição; taxonomias ambíguas multiplicam divergências entre juízes e propagam rótulos inconsistentes para o fine-tuning."
+        }
+      },
+      {
+        "id": "refusals-are-product-features",
+        "name": { "en": "Truthful Refusals Are First-Class Product Features", "pt": "Recusas Verdadeiras São Recursos de Produto de Primeira Classe" },
+        "statement": {
+          "en": "Returning a valid-looking empty answer to an impossible query destroys user trust; an explicit refusal paired with an actionable alternative empowers an outer planner to keep the conversation productive.",
+          "pt": "Retornar uma resposta vazia aparentemente válida para um pedido impossível destrói a confiança do usuário; uma recusa explícita acompanhada de alternativa acionável permite ao planejador externo manter a conversa produtiva."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "production-data-blind-spot-and-over-helpful-failures",
+      "num": "1",
+      "sourceHeading": "Introduction, Figure 1 & When it goes wrong",
+      "title": {
+        "en": "The Production Data Blind Spot and Over-Helpful Skill Failures",
+        "pt": "O Ponto Cego dos Dados de Produção e Falhas por Excesso de Zelo"
+      },
+      "plainIdea": {
+        "en": "Because production logs only record queries that succeeded and shipped, a domain model fine-tuned on those logs never learns how to say no—so when merchants ask for impossible data, it invents a syntactically valid query that returns zero results and misleads them.",
+        "pt": "Como os logs de produção só registram consultas que funcionaram e foram entregues, um modelo de domínio ajustado nesses logs nunca aprende a dizer não — então, quando lojistas pedem dados impossíveis, ele inventa uma consulta sintaticamente válida que retorna zero resultados e induz ao erro."
+      },
+      "fullTheory": {
+        "en": [
+          "Training data remains the hardest bottleneck in machine learning—more decisive than model architecture or compute. While pre-LLM workflows centered on manual feature engineering and classification labeling, fine-tuning foundation models for domain tasks shifts the problem toward teaching nuanced operational behavior: how to interpret natural-language requests, how to handle ambiguity, and—hardest of all—how to recognize when a request is genuinely impossible.",
+          "Shopify encountered this directly while building Sidekick, its AI assistant for merchants. Sidekick is structured in two architectural layers: an outer planner that interprets the merchant's overarching intent (for instance, 'send a discount to my best customers') and routes subtasks to specialized skill models covering customer segmentation, analytics, email, and other capabilities. Both customer segmentation (generating targeted customer lists for campaigns, discounts, and purchasing analysis) and analytics (answering store-performance questions like recent sales) shield non-technical merchants from writing Shopify's domain-specific query languages by hand.",
+          "Customer segmentation was the first skill Shopify tackled with an open-source fine-tuned model. Training on tens of thousands of de-identified production queries handled common merchant intents well, but revealed a systemic blind spot: every single example in the production corpus was a success story that had passed evaluation and shipped, containing zero refusal examples. Because production logs exclude impossible requests by construction, the model had no learned refusal behavior to fall back on.",
+          "As a result, the segmentation skill became dangerously over-helpful. When a merchant asked an impossible question—such as finding customers who are doctors, even though Shopify does not store customer occupation data—the model could not refuse. Instead, it emitted a plausible-looking query that executed and returned zero results. Merchants walked away believing zero customers matched their criteria rather than realizing the attribute did not exist, producing bad marketing targeting and confused users—all while offline training metrics showed zero anomalies."
+        ],
+        "pt": [
+          "Dados de treinamento continuam sendo o gargalo mais difícil do machine learning — mais decisivos do que arquitetura ou computação. Enquanto fluxos pré-LLM focavam em engenharia de atributos e rotulagem tradicional, fazer fine-tuning de modelos fundacionais para um domínio específico desloca o desafio para ensinar comportamento operacional: como interpretar pedidos em linguagem natural, lidar com ambiguidade e — o mais difícil de tudo — reconhecer quando uma solicitação é genuinamente impossível.",
+          "A Shopify enfrentou esse desafio diretamente ao construir o Sidekick, seu assistente de IA para lojistas. O Sidekick opera em duas camadas arquiteturais: um planejador externo que interpreta a intenção geral do lojista (por exemplo, 'enviar um desconto para meus melhores clientes') e roteia subtarefas para modelos de habilidades especializados em segmentação de clientes, analytics, e-mail e outras capacidades. Tanto a segmentação de clientes (geração de listas para campanhas, descontos e análise de compras) quanto analytics (perguntas de desempenho da loja como vendas recentes) escondem linguagens de consulta de domínio que lojistas não técnicos teriam dificuldade de escrever à mão.",
+          "A segmentação de clientes foi a primeira habilidade atacada com um modelo open-source ajustado via fine-tuning. Treinar sobre dezenas de milhares de consultas de produção anonimizadas resolveu os casos comuns, mas expôs um ponto cego estrutural: cada exemplo no corpus de produção era uma história de sucesso que já havia passado na avaliação e chegado ao usuário, com zero exemplos de recusa. Como logs de produção excluem pedidos impossíveis por construção, o modelo não possuía nenhum comportamento aprendido de recusa.",
+          "Como consequência, o modelo de segmentação se tornou perigosamente solícito demais. Quando um lojista fazia uma pergunta impossível — como encontrar clientes que são médicos, apesar de a Shopify não armazenar dados de ocupação — o modelo não conseguia dizer não. Em vez disso, gerava uma consulta com cara de válida que rodava e devolvia zero resultados. O lojista saía achando que nenhum cliente atendia ao critério, e não que o pedido era impossível, gerando segmentação ruim e confusão — tudo isso invisível nas métricas de treinamento."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Audit Training Corpora for Success-Only Survivorship Bias", "pt": "Audite Corpora de Treinamento Contra Viés de Sobrevivência de Sucesso" },
+        "rule": {
+          "en": "Before fine-tuning a domain skill on production logs, explicitly measure refusal and impossibility coverage; never assume a large corpus of passing production queries teaches safe boundary behavior.",
+          "pt": "Antes de fazer fine-tuning de uma habilidade de domínio sobre logs de produção, meça explicitamente a cobertura de recusas e pedidos impossíveis; nunca assuma que um grande corpus de consultas aprovadas ensina comportamento seguro de fronteira."
+        },
+        "rationale": {
+          "en": "Logged successes systematically filter out unsupported schema attributes and out-of-scope intents, causing fine-tuned models to hallucinate valid-syntax empty-result queries that silently corrupt user decisions.",
+          "pt": "Sucessos registrados filtram sistematicamente atributos inexistentes no schema e intenções fora de escopo, fazendo modelos ajustados alucinarem consultas sintaticamente válidas com retorno vazio que corrompem silenciosamente decisões do usuário."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Training data—not architecture or compute—has always been the hard part of ML; with LLM fine-tuning, recognizing when a request is genuinely impossible is the hardest behavior to teach.",
+            "Sidekick works in two layers: an outer planner interpreting merchant intent (e.g., 'send a discount to my best customers') and specialized skill models (segmentation, analytics, email, etc.).",
+            "Customer segmentation hides Shopify's domain-specific query syntax; Shopify fine-tuned an open-source model on tens of thousands of de-identified production queries, all successful, with zero refusals.",
+            "Figure 1 shows customer segmentation turning plain-language requests into customer lists (campaigns, discounts, purchasing analysis) while analytics answers store-performance questions like recent sales.",
+            "Concrete failure example: asking to find customers who are doctors when Shopify does not store occupation data causes the model to generate a query returning zero results, giving merchants the false impression that zero customers matched—invisible in training metrics."
+          ],
+          "pt": [
+            "Dados de treinamento — não arquitetura ou computação — sempre foram a parte difícil de ML; no fine-tuning de LLMs, reconhecer quando um pedido é genuinamente impossível é o comportamento mais difícil de ensinar.",
+            "O Sidekick opera em duas camadas: um planejador externo que interpreta a intenção do lojista (ex.: 'enviar um desconto para meus melhores clientes') e modelos de habilidades especializados (segmentação, analytics, e-mail etc.).",
+            "A segmentação esconde a sintaxe de consulta de domínio da Shopify; a empresa fez fine-tuning de um modelo open-source sobre dezenas de milhares de consultas de produção anonimizadas, todas bem-sucedidas, com zero recusas.",
+            "A Figura 1 mostra a segmentação convertendo linguagem natural em listas de clientes (campanhas, descontos, análise de compras) enquanto analytics responde desempenho da loja como vendas recentes.",
+            "Exemplo concreto de falha: pedir clientes que são médicos quando a Shopify não armazena ocupação faz o modelo gerar uma consulta retornando zero resultados, passando a falsa impressão de que nenhum cliente correspondeu — invisível nas métricas de treino."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Zero-result queries in text-to-SQL or text-to-DSL products are a classic silent-failure telemetry signal: tracking empty-result rates paired with schema-entity mismatch checks can surface over-helpful hallucinations in production before users complain.",
+            "Separating an outer planner from specialized skill models amplifies the value of structured skill refusals, because the planner can recover gracefully only if the downstream skill returns a machine-readable refusal rather than an empty result set."
+          ],
+          "pt": [
+            "Consultas com zero resultados em produtos text-to-SQL ou text-to-DSL são um sinal clássico de falha silenciosa: monitorar taxas de resultado vazio junto com checagem de entidades inexistentes no schema ajuda a flagrar alucinações solícitas em produção antes da reclamação do usuário.",
+            "Separar um planejador externo de habilidades especializadas amplia o valor de recusas estruturadas, pois o planejador só consegue recuperar o fluxo se a habilidade retornar uma recusa legível por máquina em vez de uma lista vazia."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The schema-boundary failure audit example below is an original creation illustrating how to detect success-only bias and silent zero-result hallucinations in a text-to-DSL skill.",
+          "pt": "O exemplo de auditoria de fronteira de schema abaixo é uma criação original ilustrando como detectar viés de sucesso e alucinações silenciosas de resultado vazio em uma habilidade text-to-DSL."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Auditing a Text-to-DSL Fine-Tuning Corpus for Impossible-Attribute Blind Spots",
+          "pt": "Auditando um Corpus de Fine-Tuning Text-to-DSL Contra Pontos Cegos de Atributos Impossíveis"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A SaaS analytics team prepares 40,000 passing production natural-language-to-query pairs to fine-tune an open-source skill model for CRM audience filtering.",
+          "pt": "Um time de analytics SaaS prepara 40.000 pares aprovados de produção (linguagem natural -> consulta) para fazer fine-tuning de um modelo open-source de filtros de audiência em CRM."
+        },
+        "implementation": {
+          "en": "Before launching fine-tuning, run a corpus balance audit counting refusal/unsupported examples and test the candidate model against a probe set of unsupported schema attributes (e.g., occupation, marital status, competitor usage) checking whether it refuses or fabricates zero-match filters.",
+          "pt": "Antes de iniciar o fine-tuning, rode uma auditoria de balanço do corpus contando exemplos de recusa/inviabilidade e teste o modelo candidato contra um conjunto de sondas de atributos inexistentes no schema (ex.: profissão, estado civil, uso de concorrente) verificando se ele recusa ou fabrica filtros que retornam zero."
+        },
+        "codeOrBlueprint": "# Pre-training corpus & schema-boundary audit\n{\n  \"corpus_total\": 40000,\n  \"passing_queries\": 40000,\n  \"explicit_refusals\": 0,                 # RED FLAG: 0% refusal coverage\n  \"unsupported_attribute_probes\": [\n    {\n      \"prompt\": \"Customers who are doctors\",\n      \"schema_has_field\": false,\n      \"bad_overhelpful_output\": \"customer_tags CONTAINS 'doctor'\", # Returns 0 rows -> misleads user!\n      \"expected_output\": \"REFUSAL(missing_capability): Occupation data is not stored in the customer schema.\"\n    }\n  ]\n}",
+        "outcome": {
+          "en": "The audit immediately flags 0% refusal coverage and exposes silent zero-result fabrication before the fine-tuned model ships to production.",
+          "pt": "A auditoria sinaliza imediatamente 0% de cobertura de recusa e expõe a fabricação silenciosa de consultas vazias antes que o modelo ajustado vá para produção."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Inventory every data field and operation actually supported by the skill's underlying schema or query language.",
+            "Measure the explicit refusal ratio inside your existing production training corpus before running SFT.",
+            "Build a targeted negative probe suite of impossible requests (unsupported attributes, missing features, wrong-skill questions) and measure how often the model emits empty-result queries instead of refusing.",
+            "Instrument production telemetry to inspect queries returning zero rows for hidden capability gaps rather than treating valid syntax as automatic success."
+          ],
+          "pt": [
+            "Inventarie cada campo de dado e operação realmente suportados pelo schema ou linguagem de consulta subjacente da habilidade.",
+            "Meça a proporção explícita de recusas dentro do corpus atual de produção antes de rodar SFT.",
+            "Construa uma suíte negativa de sondas com pedidos impossíveis (atributos não suportados, recursos ausentes, perguntas de outra habilidade) e meça com que frequência o modelo emite consultas vazias em vez de recusar.",
+            "Instrumente a telemetria de produção para inspecionar consultas com zero linhas buscando lacunas ocultas de capacidade, em vez de tratar sintaxe válida como sucesso automático."
+          ]
+        },
+        "whereToUse": {
+          "en": "Domain-specific text-to-SQL, text-to-DSL, code-generation, or tool-calling skill models fine-tuned on historical production logs.",
+          "pt": "Modelos especializados de text-to-SQL, text-to-DSL, geração de código ou chamada de ferramentas ajustados sobre logs históricos de produção."
+        },
+        "whenToAvoid": {
+          "en": "Open-ended creative brainstorming tasks where there is no hard schema contract or binary solvability boundary.",
+          "pt": "Tarefas abertas de brainstorming criativo onde não existe contrato rígido de schema nem fronteira binária de solucionabilidade."
+        },
+        "verificationCheck": {
+          "en": "Confirm your pre-training report explicitly logs refusal count > 0 and your evaluation suite separates 'valid syntax returning 0 rows on impossible query' as a failure rather than a pass.",
+          "pt": "Confirme que seu relatório pré-treino registra explicitamente contagem de recusas > 0 e que a suíte de avaliação classifica 'sintaxe válida retornando 0 linhas em pedido impossível' como falha, nunca como acerto."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Fine-tuned open-source skill model vs. general frontier model with long schema prompt?", "pt": "Modelo open-source ajustado por habilidade vs. modelo de fronteira geral com prompt longo de schema?" },
+          "analysis": {
+            "en": "Fine-tuned specialized skills deliver lower latency, predictable domain syntax, and better cost economics at Shopify scale, but they lose out-of-the-box refusal instincts if trained only on positive production logs.",
+            "pt": "Habilidades especializadas com fine-tuning oferecem menor latência, sintaxe de domínio previsível e melhor economia na escala da Shopify, mas perdem instintos nativos de recusa se treinadas apenas em logs positivos de produção."
+          }
+        },
+        {
+          "decision": { "en": "Best-effort approximate query vs. strict refusal on missing attributes?", "pt": "Consulta aproximada de melhor esforço vs. recusa estrita em atributos ausentes?" },
+          "analysis": {
+            "en": "Approximating an unsupported field (e.g., guessing tags) can occasionally match informal merchant habits, yet silently misleads merchants when zero rows return—eroding trust far more than an honest refusal.",
+            "pt": "Aproximar um campo não suportado (ex.: chutar tags) pode ocasionalmente coincidir com hábitos informais do lojista, mas engana silenciosamente quando retorna zero linhas — corroendo a confiança muito mais que uma recusa honesta."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Equating syntactic query validity or non-crashing execution in production logs with semantic correctness of the user's request.",
+          "Assuming a fine-tuned model will preserve base-model refusal behavior after SFT on tens of thousands of 100%-positive production examples."
+        ],
+        "pt": [
+          "Igualar validade sintática da consulta ou execução sem erro nos logs de produção à correção semântica do pedido do usuário.",
+          "Assumir que um modelo ajustado preservará o comportamento de recusa do modelo base após SFT sobre dezenas de milhares de exemplos 100% positivos."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "dataset-engineering",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Directly confirms AIE Ch. 8 on data coverage and selection bias: production logs reflect only surviving happy paths unless negative and refusal classes are explicitly engineered.",
+            "pt": "Confirma diretamente o Cap. 8 de AIE sobre cobertura de dados e viés de seleção: logs de produção refletem apenas caminhos felizes sobreviventes a menos que classes negativas e de recusa sejam explicitamente projetadas."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Shows the boundary of Ousterhout's principle in AI systems: silently masking an impossible request as an empty result set creates deceptive behavior instead of simplifying the interface.",
+            "pt": "Mostra a fronteira do princípio de Ousterhout em sistemas de IA: mascarar silenciosamente um pedido impossível como conjunto vazio cria comportamento enganoso em vez de simplificar a interface."
+          }
+        }
+      ],
+      "searchTerms": "production data blind spot survivorship bias zero refusals over-helpful LLM Sidekick outer planner skill model customer segmentation occupation doctors zero results ponto cego logs produção"
+    },
+    {
+      "id": "naive-merge-label-conflicts-and-seed-dataset",
+      "num": "2",
+      "sourceHeading": "Our first attempt, Figure 2 & Small seed datasets punch above their weight",
+      "title": {
+        "en": "Why Naive Dataset Merging Fails: Contradictory Labels vs. High-Leverage Seeds",
+        "pt": "Por Que a Mesclagem Ingênua Falha: Rótulos Contraditórios vs. Sementes de Alta Alavancagem"
+      },
+      "plainIdea": {
+        "en": "Simply appending ~1,200 freshly annotated Toloka refusal examples to tens of thousands of production logs backfired because semantically identical queries carried opposite labels across the two sources—destabilizing fine-tuning until Shopify repurposed the Toloka set as a calibration seed instead of raw training bulk.",
+        "pt": "Simplesmente anexar ~1.200 exemplos recém-anotados de recusa da Toloka a dezenas de milhares de logs de produção saiu pela culatra porque consultas semanticamente idênticas carregavam rótulos opostos entre as duas fontes — desestabilizando o fine-tuning até a Shopify reaproveitar a Toloka como semente de calibração em vez de massa bruta de treino."
+      },
+      "fullTheory": {
+        "en": [
+          "To break out of the zero-refusal blind spot, Shopify initially partnered with the Toloka annotation team to construct a balanced human-labeled dataset of roughly 600 standard queries and 602 refusal annotations (~1,202 examples total). Relative to the existing corpus of tens of thousands of successful production queries, this new dataset was tiny.",
+          "The team tried the most intuitive first move: concatenate the Toloka refusal dataset directly with the production corpus and re-run fine-tuning. Rather than cleanly adding refusal judgment, naive merging produced only limited improvement and visibly degraded training stability and generation quality.",
+          "Figure 2 diagnosed the mechanism behind that failure—the naive merge problem. Semantically similar, and in some cases identical, merchant requests appeared in both datasets carrying completely opposite labels: a query that had historically slipped through as 'successful' in production logs was explicitly flagged as a 'refusal' in the Toloka ground-truth set. Feeding contradictory targets for the same input sends conflicting gradient updates during fine-tuning, and Shopify had no manual mechanism to reconcile label collisions across tens of thousands of production records at scale.",
+          "This failure unlocked Shopify's first enduring lesson: small human-annotated datasets punch far above their weight when used as a high-precision seed for automated curation rather than dumped raw into a noisy corpus. The Toloka annotations became the foundation of the entire pipeline not because of their volume (~1,200 rows), but because of their rigor. Equally, garbage-in-garbage-out applies with amplified force in seed-driven pipelines: any bias, schema misunderstanding, or labeling inconsistency embedded in the seed gets faithfully inherited and scaled across tens of thousands of records by downstream LLM judges."
+        ],
+        "pt": [
+          "Para sair do ponto cego de zero recusas, a Shopify inicialmente firmou parceria com o time da Toloka para produzir um dataset humano balanceado com cerca de 600 consultas padrão e 602 anotações de recusa (~1.202 exemplos no total). Frente ao corpus existente de dezenas de milhares de consultas bem-sucedidas de produção, esse novo conjunto era pequeno.",
+          "O time tentou o primeiro movimento mais óbvio: concatenar diretamente o dataset da Toloka ao corpus de produção e rodar novamente o fine-tuning. Em vez de adicionar julgamento limpo de recusa, a mesclagem ingênua gerou ganho limitado e degradou visivelmente a estabilidade do treinamento e a qualidade de geração.",
+          "A Figura 2 diagnosticou o mecanismo por trás dessa falha — o problema da mesclagem ingênua (naive merge problem). Pedidos semanticamente semelhantes, e em vários casos idênticos, apareciam nos dois datasets com rótulos completamente opostos: a mesma consulta que havia passado como 'bem-sucedida' nos logs de produção estava marcada como 'recusa' nos dados da Toloka. Alimentar alvos contraditórios para a mesma entrada gera sinais contraditórios de treinamento, e a Shopify não tinha como reconciliar conflitos de rótulos manualmente em dezenas de milhares de registros.",
+          "Essa falha revelou a primeira lição duradoura da Shopify: pequenos datasets anotados por humanos entregam muito mais do que seu tamanho sugere quando atuam como semente de alta precisão para curadoria automatizada, e não quando jogados crus em um corpus ruidoso. As anotações da Toloka sustentaram todo o sistema não pelo volume (~1.200 linhas), mas pela qualidade. Na mesma medida, 'lixo entra, lixo sai' (garbage in, garbage out) incide com força redobrada: qualquer viés ou erro presente na semente será herdado e amplificado em escala pelos juízes LLM."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Use Small Gold Sets as Conflict-Resolution Seeds, Not Raw Mix-Ins", "pt": "Use Conjuntos Ouro Pequenos como Sementes de Reconciliação, Não como Aditivos Crus" },
+        "rule": {
+          "en": "Never concatenate a newly annotated behavioral dataset directly into a legacy production corpus without first auditing and reconciling cross-source label contradictions.",
+          "pt": "Nunca concatene um novo dataset comportamental anotado diretamente a um corpus legado de produção sem antes auditar e reconciliar contradições de rótulos entre fontes."
+        },
+        "rationale": {
+          "en": "Legacy production logs frequently contain false-positive 'successes' that collide with new refusal annotations; unresolved contradictions create noisy gradients and cap model accuracy.",
+          "pt": "Logs legados de produção frequentemente contêm 'sucessos' falso-positivos que colidem com novas anotações de recusa; contradições não resolvidas criam gradientes ruidosos e limitam a acurácia do modelo."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Partnered with the Toloka team to produce a balanced dataset of roughly 600 standard queries and 602 refusal annotations.",
+            "Directly merging the small Toloka dataset with tens of thousands of production queries led to limited improvement.",
+            "Figure 2 ('The naive merge problem'): semantically similar or identical queries appeared in both datasets with opposite labels (passed as successful in production vs. flagged as a refusal in Toloka), causing contradictory training signals, degraded stability, and worse generation quality with no way to reconcile conflicts at scale.",
+            "Lesson 1 ('Small seed datasets punch above their weight'): the Toloka set anchored the entire pipeline because of quality, not volume; garbage in, garbage out applies with extra force because judges inherit whatever biases or errors the seed contains."
+          ],
+          "pt": [
+            "Parceria com o time da Toloka produziu um dataset balanceado de aproximadamente 600 consultas padrão e 602 anotações de recusa.",
+            "Mesclar diretamente o pequeno dataset da Toloka com dezenas de milhares de consultas de produção levou a melhoria limitada.",
+            "Figura 2 ('O problema da mesclagem ingênua'): consultas semanticamente semelhantes ou idênticas apareceram nos dois datasets com rótulos opostos (aprovadas na produção vs. marcadas como recusa na Toloka), causando sinais contraditórios de treino, degradação de estabilidade e pior qualidade de geração sem meio de reconciliar conflitos em escala.",
+            "Lição 1 ('Datasets semente pequenos entregam acima do peso'): o conjunto da Toloka ancorou todo o pipeline pela qualidade, não pelo volume; lixo entra, lixo sai vale com força extra porque juízes herdam quaisquer vieses ou erros da semente."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Semantic deduplication (embedding nearest-neighbor search between new gold annotations and historical logs) can quantify exact label-collision rate before you spend GPU hours fine-tuning on a naive merge.",
+            "Because seed errors multiply across 10x–100x more curated records, investing in dual-annotator review and domain-expert adjudication on a 1,000-row seed has higher ROI than single-pass labeling of 20,000 rows."
+          ],
+          "pt": [
+            "Deduplicação semântica (busca de vizinhos mais próximos por embeddings entre novas anotações ouro e logs históricos) permite quantificar a taxa exata de colisão de rótulos antes de gastar horas de GPU em um fine-tuning com mesclagem ingênua.",
+            "Como erros da semente se multiplicam por 10×–100× mais registros curados, investir em dupla revisão e adjudicação por especialista de domínio em uma semente de 1.000 linhas tem retorno muito maior que rotulagem simples de 20.000 linhas."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The label-collision diagnostic snippet below is an original creation showing how to detect cross-source contradictions between a Toloka-style seed and a production log corpus before training.",
+          "pt": "O trecho de diagnóstico de colisões de rótulos abaixo é uma criação original mostrando como detectar contradições entre fontes entre uma semente estilo Toloka e um corpus de logs antes do treino."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Pre-Merge Semantic Label-Conflict Detector",
+          "pt": "Detector Semântico de Conflitos de Rótulos Pré-Mesclagem"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You have 50,000 historical production queries labeled 'solvable' and 1,200 newly annotated gold examples (600 standard, 600 refusal) and want to verify whether a naive merge will inject contradictory training signals.",
+          "pt": "Você tem 50.000 consultas históricas de produção rotuladas como 'solucionáveis' e 1.200 novos exemplos ouro anotados (600 padrão, 600 recusas) e quer checar se uma mesclagem ingênua injetará sinais contraditórios."
+        },
+        "implementation": {
+          "en": "Embed both datasets, query top-K semantic neighbors in production logs for every gold refusal example, and flag pairs above cosine similarity 0.88 that hold opposite labels—routing the entire production corpus through conflict resolution instead of naive concatenation.",
+          "pt": "Gere embeddings de ambos os datasets, busque os K vizinhos semânticos mais próximos nos logs de produção para cada recusa ouro e sinalize pares com similaridade cosseno acima de 0,88 que carreguem rótulos opostos — direcionando o corpus inteiro para resolução de conflitos em vez de concatenação ingênua."
+        },
+        "codeOrBlueprint": "def detect_label_collisions(prod_records, seed_refusals, index, sim_threshold=0.88):\n    collisions = []\n    for seed in seed_refusals:\n        for prod_id, score in index.search(seed.embedding, top_k=5):\n            prod = prod_records[prod_id]\n            if score >= sim_threshold and prod.label != seed.label:\n                collisions.append({\n                    \"seed_query\": seed.text, \"seed_label\": seed.label,\n                    \"prod_query\": prod.text, \"prod_label\": prod.label,\n                    \"cosine_sim\": round(score, 3)\n                })\n    return collisions  # Non-empty -> DO NOT naive-merge; run judge conflict resolution",
+        "outcome": {
+          "en": "Exposes hidden semantic contradictions before fine-tuning starts, justifying automated conflict resolution over raw concatenation.",
+          "pt": "Expõe contradições semânticas ocultas antes do início do fine-tuning, justificando a resolução automatizada de conflitos em lugar da concatenação bruta."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Commission or curate a small, balanced human seed dataset (e.g., ~50/50 split of standard vs. refusal queries) reviewed by domain experts for zero ambiguity.",
+            "Run semantic similarity checks between the new seed and historical production logs to detect contradictory labels before merging.",
+            "Treat the human seed primarily as the calibration anchor and offline ground-truth benchmark for automated curation judges rather than diluting it inside a 30x larger uncurated log dump.",
+            "Audit seed disagreements rigorously before scaling; fix every ambiguous or biased seed example because downstream judges will amplify it."
+          ],
+          "pt": [
+            "Contrate ou cure uma semente humana pequena e balanceada (ex.: divisão ~50/50 entre consultas padrão e recusas) revisada por especialistas de domínio para eliminar ambiguidade.",
+            "Rode checagens de similaridade semântica entre a nova semente e os logs históricos de produção para detectar rótulos contraditórios antes de mesclar.",
+            "Trate a semente humana principalmente como âncora de calibração e benchmark offline de verdade-base para os juízes automatizados, em vez de diluí-la em um despejo de logs 30× maior e não curado.",
+            "Audite rigorosamente divergências na semente antes de escalar; corrija todo exemplo ambíguo ou enviesado porque os juízes a jusante vão amplificá-lo."
+          ]
+        },
+        "whereToUse": {
+          "en": "Whenever introducing a new behavioral class (refusals, safety boundaries, escalation, tool routing) into a large legacy production SFT dataset.",
+          "pt": "Sempre que introduzir uma nova classe comportamental (recusas, fronteiras de segurança, escalonamento, roteamento de ferramentas) em um grande dataset legado de SFT vindo de produção."
+        },
+        "whenToAvoid": {
+          "en": "Datasets where historical and new partitions have strictly disjoint input domains with mathematically guaranteed zero semantic overlap.",
+          "pt": "Datasets cujas partições históricas e novas têm domínios de entrada estritamente disjuntos com sobreposição semântica garantidamente zero."
+        },
+        "verificationCheck": {
+          "en": "Verify zero high-similarity (>0.90) opposite-label pairs remain in the final merged training set and confirm the seed split is held out cleanly when measuring judge agreement.",
+          "pt": "Verifique se não restam pares de alta similaridade (>0,90) com rótulos opostos no conjunto final mesclado e confirme que a partição de validação da semente fica isolada ao medir concordância dos juízes."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Large cheap crowdsourced dataset vs. small expert-audited seed + automated curation?", "pt": "Dataset grande e barato por crowdsourcing vs. semente pequena auditada por especialistas + curadoria automatizada?" },
+          "analysis": {
+            "en": "A ~1,200-example high-precision seed costs a fraction of relabeling tens of thousands of production logs manually and can be re-run whenever schemas change, though it demands extreme upfront quality control to avoid scaling seed biases.",
+            "pt": "Uma semente de ~1.200 exemplos de alta precisão custa uma fração de rerrotular manualmente dezenas de milhares de logs e pode ser reexecutada sempre que o schema mudar, embora exija controle extremo de qualidade inicial para não escalar vieses."
+          }
+        },
+        {
+          "decision": { "en": "Oversampling the small refusal set vs. relabeling conflicting production rows?", "pt": "Sobreamostrar o pequeno conjunto de recusas vs. rerrotular linhas conflitantes de produção?" },
+          "analysis": {
+            "en": "Oversampling increases refusal weight during gradient updates but leaves contradictory production labels intact, causing unstable decision boundaries; conflict resolution removes the contradiction at its source.",
+            "pt": "Sobreamostrar aumenta o peso das recusas nos gradientes, mas mantém intactos os rótulos contraditórios da produção, gerando fronteiras de decisão instáveis; a resolução de conflitos elimina a contradição na raiz."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Dumping a newly annotated refusal dataset directly into a legacy production SFT pool without reconciling duplicate or near-duplicate queries.",
+          "Treating seed annotation quality casually ('it's only 1,200 rows') when every seed flaw will be replicated across tens of thousands of LLM-curated examples."
+        ],
+        "pt": [
+          "Despejar um novo dataset de recusas diretamente em um pool legado de SFT de produção sem reconciliar consultas duplicadas ou quase duplicadas.",
+          "Tratar a qualidade da semente com descuido ('são só 1.200 linhas') quando cada falha da semente será replicada em dezenas de milhares de exemplos curados por LLMs."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "finetuning",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Extends AIE Ch. 7 fine-tuning guidance with empirical evidence that label consistency across merged sources matters more than raw data volume when adding refusal skills.",
+            "pt": "Estende as diretrizes de fine-tuning do Cap. 7 de AIE com evidência empírica de que consistência de rótulos entre fontes mescladas importa mais que volume bruto ao adicionar recusas."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "dataset-engineering",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 8 on deduplication and data quality over quantity: conflicting labels across merged subsets actively harm model convergence.",
+            "pt": "Confirma o Cap. 8 de AIE sobre deduplicação e qualidade acima de quantidade: rótulos conflitantes entre subconjuntos mesclados prejudicam ativamente a convergência."
+          }
+        }
+      ],
+      "searchTerms": "naive merge problem Toloka 600 standard 602 refusal contradictory labels conflicting training signals small seed dataset garbage in garbage out mesclagem ingênua conflito rótulos"
+    },
+    {
+      "id": "calibrated-llm-judge-consensus-and-taxonomy",
+      "num": "3",
+      "sourceHeading": "Our approach: Calibrating the judges, Strict consensus, Mutually exclusive taxonomy & Figures 3–4",
+      "title": {
+        "en": "Calibrated 4-Judge Unanimous Consensus and Mutually Exclusive Taxonomy",
+        "pt": "Consenso Unânime de 4 Juízes Calibrados e Taxonomia Mutuamente Exclusiva"
+      },
+      "plainIdea": {
+        "en": "Shopify turned its Toloka seed into a few-shot calibration anchor for four independent frontier LLM judges operating over four non-overlapping categories and a sequential 3-gate decision pipeline—accepting a label change ONLY when all four judges agree on both the verdict and the reasoning.",
+        "pt": "A Shopify transformou sua semente da Toloka em âncora de calibração few-shot para quatro juízes LLM de fronteira independentes operando sobre quatro categorias sem sobreposição e um pipeline sequencial de 3 portas — aceitando uma mudança de rótulo APENAS quando os quatro concordam no veredito e na justificativa."
+      },
+      "fullTheory": {
+        "en": [
+          "Instead of funding endless manual relabeling, Shopify converted the 1,202-example Toloka dataset into the calibration seed for an automated curation engine built around a panel of four frontier LLMs (referred to as Frontier LLM A, B, C, and D). Before evaluating the production corpus, each judge was calibrated with few-shot examples from the Toloka seed pairing representative queries with ground-truth human labels. This anchoring step was critical: it aligned each model's decisions to what human annotators actually flagged as impossible in Shopify's ecosystem rather than what the LLM merely assumed about Shopify's data schema.",
+          "Once calibrated, the four-model ensemble swept the full training corpus as conflict resolvers—re-evaluating queries against the seed distribution whenever sources disagreed or production labels were suspect. Crucially, Shopify rejected loose majority voting or single-model confidence scores in favor of strict unanimous consensus (Figure 3): all four frontier judges evaluate every query independently, and a label change passes the consensus gate ONLY when all four agree on both the verdict AND consistent reasoning. Whenever even one judge disagrees—which happens often on edge cases—the example is filtered out rather than arbitrated automatically, routing ambiguous cases to human review. Shopify explicitly prioritized precision over recall: it is far better to miss a valid refusal than to mislabel a legitimate merchant request and teach the model false refusals.",
+          "To make multi-judge consensus achievable in practice, Shopify enforced a strictly mutually exclusive four-category taxonomy for non-standard queries: (1) Solvable with more context (the outer planner needs to fetch additional information first), (2) Missing capability (the request asks for a Shopify segmentation feature that does not exist yet), (3) Wrong skill (not a segmentation task at all; the planner should route it to analytics instead), and (4) Ambiguous (needs clarification from the merchant). Shopify found mutual exclusivity non-negotiable: any conceptual overlap between categories immediately spikes inter-judge disagreement and propagates inconsistent labels downstream into fine-tuning.",
+          "Figure 4 illustrates the sequential three-gate annotation pipeline that translates these categories into dataset actions for each 'Merchants Request + Context' record. First, Gate 1 asks 'Ambiguous?': if Yes, the example is separated into 'Ask for clarification'. If No, Gate 2 asks 'Solvable?': if No, it routes to 'Opt Out' (becoming an explicit refusal training example). If Yes, Gate 3 checks 'Correct?' against the existing production label: if Yes, the pipeline keeps the 'Original Label'; if No, it replaces the label with curated 'Annotated Data'. Separating ambiguity before solvability and solvability before label-correctness prevents edge cases from contaminating refusal targets."
+        ],
+        "pt": [
+          "Em vez de financiar rerrotulagem manual infinita, a Shopify converteu o dataset de 1.202 exemplos da Toloka em semente de calibração para um motor automatizado de curadoria montado sobre um painel de quatro LLMs de fronteira (Frontier LLM A, B, C e D). Antes de avaliar o corpus de produção, cada juiz foi calibrado com exemplos few-shot da semente Toloka pareando consultas representativas com seus rótulos humanos de verdade-base. Essa ancoragem foi crítica: alinhou as decisões de cada modelo ao que anotadores humanos realmente marcaram como impossível no ecossistema da Shopify, em vez de deixar o LLM presumir detalhes sobre o schema.",
+          "Uma vez calibrado, o comitê de quatro modelos percorreu todo o corpus de treinamento como resolvedor de conflitos — reavaliando consultas frente à distribuição da semente. Crucialmente, a Shopify rejeitou votação por maioria frouxa ou escores de confiança individuais em favor de consenso unânime estrito (Figura 3): os quatro juízes avaliam cada consulta independentemente, e uma alteração de rótulo só passa pela barreira quando todos os quatro concordam tanto no veredito QUANTO em uma justificativa consistente. Sempre que há divergência — o que ocorre com frequência em casos de borda — o exemplo é filtrado em vez de arbitrado automaticamente, encaminhando impasses para revisão humana. A Shopify priorizou explicitamente precisão sobre recall: é muito melhor perder uma recusa válida do que rotular errado um pedido legítimo de lojista e ensinar recusas falsas.",
+          "Para viabilizar esse consenso na prática, a Shopify impôs uma taxonomia estritamente mutuamente exclusiva de quatro categorias: (1) Solucionável com mais contexto (o planejador externo precisa buscar informações adicionais primeiro), (2) Capacidade ausente (o pedido solicita um recurso de segmentação da Shopify que ainda não existe), (3) Habilidade errada (não é tarefa de segmentação; o planejador deve rotear para analytics) e (4) Ambíguo (precisa de esclarecimento do lojista). A exclusividade mútua se mostrou inegociável: qualquer sobreposição entre categorias dispara divergências entre juízes e propaga rótulos inconsistentes para o fine-tuning.",
+          "A Figura 4 ilustra o pipeline sequencial de anotação em três portas que transforma essas categorias em ações sobre cada registro 'Pedido do Lojista + Contexto'. Primeiro, a Porta 1 pergunta 'Ambíguo?': se Sim, o exemplo vai para 'Pedir esclarecimento'. Se Não, a Porta 2 pergunta 'Solucionável?': se Não, segue para 'Opt Out' (virando exemplo explícito de recusa). Se Sim, a Porta 3 verifica 'Correto?' frente ao rótulo original de produção: se Sim, mantém o 'Rótulo Original'; se Não, substitui pelo rótulo curado em 'Dados Anotados'. Separar ambiguidade antes de solucionabilidade, e solucionabilidade antes de correção do rótulo, impede que casos limítrofes contaminem os alvos de recusa."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Gate Automated Relabeling on Unanimous Verdict+Reasoning Over Disjoint Categories", "pt": "Condicione Rerrotulagem Automatizada a Consenso Unânime de Veredito+Justificativa em Categorias Disjuntas" },
+        "rule": {
+          "en": "Calibrate multiple independent frontier judges with human seed few-shots, define mutually exclusive taxonomy buckets ordered in a sequential decision tree, and accept automated label edits only under unanimous verdict-plus-reasoning consensus—sending all disagreements to humans.",
+          "pt": "Calibre múltiplos juízes de fronteira independentes com few-shots da semente humana, defina categorias mutuamente exclusivas ordenadas em árvore de decisão sequencial e aceite edições automáticas apenas sob consenso unânime de veredito e justificativa — enviando toda divergência a humanos."
+        },
+        "rationale": {
+          "en": "Checking reasoning alongside verdict prevents accidental agreement for wrong reasons, mutual exclusivity eliminates taxonomy noise, and dropping disagreements keeps precision high so training data never shifts erratically.",
+          "pt": "Checar a justificativa junto ao veredito evita concordância acidental pelos motivos errados, exclusividade mútua elimina ruído taxonômico e descartar divergências mantém a precisão alta para que o treino nunca oscile erraticamente."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Panel of four frontier LLMs (Frontier LLM A, B, C, and D) calibrated via few-shot examples from the Toloka seed dataset to anchor decisions to human impossibility labels rather than schema assumptions.",
+            "Strict unanimous consensus (Figure 3): all four judges evaluate independently and must agree on both the decision/verdict and consistent reasoning before accepting any label change; disagreements are filtered out rather than arbitrated; prioritizes precision over recall ('better to miss a valid refusal than to mislabel a legitimate merchant request'; if 4 models disagree, a human should make the call).",
+            "Four mutually exclusive categories: (1) Solvable with more context, (2) Missing capability, (3) Wrong skill (route to analytics), (4) Ambiguous (needs merchant clarification). Non-overlapping categories are non-negotiable for calibration speed, label consistency, and training stability.",
+            "Figure 4 (inspected directly): sequential 3-gate flowchart on 'Merchants Request + Context' -> Ambiguous? (Yes: Ask for clarification) -> Solvable? (No: Opt Out) -> Correct? (Yes: Original Label; No: Annotated Data)."
+          ],
+          "pt": [
+            "Painel de quatro LLMs de fronteira (Frontier LLM A, B, C e D) calibrados com exemplos few-shot da semente Toloka para ancorar decisões aos rótulos humanos de impossibilidade, não a suposições sobre o schema.",
+            "Consenso unânime estrito (Figura 3): todos os quatro juízes avaliam de forma independente e precisam concordar tanto na decisão/veredito quanto em justificativa consistente antes de aceitar qualquer alteração de rótulo; divergências são filtradas em vez de arbitradas; prioriza precisão sobre recall ('melhor perder uma recusa válida do que rotular errado um pedido legítimo'; se 4 modelos divergem, um humano deve decidir).",
+            "Quatro categorias mutuamente exclusivas: (1) Solucionável com mais contexto, (2) Capacidade ausente, (3) Habilidade errada (rotear para analytics), (4) Ambíguo (precisa de esclarecimento do lojista). Exclusividade mútua é inegociável para velocidade de calibração, consistência e estabilidade no fine-tuning.",
+            "Figura 4 (inspecionada diretamente): fluxograma sequencial de 3 portas sobre 'Pedido do Lojista + Contexto' -> Ambíguo? (Sim: Pedir esclarecimento) -> Solucionável? (Não: Opt Out) -> Correto? (Sim: Rótulo Original; Não: Dados Anotados)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Using judges from diverse model families (or distinct checkpoints/providers) reduces correlated failure modes where four identical prompts share the exact same blind spot.",
+            "Tracking the disagreement drop-rate over time acts as a diagnostic health metric for your taxonomy: if drop-rate spikes on a specific category pair, the taxonomy boundary is still ambiguous and needs refinement."
+          ],
+          "pt": [
+            "Usar juízes de famílias distintas de modelos (ou checkpoints/provedores diferentes) reduz modos de falha correlacionados em que quatro prompts idênticos compartilham exatamente o mesmo ponto cego.",
+            "Monitorar a taxa de descarte por divergência ao longo do tempo funciona como métrica de saúde da taxonomia: se o descarte dispara entre um par específico de categorias, a fronteira taxonômica ainda está ambígua e precisa ser refinada."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The consensus gate and 3-stage pipeline blueprint below is an original creation encoding Shopify's 4-judge unanimous consensus rule, mutually exclusive taxonomy, and Figure 4 decision flow.",
+          "pt": "O blueprint de porta de consenso e pipeline em 3 etapas abaixo é uma criação original codificando a regra de consenso unânime de 4 juízes da Shopify, a taxonomia mutuamente exclusiva e o fluxo de decisão da Figura 4."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "4-Judge Unanimous Consensus Gate with 3-Stage Decision Pipeline",
+          "pt": "Porta de Consenso Unânime de 4 Juízes com Pipeline de Decisão em 3 Etapas"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You need to relabel 30,000 production queries without introducing false refusals into your customer-segmentation fine-tuning corpus.",
+          "pt": "Você precisa rerrotular 30.000 consultas de produção sem introduzir recusas falsas no seu corpus de fine-tuning de segmentação de clientes."
+        },
+        "implementation": {
+          "en": "Invoke 4 distinct calibrated frontier judges independently with structured JSON output (category, gate decisions, reasoning_code), require 4/4 match on both category/action and reasoning_code, and route any split vote to a human review queue.",
+          "pt": "Invoque 4 juízes de fronteira distintos e calibrados de forma independente com saída JSON estruturada (categoria, decisões das portas, código de justificativa), exija igualdade 4/4 tanto na categoria/ação quanto no código de justificativa e encaminhe qualquer voto dividido para fila de revisão humana."
+        },
+        "codeOrBlueprint": "TAXONOMY = {\"solvable_more_context\", \"missing_capability\", \"wrong_skill\", \"ambiguous\", \"solvable_direct\"}\n\ndef consensus_curate(record, judges, few_shot_seed):\n    verdicts = [j.evaluate(record, few_shot_seed, schema=TAXONOMY) for j in judges]\n    actions  = {route_pipeline(v) for v in verdicts}      # Gate1:Ambiguous -> Gate2:Solvable -> Gate3:Correct\n    reasons  = {v.reasoning_code for v in verdicts}       # Structured rationale must also align\n\n    if len(actions) == 1 and len(reasons) == 1:\n        return {\"status\": \"ACCEPTED\", \"action\": actions.pop(), \"reason\": reasons.pop()}\n    return {\"status\": \"DROPPED_TO_HUMAN_QUEUE\", \"verdicts\": verdicts}\n\ndef route_pipeline(v):\n    if v.is_ambiguous: return \"ASK_FOR_CLARIFICATION\"     # Gate 1\n    if not v.is_solvable: return \"OPT_OUT_REFUSAL\"        # Gate 2\n    return \"KEEP_ORIGINAL_LABEL\" if v.original_correct else \"REPLACE_WITH_ANNOTATED_DATA\"  # Gate 3",
+        "outcome": {
+          "en": "Maintains high label precision across tens of thousands of production records while surfacing genuinely hard boundary cases for targeted human review.",
+          "pt": "Mantém alta precisão de rótulos em dezenas de milhares de registros de produção enquanto destaca casos limítrofes realmente difíceis para revisão humana direcionada."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Draft a mutually exclusive taxonomy where every real failure mode maps to exactly one bucket and write explicit counter-examples separating adjacent categories (e.g., 'wrong skill' vs. 'missing capability').",
+            "Build a few-shot calibration prompt per judge using balanced, human-verified examples from the seed dataset, plus explicit schema documentation.",
+            "Run 3–4 independent frontier LLM judges in parallel requiring structured verdict + reasoning output; enforce 100% unanimous agreement on both before modifying any training label.",
+            "Apply the sequential 3-gate router (Ambiguous? → Solvable? → Original Label Correct?) and log all dropped disagreements into an active-learning human review queue."
+          ],
+          "pt": [
+            "Redija uma taxonomia mutuamente exclusiva em que cada modo real de falha mapeie para exatamente uma gaveta e escreva contraexemplos explícitos separando categorias vizinhas (ex.: 'habilidade errada' vs. 'capacidade ausente').",
+            "Monte um prompt de calibração few-shot por juiz usando exemplos balanceados e verificados por humanos da semente, somados à documentação explícita do schema.",
+            "Execute 3–4 juízes LLM de fronteira independentes em paralelo exigindo saída estruturada de veredito + justificativa; imponha concordância unânime de 100% em ambos antes de alterar qualquer rótulo de treino.",
+            "Aplique o roteador sequencial em 3 portas (Ambíguo? → Solucionável? → Rótulo Original Correto?) e registre todas as divergências descartadas em uma fila humana de aprendizado ativo."
+          ]
+        },
+        "whereToUse": {
+          "en": "Early- and mid-stage automated data curation pipelines where mislabeling valid user traffic is far costlier than temporarily dropping ambiguous training examples.",
+          "pt": "Pipelines iniciais e intermediários de curadoria automatizada de dados onde rotular errado tráfego legítimo do usuário custa muito mais caro do que descartar temporariamente exemplos ambíguos."
+        },
+        "whenToAvoid": {
+          "en": "Ultra-low-budget offline batch labeling where 4x frontier-model inference cost exceeds human annotation cost, or ultra-rare safety classes where recall (catching every edge case) strictly outweighs precision.",
+          "pt": "Rotulagem em lote com orçamento extremamente restrito em que o custo de inferência 4× de modelos de fronteira supera a anotação humana, ou classes raríssimas de segurança em que recall supera estritamente precisão."
+        },
+        "verificationCheck": {
+          "en": "Hold out a slice of the human seed dataset, run all 4 judges independently, and verify each judge clears >=85% accuracy and Cohen's kappa > 0.75 before unlocking corpus-wide curation.",
+          "pt": "Separe uma fatia de validação da semente humana, execute os 4 juízes independentemente e verifique se cada juiz supera >=85% de acurácia e kappa de Cohen > 0,75 antes de liberar a curadoria em todo o corpus."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Strict 4/4 unanimous consensus vs. majority vote (3/4) or single-judge confidence threshold?", "pt": "Consenso unânime 4/4 estrito vs. voto de maioria (3/4) ou limiar de confiança de juiz único?" },
+          "analysis": {
+            "en": "Unanimous consensus sacrifices coverage (more dropped examples) and costs 4x inference, but drastically minimizes label poisoning and false-refusal drift when problem boundaries are still evolving.",
+            "pt": "O consenso unânime sacrifica cobertura (mais exemplos descartados) e custa 4× em inferência, mas minimiza drasticamente o envenenamento de rótulos e a deriva de recusas falsas enquanto as fronteiras do problema ainda evoluem."
+          }
+        },
+        {
+          "decision": { "en": "Coarse binary taxonomy (solvable vs. refusal) vs. 4-bucket mutually exclusive taxonomy?", "pt": "Taxonomia binária grossa (solucionável vs. recusa) vs. taxonomia mutuamente exclusiva de 4 categorias?" },
+          "analysis": {
+            "en": "A binary label lumps together clarification, wrong-skill routing, missing context, and unsupported features—forcing judges to guess and preventing the outer planner from taking the right recovery action.",
+            "pt": "Um rótulo binário mistura pedido de esclarecimento, roteamento para outra habilidade, falta de contexto e recurso inexistente — forçando juízes a chutar e impedindo o planejador externo de tomar a ação certa de recuperação."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Trusting self-reported single-LLM confidence scores to accept automated relabeling in an early-stage pipeline.",
+          "Checking only whether judges output the same class label while ignoring contradictory underlying reasoning.",
+          "Using overlapping taxonomy definitions (e.g., allowing a query to qualify as both 'ambiguous' and 'missing capability') without a strict precedence order."
+        ],
+        "pt": [
+          "Confiar em escores de confiança autorrelatados de um único LLM para aceitar rerrotulagem automática em um pipeline inicial.",
+          "Checar apenas se os juízes emitiram o mesmo rótulo de classe ignorando justificativas subjacentes contraditórias.",
+          "Usar definições taxonômicas sobrepostas (ex.: permitir que uma consulta seja ao mesmo tempo 'ambígua' e 'capacidade ausente') sem uma ordem rígida de precedência."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Operationalizes AIE Ch. 3 LLM-as-a-judge evaluation into a 4-model unanimous consensus curation gate anchored to human few-shots and verified via Cohen's kappa.",
+            "pt": "Operacionaliza a avaliação LLM-as-a-judge do Cap. 3 de AIE em uma porta de curadoria por consenso unânime de 4 modelos ancorada em few-shots humanos e verificada via kappa de Cohen."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "pipeline-architecture",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Applies classic Pipes-and-Filters architecture from FSA2 Ch. 12 to data curation: isolated sequential filter gates (Ambiguous -> Solvable -> Correct) keep each decision focused and auditable.",
+            "pt": "Aplica a arquitetura clássica Pipes-and-Filters do Cap. 12 de FSA2 à curadoria de dados: portas sequenciais isoladas (Ambíguo -> Solucionável -> Correto) mantêm cada decisão focada e auditável."
+          }
+        }
+      ],
+      "searchTerms": "LLM judge ensemble Frontier LLM A B C D few-shot calibration strict unanimous consensus precision over recall mutually exclusive taxonomy solvable with more context missing capability wrong skill ambiguous annotation pipeline opt out consenso unânime taxonomia"
+    },
+    {
+      "id": "closed-loop-data-flywheel-and-empirical-outcomes",
+      "num": "4",
+      "sourceHeading": "The data flywheel: closing the loop, The outcome & Figures 5–8",
+      "title": {
+        "en": "Closing the Production Data Flywheel and Controlled Empirical Outcomes",
+        "pt": "Fechando o Flywheel de Dados de Produção e Resultados Empíricos Controlados"
+      },
+      "plainIdea": {
+        "en": "Wiring live production traffic back through the judge consensus gate turned every deployment into cleaner fuel for the next fine-tuning cycle—lifting segmentation scores from 0.619 to 0.798 (and cleanly beating naive merging 0.762→0.798 on the same baseline) with 86.3% refusal accuracy and 4.6% false positive rate.",
+        "pt": "Conectar o tráfego real de produção de volta à porta de consenso dos juízes transformou cada deploy em combustível mais limpo para o próximo fine-tuning — elevando a avaliação de segmentação de 0,619 para 0,798 (e superando de forma controlada a mesclagem ingênua de 0,762→0,798 sobre a mesma base), com 86,3% de acurácia de recusa e 4,6% de falsos positivos."
+      },
+      "fullTheory": {
+        "en": [
+          "The curation pipeline became a true flywheel only when Shopify stopped letting production traffic sit passively in monitoring dashboards and turned every production gap into input for the next training run (Figure 5). Once an improved model deploys, merchants continuously invent new phrasings, partial phrasings, and novel refusal scenarios absent from earlier training corpora. Sampling that live traffic, running the 4-judge consensus ensemble over the new patterns, dropping every example where judges disagree, and folding accepted labels back into the training pool ensures each fine-tuning cycle launches from a larger and cleaner baseline than the last—'each deployment funds the next improvement.'",
+          "Empirically, resolving cross-source label conflicts stabilized fine-tuning and improved token prediction accuracy compared with naive merging. Shopify carefully separates two evaluation comparisons so readers do not conflate adding refusal data with curating it cleanly. In Figure 6 (original zero-refusal production model vs. flywheel-enhanced model), the customer segmentation skill evaluation score rose from 0.619 to 0.798—a 28.9% relative gain—though the author explicitly notes that part of this jump reflects adding refusal capability to a baseline trained with zero refusal examples.",
+          "Figure 7 provides the cleaner controlled ablation by applying both fine-tuning strategies to the exact same refusal-aware starting point: naive merging reached a 0.762 segmentation pass rate, whereas Shopify's automated consensus curation pushed the pass rate to 0.798 (+0.036 absolute). Independent manual validation of the deployed behavior confirmed an 86.3% refusal accuracy alongside a low 4.6% false positive rate—validating that the precision-first consensus gate kept legitimate merchant requests from being wrongly rejected.",
+          "Finally, Figure 8 benchmarks each individual frontier judge against the Toloka ground-truth seed data. Across all four models, prediction accuracy hovered near 90% and Cohen's kappa exceeded 0.75—the standard threshold for substantial inter-annotator agreement. Inspected directly from Figure 8, the per-judge breakdown highlights complementary precision profiles across models: Frontier LLM A achieved 88.5% overall accuracy (84.0% standard query precision, 94.3% refusal query precision), Frontier LLM B achieved 89.6% accuracy (84.9% standard, 95.6% refusal), Frontier LLM C achieved 88.4% accuracy (89.4% standard, 87.5% refusal), and Frontier LLM D led overall at 90.4% accuracy (88.5% standard, 92.4% refusal). Notice how models A/B excelled at refusal precision (94.3%–95.6%) while C/D balanced higher standard-query precision (88.5%–89.4%)—explaining empirically why requiring all four to agree filters out each individual model's blind spots."
+        ],
+        "pt": [
+          "O pipeline de curadoria só virou um flywheel de verdade quando a Shopify parou de deixar o tráfego de produção parado em dashboards e transformou cada lacuna de produção em entrada do próximo ciclo de treino (Figura 5). Assim que um modelo melhorado vai para produção, lojistas criam continuamente novas formulações, pedidos parciais e cenários inéditos de recusa ausentes nos corpora anteriores. Amostrar esse tráfego vivo, rodar o comitê de 4 juízes sobre os novos padrões, descartar toda divergência e incorporar os rótulos aceitos ao corpus garante que cada ciclo de fine-tuning comece de uma base maior e mais limpa que a anterior — 'cada deploy financia a próxima melhoria'.",
+          "Empiricamente, resolver conflitos de rótulos entre fontes estabilizou o fine-tuning e elevou a acurácia de predição de tokens sobre a mesclagem ingênua. A Shopify separa cuidadosamente duas comparações avaliativas para evitar confundir o efeito de adicionar recusas com o efeito de curar bem os dados. Na Figura 6 (modelo original de produção sem recusas vs. modelo potencializado pelo flywheel), o escore de avaliação da habilidade de segmentação subiu de 0,619 para 0,798 — um ganho relativo de 28,9% —, com a ressalva explícita da autora de que parte desse salto reflete simplesmente incluir exemplos de recusa em um baseline que tinha zero.",
+          "A Figura 7 entrega a ablação controlada mais limpa ao aplicar ambas as estratégias sobre exatamente o mesmo ponto de partida ciente de recusas: a mesclagem ingênua atingiu taxa de aprovação de 0,762 na segmentação, enquanto a curadoria automatizada por consenso elevou a taxa para 0,798 (+0,036 absoluto). A validação manual do comportamento do modelo confirmou 86,3% de acurácia de recusa com uma taxa baixa de 4,6% de falsos positivos — provando que a porta de consenso focada em precisão protegeu pedidos legítimos de lojistas contra rejeições indevidas.",
+          "Por fim, a Figura 8 avalia cada juiz de fronteira individualmente contra a verdade-base da semente Toloka. Em todos os quatro modelos, a acurácia ficou próxima de 90% e o kappa de Cohen superou 0,75 — limiar clássico de concordância substancial. Inspecionando diretamente os dados da Figura 8, vê-se perfis complementares entre os modelos: Frontier LLM A obteve 88,5% de acurácia geral (84,0% de precisão em consultas padrão, 94,3% em recusas), Frontier LLM B atingiu 89,6% (84,9% padrão, 95,6% recusas), Frontier LLM C marcou 88,4% (89,4% padrão, 87,5% recusas) e Frontier LLM D liderou no geral com 90,4% (88,5% padrão, 92,4% recusas). Note como A/B brilham em precisão de recusa (94,3%–95,6%) enquanto C/D equilibram maior precisão em consultas padrão (88,5%–89,4%) — explicando empiricamente por que exigir acordo dos quatro filtra os pontos cegos individuais."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Close the Production Loop and Report Controlled Ablations", "pt": "Feche o Loop de Produção e Reporte Ablações Controladas" },
+        "rule": {
+          "en": "Feed production traffic continuously through the consensus curation gate into retraining, and always measure curation quality via same-baseline ablations, false-positive refusal rates, and per-judge Cohen's kappa.",
+          "pt": "Alimente continuamente o tráfego de produção pela porta de curadoria por consenso rumo ao retreino e sempre meça qualidade da curadoria via ablações na mesma base, taxas de falso positivo de recusa e kappa de Cohen por juiz."
+        },
+        "rationale": {
+          "en": "Headline lifts against a zero-refusal baseline exaggerate curation impact; controlled ablations (0.762->0.798), FPR (4.6%), and complementary per-judge precision profiles prove the pipeline genuinely improves model calibration.",
+          "pt": "Ganhos de manchete frente a um baseline sem recusas exageram o impacto da curadoria; ablações controladas (0,762->0,798), FPR (4,6%) e perfis complementares de precisão por juiz provam que o pipeline melhora genuinamente a calibração."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Figure 5 ('The complete flywheel loop'): deployed model traffic (new refusal scenarios, partial/new merchant phrasings) becomes the next sampling pool; judge ensemble labels new patterns, drops disagreements, adds accepted records to corpus; each cycle starts bigger and cleaner.",
+            "Conflict resolution stabilized training and improved token prediction accuracy over naive merging.",
+            "Figure 6 (zero-refusal production model vs. flywheel-enhanced): segmentation eval score rose from 0.619 to 0.798 (+28.9% relative gain), with explicit caveat that baseline had zero refusal examples.",
+            "Figure 7 (same refusal-aware baseline: naive merging vs. automated curation): curation lifted segmentation pass rate from 0.762 to 0.798.",
+            "Manual validation: 86.3% refusal accuracy and 4.6% false positive rate.",
+            "Judge ensemble vs. seed ground truth (prose + Figure 8 inspected directly): near 90% accuracy and Cohen's kappa > 0.75 (substantial agreement) across all four models. Figure 8 exact scores — LLM A: 88.5% overall / 84.0% standard precision / 94.3% refusal precision; LLM B: 89.6% / 84.9% / 95.6%; LLM C: 88.4% / 89.4% / 87.5%; LLM D: 90.4% / 88.5% / 92.4%."
+          ],
+          "pt": [
+            "Figura 5 ('O ciclo completo do flywheel'): o tráfego do modelo implantado (novos cenários de recusa, novas formulações e pedidos parciais) vira o próximo pool de amostragem; o comitê rotula novos padrões, descarta divergências e incorpora exemplos aceitos; cada ciclo começa maior e mais limpo.",
+            "A resolução de conflitos estabilizou o treino e melhorou a acurácia de predição de tokens sobre a mesclagem ingênua.",
+            "Figura 6 (modelo de produção sem recusas vs. flywheel): escore de segmentação subiu de 0,619 para 0,798 (+28,9% relativo), com ressalva explícita de que a base tinha zero exemplos de recusa.",
+            "Figura 7 (mesma base ciente de recusas: mesclagem ingênua vs. curadoria automatizada): curadoria elevou a aprovação de 0,762 para 0,798.",
+            "Validação manual: 86,3% de acurácia de recusa e 4,6% de taxa de falsos positivos.",
+            "Comitê de juízes vs. verdade-base (texto + Figura 8 inspecionada diretamente): acurácia perto de 90% e kappa de Cohen > 0,75 (concordância substancial) nos quatro modelos. Números exatos da Figura 8 — LLM A: 88,5% geral / 84,0% prec. padrão / 94,3% prec. recusa; LLM B: 89,6% / 84,9% / 95,6%; LLM C: 88,4% / 89,4% / 87,5%; LLM D: 90,4% / 88,5% / 92,4%."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Figure 8's asymmetry—Frontier LLMs A & B skewing toward high refusal precision (94.3%–95.6%) and lower standard precision (84.0%–84.9%), while LLM C skews the opposite way (89.4% standard vs. 87.5% refusal)—demonstrates why heterogeneous ensembles beat homogeneous self-consistency.",
+            "To prevent model collapse across multiple flywheel iterations, production samples entering the judge pipeline should be versioned with source provenance (human seed vs. cycle-N curated) and audited against a frozen human gold eval set on every retraining cycle."
+          ],
+          "pt": [
+            "A assimetria da Figura 8 — LLMs A e B com altíssima precisão em recusas (94,3%–95,6%) e precisão padrão menor (84,0%–84,9%), enquanto o LLM C inclina para o lado oposto (89,4% padrão vs. 87,5% recusa) — demonstra por que comitês heterogêneos superam autoconsistência homogênea.",
+            "Para evitar colapso de modelo ao longo de vários ciclos do flywheel, amostras de produção que entram no pipeline de juízes devem carregar proveniência versionada (semente humana vs. curado no ciclo N) e ser auditadas contra um conjunto ouro humano congelado a cada ciclo de retreino."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The flywheel evaluation dashboard and release-gate specification below is an original creation operationalizing Shopify's controlled ablation metrics, FPR ceiling, and per-judge kappa checks.",
+          "pt": "A especificação de painel avaliativo e gate de release do flywheel abaixo é uma criação original operacionalizando as métricas de ablação controlada, teto de FPR e checagens de kappa por juiz da Shopify."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Flywheel Retraining Release Gate & Controlled Ablation Scorecard",
+          "pt": "Gate de Release do Flywheel e Placar de Ablação Controlada"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Every two weeks, your curation flywheel ingests 15,000 new de-identified production queries and prepares cycle N+1 of your fine-tuned domain skill model.",
+          "pt": "A cada duas semanas, seu flywheel de curadoria ingere 15.000 novas consultas anonimizadas de produção e prepara o ciclo N+1 do modelo de habilidade ajustado."
+        },
+        "implementation": {
+          "en": "Gate promotion on four mandatory signals: (1) every judge still clears Cohen's kappa > 0.75 on the frozen human seed holdout, (2) cycle N+1 beats both the prior production model AND a same-baseline naive-merge control, (3) manual refusal audit stays >=85% accuracy, and (4) false positive refusal rate stays <=5%.",
+          "pt": "Condicione a promoção a quatro sinais obrigatórios: (1) cada juiz segue com kappa de Cohen > 0,75 na fatia congelada da semente humana, (2) o ciclo N+1 supera tanto o modelo anterior quanto o controle de mesclagem ingênua na mesma base, (3) auditoria manual de recusas mantém >=85% de acurácia e (4) falsos positivos de recusa ficam <=5%."
+        },
+        "codeOrBlueprint": "FLYWHEEL CYCLE N+1 PROMOTION GATE\n--------------------------------------------------------------\n[1] Judge Health (vs Frozen Human Seed)\n    - Every Judge Accuracy >= 85%   (Shopify: 88.4% - 90.4%)\n    - Every Judge Cohen's kappa > 0.75\n    - Track per-class precision (Standard vs Refusal balance)\n[2] Controlled Ablation (Same Base Checkpoint)\n    - Curated Pass Rate > Naive Merge Pass Rate (e.g., 0.798 > 0.762)\n    - Token prediction accuracy & loss stability improved\n[3] Manual Refusal Safety Audit (Stratified Sample)\n    - Refusal Accuracy >= 85%       (Shopify: 86.3%)\n    - False Positive Refusal Rate <= 5.0% (Shopify: 4.6%)\n[4] Disagreement Queue\n    - Route 4-judge splits to human annotators -> refresh Seed v(N+1)",
+        "outcome": {
+          "en": "Prevents silent self-reinforcing drift across flywheel cycles and guarantees every promoted checkpoint delivers measurable, human-verified gains.",
+          "pt": "Evita deriva silenciosa autorreforçada ao longo dos ciclos do flywheel e garante que cada checkpoint promovido entregue ganhos mensuráveis e verificados por humanos."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Wire de-identified production logs directly into an automated sampling job rather than leaving them in passive analytics dashboards.",
+            "Run the calibrated multi-judge consensus ensemble on every new batch, storing accepted labels with cycle metadata and routing split verdicts to human review.",
+            "Always benchmark curated fine-tuning runs against a same-baseline naive-merge control (like Figure 7) in addition to the legacy production model (like Figure 6).",
+            "Audit both refusal accuracy and false positive refusal rate manually on stratified samples before deploying each flywheel cycle."
+          ],
+          "pt": [
+            "Conecte logs anonimizados de produção diretamente a um job automatizado de amostragem em vez de deixá-los parados em dashboards passivos.",
+            "Execute o comitê calibrado de juízes sobre cada novo lote, salvando rótulos aceitos com metadados do ciclo e enviando votos divididos à revisão humana.",
+            "Sempre compare execuções curadas contra um controle de mesclagem ingênua na mesma base (como a Figura 7), além do modelo legado de produção (como a Figura 6).",
+            "Audite manualmente tanto a acurácia de recusa quanto a taxa de falsos positivos em amostras estratificadas antes de implantar cada ciclo do flywheel."
+          ]
+        },
+        "whereToUse": {
+          "en": "Live AI assistants and domain skills with steady user traffic where evolving phrasing and new features continually generate novel edge cases.",
+          "pt": "Assistentes de IA em produção e habilidades de domínio com tráfego contínuo onde novas formulações e recursos geram constantemente novos casos de borda."
+        },
+        "whenToAvoid": {
+          "en": "Very low-traffic internal tools lacking enough production queries to justify continuous retraining infrastructure, or domains with strict data-retention prohibitions against using production prompts for training.",
+          "pt": "Ferramentas internas de baixíssimo tráfego sem volume de consultas que justifique infraestrutura contínua de retreino, ou domínios com restrições rígidas impedindo o uso de prompts de produção para treino."
+        },
+        "verificationCheck": {
+          "en": "Verify that at least one full flywheel cycle has ingested post-deployment user traffic, resolved disagreements, and outperformed both the prior production model and a naive-merge control without pushing FPR above your SLA.",
+          "pt": "Verifique se pelo menos um ciclo completo do flywheel ingeriu tráfego pós-deploy, resolveu divergências e superou tanto o modelo anterior quanto o controle de mesclagem ingênua sem elevar o FPR acima do SLA."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Automated continuous flywheel retraining vs. periodic static dataset refreshes?", "pt": "Retreino contínuo automatizado em flywheel vs. atualizações estáticas periódicas de dataset?" },
+          "analysis": {
+            "en": "A closed flywheel captures new merchant phrasing and feature gaps fast, but introduces risk of compounding synthetic-label drift unless anchored by a frozen human evaluation set and periodic seed refreshes.",
+            "pt": "Um flywheel fechado captura rapidamente novas formulações e lacunas de recursos, mas introduz risco de deriva cumulativa de rótulos sintéticos se não for ancorado por um conjunto humano congelado e recargas periódicas da semente."
+          }
+        },
+        {
+          "decision": { "en": "Optimizing refusal accuracy vs. minimizing false positive refusal rate (FPR)?", "pt": "Otimizar acurácia de recusa vs. minimizar a taxa de falsos positivos de recusa (FPR)?" },
+          "analysis": {
+            "en": "Pushing refusal recall aggressively can break legitimate workflows; Shopify accepted 86.3% refusal accuracy specifically to hold false positive refusals down to 4.6%.",
+            "pt": "Pressionar agressivamente o recall de recusas pode quebrar fluxos legítimos; a Shopify aceitou 86,3% de acurácia de recusa justamente para segurar falsos positivos em 4,6%."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Reporting only the headline jump from a zero-refusal baseline (0.619 -> 0.798) without running a controlled same-baseline ablation against naive merging (0.762 -> 0.798).",
+          "Deploying an ensemble of LLM judges without measuring per-model Cohen's kappa and per-class precision (standard vs. refusal) against human ground truth."
+        ],
+        "pt": [
+          "Reportar apenas o salto de manchete frente a um baseline sem recusas (0,619 -> 0,798) sem rodar ablação controlada na mesma base contra mesclagem ingênua (0,762 -> 0,798).",
+          "Implantar um comitê de juízes LLM sem medir kappa de Cohen por modelo e precisão por classe (padrão vs. recusa) contra a verdade-base humana."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "ai-architecture-user-feedback",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 10 on user-feedback flywheels with a concrete 2026 architecture turning passive production logs into consensus-curated retraining loops.",
+            "pt": "Atualiza o Cap. 10 de AIE sobre flywheels de feedback do usuário com uma arquitetura concreta de 2026 que transforma logs passivos em ciclos de retreino curados por consenso."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluate-ai-systems",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms AIE Ch. 4 best practices on layered evaluation: pairing offline automated metrics (pass rate, token accuracy) with manual behavioral audits (refusal accuracy + FPR) and judge calibration checks.",
+            "pt": "Confirma as boas práticas do Cap. 4 de AIE sobre avaliação em camadas: combinar métricas offline (taxa de aprovação, acurácia de tokens) com auditoria manual comportamental (acurácia de recusa + FPR) e checagem de calibração dos juízes."
+          }
+        }
+      ],
+      "searchTerms": "data flywheel closing the loop 0.619 0.798 28.9% 0.762 86.3% refusal accuracy 4.6% false positive rate Cohen kappa 0.75 Figure 6 Figure 7 Figure 8 Frontier LLM A B C D flywheel dados resultados"
+    },
+    {
+      "id": "refusals-as-product-features-and-reusable-curation-infrastructure",
+      "num": "5",
+      "sourceHeading": "Lessons learned & What's next",
+      "title": {
+        "en": "Refusals as Product Features and Reusable Multi-Skill Curation Infrastructure",
+        "pt": "Recusas como Recursos de Produto e Infraestrutura Reutilizável de Curadoria"
+      },
+      "plainIdea": {
+        "en": "A truthful refusal—ideally suggesting what to try next—is a product feature that empowers an outer planner rather than a failure; Shopify's biggest takeaway is that the hardest work isn't ML modeling, it's building reusable curation infrastructure that scales across every skill model.",
+        "pt": "Uma recusa verdadeira — de preferência sugerindo o que tentar em seguida — é um recurso de produto que empodera o planejador externo, e não uma falha; o maior aprendizado da Shopify é que o trabalho mais difícil não é modelagem de ML, mas construir infraestrutura reutilizável de curadoria que escale para todas as habilidades."
+      },
+      "fullTheory": {
+        "en": [
+          "Synthesizing the project, Shopify highlights four hard-won operational lessons. First, small seed datasets punch above their weight—quality beats volume, and garbage-in-garbage-out strikes harder when LLM judges amplify seed biases. Second, mutual exclusivity in taxonomy is non-negotiable for calibration speed, label consistency, and fine-tuning stability. Third, unanimous multi-judge consensus beats loose single-model confidence scores in early-stage pipelines while edge cases are still being mapped, cleanly routing unresolved 4-model splits to human judgment.",
+          "Fourth—and most strategic for product design—refusals are product features, not failures. When an AI skill cannot fulfill a request, a hallucinated or misleading empty answer is the worst possible user experience. By contrast, a truthful refusal—ideally paired with a helpful suggestion of what to try instead—gives Sidekick's outer planner concrete signal to reroute the request (e.g., to analytics), ask a clarifying question, or guide the merchant toward a supported workflow. As Shuang Xie summarizes candidly: 'We spent a lot of time teaching the model when to say yes. We should have started with when to say no.'",
+          "Looking ahead, Shopify treats the segmentation flywheel not as a one-off patch, but as shared platform infrastructure. The exact same pattern applies whenever production traffic structurally fails to capture the failure modes a team needs to fix. Shopify is rolling this framework out across other Sidekick skill models and broader data quality problems.",
+          "While concrete details adapt per domain—different judge models, thresholds, and mutually exclusive taxonomies—the architectural skeleton remains invariant: (1) small high-quality human seed, (2) judges calibrated against that seed, (3) strict unanimous consensus gate, and (4) closed feedback loop from production back into training. The closing thesis reframes applied AI engineering: the hardest part of the project was not the machine learning itself, but building the surrounding data-curation infrastructure well enough that the model could keep improving over time."
+        ],
+        "pt": [
+          "Sintetizando o projeto, a Shopify destaca quatro lições operacionais conquistadas na prática. Primeiro, datasets semente pequenos entregam muito acima do seu peso — qualidade vence volume, e 'lixo entra, lixo sai' bate mais forte quando juízes LLM amplificam vieses da semente. Segundo, exclusividade mútua na taxonomia é inegociável para velocidade de calibração, consistência de rótulos e estabilidade no fine-tuning. Terceiro, consenso unânime multi-juiz supera escores frouxos de confiança individual em pipelines iniciais enquanto os casos de borda ainda estão sendo mapeados, encaminhando impasses entre 4 modelos diretamente a humanos.",
+          "Quarto — e mais estratégico para design de produto — recusas são recursos de produto, não falhas. Quando uma habilidade de IA não consegue atender um pedido, uma resposta alucinada ou um resultado vazio enganoso é o pior desfecho possível. Em contraste, uma recusa verdadeira — idealmente acompanhada de uma sugestão útil do que tentar no lugar — entrega ao planejador externo do Sidekick um sinal concreto para rerrotear o pedido (ex.: para analytics), pedir esclarecimento ou guiar o lojista a um fluxo suportado. Como Shuang Xie resume com franqueza: 'Passamos muito tempo ensinando o modelo quando dizer sim. Deveríamos ter começado por quando dizer não.'",
+          "Olhando adiante, a Shopify trata o flywheel de segmentação não como um remendo pontual, mas como infraestrutura compartilhada de plataforma. O mesmo padrão vale sempre que o tráfego de produção falha estruturalmente em capturar os modos de falha que o time precisa corrigir. A Shopify está expandindo esse framework para outros modelos de habilidades do Sidekick e outros problemas de qualidade de dados.",
+          "Embora detalhes mudem por domínio — modelos de juízes, limiares e taxonomias mutuamente exclusivas diferentes — o esqueleto arquitetural permanece invariante: (1) semente humana pequena e de alta qualidade, (2) juízes calibrados contra essa semente, (3) porta de consenso unânime estrito e (4) ciclo fechado de feedback da produção de volta ao treino. A tese final reescreve a prioridade na engenharia de IA aplicada: a parte mais difícil não foi o ML, mas construir a infraestrutura ao redor do modelo bem o bastante para que ele continuasse melhorando continuamente."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Design Refusals First and Standardize the Curation Skeleton Across Skills", "pt": "Projete Recusas Primeiro e Padronize o Esqueleto de Curadoria Entre Habilidades" },
+        "rule": {
+          "en": "Treat structured, helpful refusals as Day-1 product requirements for every AI skill, and package seed-calibration + multi-judge consensus + flywheel ingestion as reusable platform infrastructure parameterized by domain taxonomy and thresholds.",
+          "pt": "Trate recusas estruturadas e úteis como requisito de produto do Dia 1 para toda habilidade de IA e empacote calibração por semente + consenso multi-juiz + ingestão de flywheel como infraestrutura reutilizável parametrizada por taxonomia e limiares de domínio."
+        },
+        "rationale": {
+          "en": "Every specialized skill in a planner-based assistant suffers from production survivorship bias; standardizing the 4-stage curation skeleton prevents teams from rebuilding brittle ad-hoc relabeling scripts per skill.",
+          "pt": "Toda habilidade especializada em um assistente baseado em planejador sofre de viés de sobrevivência de produção; padronizar o esqueleto de curadoria em 4 etapas evita que times reconstruam scripts frágeis de rerrotulagem para cada habilidade."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Four explicit lessons learned: (1) Small seed datasets punch above their weight (quality > volume; GIGO amplified), (2) Mutual exclusivity in taxonomy is non-negotiable, (3) Consensus beats confidence in early-stage pipelines (4-model splits go to humans), (4) Refusals are product features, not failures (truthful refusal + suggestion lets outer planner keep conversation productive; 'We should have started with when to say no').",
+            "What's next: flywheel is reusable infrastructure, not a one-time fix; rolling out across other Sidekick skill models and other data quality problems.",
+            "Per-domain parameters vary (models, thresholds, taxonomies), while the invariant shape stays the same: small high-quality seed -> calibrated judges -> unanimous consensus gate -> feedback loop back to production.",
+            "Closing thesis: 'The hardest part of this project wasn't the ML. It was building the infrastructure around the model well enough that the model could keep improving. That's the actual work of a data flywheel.'"
+          ],
+          "pt": [
+            "Quatro lições aprendidas explícitas: (1) Sementes pequenas entregam acima do peso (qualidade > volume; GIGO amplificado), (2) Exclusividade mútua na taxonomia é inegociável, (3) Consenso vence confiança em pipelines iniciais (impasses de 4 modelos vão para humanos), (4) Recusas são recursos de produto, não falhas (recusa verdadeira + sugestão permite ao planejador manter a conversa produtiva; 'Deveríamos ter começado por quando dizer não').",
+            "Próximos passos: o flywheel é infraestrutura reutilizável, não correção pontual; sendo expandido para outras habilidades do Sidekick e outros problemas de qualidade de dados.",
+            "Parâmetros por domínio variam (modelos, limiares, taxonomias), enquanto a forma invariante se mantém: semente pequena de alta qualidade -> juízes calibrados -> porta de consenso unânime -> loop de feedback de volta à produção.",
+            "Tese final: 'A parte mais difícil deste projeto não foi o ML. Foi construir a infraestrutura ao redor do modelo bem o bastante para que o modelo continuasse melhorando. Esse é o trabalho real de um flywheel de dados.'"
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Defining a shared refusal response contract across all skills (structured refusal_type from the taxonomy + human explanation + suggested_next_action) allows the outer planner to implement deterministic recovery flows without brittle string parsing.",
+            "Standardizing curation pipelines as configuration-driven jobs (`skill_curation.yaml` specifying seed path, taxonomy schema, judge models, consensus rule, and FPR gate) turns data quality from heroics into repeatable platform engineering."
+          ],
+          "pt": [
+            "Definir um contrato compartilhado de resposta de recusa entre todas as habilidades (tipo estruturado de recusa da taxonomia + explicação humana + próxima ação sugerida) permite que o planejador externo implemente fluxos determinísticos de recuperação sem parsing frágil de texto.",
+            "Padronizar pipelines de curadoria como jobs guiados por configuração (`skill_curation.yaml` definindo caminho da semente, schema da taxonomia, modelos juízes, regra de consenso e gate de FPR) transforma qualidade de dados de heroísmo em engenharia de plataforma repetível."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The reusable multi-skill curation config and structured refusal contract below are original creations illustrating how to parameterize Shopify's invariant 4-stage flywheel across multiple assistant skills.",
+          "pt": "A configuração reutilizável de curadoria multi-habilidades e o contrato estruturado de recusa abaixo são criações originais ilustrando como parametrizar o flywheel invariante em 4 etapas da Shopify entre múltiplas habilidades."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Parameterized Multi-Skill Curation Pipeline Config & Planner Refusal Contract",
+          "pt": "Configuração Parametrizada de Pipeline Multi-Habilidades e Contrato de Recusa para o Planejador"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "After succeeding on customer segmentation, your platform team onboards the analytics and email-campaign skills onto the same automated curation flywheel without duplicating pipeline code.",
+          "pt": "Após o sucesso em segmentação de clientes, seu time de plataforma integra as habilidades de analytics e campanhas de e-mail ao mesmo flywheel automatizado sem duplicar código de pipeline."
+        },
+        "implementation": {
+          "en": "Keep the 4-stage curation engine generic and inject per-skill declarative configs (seed URI, mutually exclusive taxonomy, judge ensemble, consensus threshold) alongside a typed refusal payload that tells the outer planner how to recover.",
+          "pt": "Mantenha o motor de curadoria em 4 etapas genérico e injete configurações declarativas por habilidade (URI da semente, taxonomia mutuamente exclusiva, comitê de juízes, limiar de consenso) junto com um payload tipado de recusa indicando ao planejador externo como recuperar."
+        },
+        "codeOrBlueprint": "# skill_curation.yaml (Domain-Parameterized Flywheel Config)\nskill: analytics_query_gen\nseed_dataset: s3://curation-seeds/analytics/v1_gold_1200.jsonl\ntaxonomy_mutually_exclusive:\n  - solvable_with_more_context   # Planner fetches missing store/date context\n  - missing_capability           # Metric not tracked in Shopify analytics schema\n  - wrong_skill                  # Route to segmentation or email skill\n  - ambiguous                    # Ask merchant clarifying question\njudges: [frontier-a, frontier-b, frontier-c, frontier-d]\nconsensus_policy: unanimous_verdict_and_reasoning\ngates: { min_judge_kappa: 0.75, max_refusal_fpr: 0.05 }\n\n# Structured Refusal Contract returned to Outer Planner:\n# {\"status\":\"refusal\",\"category\":\"missing_capability\",\n#  \"reason\":\"Customer occupation is not stored.\",\n#  \"suggested_alternative\":\"Segment by customer tags or purchase history instead.\"}",
+        "outcome": {
+          "en": "New assistant skills adopt refusal-aware data curation in days instead of months, while the outer planner turns every truthful refusal into a productive next turn.",
+          "pt": "Novas habilidades adotam curadoria ciente de recusas em dias em vez de meses, enquanto o planejador externo transforma cada recusa verdadeira em um próximo turno produtivo."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Write refusal specifications and recovery suggestions into the product spec BEFORE fine-tuning your first skill checkpoint ('start with when to say no').",
+            "Define a uniform structured refusal contract between specialized skill models and the outer planner (category, user-safe explanation, suggested alternative).",
+            "Extract the 4-stage curation skeleton (seed loader, few-shot calibrator, multi-judge unanimous consensus gate, human disagreement queue) into a shared platform service.",
+            "Onboard each additional skill via declarative domain config (custom taxonomy, seed dataset, judge panel, and FPR/kappa promotion gates)."
+          ],
+          "pt": [
+            "Escreva especificações de recusa e sugestões de alternativa na especificação de produto ANTES de fazer fine-tuning do primeiro checkpoint ('comece por quando dizer não').",
+            "Defina um contrato estruturado uniforme de recusa entre modelos de habilidades e o planejador externo (categoria, explicação clara para o usuário, alternativa sugerida).",
+            "Extraia o esqueleto de curadoria em 4 etapas (carregador de semente, calibrador few-shot, porta de consenso unânime multi-juiz, fila humana de divergências) para um serviço compartilhado de plataforma.",
+            "Integre cada nova habilidade via configuração declarativa de domínio (taxonomia própria, dataset semente, painel de juízes e gates de promoção por FPR/kappa)."
+          ]
+        },
+        "whereToUse": {
+          "en": "Multi-skill AI assistants, agentic platforms, and enterprise ML teams operating multiple fine-tuned models that share recurring data-quality blind spots.",
+          "pt": "Assistentes de IA multi-habilidades, plataformas agênticas e times de ML corporativos operando múltiplos modelos ajustados que compartilham pontos cegos recorrentes de qualidade de dados."
+        },
+        "whenToAvoid": {
+          "en": "Single-purpose, one-off prototypes where building a generalized platform engine before validating product-market fit would be premature over-engineering.",
+          "pt": "Protótipos pontuais de propósito único em que construir uma plataforma generalizada antes de validar o fit de produto seria superengenharia prematura."
+        },
+        "verificationCheck": {
+          "en": "Verify that onboarding a second skill requires only new domain config + human seed (zero core pipeline rewrites) and that the outer planner cleanly handles every refusal category in end-to-end tests.",
+          "pt": "Verifique se integrar uma segunda habilidade exige apenas nova configuração de domínio + semente humana (zero reescrita do núcleo do pipeline) e se o planejador externo trata limpamente cada categoria de recusa em testes ponta a ponta."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Build shared curation infrastructure early vs. custom scripts per skill?", "pt": "Construir infraestrutura compartilhada de curadoria cedo vs. scripts customizados por habilidade?" },
+          "analysis": {
+            "en": "Validate the 4-stage shape on one high-impact skill first (as Shopify did with customer segmentation), then extract shared infrastructure once the taxonomy/consensus pattern proves lift—avoiding both premature abstraction and per-skill fragmentation.",
+            "pt": "Valide a forma em 4 etapas primeiro em uma habilidade de alto impacto (como a Shopify fez com segmentação), depois extraia a infraestrutura compartilhada assim que o padrão comprovar ganho — evitando tanto abstração prematura quanto fragmentação por habilidade."
+          }
+        },
+        {
+          "decision": { "en": "Terse refusal ('Cannot do that') vs. actionable refusal with alternative suggestion?", "pt": "Recusa seca ('Não posso fazer isso') vs. recusa acionável com sugestão de alternativa?" },
+          "analysis": {
+            "en": "Actionable refusals require slightly richer annotation guidelines and planner coordination, but prevent conversation dead-ends and convert unsupported asks into successful adjacent workflows.",
+            "pt": "Recusas acionáveis exigem diretrizes de anotação um pouco mais ricas e coordenação com o planejador, mas evitam becos sem saída na conversa e convertem pedidos não suportados em fluxos adjacentes bem-sucedidos."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Treating refusal training as a late post-launch patch after users already lose trust from silent zero-result hallucinations.",
+          "Over-investing in model-architecture tweaks while leaving production logs disconnected from retraining in static dashboards."
+        ],
+        "pt": [
+          "Tratar treinamento de recusas como remendo tardio pós-lançamento depois que usuários já perderam a confiança por alucinações silenciosas de resultado vazio.",
+          "Investir demais em ajustes de arquitetura de modelo enquanto logs de produção permanecem desconectados do retreino em dashboards estáticos."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "rag-and-agents",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Demonstrates how structured skill refusals (wrong skill, missing context, missing capability, ambiguous) act as essential control signals inside two-layer planner-plus-skill agentic systems.",
+            "pt": "Demonstra como recusas estruturadas de habilidades (habilidade errada, falta de contexto, capacidade ausente, ambiguidade) atuam como sinais essenciais de controle em sistemas agênticos de duas camadas (planejador + habilidades)."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-paranoia",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG Ch. 4 ('Dead Programs Tell No Lies'): failing honestly and explicitly early is vastly safer than emitting plausible-looking corrupted results.",
+            "pt": "Confirma o Cap. 4 de PRAG ('Programas Mortos Não Mentem'): falhar de forma honesta e explícita cedo é muito mais seguro do que emitir resultados corrompidos com cara de válidos."
+          }
+        }
+      ],
+      "searchTerms": "refusals are product features teach when to say no reusable data flywheel infrastructure multi-skill Sidekick ML infrastructure lessons learned recusas recurso de produto infraestrutura flywheel"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-consensus-annotation-pipeline",
+      "figRef": "Figures 3 & 4 (Combined & Inspected)",
+      "sourceContext": "Synthesized from Figure 3 (LLM judge ensemble) and directly inspected Figure 4 (Annotation pipeline decision flowchart)",
+      "title": {
+        "en": "4-Judge Unanimous Consensus Gate & 3-Stage Annotation Pipeline",
+        "pt": "Porta de Consenso Unânime de 4 Juízes e Pipeline de Anotação em 3 Etapas"
+      },
+      "whatItShows": {
+        "en": "How a merchant request + context is evaluated independently by Frontier LLMs A, B, C, and D (few-shot calibrated on the Toloka seed), gated by strict 4/4 unanimous verdict-and-reasoning consensus, and routed through the sequential 3-gate annotation pipeline (Ambiguous? -> Solvable? -> Correct?) to keep, replace, clarify, or opt out.",
+        "pt": "Como um pedido do lojista + contexto é avaliado de forma independente pelos Frontier LLMs A, B, C e D (calibrados via few-shot na semente Toloka), filtrado por consenso unânime estrito 4/4 em veredito e justificativa, e roteado pelo pipeline sequencial em 3 portas (Ambíguo? -> Solucionável? -> Correto?) para manter, substituir, pedir esclarecimento ou recusar (Opt Out)."
+      },
+      "howToRead": {
+        "en": "Read top to bottom: first the Toloka seed calibrates all 4 judges independently; next, any split verdict or reasoning mismatch exits to the right (dropped / human review); only 4/4 unanimous judgments proceed down the 3 sequential diamond gates into one of four terminal dataset actions.",
+        "pt": "Leia de cima para baixo: primeiro a semente Toloka calibra os 4 juízes independentemente; em seguida, qualquer voto dividido ou divergência de justificativa sai à direita (descartado / revisão humana); apenas julgamentos unânimes 4/4 descem pelas 3 portas sequenciais até uma das quatro ações terminais do dataset."
+      },
+      "keyInsight": {
+        "en": "Separating ambiguity before solvability, and gating every automated label edit on 4/4 unanimous verdict+reasoning consensus, keeps precision high and prevents conflicting labels from polluting fine-tuning.",
+        "pt": "Separar ambiguidade antes de solucionabilidade, e condicionar toda edição automática de rótulo ao consenso unânime 4/4 em veredito+justificativa, mantém a precisão alta e impede que rótulos conflitantes poluam o fine-tuning."
+      },
+      "asciiDiagram": "        [ Toloka Gold Seed: ~600 Standard + 602 Refusals ]\n                         | (few-shot calibration)\n                         v\n            [ Merchant Request + Context ]\n                         |\n         +---------------+---------------+---------------+\n         v               v               v               v\n   [Frontier A]    [Frontier B]    [Frontier C]    [Frontier D]\n         +---------------+---------------+---------------+\n                         |\n                         v\n        /================================================\\\n        |  4/4 UNANIMOUS VERDICT + CONSISTENT REASONING? |\n        \\================================================/\n                | NO                              | YES\n                v                                 v\n     [ DROP / ESCALATE TO HUMAN ]           < Ambiguous? >\n     (Precision > Recall)                  / YES        \\ NO\n                                          v              v\n                               [Ask for clarification]  < Solvable? >\n                                                       / NO       \\ YES\n                                                      v            v\n                                                  [Opt Out]   < Correct? >\n                                                  (Refusal)   / YES     \\ NO\n                                                             v           v\n                                                    [Original Label] [Annotated Data]"
+    },
+    {
+      "id": "fig-flywheel-and-judge-benchmarks",
+      "figRef": "Figures 5 & 8 (Combined & Inspected)",
+      "sourceContext": "Synthesized from Figure 5 (Complete flywheel loop) and directly inspected Figure 8 bar chart (LLM Judge Ensemble Performance vs. Ground Truth)",
+      "title": {
+        "en": "Closed-Loop Production Flywheel & Inspected Per-Judge Ground-Truth Benchmarks",
+        "pt": "Flywheel Fechado de Produção e Benchmarks Inspecionados dos Juízes vs. Verdade-Base"
+      },
+      "whatItShows": {
+        "en": "Left/top shows the continuous deployment-to-curation flywheel (deploy -> live traffic & novel edge cases -> 4-judge consensus curation -> cleaner corpus -> retrain). Bottom reproduces the exact inspected Figure 8 performance bars for Frontier LLMs A, B, C, and D across Overall Accuracy, Standard Query Precision, and Refusal Query Precision (all clearing Cohen's kappa > 0.75).",
+        "pt": "A parte superior mostra o flywheel contínuo de deploy para curadoria (deploy -> tráfego real e novos casos de borda -> curadoria por consenso de 4 juízes -> corpus mais limpo -> retreino). A parte inferior reproduz os valores exatos inspecionados na Figura 8 para os Frontier LLMs A, B, C e D em Acurácia Geral, Precisão de Consultas Padrão e Precisão de Recusas (todos com kappa de Cohen > 0,75)."
+      },
+      "howToRead": {
+        "en": "Follow the clockwise loop to see how each deployment funds a bigger, cleaner corpus, then inspect the bottom table comparing each judge's strengths (A/B highest on Refusal Precision at 94.3%–95.6%; C/D strongest on Standard Query Precision at 88.5%–89.4%).",
+        "pt": "Siga o loop no sentido horário para ver como cada deploy financia um corpus maior e mais limpo; depois compare na tabela inferior os pontos fortes de cada juiz (A/B maiores em Precisão de Recusa com 94,3%–95,6%; C/D mais fortes em Precisão Padrão com 88,5%–89,4%)."
+      },
+      "keyInsight": {
+        "en": "Heterogeneous frontier judges exhibit complementary precision strengths across standard vs. refusal queries—explaining why unanimous 4-model consensus beats any single judge and lifts controlled pass rate from 0.762 to 0.798.",
+        "pt": "Juízes de fronteira heterogêneos exibem forças complementares de precisão entre consultas padrão e recusas — explicando por que o consenso unânime de 4 modelos supera qualquer juiz isolado e eleva a aprovação controlada de 0,762 para 0,798."
+      },
+      "asciiDiagram": "                   +-------------------------------+\n      +----------->|  1. Deploy Fine-Tuned Skill   |-----------+\n      |            |  (0.619 -> 0.798 | 4.6% FPR)  |           |\n      |            +-------------------------------+           v\n+-----+-------------------------+              +-------------------------------+\n| 4. Bigger, Cleaner Corpus     |              | 2. Sample Production Traffic  |\n|    -> Next Fine-Tuning Cycle  |              | (new phrasings & edge cases)  |\n+-------------------------------+              +---------------+---------------+\n      ^                                                        |\n      |            +-------------------------------+           |\n      +------------| 3. 4-Judge Unanimous Curation |<----------+\n                   | (accept 4/4 | drop splits)    |\n                   +-------------------------------+\n\nFIGURE 8 — INSPECTED JUDGE PERFORMANCE VS. TOLOKA GROUND TRUTH (All kappa > 0.75):\nModel          | Overall Acc | Standard Query Prec | Refusal Query Prec\n---------------+-------------+---------------------+-------------------\nFrontier LLM A |    88.5%    |        84.0%        |       94.3%\nFrontier LLM B |    89.6%    |        84.9%        |       95.6%\nFrontier LLM C |    88.4%    |        89.4%        |       87.5%\nFrontier LLM D |    90.4%    |        88.5%        |       92.4%"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Production-Only Training vs. Naive Merge vs. 4-Judge Consensus Flywheel",
+      "pt": "Treino Só em Produção vs. Mesclagem Ingênua vs. Flywheel com Consenso de 4 Juízes"
+    },
+    "columns": {
+      "en": ["Dimension", "Production-Only SFT", "Naive Merge (Prod + Toloka)", "Shopify 4-Judge Consensus Flywheel"],
+      "pt": ["Dimensão", "SFT Só com Produção", "Mesclagem Ingênua (Prod + Toloka)", "Flywheel com Consenso de 4 Juízes (Shopify)"]
+    },
+    "rows": [
+      {
+        "en": ["Refusal coverage", "0% (success-only survivorship bias)", "~602 refusals diluted in tens of thousands of logs", "Continuous refusal + clarification coverage across full corpus"],
+        "pt": ["Cobertura de recusas", "0% (viés de sobrevivência só de sucessos)", "~602 recusas diluídas em dezenas de milhares de logs", "Cobertura contínua de recusas e esclarecimentos em todo o corpus"]
+      },
+      {
+        "en": ["Cross-source label conflicts", "Hidden (impossible queries logged as valid)", "Severe: identical queries carry opposite labels", "Resolved via few-shot calibrated 4/4 unanimous consensus"],
+        "pt": ["Conflitos de rótulo entre fontes", "Ocultos (pedidos impossíveis logados como válidos)", "Severos: consultas idênticas recebem rótulos opostos", "Resolvidos via consenso unânime 4/4 calibrado por few-shot"]
+      },
+      {
+        "en": ["Training & generation stability", "Stable on common queries; hallucinates zero-result queries", "Degraded stability and worse generation quality", "Stabilized training and higher token prediction accuracy"],
+        "pt": ["Estabilidade de treino e geração", "Estável em casos comuns; alucina consultas vazias", "Estabilidade degradada e pior qualidade de geração", "Treino estabilizado e maior acurácia de predição de tokens"]
+      },
+      {
+        "en": ["Segmentation evaluation score", "0.619 (zero-refusal baseline)", "0.762 (same refusal-aware starting point)", "0.798 (+28.9% vs. prod; +0.036 vs. naive merge); 86.3% ref. acc / 4.6% FPR"],
+        "pt": ["Escore de avaliação de segmentação", "0,619 (baseline sem recusas)", "0,762 (mesmo ponto de partida ciente de recusas)", "0,798 (+28,9% vs. prod; +0,036 vs. ingênua); 86,3% acur. recusa / 4,6% FPR"]
+      },
+      {
+        "en": ["Handling ambiguous edge cases", "Improvises badly with silent empty results", "Contradictory gradients with no escalation", "Disagreements dropped & escalated to humans; 4 mutually exclusive buckets"],
+        "pt": ["Tratamento de casos ambíguos", "Improvisa mal com resultados vazios silenciosos", "Gradientes contraditórios sem escalonamento", "Divergências descartadas e escaladas a humanos; 4 categorias disjuntas"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "dataset-engineering",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates AIE Ch. 8 with 2026 production evidence showing why success-only logs blind fine-tuned domain skills to refusals, why naive merging (~1,202 human labels into tens of thousands of logs) destabilizes training via label collisions, and how a small seed + 4-judge consensus curation lifts controlled pass rate from 0.762 to 0.798.",
+        "pt": "Atualiza o Cap. 8 de AIE com evidência de produção de 2026 mostrando por que logs só de sucesso cegam habilidades ajustadas para recusas, por que mesclagem ingênua (~1.202 rótulos humanos em dezenas de milhares de logs) desestabiliza o treino por colisões de rótulos e como semente pequena + curadoria por consenso de 4 juízes eleva a aprovação controlada de 0,762 para 0,798."
+      },
+      "evidenceDate": "2026-06-15"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "evaluation-methodology",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms AIE Ch. 3's guidance on calibrating AI judges against human ground truth: few-shot seed calibration delivered 88.4%–90.4% accuracy and Cohen's kappa > 0.75 across four frontier LLMs, while strict unanimous verdict+reasoning consensus outperformed single-judge confidence scores.",
+        "pt": "Confirma a orientação do Cap. 3 de AIE sobre calibrar juízes de IA contra verdade-base humana: calibração few-shot com semente atingiu 88,4%–90,4% de acurácia e kappa de Cohen > 0,75 em quatro LLMs de fronteira, enquanto consenso unânime em veredito+justificativa superou escores de confiança isolados."
+      },
+      "evidenceDate": "2026-06-15"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "ai-architecture-user-feedback",
+      "stance": "updates",
+      "summary": {
+        "en": "Extends AIE Ch. 10 on production data flywheels by demonstrating how live merchant interactions—including partial phrasings and novel impossible queries—move from passive monitoring dashboards into a consensus-gated retraining pipeline where refusals empower an outer planner.",
+        "pt": "Estende o Cap. 10 de AIE sobre flywheels de feedback ao demonstrar como interações reais de lojistas — incluindo formulações parciais e pedidos impossíveis inéditos — saem de dashboards passivos para um pipeline de retreino filtrado por consenso onde recusas empoderam o planejador externo."
+      },
+      "evidenceDate": "2026-06-15"
+    },
+    {
+      "targetBook": "philosophy-design",
+      "targetChapterId": "define-errors-out-of-existence",
+      "stance": "updates",
+      "summary": {
+        "en": "Adds a crucial AI-UX nuance to Ousterhout's principle: silently swallowing an impossible user query into a valid-syntax zero-result response ('0 customers matched') misleads users, making explicit, categorized refusals a first-class product feature rather than an error to hide.",
+        "pt": "Adiciona uma nuance crucial de UX de IA ao princípio de Ousterhout: engolir silenciosamente um pedido impossível em uma resposta vazia sintaticamente válida ('0 clientes encontrados') engana usuários, tornando recusas explícitas e categorizadas um recurso de produto de primeira classe, e não um erro a esconder."
+      },
+      "evidenceDate": "2026-06-15"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/12-shopify-sidekick-llm-judge-curation.ledger.json",
+    "ledgerStats": { "total": 20, "extracted": 15, "merged": 3, "skipped": 2 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Sidekick two-layer architecture, over-helpful zero-result failure on impossible doctor query, merchant impact, and why training metrics missed it",
+        "passed": true,
+        "note": "Complete & accurate (1/1): covered outer planner + skill models, zero-refusal de-identified production logs, doctor/occupation query returning zero results, merchant misinterpretation/bad targeting, and survivorship bias invisible in training metrics."
+      },
+      {
+        "num": 2,
+        "question": "Exact Toloka seed dataset composition and failure mechanism behind naive merging with production logs",
+        "passed": true,
+        "note": "Complete & accurate (1/1): captured ~600 standard + 602 refusal annotations (~1,202 total) and Figure 2 naive merge opposite-label collisions causing contradictory training signals, degraded stability, and worse generation quality."
+      },
+      {
+        "num": 3,
+        "question": "Few-shot calibration of Frontier LLMs A–D, schema-assumption countermeasure, and amplified seed GIGO risk",
+        "passed": true,
+        "note": "Complete & accurate (1/1): covered few-shot calibration from Toloka seed anchoring to human impossibility judgments over LLM schema assumptions, plus amplified garbage-in-garbage-out risk."
+      },
+      {
+        "num": 4,
+        "question": "Judge consensus gate criteria, disagreement handling, and preference for unanimous consensus over individual confidence scores",
+        "passed": true,
+        "note": "Complete & accurate (1/1): captured independent 4-judge evaluation requiring 4/4 unanimous verdict AND consistent reasoning, dropping/escalating splits to humans, precision-over-recall priority, and reliability in early-stage pipelines."
+      },
+      {
+        "num": 5,
+        "question": "Four mutually exclusive taxonomy categories, why mutual exclusivity is non-negotiable, and Figure 4 sequential decision mapping",
+        "passed": true,
+        "note": "Complete & accurate (1/1): named all 4 categories with definitions, explained compounding disagreement/instability risk, and traced Figure 4's exact 3 sequential gates (Ambiguous? -> Solvable? -> Correct?) to the 4 terminal actions."
+      },
+      {
+        "num": 6,
+        "question": "Headline segmentation lift (Figure 6), zero-refusal baseline caveat, and controlled naive-merge vs. curation comparison (Figure 7)",
+        "passed": true,
+        "note": "Complete & accurate (1/1): reported 0.619 -> 0.798 (+28.9% rel.), zero-refusal baseline caveat, and Figure 7 same-baseline ablation (0.762 -> 0.798) plus training stability and token prediction accuracy gains."
+      },
+      {
+        "num": 7,
+        "question": "Manual refusal validation metrics and offline 4-judge ensemble evaluation against ground-truth seed (Figure 8)",
+        "passed": true,
+        "note": "Complete & accurate (1/1): reported 86.3% refusal accuracy, 4.6% FPR, near-90% judge accuracy, Cohen's kappa > 0.75 (substantial agreement), and exact per-judge Figure 8 bars for Frontier LLMs A–D."
+      },
+      {
+        "num": 8,
+        "question": "Closed-loop data flywheel post-deployment sampling, newly surfaced edge cases, and noise-filtering gate",
+        "passed": true,
+        "note": "Complete & accurate (1/1): captured live traffic feeding next sampling pool, novel/partial merchant phrasings and new refusal scenarios, 4/4 unanimous consensus filtering dropping disagreements, and progressively larger/cleaner baselines."
+      },
+      {
+        "num": 9,
+        "question": "Why refusals are product features, how ideal refusals aid Sidekick's outer planner, and hindsight training-order lesson",
+        "passed": true,
+        "note": "Complete & accurate (1/1): contrasted hallucinated/empty answers vs. truthful refusals with alternative suggestions empowering the outer planner, plus the lesson to start by teaching when to say no."
+      },
+      {
+        "num": 10,
+        "question": "Domain-varying vs. invariant framework elements across Sidekick skills and hardest part of the project",
+        "passed": true,
+        "note": "Complete & accurate (1/1): distinguished per-domain models/thresholds/taxonomies from the invariant 4-stage skeleton (seed, calibrated judges, unanimous gate, production feedback loop) and identified surrounding curation infrastructure as the hardest part."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "llm-judge-consensus-curation",
+      "domain": "applied-ai-evals",
+      "sectionIds": [
+        "naive-merge-label-conflicts-and-seed-dataset",
+        "calibrated-llm-judge-consensus-and-taxonomy",
+        "closed-loop-data-flywheel-and-empirical-outcomes",
+        "refusals-as-product-features-and-reusable-curation-infrastructure"
+      ],
+      "title": {
+        "en": "LLM Judge Consensus Data Curation & Refusal Flywheel",
+        "pt": "Curadoria de Dados por Consenso de Juízes LLM e Flywheel de Recusas"
+      },
+      "description": "Use when fine-tuning a domain-specific LLM skill on production logs that lack refusal/edge-case coverage, or when merging newly annotated behavioral data into a large legacy corpus. Designs a high-leverage human seed, mutually exclusive taxonomy, few-shot calibrated multi-judge unanimous consensus gate, 3-stage annotation pipeline, controlled ablation checks, and a closed production flywheel.",
+      "descriptionPt": "Use ao fazer fine-tuning de uma habilidade LLM de domínio sobre logs de produção sem cobertura de recusas/casos extremos, ou ao mesclar novos dados comportamentais anotados em um corpus legado grande. Projeta semente humana de alta alavancagem, taxonomia mutuamente exclusiva, porta de consenso unânime multi-juiz calibrada por few-shot, pipeline de anotação em 3 portas, ablações controladas e flywheel fechado de produção.",
+      "defaultRule": "Never naively merge a small refusal dataset into production logs; calibrate a heterogeneous panel of frontier LLM judges on a high-precision human seed over a mutually exclusive taxonomy and gate all automated label changes on unanimous verdict-plus-reasoning consensus.",
+      "defaultRulePt": "Nunca mescle ingenuamente um pequeno dataset de recusas em logs de produção; calibre um painel heterogêneo de juízes LLM de fronteira sobre uma semente humana de alta precisão com taxonomia mutuamente exclusiva e condicione toda mudança automática de rótulo ao consenso unânime de veredito e justificativa.",
+      "checklist": {
+        "en": [
+          "Audit existing production SFT logs for success-only survivorship bias and measure explicit refusal / impossible-request coverage before training.",
+          "Curate a small, balanced, expert-verified human seed dataset (~1,000–1,500 examples, ~50/50 standard vs. refusal) and eliminate seed ambiguities before scaling.",
+          "Define a strictly mutually exclusive taxonomy (e.g., solvable-with-more-context, missing-capability, wrong-skill, ambiguous) ordered into a sequential decision tree (Ambiguous? -> Solvable? -> Original Label Correct?).",
+          "Calibrate 3–4 heterogeneous frontier LLM judges with few-shot seed examples and verify each judge individually reaches >=85% accuracy and Cohen's kappa > 0.75 on held-out seed data.",
+          "Enforce 100% unanimous consensus on BOTH verdict and consistent reasoning before accepting any automated label change; drop split votes into a human review queue to protect precision over recall.",
+          "Validate every flywheel retraining cycle with a same-baseline ablation against naive merging plus a manual behavioral audit checking refusal accuracy and false positive refusal rate (target FPR <= 5%)."
+        ],
+        "pt": [
+          "Audite logs existentes de SFT de produção contra viés de sobrevivência só de sucessos e meça a cobertura explícita de recusas e pedidos impossíveis antes do treino.",
+          "Cure uma semente humana pequena, balanceada e verificada por especialistas (~1.000–1.500 exemplos, ~50/50 padrão vs. recusa) e elimine ambiguidades antes de escalar.",
+          "Defina uma taxonomia estritamente mutuamente exclusiva (ex.: solucionável-com-mais-contexto, capacidade-ausente, habilidade-errada, ambíguo) ordenada em árvore sequencial (Ambíguo? -> Solucionável? -> Rótulo Original Correto?).",
+          "Calibre 3–4 juízes LLM de fronteira heterogêneos com exemplos few-shot da semente e verifique se cada juiz atinge individualmente >=85% de acurácia e kappa de Cohen > 0,75 em fatia isolada da semente.",
+          "Imponha consenso unânime de 100% em VEREDITO e JUSTIFICATIVA consistente antes de aceitar qualquer alteração automática de rótulo; envie votos divididos para fila humana para proteger precisão sobre recall.",
+          "Valide cada ciclo de retreino do flywheel com ablação na mesma base contra mesclagem ingênua mais auditoria manual verificando acurácia de recusa e taxa de falsos positivos (meta FPR <= 5%)."
+        ]
+      },
+      "blueprint": "Human Gold Seed (~1,200 balanced, zero-ambiguity examples)\n  ├──> Few-Shot Calibrate 4 Heterogeneous Frontier Judges (validate kappa > 0.75)\n  └──> Sweep Full Production Corpus + New Live Traffic Samples\n         └──> Unanimous Gate (4/4 agree on Verdict + Consistent Reasoning)\n                ├── Split vote -> Drop & Escalate to Human Queue (refresh seed)\n                └── Unanimous  -> Sequential 3-Gate Router:\n                      [1] Ambiguous?  --Yes--> Ask for clarification\n                      [2] Solvable?   --No---> Opt Out (structured refusal + alternative)\n                      [3] Correct?    --Yes--> Keep Original | --No--> Annotated Data\n  └──> Fine-Tune Skill -> Gate on Same-Baseline Ablation + Manual FPR <= 5% -> Deploy -> Repeat",
+      "gotchas": {
+        "en": [
+          "Naively appending a small human refusal set to tens of thousands of production logs injects opposite labels for semantically identical queries, degrading stability.",
+          "Skipping few-shot calibration lets frontier judges rely on generic world assumptions instead of your product's actual schema and capabilities.",
+          "Checking only verdict agreement without verifying consistent reasoning allows judges to agree accidentally for conflicting causes.",
+          "Allowing overlapping taxonomy definitions (e.g., blurred line between 'wrong skill' and 'missing capability') spikes judge disagreement and corrupts downstream labels.",
+          "Trusting single-judge self-reported confidence scores instead of multi-judge unanimous consensus in early-stage pipelines introduces silent false refusals.",
+          "Celebrating a headline score lift over a zero-refusal baseline without a controlled same-baseline ablation against naive merging masks whether curation actually helped."
+        ],
+        "pt": [
+          "Anexar ingenuamente um pequeno conjunto de recusas a dezenas de milhares de logs de produção injeta rótulos opostos para consultas semanticamente idênticas, degradando a estabilidade.",
+          "Pular a calibração few-shot faz os juízes de fronteira dependerem de suposições genéricas em vez do schema e capacidades reais do seu produto.",
+          "Checar apenas concordância do veredito sem verificar consistência da justificativa permite concordâncias acidentais por motivos conflitantes.",
+          "Permitir definições taxonômicas sobrepostas (ex.: linha borrada entre 'habilidade errada' e 'capacidade ausente') dispara divergências entre juízes e corrompe rótulos a jusante.",
+          "Confiar em escores de confiança autorrelatados de um único juiz em vez de consenso unânime multi-juiz em pipelines iniciais introduz recusas falsas silenciosas.",
+          "Comemorar apenas o ganho de manchete sobre um baseline sem recusas sem uma ablação controlada na mesma base contra mesclagem ingênua mascara se a curadoria realmente ajudou."
+        ]
+      },
+      "validation": {
+        "en": "Verify every judge achieves Cohen's kappa > 0.75 on a held-out seed slice, confirm zero high-similarity (>0.90) opposite-label collisions remain in the curated training corpus, and require the curated checkpoint to beat a same-baseline naive-merge control while holding manual false-positive refusal rate <= 5%.",
+        "pt": "Verifique se cada juiz atinge kappa de Cohen > 0,75 em uma fatia isolada da semente, confirme zero colisões de rótulos opostos de alta similaridade (>0,90) no corpus curado e exija que o checkpoint curado supere o controle de mesclagem ingênua na mesma base mantendo a taxa manual de falsos positivos de recusa <= 5%."
+      },
+      "aiEraTip": {
+        "en": "Design structured refusals and recovery suggestions before your first fine-tuning run: in planner-plus-skill architectures, an honest typed refusal (wrong_skill, missing_capability, solvable_with_more_context, ambiguous) is far more valuable than a hallucinated zero-result query.",
+        "pt": "Projete recusas estruturadas e sugestões de recuperação antes do primeiro fine-tuning: em arquiteturas planejador + habilidades, uma recusa tipada e honesta (wrong_skill, missing_capability, solvable_with_more_context, ambiguous) vale muito mais que uma consulta alucinada retornando zero resultados."
+      }
+    }
+  ]
+}

@@ -1,0 +1,1409 @@
+{
+  "schemaVersion": "1.0.0",
+  "article": {
+    "id": "anthropic-infra-noise-coding-evals",
+    "num": 13,
+    "code": "ART-13",
+    "track": "applied-ai-evals",
+    "title": {
+      "en": "Quantifying infrastructure noise in agentic coding evals",
+      "pt": "Quantificando o ruído de infraestrutura em evals agênticos de código"
+    },
+    "subtitle": {
+      "en": "Why container resource enforcement alone shifts Terminal-Bench 2.0 scores by up to 6 percentage points (p < 0.01)—and why undocumented leaderboard leads under 3 points deserve skepticism.",
+      "pt": "Por que apenas a política de aplicação de recursos em contêineres desloca as pontuações do Terminal-Bench 2.0 em até 6 pontos percentuais (p < 0,01) — e por que lideranças não documentadas abaixo de 3 pontos merecem ceticismo."
+    },
+    "author": "Gian Segato",
+    "org": "Anthropic",
+    "publishedDate": "2026-02-05",
+    "sourceUrl": "https://www.anthropic.com/research/infrastructure-noise",
+    "curatedSource": "Hungry Minds — The 50 Best AI & Engineering Articles of 2026",
+    "accentColor": "#d97706",
+    "understanding": {
+      "problemSolved": {
+        "en": "Engineering teams and frontier AI labs increasingly make model-deployment and benchmark-ranking decisions based on 1–3 percentage point gaps on agentic coding leaderboards (like SWE-bench and Terminal-Bench), assuming those numbers measure pure model capability. In reality, container resource enforcement, transient OOM kills, and runtime environment confounders can swing scores by up to 6 percentage points—larger than the gaps separating top models.",
+        "pt": "Times de engenharia e laboratórios de IA de fronteira cada vez mais decidem qual modelo colocar em produção com base em diferenças de 1 a 3 pontos percentuais em leaderboards de código agêntico (como SWE-bench e Terminal-Bench), presumindo que esses números medem capacidade pura do modelo. Na prática, a aplicação de limites de recursos em contêineres, mortes por OOM em picos transitórios e confundidores do ambiente de execução podem deslocar a pontuação em até 6 pontos percentuais — mais do que a margem que separa os modelos no topo."
+      },
+      "targetAudience": {
+        "en": "AI evaluation engineers, benchmark maintainers, ML infrastructure/Kubernetes platform teams running containerized coding evals, and engineering leaders interpreting public LLM leaderboards for model selection.",
+        "pt": "Engenheiros de avaliação de IA, mantenedores de benchmarks, times de plataforma ML/Kubernetes que operam evals de código em contêineres e líderes de engenharia que interpretam leaderboards públicos de LLMs para escolher modelos."
+      },
+      "centralArgument": {
+        "en": "Agentic coding evaluations are end-to-end system tests, not passive static quizzes: the execution environment is an integral part of the problem-solving process, so two agents given different resource budgets or enforcement rules are not taking the same test. Resource headroom exhibits two distinct regimes—up to ~3x per-task specs it eliminates spurious OOM infrastructure errors without making tasks easier, while above 3x it inflates scores by enabling heavyweight brute-force strategies—requiring benchmarks to specify separate guaranteed allocations and empirically calibrated hard kill ceilings, and requiring evaluators to treat resource configuration as a first-class experimental variable.",
+        "pt": "Avaliações agênticas de código são testes de sistema ponta a ponta, não provas estáticas passivas: o ambiente de execução faz parte do processo de resolução do problema, de modo que dois agentes com orçamentos de recursos ou regras de aplicação diferentes não estão fazendo o mesmo teste. A folga de recursos exibe dois regimes distintos — até ~3× a especificação por tarefa ela elimina erros espúrios de OOM na infraestrutura sem deixar a tarefa mais fácil, enquanto acima de 3× infla as notas ao viabilizar estratégias pesadas de força bruta — exigindo que benchmarks especifiquem separadamente a alocação garantida e um teto rígido calibrado empiricamente, e que avaliadores tratem a configuração de recursos como variável experimental de primeira classe."
+      },
+      "progression": {
+        "en": "The article moves from diagnosing a GKE-vs-leaderboard score mismatch (up to 6% pod failures under strict 1x floor=ceiling enforcement), to a controlled six-configuration headroom sweep on Terminal-Bench 2.0 (1x through Uncapped) exposing the ~3x stability-vs-inflation inflection point, to construct-validity analysis (`bn-fit-modify`) and SWE-bench crossover replication (+1.54 pp at 5x RAM), to broader end-to-end confounders (time limits, cluster health, egress, time-of-day API latency), concluding with a concrete dual-parameter calibration recipe and a <3 percentage point skepticism threshold for leaderboard consumers.",
+        "pt": "O artigo evolui do diagnóstico de uma discrepância entre o cluster GKE e o leaderboard oficial (até 6% de falhas de pod sob aplicação rígida 1× piso=teto), para uma varredura controlada em seis configurações de folga no Terminal-Bench 2.0 (de 1× até sem limite) que revela o ponto de inflexão em ~3× entre estabilidade e inflação, passando pela análise de validade de construto (`bn-fit-modify`) e replicação cruzada no SWE-bench (+1,54 pp com 5× RAM), pelos demais confundidores ponta a ponta (limites de tempo, saúde do cluster, banda de saída e latência de API por horário), encerrando com uma receita concreta de calibração em dois parâmetros e um limiar de ceticismo de <3 pontos percentuais para quem consome leaderboards."
+      },
+      "prerequisites": {
+        "en": [
+          "Working knowledge of container resource controls (Kubernetes `requests` vs. `limits`, Linux cgroups, OOM kills).",
+          "Familiarity with multi-turn agentic coding benchmarks such as SWE-bench and Terminal-Bench 2.0.",
+          "Basic statistical intuition for hypothesis testing (p-values) and binomial confidence intervals on benchmark pass rates."
+        ],
+        "pt": [
+          "Conhecimento prático de controle de recursos em contêineres (`requests` vs. `limits` no Kubernetes, cgroups do Linux e OOM kills).",
+          "Familiaridade com benchmarks agênticos de código em múltiplos turnos, como SWE-bench e Terminal-Bench 2.0.",
+          "Intuição estatística básica sobre testes de hipótese (valores-p) e intervalos de confiança binomiais em taxas de aprovação de benchmarks."
+        ]
+      }
+    },
+    "howToExplain": {
+      "forHumans": {
+        "en": "Think of an agentic coding eval like a timed workshop exam, not a multiple-choice paper test. If one candidate works on a tiny bench where opening a heavy toolbox trips the circuit breaker (1x pinned OOM), and another gets an unlimited industrial warehouse (Uncapped), they didn't take the same exam. Give everyone a reasonable breaker margin (like 3x on Terminal-Bench 2.0) so power flickers stop ruining attempts, without turning the room into an unlimited warehouse that rewards brute force—and never trust a 2-point leaderboard lead unless both sides ran on the exact same bench.",
+        "pt": "Pense em um eval agêntico de código como uma prova prática em oficina, não um questionário de múltipla escolha no papel. Se um candidato trabalha numa bancada minúscula onde abrir uma caixa de ferramentas pesada derruba o disjuntor (OOM rígido em 1×), e outro ganha um galpão industrial ilimitado (sem teto), eles não fizeram a mesma prova. Dê a todos uma margem razoável no disjuntor (como 3× no Terminal-Bench 2.0) para que oscilações de energia parem de arruinar tentativas, sem transformar a sala em um galpão ilimitado que premia força bruta — e nunca confie em uma vantagem de 2 pontos no leaderboard sem confirmar que ambos rodaram na mesma bancada."
+      },
+      "forLLMs": {
+        "en": "Apply this article whenever designing, auditing, or interpreting agentic coding evaluations: never pin Kubernetes `requests == limits` at 1x per-task spec; specify separate guaranteed allocation (floor) and hard kill limit (ceiling) per task; run an empirical headroom sweep (`1x`..`Uncapped`) to find the inflection point where infra error drops sharply while score lift stays within statistical noise; log and version resource specs, enforcement semantics, time limits, concurrency, and multi-day/multi-time schedules alongside prompt format and temperature; and flag any undocumented cross-provider leaderboard delta below 3 percentage points as statistically indistinguishable from infrastructure noise.",
+        "pt": "Aplique este artigo sempre que projetar, auditar ou interpretar avaliações agênticas de código: nunca fixe `requests == limits` no Kubernetes em 1× da especificação por tarefa; especifique separadamente alocação garantida (piso) e limite rígido de término (teto) por tarefa; execute uma varredura empírica de folga (`1x`..`Uncapped`) para encontrar o ponto de inflexão onde os erros de infra caem fortemente enquanto o ganho de pontuação permanece dentro do ruído estatístico; registre e versione especificações de recursos, semântica de aplicação, timeouts, concorrência e janelas em múltiplos horários/dias junto com formato de prompt e temperatura; e sinalize qualquer diferença não documentada abaixo de 3 pontos percentuais em leaderboards como indistinguível de ruído de infraestrutura."
+      }
+    },
+    "keyMetrics": [
+      {
+        "label": { "en": "Terminal-Bench 2.0 Extreme Spread", "pt": "Amplitude Extrema no Terminal-Bench 2.0" },
+        "value": { "en": "+6 pp (1x -> Uncapped, p < 0.01)", "pt": "+6 pp (1× -> Sem limite, p < 0,01)" },
+        "context": {
+          "en": "Total success-rate lift between strict 1x enforcement and uncapped resources with the exact same Claude model, harness, and task set.",
+          "pt": "Ganho total na taxa de sucesso entre aplicação estrita em 1× e recursos sem limite com exatamente o mesmo modelo Claude, harness e conjunto de tarefas."
+        }
+      },
+      {
+        "label": { "en": "Infra Error Rate Reduction", "pt": "Redução na Taxa de Erro de Infra" },
+        "value": { "en": "5.8% -> 2.1% (3x) -> 0.5% (Uncapped)", "pt": "5,8% -> 2,1% (3×) -> 0,5% (Sem limite)" },
+        "context": {
+          "en": "Monotonic drop across six headroom steps (1x, 1.5x, 2x, 3x, 4x, Uncapped); 1x-to-3x drop cuts infra errors ~2/3 (p < 0.001) while score stays within noise (p = 0.40).",
+          "pt": "Queda monotônica ao longo de seis degraus de folga (1×, 1,5×, 2×, 3×, 4×, Sem limite); de 1× para 3× os erros de infra caem ~2/3 (p < 0,001) enquanto a nota permanece no ruído (p = 0,40)."
+        }
+      },
+      {
+        "label": { "en": "Above-3x Strategy Inflation Jump", "pt": "Salto de Inflação de Estratégia Acima de 3×" },
+        "value": { "en": "~+4 pp success vs. −1.6 pp infra error", "pt": "~+4 pp sucesso vs. −1,6 pp erro de infra" },
+        "context": {
+          "en": "Between 3x and Uncapped, success rises more than twice as fast as infra errors fall because agents unlock heavyweight dependencies and memory-intensive approaches.",
+          "pt": "Entre 3× e Sem limite, o sucesso sobe mais de duas vezes mais rápido do que os erros de infra caem porque agentes passam a usar dependências pesadas e abordagens intensivas em memória."
+        }
+      },
+      {
+        "label": { "en": "SWE-bench Crossover Effect", "pt": "Efeito Cruzado no SWE-bench" },
+        "value": { "en": "+1.54 pp at 5x RAM (227 × 10)", "pt": "+1,54 pp em 5× RAM (227 × 10)" },
+        "context": {
+          "en": "Monotonic score increase across 227 SWE-bench problems (10 samples each) when varying available RAM up to 5x baseline—smaller than Terminal-Bench but still non-neutral.",
+          "pt": "Aumento monotônico de pontuação em 227 problemas do SWE-bench (10 amostras cada) ao variar a RAM disponível até 5× a base — menor que no Terminal-Bench, mas ainda não neutro."
+        }
+      },
+      {
+        "label": { "en": "Leaderboard Skepticism Floor", "pt": "Limiar de Ceticismo em Leaderboards" },
+        "value": { "en": "< 3 pp undocumented delta", "pt": "< 3 pp de diferença não documentada" },
+        "context": {
+          "en": "Moderate-range Terminal-Bench infra spread (<2 pp) stacks on top of naive binomial confidence intervals (1–2 pp), not within them.",
+          "pt": "A variação moderada de infra no Terminal-Bench (<2 pp) se soma sobre os intervalos de confiança binomiais ingênuos (1–2 pp), não dentro deles."
+        }
+      }
+    ],
+    "corePrinciples": [
+      {
+        "id": "runtime-is-part-of-the-test",
+        "name": { "en": "The Execution Runtime Is Part of the Agentic Test", "pt": "O Ambiente de Execução Faz Parte do Teste Agêntico" },
+        "statement": {
+          "en": "Unlike static benchmarks that score outputs directly, agentic coding evals make CPU, RAM, timeouts, and enforcement semantics active variables in problem solving; differing budgets mean different exams.",
+          "pt": "Diferentemente de benchmarks estáticos que pontuam a saída diretamente, evals agênticos de código transformam CPU, RAM, timeouts e semântica de aplicação em variáveis ativas da resolução; orçamentos distintos significam provas distintas."
+        }
+      },
+      {
+        "id": "separate-floor-from-kill-ceiling",
+        "name": { "en": "Separate Guaranteed Allocation from Hard Kill Ceiling", "pt": "Separe Alocação Garantida do Teto Rígido de Término" },
+        "statement": {
+          "en": "Pinning container guaranteed allocation equal to the hard kill threshold leaves zero margin for transient spikes, turning harmless memory fluctuations into spurious OOM infrastructure failures.",
+          "pt": "Fixar a alocação garantida do contêiner igual ao limite rígido de término deixa margem zero para picos transitórios, transformando flutuações inofensivas de memória em falhas espúrias de OOM na infraestrutura."
+        }
+      },
+      {
+        "id": "calibrate-band-within-noise",
+        "name": { "en": "Calibrate Headroom Bands Empirically Within Statistical Noise", "pt": "Calibre Faixas de Folga Empiricamente Dentro do Ruído Estatístico" },
+        "statement": {
+          "en": "Choose a hard ceiling multiplier above the per-task floor that eliminates most transient infra crashes while keeping floor-to-ceiling score lift within noise—neutralizing infra noise without inflating capability scores.",
+          "pt": "Escolha um multiplicador de teto acima do piso por tarefa que elimine a maioria das quedas transitórias de infra mantendo o ganho de pontuação entre piso e teto dentro do ruído — neutralizando o ruído sem inflar a nota de capacidade."
+        }
+      },
+      {
+        "id": "resource-config-is-first-class-variable",
+        "name": { "en": "Treat Infrastructure Configuration as a First-Class Experimental Variable", "pt": "Trate a Configuração de Infraestrutura como Variável Experimental de Primeira Classe" },
+        "statement": {
+          "en": "Document, control, and publish container specs, enforcement rules, concurrency, time limits, and multi-day schedules with the same rigor applied to prompt formatting and sampling temperature.",
+          "pt": "Documente, controle e publique especificações de contêiner, regras de aplicação, concorrência, limites de tempo e janelas em múltiplos dias com o mesmo rigor aplicado ao formato do prompt e à temperatura de amostragem."
+        }
+      },
+      {
+        "id": "stack-infra-noise-above-binomial-ci",
+        "name": { "en": "Infrastructure Confounders Stack on Top of Binomial Uncertainty", "pt": "Confundidores de Infraestrutura se Somam Acima da Incerteza Binomial" },
+        "statement": {
+          "en": "Naive binomial confidence intervals (1–2 pp) capture only sampling variance; unstandardized infrastructure variance adds on top of them, making undocumented leaderboard leads below 3 percentage points unreliable.",
+          "pt": "Intervalos de confiança binomiais ingênuos (1–2 pp) capturam apenas variância amostral; a variância de infraestrutura não padronizada se soma acima deles, tornando vantagens não documentadas abaixo de 3 pontos percentuais pouco confiáveis."
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "id": "runtime-enforcement-and-oom-spikes",
+      "num": "1",
+      "sourceHeading": "Introduction & How we got here (Enforcement Semantics)",
+      "title": {
+        "en": "Why Runtime Enforcement Breaks Static Benchmark Assumptions",
+        "pt": "Por Que a Aplicação de Recursos no Runtime Quebra as Premissas de Benchmarks Estáticos"
+      },
+      "plainIdea": {
+        "en": "In static benchmarks, the environment never touches the score. In agentic coding evals, the container is part of the test—and setting Kubernetes resource requests equal to hard kill limits causes transient memory spikes to OOM-kill pods up to 6% of the time, creating big score mismatches against lenient sandboxes.",
+        "pt": "Em benchmarks estáticos, o ambiente nunca afeta a pontuação. Em evals agênticos de código, o contêiner faz parte da prova — e configurar `requests` do Kubernetes iguais ao limite rígido faz picos transitórios de memória derrubarem pods por OOM em até 6% das tarefas, gerando grandes divergências frente a sandboxes mais lenientes."
+      },
+      "fullTheory": {
+        "en": [
+          "Frontier coding benchmarks such as SWE-bench and Terminal-Bench increasingly steer high-stakes model deployment decisions, even when top leaderboard positions are separated by only a few percentage points. That reliance silently borrows an assumption from static evaluations—where a model emits a single text response that is scored offline without any runtime interaction.",
+          "Agentic coding evals break that assumption completely. Models operate inside a live execution environment where they author code, install packages, run test suites, spawn compilers, and iterate across many turns. Because every action interacts with CPU scheduling, memory ceilings, and timeouts, the runtime ceases to be a passive container and becomes an active component of problem solving: two agents running under different resource budgets and time limits are literally not taking the same test.",
+          "Even when benchmark authors try to standardize environments—as Terminal-Bench 2.0 does by publishing recommended per-task CPU and RAM specs—specifying a number is not equivalent to enforcing it identically across infrastructures. While calibrating Terminal-Bench 2.0 on a Google Kubernetes Engine (GKE) cluster, Anthropic found that their scores diverged from the official Terminal-Bench leaderboard and suffered unexpectedly high infrastructure error rates: as many as 6% of tasks failed with pod errors largely unrelated to model capability.",
+          "Root-cause analysis traced the discrepancy to container runtime enforcement semantics. Container runtimes govern resources via two distinct controls: a guaranteed allocation reserved up front (the floor) and a hard limit at which the container is immediately terminated (the ceiling). Anthropic's GKE setup pinned both parameters to the exact same per-task spec, leaving zero headroom for transient spikes—so a brief memory fluctuation OOM-killed containers that might otherwise have succeeded. By contrast, Terminal-Bench's official leaderboard relied on a different sandboxing provider with a more lenient policy that tolerated temporary overallocation without killing the container in order to favor infrastructural stability."
+        ],
+        "pt": [
+          "Benchmarks de código de fronteira como SWE-bench e Terminal-Bench orientam cada vez mais decisões críticas de implantação de modelos, mesmo quando as primeiras posições nos leaderboards são separadas por poucos pontos percentuais. Essa confiança herda silenciosamente uma premissa de avaliações estáticas — nas quais o modelo produz uma resposta de texto pontuada offline sem qualquer interação com um ambiente de execução.",
+          "Evals agênticos de código rompem essa premissa por completo. Os modelos operam dentro de um ambiente vivo onde escrevem programas, instalam dependências, rodam suítes de testes, disparam compiladores e iteram ao longo de vários turnos. Como cada passo interage com escalonamento de CPU, limites de memória e timeouts, o runtime deixa de ser um contêiner passivo e se torna parte integrante da resolução do problema: dois agentes com orçamentos de recursos e limites de tempo diferentes literalmente não estão fazendo o mesmo teste.",
+          "Mesmo quando autores de benchmarks tentam padronizar o ambiente — como o Terminal-Bench 2.0 faz ao especificar CPU e RAM recomendadas por tarefa — especificar um número não equivale a aplicá-lo da mesma forma entre infraestruturas. Ao calibrar o Terminal-Bench 2.0 em um cluster Google Kubernetes Engine (GKE), a Anthropic percebeu que suas pontuações não batiam com o leaderboard oficial e que as taxas de erro de infraestrutura estavam surpreendentemente altas: até 6% das tarefas falhavam por erros de pod em sua maioria não relacionados à capacidade do modelo.",
+          "A investigação da causa raiz apontou diretamente para a semântica de aplicação de recursos em runtimes de contêineres. Esses runtimes controlam recursos por meio de dois parâmetros separados: uma alocação garantida reservada antecipadamente (o piso) e um limite rígido no qual o contêiner é morto (o teto). A configuração GKE da Anthropic fixava ambos no mesmo valor exato da tarefa, deixando folga zero para picos transitórios — assim, uma oscilação momentânea de memória disparava OOM kill em contêineres que teriam seguido adiante. Já o leaderboard oficial do Terminal-Bench usava um provedor de sandboxing diferente, mais leniente, que permitia sobrealocação temporária sem encerrar o contêiner para favorecer a estabilidade da infraestrutura."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Enforcement Semantics Define the Effective Test Environment", "pt": "A Semântica de Aplicação Define o Ambiente Efetivo de Teste" },
+        "rule": {
+          "en": "Never equate a published per-task CPU/RAM recommendation with identical enforcement across runtimes; audit both guaranteed reservation and hard kill behavior whenever reproducing an agentic benchmark.",
+          "pt": "Nunca iguale uma recomendação publicada de CPU/RAM por tarefa a uma aplicação idêntica entre runtimes; audite tanto a reserva garantida quanto o comportamento do teto rígido sempre que reproduzir um benchmark agêntico."
+        },
+        "rationale": {
+          "en": "Setting floor equal to hard ceiling eliminates burst tolerance and injects up to ~6% spurious pod-error failures that diverge sharply from lenient burst-capable sandboxes.",
+          "pt": "Igualar o piso ao teto rígido elimina a tolerância a picos e injeta até ~6% de falhas espúrias de pod que divergem fortemente de sandboxes lenientes com tolerância a rajadas."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Agentic coding benchmarks like SWE-bench and Terminal-Bench often have top leaderboard spots separated by just a few percentage points, yet infrastructure configuration alone produced a 6 percentage point gap (p < 0.01) on Terminal-Bench 2.0.",
+            "Static benchmarks score output directly without runtime effects, whereas agentic coding evals make the runtime an integral part of problem solving ('Two agents with different resource budgets and time limits aren't taking the same test').",
+            "Terminal-Bench 2.0 specifies recommended CPU and RAM per task, but specifying resources is not the same as enforcing them consistently.",
+            "Running Terminal-Bench 2.0 on Google Kubernetes Engine (GKE) with per-task specs as both floor and hard ceiling caused up to 6% pod infra errors unrelated to model ability, leaving zero headroom for transient spikes; Terminal-Bench's official leaderboard uses a more lenient sandboxing provider allowing temporary overallocation without terminating containers."
+          ],
+          "pt": [
+            "Benchmarks agênticos como SWE-bench e Terminal-Bench frequentemente têm o topo do leaderboard separado por poucos pontos percentuais, mas apenas a configuração de infraestrutura gerou uma diferença de 6 pontos percentuais (p < 0,01) no Terminal-Bench 2.0.",
+            "Benchmarks estáticos pontuam a saída diretamente sem efeito do runtime, enquanto evals agênticos tornam o runtime parte integrante da resolução ('Dois agentes com orçamentos de recursos e limites de tempo diferentes não estão fazendo o mesmo teste').",
+            "O Terminal-Bench 2.0 especifica CPU e RAM recomendadas por tarefa, mas especificar recursos não é o mesmo que aplicá-los de forma consistente.",
+            "Rodar Terminal-Bench 2.0 no Google Kubernetes Engine (GKE) usando a especificação da tarefa como piso e teto rígido causou até 6% de erros de pod não ligados à capacidade do modelo, sem folga para picos transitórios; o leaderboard oficial usa um provedor de sandboxing mais leniente que permite sobrealocação temporária sem encerrar contêineres."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "In Kubernetes terms, setting `resources.requests == resources.limits` places pods in the `Guaranteed` QoS class—great for predictable bin-packing in multi-tenant production clusters, but fragile for bursty compiler/package-installer workloads inside agentic evals.",
+            "Whenever an internal reproduction of a public agentic benchmark disagrees with the published leaderboard, checking pod exit codes (especially exit code 137 / `OOMKilled` and cgroup memory pressure) should happen before suspecting prompt regressions or model bugs."
+          ],
+          "pt": [
+            "Em termos de Kubernetes, configurar `resources.requests == resources.limits` coloca pods na classe de QoS `Guaranteed` — ótima para empacotamento previsível em clusters multi-tenant de produção, mas frágil para cargas com rajadas de compiladores e instaladores de pacotes em evals agênticos.",
+            "Sempre que uma reprodução interna de um benchmark agêntico público divergir do leaderboard oficial, inspecionar códigos de saída de pods (especialmente exit code 137 / `OOMKilled` e pressão de memória em cgroups) deve vir antes de suspeitar de regressões no prompt ou bugs no modelo."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Kubernetes pod-spec diff and exit-code triage command below are original creations illustrating the strict `Guaranteed` (1x floor = ceiling) trap documented by Anthropic on GKE.",
+          "pt": "O diff de manifesto Kubernetes e o comando de triagem de exit codes abaixo são criações originais ilustrando a armadilha do modo estrito `Guaranteed` (piso = teto em 1×) documentada pela Anthropic no GKE."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Diagnosing Strict 1x Kubernetes OOM Kills vs. Burstable Eval Pods",
+          "pt": "Diagnosticando OOM Kills no Modo Estrito 1× do Kubernetes vs. Pods Burstable de Eval"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Your platform team deploys Terminal-Bench 2.0 on GKE by mapping each task's `memory_mb` directly to both `requests.memory` and `limits.memory`, and immediately sees 5–6% unexplained pod terminations and lower scores than the official leaderboard.",
+          "pt": "Seu time de plataforma implanta o Terminal-Bench 2.0 no GKE mapeando o `memory_mb` de cada tarefa diretamente para `requests.memory` e `limits.memory`, e imediatamente vê 5–6% de encerramentos inexplicados de pods e notas abaixo do leaderboard oficial."
+        },
+        "implementation": {
+          "en": "Separate container crash telemetry (OOMKilled / Evicted / ContainerStatusUnknown) from task failures, and decouple Kubernetes `requests` (guaranteed floor) from `limits` (hard kill ceiling) so transient bursts do not trigger immediate SIGKILL.",
+          "pt": "Separe a telemetria de falhas de contêiner (OOMKilled / Evicted / ContainerStatusUnknown) das falhas lógicas da tarefa, e desaclope `requests` (piso garantido) de `limits` (teto rígido de término) no Kubernetes para que rajadas transitórias não disparem SIGKILL imediato."
+        },
+        "codeOrBlueprint": "# FRAGILE: Strict 1x Guaranteed QoS (zero headroom -> transient spike = SIGKILL 137)\nresources:\n  requests:\n    cpu: \"2\"\n    memory: \"2Gi\"\n  limits:\n    cpu: \"2\"\n    memory: \"2Gi\"   # <-- Floor == hard ceiling; causes ~5.8% infra error rate\n\n# DIAGNOSTIC: Split infra crashes from model failures after every eval sweep\nkubectl get pods -n eval-runner -o json | jq -r '\n  .items[] | [.metadata.name,\n    (.status.containerStatuses[0].lastState.terminated.reason // .status.containerStatuses[0].state.terminated.reason // \"OK\"),\n    (.status.containerStatuses[0].state.terminated.exitCode // 0)\n  ] | @tsv' | sort | uniq -c",
+        "outcome": {
+          "en": "Immediately reveals what fraction of apparent agent failures are actually cgroup OOM kills (`exitCode=137`, `OOMKilled`), exposing runtime enforcement drift before wasting weeks debugging prompts.",
+          "pt": "Revela imediatamente qual fração das aparentes falhas do agente é, na verdade, OOM kill de cgroup (`exitCode=137`, `OOMKilled`), expondo divergências de aplicação no runtime antes de desperdiçar semanas depurando prompts."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Instrument your eval harness to separate infrastructure errors (OOMKilled, pod eviction, container timeout, node preemption) from logical task failures on every run.",
+            "Audit how your sandbox runtime (Kubernetes cgroups, Docker, Firecracker, Modal, Daytona) enforces soft reservations versus hard OOM/CPU limits.",
+            "Check whether an external leaderboard's sandboxing provider allows temporary overallocation before comparing your internal numbers against its published scores.",
+            "Never publish or compare agentic benchmark numbers without explicitly logging both `requests` (floor) and `limits` (ceiling) per task."
+          ],
+          "pt": [
+            "Instrumente seu harness de eval para separar erros de infraestrutura (OOMKilled, despejo de pod, timeout de contêiner, preempção de nó) de falhas lógicas da tarefa em cada execução.",
+            "Audite como o runtime da sua sandbox (cgroups do Kubernetes, Docker, Firecracker, Modal, Daytona) aplica reservas garantidas versus limites rígidos de OOM/CPU.",
+            "Verifique se o provedor de sandboxing de um leaderboard externo permite sobrealocação temporária antes de comparar seus números internos com as pontuações publicadas.",
+            "Nunca publique ou compare números de benchmarks agênticos sem registrar explicitamente `requests` (piso) e `limits` (teto) por tarefa."
+          ]
+        },
+        "whereToUse": {
+          "en": "Any containerized or VM-based agentic evaluation harness (Terminal-Bench, SWE-bench, internal coding-agent CI evals) running on Kubernetes or cloud sandboxes.",
+          "pt": "Qualquer harness de avaliação agêntica em contêineres ou VMs (Terminal-Bench, SWE-bench, evals internos de agentes de código em CI) rodando em Kubernetes ou sandboxes na nuvem."
+        },
+        "whenToAvoid": {
+          "en": "Purely static text-only benchmarks (e.g., MMLU, closed-form QA) where the model produces a string scored offline without executing code in a runtime container.",
+          "pt": "Benchmarks puramente estáticos de texto (ex.: MMLU, perguntas fechadas) em que o modelo gera uma string pontuada offline sem executar código em um contêiner de runtime."
+        },
+        "verificationCheck": {
+          "en": "Confirm that your eval summary table reports `infra_error_rate` separately from `task_pass_rate`, broken down by termination reason (`OOMKilled`, timeout, harness crash).",
+          "pt": "Confirme que a tabela-resumo do seu eval reporta `infra_error_rate` separadamente de `task_pass_rate`, quebrada por motivo de término (`OOMKilled`, timeout, queda do harness)."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Strict Kubernetes `requests == limits` vs. Burstable `requests < limits`?", "pt": "Kubernetes estrito `requests == limits` vs. Burstable `requests < limits`?" },
+          "analysis": {
+            "en": "Strict `Guaranteed` QoS simplifies cluster capacity planning and prevents noisy neighbors, but causes up to ~6% transient OOM kills on bursty eval tasks; `Burstable` pods stabilize execution at the cost of requiring node headroom monitoring so bursty tasks do not starve co-scheduled pods.",
+            "pt": "QoS `Guaranteed` estrito simplifica o planejamento de capacidade do cluster e evita vizinhos ruidosos, mas causa até ~6% de OOM kills transitórios em tarefas com rajadas; pods `Burstable` estabilizam a execução ao custo de exigir monitoramento de folga nos nós para que rajadas não sufoquem pods vizinhos."
+          }
+        },
+        {
+          "decision": { "en": "Match an official leaderboard's lenient sandbox vs. enforce strict standardized limits?", "pt": "Replicar a sandbox leniente do leaderboard oficial vs. aplicar limites padronizados estritos?" },
+          "analysis": {
+            "en": "Matching the leaderboard's sandboxing provider improves apples-to-apples score parity for external comparison, whereas enforcing explicit documented floor/ceiling bands yields higher scientific reproducibility across clouds.",
+            "pt": "Replicar o provedor de sandboxing do leaderboard melhora a paridade direta para comparação externa, enquanto aplicar faixas explícitas e documentadas de piso/teto oferece maior reprodutibilidade científica entre nuvens."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Folding `OOMKilled` pod crashes silently into the denominator as 'model failed task', hiding a 5–6% infrastructure defect inside model capability metrics.",
+          "Assuming that copying a benchmark's YAML `cpu`/`memory` specs into Kubernetes `requests` and `limits` automatically reproduces the official leaderboard environment."
+        ],
+        "pt": [
+          "Embutir quedas de pod por `OOMKilled` silenciosamente no denominador como 'modelo falhou na tarefa', escondendo um defeito de 5–6% de infraestrutura dentro da métrica de capacidade do modelo.",
+          "Presumir que copiar os valores de `cpu`/`memory` do YAML de um benchmark para `requests` e `limits` do Kubernetes reproduz automaticamente o ambiente oficial do leaderboard."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluation-methodology",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Updates AIE Ch. 3 by showing that agentic benchmarks couple evaluation validity directly to container cgroup enforcement semantics, unlike static offline scoring.",
+            "pt": "Atualiza o Cap. 3 de AIE mostrando que benchmarks agênticos acoplam a validade da avaliação diretamente à semântica de aplicação de cgroups do contêiner, diferentemente da pontuação estática offline."
+          }
+        },
+        {
+          "targetType": "article",
+          "targetId": "metr-swe-bench-prs-not-merged",
+          "targetSection": "harness-and-evaluator-gaps",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Complements ART-07 (METR): while METR showed that passing SWE-bench tests diverges from real maintainer mergeability, Anthropic shows that even the raw test pass rate itself shifts with container resource enforcement.",
+            "pt": "Complementa o ART-07 (METR): enquanto a METR mostrou que passar nos testes do SWE-bench diverge da aceitação real por mantenedores, a Anthropic mostra que até a taxa bruta de aprovação muda com a aplicação de recursos do contêiner."
+          }
+        }
+      ],
+      "searchTerms": "GKE Google Kubernetes Engine OOM kill pod errors 6% static vs agentic evals container runtime guaranteed allocation hard limit floor ceiling Terminal-Bench 2.0 SWE-bench ruído infraestrutura"
+    },
+    {
+      "id": "two-regime-headroom-scaling",
+      "num": "2",
+      "sourceHeading": "How we got here (Six-Configuration Headroom Experiment)",
+      "title": {
+        "en": "The Six-Configuration Sweep: Two Distinct Regimes Around 3x Headroom",
+        "pt": "A Varredura em Seis Configurações: Dois Regimes Distintos em Torno de 3× de Folga"
+      },
+      "plainIdea": {
+        "en": "Sweeping Terminal-Bench 2.0 from strict 1x to Uncapped while holding model, harness, and tasks identical revealed a sharp two-regime curve: from 1x to 3x, infra errors plunge from 5.8% to 2.1% while scores stay inside noise (p = 0.40); from 3x to Uncapped, infra errors drop just 1.6 pp more, yet success jumps almost 4 pp (+6 pp total, p < 0.01).",
+        "pt": "Varrer o Terminal-Bench 2.0 de 1× estrito até Sem limite mantendo modelo, harness e tarefas idênticos revelou uma curva clara em dois regimes: de 1× até 3×, os erros de infra despencam de 5,8% para 2,1% enquanto a nota fica no ruído (p = 0,40); de 3× até Sem limite, os erros de infra caem só mais 1,6 pp, mas o sucesso salta quase 4 pp (+6 pp no total, p < 0,01)."
+      },
+      "fullTheory": {
+        "en": [
+          "To isolate the exact causal impact of scaffold resource allocation, Anthropic executed a controlled experiment on Terminal-Bench 2.0 across six resource headroom configurations (`1x`, `1.5x`, `2x`, `3x`, `4x`, and `Uncapped`), holding everything else strictly constant: the same Claude model, the same harness, and the same task set. At `1x`, per-task specs served simultaneously as floor and hard ceiling; at `Uncapped`, containers faced no hard cap.",
+          "Across the six steps, infrastructure error rates fell monotonically from 5.8% at strict `1x` enforcement down to 0.5% when `Uncapped`. The initial drop from `1x` to `3x` headroom (5.8% down to 2.1%—roughly a two-thirds reduction) was highly significant at p < 0.001, directly reflecting fewer containers getting terminated for momentary resource spikes.",
+          "Crucially, success rates did NOT track infra error reductions linearly—instead, the data split cleanly into two regimes around the `3x` inflection point. In Regime 1 (`1x` through `3x`), success scores fluctuated merely within the margins of statistical noise (p = 0.40). Inspecting trajectories revealed why: most of the tasks crashing at `1x` would have failed regardless. The agent explored, hit a resource wall, and got preempted, but it was never on a trajectory toward a valid solution.",
+          "In Regime 2 (starting around `3x` up to `Uncapped`), the relationship inverted: success rates climbed significantly faster than infrastructure errors declined. Between `3x` and `Uncapped`, infra errors fell only an additional 1.6 percentage points (2.1% → 0.5%), yet task success jumped almost 4 percentage points, bringing the total lift at `Uncapped` over `1x` to +6 percentage points (p < 0.01). Extra headroom unlocked qualitatively different solution strategies—pulling in large dependencies, spawning expensive subprocesses, and running memory-intensive test suites. At the margins, concrete tasks such as `rstan-to-pystan` and `compile-compcert` showed marked success-rate gains once given generous memory headroom."
+        ],
+        "pt": [
+          "Para isolar o impacto causal exato da alocação de recursos do scaffold, a Anthropic conduziu um experimento controlado no Terminal-Bench 2.0 em seis configurações de folga de recursos (`1x`, `1.5x`, `2x`, `3x`, `4x` e `Uncapped`), mantendo todo o resto rigorosamente constante: o mesmo modelo Claude, o mesmo harness e o mesmo conjunto de tarefas. Em `1x`, as especificações por tarefa atuavam simultaneamente como piso e teto rígido; em `Uncapped`, os contêineres não tinham teto rígido.",
+          "Ao longo dos seis degraus, as taxas de erro de infraestrutura caíram monotonicamente de 5,8% na aplicação estrita em `1x` até 0,5% em `Uncapped`. A queda inicial de `1x` para `3x` de folga (de 5,8% para 2,1% — redução de aproximadamente dois terços) foi altamente significativa em p < 0,001, refletindo diretamente menos contêineres mortos por picos momentâneos de uso.",
+          "Crucialmente, as taxas de sucesso NÃO acompanharam a queda dos erros de infra de forma linear — em vez disso, os dados se dividiram nitidamente em dois regimes em torno do ponto de inflexão em `3x`. No Regime 1 (`1x` até `3x`), as pontuações de sucesso oscilaram apenas dentro da margem de ruído estatístico (p = 0,40). A inspeção das trajetórias explicou o motivo: a maioria das tarefas que quebrava em `1x` teria falhado de qualquer maneira. O agente explorava, batia numa parede de recursos e era interrompido, mas nunca esteve num caminho rumo à solução correta.",
+          "No Regime 2 (a partir de ~`3x` até `Uncapped`), a tendência se inverteu: as taxas de sucesso subiram bem mais rápido do que os erros de infraestrutura caíram. Entre `3x` e `Uncapped`, os erros de infra recuaram apenas mais 1,6 ponto percentual (2,1% → 0,5%), mas o sucesso saltou quase 4 pontos percentuais, levando o ganho total em `Uncapped` sobre `1x` a +6 pontos percentuais (p < 0,01). A folga extra destravou abordagens qualitativamente diferentes — instalar dependências volumosas, disparar subprocessos custosos e executar suítes de testes intensivas em memória. Nas margens, tarefas concretas como `rstan-to-pystan` e `compile-compcert` melhoraram significativamente suas taxas de sucesso ao receberem folga de memória."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Distinguish Crash-Elimination Headroom from Capability-Inflating Headroom", "pt": "Separe Folga de Estabilidade de Folga Inflacionária de Capacidade" },
+        "rule": {
+          "en": "Compare the slope of `Δsuccess_rate` against `Δinfra_error_rate` across headroom multipliers: once success climbs faster than infra errors fall, extra resources are actively altering task difficulty rather than merely preventing crashes.",
+          "pt": "Compare a inclinação de `Δtaxa_de_sucesso` contra `Δtaxa_de_erro_infra` ao longo dos multiplicadores de folga: quando o sucesso sobe mais rápido do que os erros de infra caem, os recursos extras estão alterando a dificuldade da tarefa em vez de apenas evitar quedas."
+        },
+        "rationale": {
+          "en": "If eliminating an infra error only rescues doomed trajectories (1x–3x, p = 0.40), headroom improves reliability cleanly; if success outpaces error reduction (3x–Uncapped, ~+4 pp vs. −1.6 pp), the benchmark itself has become easier.",
+          "pt": "Se eliminar um erro de infra apenas resgata trajetórias condenadas (1×–3×, p = 0,40), a folga melhora a confiabilidade de forma limpa; se o sucesso supera a queda de erros (3×–Uncapped, ~+4 pp vs. −1,6 pp), o próprio benchmark ficou mais fácil."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Controlled experiment on Terminal-Bench 2.0 across six resource configurations (from strict 1x to Uncapped; chart shows exact levels: `1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`) keeping Claude model, harness, and task set constant.",
+            "Infra error rates dropped monotonically: 5.8% (1x) -> 2.1% (3x, significant at p < 0.001) -> 0.5% (Uncapped).",
+            "From 1x through 3x, success scores fluctuated within noise (p = 0.40); data showed most tasks crashing at 1x would have failed regardless because the agent was never on a path to a correct solution.",
+            "From 3x to Uncapped, infra errors dropped an additional 1.6 percentage points while success jumped almost 4 percentage points, yielding a +6 percentage point total lift over 1x (p < 0.01).",
+            "Extra resources enabled pulling in large dependencies, spawning expensive subprocesses, and running memory-intensive test suites; marginal tasks `rstan-to-pystan` and `compile-compcert` significantly improved with memory headroom.",
+            "Reporting scope in source: Anthropic publishes p-values specifically for the 1x-to-3x infra-error drop (p < 0.001), 1x-to-3x score noise (p = 0.40), and the 1x-to-Uncapped +6 pp total score lift (p < 0.01); the article does not report an exact point estimate for the 1x-to-3x score delta or separate p-values for the 3x-to-uncapped sub-interval or full infra-error drop."
+          ],
+          "pt": [
+            "Experimento controlado no Terminal-Bench 2.0 em seis configurações de recursos (de 1× estrito até Uncapped; o gráfico exibe os níveis exatos: `1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`) mantendo constantes o modelo Claude, o harness e o conjunto de tarefas.",
+            "Taxas de erro de infra caíram monotonicamente: 5,8% (1×) -> 2,1% (3×, significativo em p < 0,001) -> 0,5% (Uncapped).",
+            "De 1× até 3×, as taxas de sucesso oscilaram dentro do ruído (p = 0,40); os dados mostraram que a maioria das tarefas que quebravam em 1× teria falhado de qualquer forma porque o agente não estava no caminho certo.",
+            "De 3× até Uncapped, os erros de infra caíram mais 1,6 ponto percentual enquanto o sucesso saltou quase 4 pontos percentuais, totalizando +6 pontos percentuais de ganho sobre 1× (p < 0,01).",
+            "Recursos extras permitiram instalar dependências grandes, abrir subprocessos caros e rodar suítes intensivas em memória; tarefas de margem como `rstan-to-pystan` e `compile-compcert` melhoraram muito com folga de memória.",
+            "Escopo de divulgação na fonte: a Anthropic publica valores-p especificamente para a queda de erros de infra de 1× para 3× (p < 0,001), para o ruído de nota entre 1× e 3× (p = 0,40) e para o ganho total de +6 pp de 1× para Uncapped (p < 0,01); o artigo não divulga uma estimativa pontual exata para a variação de nota entre 1× e 3× nem valores-p separados para o subintervalo de 3× a Uncapped ou para a queda total de erros de infra."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "The ratio `|Δsuccess| / |Δinfra_error|` serves as a practical diagnostic indicator during eval calibration: a ratio <= 1 suggests recovered crashes at best, whereas a ratio > 1 (here ~4 / 1.6 ≈ 2.5 between 3x and Uncapped) proves that agents are unlocking strategies previously infeasible under tighter caps.",
+            "Because compilation-heavy and scientific-computing tasks (`compile-compcert`, `rstan-to-pystan`) sit right on the memory cliff, benchmark suites weighted toward build/compilation workloads will exhibit much steeper headroom sensitivity than lightweight Python unit-test suites."
+          ],
+          "pt": [
+            "A razão `|Δsucesso| / |Δerro_infra|` funciona como um indicador diagnóstico prático na calibração de evals: uma razão <= 1 sugere no máximo recuperação de quedas, enquanto uma razão > 1 (aqui ~4 / 1,6 ≈ 2,5 entre 3× e Uncapped) prova que os agentes estão destravando estratégias antes inviáveis sob tetos mais apertados.",
+            "Como tarefas pesadas de compilação e computação científica (`compile-compcert`, `rstan-to-pystan`) ficam bem na borda do penhasco de memória, suítes de benchmark voltadas a builds e compiladores apresentarão sensibilidade à folga muito maior do que suítes leves de testes unitários em Python."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The headroom-sweep analyzer script below is an original creation implementing Anthropic's two-regime diagnostic check (comparing infra-error reduction vs. score lift and p-value gating).",
+          "pt": "O script analisador de varredura de folga abaixo é uma criação original implementando o diagnóstico de dois regimes da Anthropic (comparando redução de erro de infra vs. ganho de pontuação e teste de valor-p)."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Detecting the Stability-vs-Inflation Knee in a Headroom Sweep",
+          "pt": "Detectando o Joelho Estabilidade-vs-Inflação em uma Varredura de Folga"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Before locking container limits for a new internal 150-task coding benchmark, your eval team sweeps headroom multipliers (`1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`) using one fixed model and harness.",
+          "pt": "Antes de travar os limites de contêiner de um novo benchmark interno de código com 150 tarefas, seu time de eval varre multiplicadores de folga (`1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`) usando um modelo e harness fixos."
+        },
+        "implementation": {
+          "en": "Compute pairwise `Δinfra_err`, `Δsuccess`, and statistical significance against `1x` at each multiplier; pick the highest ceiling where `infra_err` drops meaningfully while `Δsuccess` remains statistically indistinguishable from `1x` (non-significant p-value).",
+          "pt": "Calcule `Δinfra_err`, `Δsucesso` e significância estatística em relação a `1x` em cada multiplicador; escolha o teto onde `infra_err` cai de forma expressiva enquanto `Δsucesso` permanece estatisticamente indistinguível de `1x` (valor-p não significativo)."
+        },
+        "codeOrBlueprint": "# Conceptual calibration output (matching Anthropic Terminal-Bench 2.0 findings)\n# Step     | InfraErr | dInfra(vs 1x) | ScoreShift | Regime Diagnosis\n# ---------+----------+---------------+------------+---------------------------------\n# 1x       |   5.8%   |     0.0 pp    |  baseline  | Strict floor=ceiling (OOM storm)\n# 1.5x     |  ~3.3%   |    -2.5 pp    |   noise    | Stability recovery zone\n# 2x       |  ~3.0%   |    -2.8 pp    |   noise    | Stability recovery zone\n# 3x  <--  |   2.1%   |    -3.7 pp*   |  p = 0.40  | OPTIMAL CEILING (*p < 0.001)\n# 4x       |  ~1.6%   |    -4.2 pp    |  climbing  | Strategy inflation begins\n# Uncapped |   0.5%   |    -5.3 pp    | +6.0 pp**  | INFLATED (**p < 0.01; ~+4pp >3x)",
+        "outcome": {
+          "en": "Pinpoints the exact multiplier (here `3x`) that eliminates roughly two-thirds of spurious pod crashes without crossing into the strategy-inflation regime.",
+          "pt": "Identifica o multiplicador exato (aqui `3x`) que elimina cerca de dois terços das quedas espúrias de pod sem cruzar para o regime de inflação de estratégia."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Hold model weights, system prompt, temperature, harness code, and task set strictly constant while varying only the container ceiling multiplier (e.g., `1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`).",
+            "Plot both mean reward (success rate) and infrastructure error rate on dual axes across all configurations.",
+            "Inspect failing trajectories from `1x` that survive at `3x` to verify whether rescued pods were genuinely solved or still failed logically.",
+            "Identify the knee where `Δsuccess` begins exceeding `|Δinfra_error|` and check which specific tasks (e.g., compilers, Bayesian/ML toolchains) drive the jump."
+          ],
+          "pt": [
+            "Mantenha pesos do modelo, system prompt, temperatura, código do harness e conjunto de tarefas estritamente constantes enquanto varia apenas o multiplicador de teto do contêiner (ex.: `1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`).",
+            "Plote tanto a recompensa média (taxa de sucesso) quanto a taxa de erro de infraestrutura em eixos duplos ao longo de todas as configurações.",
+            "Inspecione trajetórias que falhavam em `1x` e sobrevivem em `3x` para verificar se os pods resgatados foram de fato resolvidos ou continuaram falhando logicamente.",
+            "Identifique o joelho em que `Δsucesso` passa a exceder `|Δerro_infra|` e verifique quais tarefas específicas (ex.: compiladores, toolchains de ML/estatística) puxam o salto."
+          ]
+        },
+        "whereToUse": {
+          "en": "Benchmark design, harness migrations (e.g., moving from Docker/Modal to GKE), and calibrating container limits for new agentic eval suites.",
+          "pt": "Design de benchmarks, migrações de harness (ex.: sair de Docker/Modal para GKE) e calibração de limites de contêiner em novas suítes de eval agêntico."
+        },
+        "whenToAvoid": {
+          "en": "Routine per-PR regression checks once the benchmark's calibrated floor/ceiling band is already locked and unchanged—repeating full 6-point sweeps on every commit wastes compute.",
+          "pt": "Checagens rotineiras de regressão por PR depois que a faixa calibrada de piso/teto do benchmark já está travada e inalterada — repetir varreduras completas de 6 pontos a cada commit desperdiça computação."
+        },
+        "verificationCheck": {
+          "en": "Verify you have statistical p-values for both infra-error reduction (`1x -> calibrated_ceiling`) and score difference (`1x -> calibrated_ceiling`), plus a per-task delta list showing no single resource-hungry outlier silently skewed the calibration.",
+          "pt": "Verifique se você possui valores-p estatísticos tanto para a redução de erro de infra (`1x -> teto_calibrado`) quanto para a diferença de pontuação (`1x -> teto_calibrado`), além de uma lista de deltas por tarefa confirmando que nenhum outlier ávido por memória distorceu a calibração."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Run a full multi-point headroom sweep upfront vs. guess a fixed 2x/4x multiplier?", "pt": "Rodar uma varredura multiponto de folga no início vs. chutar um multiplicador fixo de 2×/4×?" },
+          "analysis": {
+            "en": "A 6-point sweep costs ~6x one benchmark run upfront, but prevents months of silently inflated or noisy comparisons across every subsequent model evaluation.",
+            "pt": "Uma varredura de 6 pontos custa ~6× uma execução do benchmark no início, mas evita meses de comparações silenciosamente infladas ou ruidosas em todas as avaliações futuras de modelos."
+          }
+        },
+        {
+          "decision": { "en": "Allow uncapped containers for zero OOM errors vs. keep a calibrated ceiling?", "pt": "Permitir contêineres sem limite para zerar OOMs vs. manter um teto calibrado?" },
+          "analysis": {
+            "en": "Uncapped drops infra errors to 0.5%, but injects +6 pp of resource-driven score inflation (nearly +4 pp above 3x) and destabilizes shared cluster nodes via unbounded memory spikes.",
+            "pt": "Sem limite reduz erros de infra para 0,5%, mas injeta +6 pp de inflação de nota guiada por recursos (quase +4 pp acima de 3×) e desestabiliza nós compartilhados do cluster com picos ilimitados de memória."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming every 1% drop in infra error translates 1:1 into a 1% gain in real pass rate without checking trajectory outcomes.",
+          "Running internal evals `Uncapped` 'just to avoid flakiness' and then comparing the resulting score against a capped leaderboard."
+        ],
+        "pt": [
+          "Assumir que cada 1% de queda nos erros de infra se traduz 1:1 em 1% de ganho real na taxa de aprovação sem inspecionar o desfecho das trajetórias.",
+          "Rodar evals internos sem limite (`Uncapped`) 'só para evitar instabilidade' e depois comparar a nota obtida com um leaderboard sujeito a tetos."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluate-ai-systems",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Adds empirical two-regime calibration evidence to AIE Ch. 4: in agentic suites, runtime resource sweeps must separate infrastructure reliability gains from genuine difficulty shifts.",
+            "pt": "Adiciona evidência empírica de calibração em dois regimes ao Cap. 4 de AIE: em suítes agênticas, varreduras de recursos do runtime precisam separar ganhos de confiabilidade de infra de mudanças reais na dificuldade."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2 Ch. 6: measurement instruments must be calibrated against confounding noise before their outputs are used as architectural or model-selection gates.",
+            "pt": "Confirma o Cap. 6 de FSA2: instrumentos de medição precisam ser calibrados contra ruídos confundidores antes de seus resultados servirem como barreiras de decisão arquitetural ou de seleção de modelos."
+          }
+        }
+      ],
+      "searchTerms": "Terminal-Bench 2.0 1x 1.5x 2x 3x 4x Uncapped 5.8% 2.1% 0.5% p<0.001 p=0.40 p<0.01 +6 percentage points rstan-to-pystan compile-compcert two regimes headroom sweep"
+    },
+    {
+      "id": "construct-validity-and-strategy-confounding",
+      "num": "3",
+      "sourceHeading": "How this affects measurement",
+      "title": {
+        "en": "Construct Validity: How Resource Limits Change What Is Measured (and SWE-bench Replication)",
+        "pt": "Validade de Construto: Como Limites de Recursos Mudam o Que Está Sendo Medido (e Replicação no SWE-bench)"
+      },
+      "plainIdea": {
+        "en": "Above ~3x headroom, extra resources stop merely fixing crashes and start changing what the benchmark measures: tight limits reward lean stdlib-only coders, while generous limits reward brute-force heavyweight stacks (like installing pandas/networkx/scikit-learn on `bn-fit-modify`). The same monotonic effect replicates across Anthropic models and on SWE-bench (+1.54 pp at 5x RAM).",
+        "pt": "Acima de ~3× de folga, recursos extras deixam de apenas corrigir quedas e passam a mudar o que o benchmark mede: limites apertados premiam código enxuto só com biblioteca padrão, enquanto limites generosos premiam pilhas pesadas de força bruta (como instalar pandas/networkx/scikit-learn em `bn-fit-modify`). O mesmo efeito monotônico se replica entre modelos da Anthropic e no SWE-bench (+1,54 pp em 5× RAM)."
+      },
+      "fullTheory": {
+        "en": [
+          "The most profound implication of Anthropic's sweep is not mere variance—it is a shift in construct validity. Up to roughly 3x per-task specs on Terminal-Bench 2.0, additional headroom fixes infrastructure reliability problems (transient spikes), making the evaluation more stable without making it easier—which is effectively what the Terminal-Bench maintainers' lenient sandboxing provider does behind the scenes. Above the 3x mark, however, additional resources actively enable agents to solve tasks they otherwise could not solve.",
+          "Resource ceilings silently select which problem-solving style wins. Tight constraints inadvertently reward agents that write lean, fast, minimal-dependency code; generous constraints are forgiving and reward agents that brute-force problems with heavyweight tools and exploit every gigabyte available. Both capabilities are legitimate engineering traits to evaluate—an embedded or memory-tight runtime calls for leanness, whereas a well-provisioned data workstation rewards library reuse—but collapsing both into a single unannotated score obscures what was actually tested and hurts real-world generalizability.",
+          "The Terminal-Bench task `bn-fit-modify` (requiring Bayesian network fitting) illustrates this strategy-environment interaction vividly. Some models immediately reach for the standard Python data science stack—installing `pandas`, `networkx`, `scikit-learn`, and their full dependency toolchain. Under generous limits, installation succeeds and the agent solves the task cleanly. Under tight limits, the pod runs out of memory during package installation before the agent writes a single line of solution code. Meanwhile, a leaner strategy exists (implementing the Bayesian math from scratch using only the Python standard library), which some models default to while others do not. Because different models carry different default priors, the container's resource configuration actively picks winners among models.",
+          "Anthropic verified that this phenomenon is neither model-specific nor benchmark-specific. Replicating the experiment across different Anthropic models yielded a consistent positive direction, though the exact magnitude varied by model (and preliminary observations suggested similar trends on non-Claude models, though Anthropic notes they did not rigorously test external models). To test cross-benchmark generality, Anthropic ran a crossover experiment on SWE-bench, varying available RAM up to 5x baseline across 227 problems with 10 samples each. Scores again increased monotonically with RAM, finishing 1.54 percentage points higher at 5x than at 1x—a smaller effect as expected because SWE-bench tasks are less resource-intensive, yet clear proof that resource allocation is not neutral even on mainstream repo-patching benchmarks."
+        ],
+        "pt": [
+          "A implicação mais profunda da varredura da Anthropic não é apenas variância — é uma mudança na validade de construto. Até aproximadamente 3× das especificações por tarefa no Terminal-Bench 2.0, a folga adicional corrige problemas de confiabilidade da infraestrutura (picos transitórios), deixando a avaliação mais estável sem deixá-la mais fácil — exatamente o que o provedor de sandboxing leniente dos mantenedores do Terminal-Bench faz nos bastidores. Acima da marca de 3×, porém, os recursos adicionais passam a ajudar ativamente o agente a resolver problemas que antes não conseguia.",
+          "Tetos de recursos selecionam silenciosamente qual estilo de resolução vence. Restrições apertadas premiam inadvertidamente agentes que escrevem código enxuto, rápido e com poucas dependências; restrições generosas são tolerantes e premiam agentes que resolvem por força bruta com ferramentas pesadas explorando toda a capacidade disponível. Ambas são competências legítimas de engenharia — um runtime com pouca memória exige código enxuto, enquanto uma estação robusta valoriza reuso de bibliotecas — mas colapsar tudo em uma única nota sem especificar a configuração de recursos impede interpretar as diferenças e prejudica a generalização para o mundo real.",
+          "A tarefa `bn-fit-modify` do Terminal-Bench (ajuste de redes bayesianas) ilustra vividamente essa interação entre estratégia e ambiente. A primeira jogada de alguns modelos é instalar a pilha padrão de ciência de dados em Python — `pandas`, `networkx`, `scikit-learn` e todo o toolchain. Sob limites generosos, isso funciona e o agente resolve a tarefa. Sob limites apertados, o pod estoura a memória durante a instalação antes de o agente escrever uma única linha de código da solução. Existe uma estratégia mais enxuta (implementar a matemática do zero usando apenas a biblioteca padrão), que alguns modelos adotam por padrão e outros não. Como modelos diferentes têm estratégias padrão diferentes, a configuração de recursos determina na prática quais estratégias conseguem vencer.",
+          "A Anthropic confirmou que o fenômeno não se restringe a um único modelo nem a um único benchmark. A replicação em diferentes modelos da Anthropic mostrou direção consistente do efeito, com magnitude variável (e as mesmas tendências parecem valer em modelos fora da família Claude, embora a Anthropic ressalve não os ter testado rigorosamente). Para validar a generalização entre benchmarks, a equipe rodou um experimento cruzado no SWE-bench variando a RAM disponível até 5× a base em 227 problemas com 10 amostras cada. As pontuações novamente cresceram de forma monotônica com a RAM, ficando 1,54 ponto percentual mais altas em 5× do que em 1× — efeito menor, como esperado por serem tarefas menos intensivas em recursos, mas prova clara de que a alocação de recursos tampouco é neutra ali."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Resource Budgets Select Strategies, Not Just Survival Rates", "pt": "Orçamentos de Recursos Selecionam Estratégias, Não Apenas Sobrevivência" },
+        "rule": {
+          "en": "Treat resource limits as part of the task definition: if your deployment environment is memory-constrained or dependency-heavy, match your eval budget to that target regime instead of collapsing incompatible regimes into one number.",
+          "pt": "Trate os limites de recursos como parte da definição da tarefa: se o seu ambiente real tem memória restrita ou depende de pilhas pesadas, alinhe o orçamento do eval a esse regime em vez de colapsar regimes incompatíveis em um único número."
+        },
+        "rationale": {
+          "en": "Different frontier models default to different approaches (e.g., stdlib math vs. installing `pandas`/`scikit-learn`), so changing RAM limits changes which model's default strategy succeeds—shifting rankings even across models of equal reasoning skill.",
+          "pt": "Diferentes modelos de fronteira adotam abordagens padrão distintas (ex.: matemática em stdlib vs. instalar `pandas`/`scikit-learn`), de modo que alterar limites de RAM muda qual estratégia padrão vence — alterando rankings mesmo entre modelos com igual capacidade de raciocínio."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Up to ~3x Terminal-Bench specs, extra resources fix transient-spike infra reliability (what the maintainers' sandbox implicitly does), making the eval more stable without getting easier; above 3x, extra resources actively help solve previously unsolvable tasks and change what the eval measures.",
+            "Tight limits reward lean, efficient, fast code; generous limits reward brute-forcing with heavyweight tools; collapsing both into one score without specifying resource config obscures real-world generalizability.",
+            "Concrete example: on `bn-fit-modify` (Bayesian network fitting), some models first install `pandas`, `networkx`, `scikit-learn` and toolchain—working under generous limits, OOM-killing during install under tight limits before writing a single line of solution code—whereas a leaner stdlib-only math-from-scratch strategy exists and some models default to it.",
+            "Replicated across different Anthropic models (consistent direction, varying magnitude); similar trends appear to hold on non-Claude models, though not rigorously tested.",
+            "SWE-bench crossover experiment: varied RAM up to 5x baseline across 227 problems with 10 samples each; scores increased monotonically, finishing 1.54 percentage points higher at 5x than 1x.",
+            "Reporting scope in source: for the SWE-bench crossover experiment, the article reports the 5x RAM ceiling, 227 problems × 10 samples design, and +1.54 pp monotonic score increase, without disclosing the exact baseline RAM size, intermediate multiplier steps/scores, model names, or a p-value."
+          ],
+          "pt": [
+            "Até ~3× das especificações do Terminal-Bench, recursos extras corrigem confiabilidade de infra para picos transitórios (o que a sandbox dos mantenedores faz implicitamente), estabilizando o eval sem torná-lo mais fácil; acima de 3×, ajudam ativamente a resolver tarefas antes insolúveis e mudam o que o eval mede.",
+            "Limites apertados premiam código enxuto, eficiente e rápido; limites generosos premiam força bruta com ferramentas pesadas; colapsar ambos numa só nota sem especificar a configuração de recursos prejudica a interpretação e generalização real.",
+            "Exemplo concreto: em `bn-fit-modify` (ajuste de rede bayesiana), alguns modelos instalam logo `pandas`, `networkx`, `scikit-learn` e toolchain — funcionando sob limites generosos e dando OOM na instalação sob limites apertados antes de escrever uma linha da solução — enquanto existe uma estratégia enxuta usando apenas a stdlib, adotada por padrão por alguns modelos.",
+            "Replicado em diferentes modelos da Anthropic (direção consistente, magnitude variável); tendências semelhantes parecem ocorrer em modelos além do Claude, embora não testadas rigorosamente.",
+            "Experimento cruzado no SWE-bench: RAM variada até 5× a base em 227 problemas com 10 amostras cada; notas cresceram monotonicamente, ficando 1,54 ponto percentual mais altas em 5× do que em 1×.",
+            "Escopo de divulgação na fonte: no experimento cruzado do SWE-bench, o artigo divulga o teto de 5× RAM, o desenho de 227 problemas × 10 amostras e o aumento monotônico de +1,54 pp, sem informar o tamanho exato da RAM base, valores intermediários por degrau, nomes de modelos ou valor-p."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because the magnitude of headroom lift varies across models, two competing models evaluated under generous limits vs. tight limits can actually swap leaderboard ranks (a model-by-environment interaction effect).",
+            "Prompting an agent explicitly about its container's memory ceiling ('You have 2 GB RAM; avoid heavy pip installs') could mitigate accidental OOMs like `bn-fit-modify`, which means disclosing whether agents can see their container limits is also part of evaluation reproducibility."
+          ],
+          "pt": [
+            "Como a magnitude do ganho de folga varia entre modelos, dois modelos concorrentes avaliados sob limites generosos vs. apertados podem efetivamente inverter posições no leaderboard (um efeito de interação modelo × ambiente).",
+            "Informar explicitamente ao agente o teto de memória do contêiner ('Você tem 2 GB de RAM; evite instalações pip pesadas') poderia mitigar OOMs acidentais como em `bn-fit-modify`, o que significa que divulgar se o agente conhece os próprios limites também faz parte da reprodutibilidade."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The strategy-confounding audit template below is an original creation showing how teams can inspect per-task diffs between tight and generous runs to distinguish true capability gains from dependency-install artifacts.",
+          "pt": "O template de auditoria de confundimento de estratégia abaixo é uma criação original mostrando como times podem inspecionar diffs por tarefa entre execuções apertadas e generosas para distinguir ganhos reais de capacidade de artefatos de instalação de dependências."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Auditing Model-by-Resource Strategy Interaction on Flipped Tasks",
+          "pt": "Auditando a Interação Modelo × Recurso em Tarefas Que Mudam de Resultado"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "Model A beats Model B by 2.8 percentage points on an internal coding suite under 8 GB pods, but loses by 1.9 points when re-run on 2 GB CI containers matching your production microservices.",
+          "pt": "O Modelo A vence o Modelo B por 2,8 pontos percentuais numa suíte interna de código em pods de 8 GB, mas perde por 1,9 ponto quando reexecutado em contêineres de CI de 2 GB que espelham seus microsserviços em produção."
+        },
+        "implementation": {
+          "en": "Diff task-level outcomes between the 2 GB and 8 GB runs and tag every flipped task by failure phase (`setup/pip-install OOM`, `build/compile OOM`, `test-suite OOM`, or `logic failure`).",
+          "pt": "Faça o diff dos resultados por tarefa entre as execuções de 2 GB e 8 GB e rotule cada tarefa que inverteu o resultado pela fase da falha (`OOM em setup/pip-install`, `OOM em build/compilação`, `OOM na suíte de testes` ou `falha lógica`)."
+        },
+        "codeOrBlueprint": "FLIPPED-TASK AUDIT REPORT (2 GB vs 8 GB PODS):\nTask ID          | Model A (2GB -> 8GB) | Model B (2GB -> 8GB) | Root Mechanism\n-----------------+----------------------+----------------------+-----------------------------\nbn-fit-modify    | OOM(pip) -> PASS     | PASS(stdlib) -> PASS | Heavy stack vs lean stdlib\ncompile-compcert | OOM(cc1) -> PASS     | OOM(cc1) -> PASS     | Build peak RAM headroom\nrstan-to-pystan  | OOM(gcc) -> PASS     | FAIL(logic) -> PASS  | C++ template compile spike\n\nDECISION:\n- If deploying on resource-tight edge/CI runners -> score at 2 GB floor / 3x calibrated ceiling\n- If deploying on 32 GB developer workstations   -> report both regimes separately; never merge",
+        "outcome": {
+          "en": "Exposes whether a model won through superior problem solving or simply because its default library-installation habit fit inside a larger VM.",
+          "pt": "Expõe se um modelo venceu por capacidade superior de resolução ou simplesmente porque seu hábito padrão de instalar bibliotecas pesadas coube dentro de uma VM maior."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Align benchmark resource tiers with the actual target deployment profile (e.g., constrained CI worker vs. beefy developer workstation) rather than picking an arbitrary cluster default.",
+            "When evaluating multiple candidate models, run all candidates on the exact same resource tier—never compare Model A's uncapped run against Model B's tight-cap run.",
+            "Inspect tasks that flip from fail to pass under higher RAM (like `bn-fit-modify`) to see whether the model changed algorithms or merely survived package installation.",
+            "On lightweight suites like SWE-bench, still pin and report RAM/CPU budgets explicitly, since even a 1.54 pp lift at 5x RAM exceeds many modern leaderboard gaps."
+          ],
+          "pt": [
+            "Alinhe os níveis de recursos do benchmark ao perfil real de implantação (ex.: worker de CI restrito vs. estação robusta de desenvolvimento) em vez de adotar um padrão arbitrário do cluster.",
+            "Ao avaliar múltiplos modelos candidatos, rode todos exatamente no mesmo nível de recursos — nunca compare a execução sem limite do Modelo A com a execução restrita do Modelo B.",
+            "Inspecione tarefas que viram de falha para aprovação com mais RAM (como `bn-fit-modify`) para ver se o modelo melhorou o algoritmo ou apenas sobreviveu à instalação de pacotes.",
+            "Mesmo em suítes mais leves como o SWE-bench, fixe e reporte orçamentos de RAM/CPU explicitamente, pois até um ganho de 1,54 pp em 5× RAM supera várias diferenças atuais de leaderboard."
+          ]
+        },
+        "whereToUse": {
+          "en": "Model selection bake-offs, internal benchmark authoring, and post-hoc analysis of leaderboard discrepancies between models with distinct coding styles.",
+          "pt": "Comparativos de seleção de modelos, criação de benchmarks internos e análise posterior de discrepâncias em leaderboards entre modelos com estilos distintos de código."
+        },
+        "whenToAvoid": {
+          "en": "When a benchmark explicitly intends to test unconstrained open-ended research with pre-installed heavy environments—in that case, document the generous baseline transparently rather than disguising it as a constrained test.",
+          "pt": "Quando um benchmark pretende explicitamente testar pesquisa aberta sem restrições em ambientes pesados pré-instalados — nesse caso, documente a linha de base generosa com transparência em vez de disfarçá-la como teste restrito."
+        },
+        "verificationCheck": {
+          "en": "Confirm that model comparison reports list both the container resource tier and the count of setup/dependency OOMs per model so strategy bias is visible.",
+          "pt": "Confirme que os relatórios de comparação de modelos listam tanto o nível de recursos do contêiner quanto a contagem de OOMs em setup/dependências por modelo para deixar visível o viés de estratégia."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Test lean algorithmic ingenuity (tight limits) vs. pragmatic library leverage (generous limits)?", "pt": "Testar engenhosidade algorítmica enxuta (limites apertados) vs. uso pragmático de bibliotecas (limites generosos)?" },
+          "analysis": {
+            "en": "Tight limits evaluate resource discipline and zero-dependency coding, while generous limits reflect real developer workstations where installing `scikit-learn` is normal; neither is universally 'right', so reporting them separately beats hiding the choice inside one score.",
+            "pt": "Limites apertados avaliam disciplina de recursos e código sem dependências, enquanto limites generosos refletem estações reais onde instalar `scikit-learn` é normal; nenhum é universalmente 'certo', então reportá-los separadamente supera esconder a escolha em uma única nota."
+          }
+        },
+        {
+          "decision": { "en": "Pre-bake common dependencies in task images vs. let agents `pip install` on the fly?", "pt": "Pré-instalar dependências comuns nas imagens das tarefas vs. deixar agentes rodarem `pip install` na hora?" },
+          "analysis": {
+            "en": "Pre-baking removes installation OOM noise and egress variance, but can nudge agents toward pre-installed libraries and reduce realism for tasks that genuinely require environment setup.",
+            "pt": "Pré-instalar remove o ruído de OOM na instalação e variância de rede, mas pode induzir o agente às bibliotecas pré-instaladas e reduzir o realismo em tarefas que exigem configurar o ambiente."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming SWE-bench is immune to resource confounding because its tasks are lighter than Terminal-Bench (Anthropic still measured a monotonic +1.54 pp lift at 5x RAM across 227×10 runs).",
+          "Extrapolating a single model's headroom sensitivity linearly to every other model without checking whether competing models use heavier default toolchains."
+        ],
+        "pt": [
+          "Presumir que o SWE-bench é imune ao confundimento de recursos por ter tarefas mais leves que o Terminal-Bench (a Anthropic ainda mediu um ganho monotônico de +1,54 pp em 5× RAM em 227×10 execuções).",
+          "Extrapolar linearmente a sensibilidade à folga de um modelo para todos os outros sem checar se modelos concorrentes usam toolchains padrão mais pesadas."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "understanding-foundation-models",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends AIE Ch. 2 by demonstrating how model-specific behavioral priors (defaulting to stdlib vs. data-science stacks) interact non-linearly with execution-environment constraints.",
+            "pt": "Estende o Cap. 2 de AIE demonstrando como vieses comportamentais específicos de cada modelo (recorrer à stdlib vs. pilhas de ciência de dados) interagem de forma não linear com restrições do ambiente de execução."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "arch-hard-parts",
+          "targetSection": "no-best-practices",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms SAHP Ch. 1: there is no single 'best' resource budget for evals—tight and generous budgets optimize for different engineering trade-offs and must be evaluated in context.",
+            "pt": "Confirma o Cap. 1 de SAHP: não existe um único 'melhor' orçamento de recursos para evals — orçamentos apertados e generosos otimizam trade-offs distintos de engenharia e precisam ser avaliados em contexto."
+          }
+        }
+      ],
+      "searchTerms": "construct validity bn-fit-modify Bayesian network pandas networkx scikit-learn stdlib SWE-bench 227 problems 10 samples 5x RAM 1.54 percentage points strategy bias Anthropic models"
+    },
+    {
+      "id": "end-to-end-system-confounders",
+      "num": "4",
+      "sourceHeading": "Other sources of variance",
+      "title": {
+        "en": "Beyond CPU and RAM: Time Limits, Egress, Concurrency, and Time-of-Day API Drift",
+        "pt": "Além de CPU e RAM: Limites de Tempo, Egress, Concorrência e Oscilação de API por Horário"
+      },
+      "plainIdea": {
+        "en": "CPU and RAM are only the most visible confounders. Because agentic coding evals are end-to-end system tests, time limits, cluster health, hardware specs, concurrency, egress bandwidth, and even time-of-day API latency fluctuations all bleed into the final pass rate.",
+        "pt": "CPU e RAM são apenas os confundidores mais visíveis. Como evals agênticos de código são testes de sistema ponta a ponta, limites de tempo, saúde do cluster, especificações de hardware, concorrência, banda de saída e até oscilações de latência da API conforme o horário do dia acabam contaminando a taxa final de aprovação."
+      },
+      "fullTheory": {
+        "en": [
+          "Resource ceilings are far from the only hidden variable in agentic evaluation pipelines. In certain setups, wall-clock time limits interact directly with both compute speed and model responsiveness, cutting off trajectories that would finish on faster CPUs or lower-latency inference endpoints.",
+          "More broadly, Anthropic emphasizes that agentic evals are end-to-end system tests by construction: every layer of the stack—cluster health, underlying hardware specs, container concurrency levels, and even network egress bandwidth (for package downloads and repo fetches)—can act as an experimental confounder. Any bottleneck or transient degradation anywhere in the pipeline translates directly into lower pass rates.",
+          "Anthropic notes an illustrative anecdotal finding: pass rates fluctuate with time of day, likely driven by API latency shifting with global traffic patterns and service incidents. Although the authors explicitly note they have not formally quantified this time-of-day effect, it exposes a structural asymmetry in the ecosystem. A frontier model provider can insulate its own eval runs by provisioning dedicated inference hardware, whereas independent external evaluators hitting shared public APIs cannot easily achieve the same isolation.",
+          "While end-to-end stack measurement is occasionally desirable (for instance, when benchmarking a full deployed product experience), public coding benchmarks are generally intended to measure pure model capabilities—and routinely conflate capability with infrastructure quirks instead. As a pragmatic mitigation for public evaluations, Anthropic recommends spreading eval executions across multiple times of day and multiple days to average out temporal API and infrastructure noise."
+        ],
+        "pt": [
+          "Tetos de recursos estão longe de ser a única variável oculta em pipelines de avaliação agêntica. Em certas configurações, limites de tempo de relógio interagem diretamente tanto com a velocidade de computação quanto com a responsividade do modelo, cortando trajetórias que terminariam em CPUs mais rápidas ou endpoints de inferência com menor latência.",
+          "De forma mais ampla, a Anthropic destaca que evals agênticos são testes de sistema ponta a ponta por construção: cada camada da pilha — saúde do cluster, especificações do hardware subjacente, nível de concorrência de contêineres e até largura de banda de saída (egress) para baixar pacotes e repositórios — pode atuar como confundidor experimental. Qualquer gargalo ou degradação transitória em qualquer ponto do pipeline se traduz diretamente em taxas menores de aprovação.",
+          "A Anthropic relata uma observação anedótica ilustrativa: as taxas de aprovação oscilam conforme o horário do dia, provavelmente porque a latência da API varia com padrões de tráfego e incidentes. Embora os autores deixem explícito que não quantificaram formalmente esse efeito de horário, ele expõe uma assimetria estrutural no ecossistema. Um provedor de modelos de fronteira consegue blindar sua própria infraestrutura de eval dedicando hardware exclusivo de inferência, enquanto avaliadores externos independentes acessando APIs públicas compartilhadas dificilmente conseguem o mesmo isolamento.",
+          "Embora medir a pilha completa ponta a ponta seja desejável em alguns cenários (por exemplo, ao avaliar a experiência completa de um produto em produção), benchmarks públicos de código normalmente pretendem medir capacidade pura do modelo — e frequentemente misturam capacidade com peculiaridades de infraestrutura. Como mitigação pragmática para evals públicos, a Anthropic recomenda executar as avaliações em múltiplos horários e múltiplos dias para diluir o ruído temporal da API e da infraestrutura."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat Agentic Evals as Distributed System Benchmarks", "pt": "Trate Evals Agênticos como Benchmarks de Sistemas Distribuídos" },
+        "rule": {
+          "en": "Control or randomize every non-model stack variable—time limits, concurrency, egress bandwidth, cluster health, and time-of-day API load—and distribute public benchmark replicates across multiple times and days.",
+          "pt": "Controle ou randomize cada variável de pilha externa ao modelo — timeouts, concorrência, banda de saída, saúde do cluster e carga da API por horário — e distribua réplicas de benchmarks públicos em múltiplos horários e dias."
+        },
+        "rationale": {
+          "en": "When a wall-clock timeout encompasses both inference latency and local execution, a peak-hour API slowdown or congested NAT egress gateway quietly masquerades as a drop in model intelligence.",
+          "pt": "Quando um timeout de relógio engloba tanto a latência de inferência quanto a execução local, uma lentidão da API em horário de pico ou um gateway NAT congestionado se disfarça silenciosamente de queda na inteligência do modelo."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Time limits also start playing a role in certain configurations.",
+            "Every element of the evaluation setup can act as a confounder: cluster health, hardware specs, concurrency level, and even egress bandwidth; agentic evals are end-to-end system tests by construction.",
+            "Observed anecdotally (not formally quantified) that pass rates fluctuate with time of day, likely because API latency varies with traffic patterns and incidents.",
+            "Model providers can shield eval infrastructure using dedicated hardware, whereas external evaluators cannot easily do the same.",
+            "For coding evals meant to be shared publicly, running at multiple times and on multiple days helps average out temporal noise."
+          ],
+          "pt": [
+            "Limites de tempo também passam a influenciar em certas configurações.",
+            "Todo elemento do setup de avaliação pode atuar como confundidor: saúde do cluster, especificações de hardware, nível de concorrência e até largura de banda de saída (egress); evals agênticos são testes de sistema ponta a ponta por construção.",
+            "Observado anedoticamente (não quantificado formalmente) que taxas de aprovação oscilam por horário do dia, provavelmente devido à variação de latência da API conforme padrões de tráfego e incidentes.",
+            "Provedores de modelos podem blindar sua infraestrutura de eval com hardware dedicado, enquanto avaliadores externos não conseguem fazer o mesmo facilmente.",
+            "Para evals de código destinados a publicação, rodar em múltiplos horários e múltiplos dias ajuda a diluir o ruído temporal."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Decoupling agent-execution timeouts (local CPU/wall time inside the sandbox) from API inference wait time prevents transient upstream traffic spikes from prematurely killing an agent's task clock.",
+            "When running paired A/B comparisons between two models externally, interleaving tasks concurrently across the same time windows (randomized block design) cancels out shared cluster, egress, and diurnal API drift far better than running Model A on Monday morning and Model B on Tuesday afternoon."
+          ],
+          "pt": [
+            "Desacoplar o timeout de execução local do agente (tempo de CPU/relógio na sandbox) do tempo de espera pela inferência da API impede que picos transitórios no provedor matem prematuramente o relógio da tarefa do agente.",
+            "Ao rodar comparações A/B pareadas entre dois modelos externamente, intercalar as tarefas simultaneamente nas mesmas janelas de tempo (delineamento em blocos aleatorizados) cancela muito melhor a deriva compartilhada de cluster, egress e horário do que rodar o Modelo A na segunda de manhã e o Modelo B na terça à tarde."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The multi-window interleaved evaluation schedule below is an original creation operationalizing Anthropic's multi-time/multi-day recommendation alongside API-latency telemetry.",
+          "pt": "O agendamento intercalado em múltiplas janelas abaixo é uma criação original operacionalizando a recomendação de múltiplos horários/dias da Anthropic junto com telemetria de latência de API."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Multi-Day Interleaved Eval Scheduler with Separate Execution vs. API Clocks",
+          "pt": "Agendador Intercalado Multi-Dia com Relógios Separados de Execução e API"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "An external benchmark organization wants to publish a fair head-to-head comparison of three coding models using public APIs without letting peak-hour latency or NAT bandwidth spikes distort results.",
+          "pt": "Uma organização externa de benchmarks quer publicar uma comparação justa entre três modelos de código usando APIs públicas sem deixar picos de latência em horário de pico ou gargalos de NAT distorcerem o resultado."
+        },
+        "implementation": {
+          "en": "Split the N-sample budget across 3+ UTC time windows over 3+ days, interleave models within each window at capped concurrency, pause the task wall-clock while waiting on HTTP inference responses, and log p95 API latency + egress throughput per wave.",
+          "pt": "Divida o orçamento de N amostras em 3+ janelas UTC ao longo de 3+ dias, intercale os modelos dentro de cada janela com concorrência limitada, pause o relógio da tarefa durante a espera de respostas HTTP de inferência e registre a latência p95 da API e vazão de egress por onda."
+        },
+        "codeOrBlueprint": "eval_schedule:\n  waves:\n    - { day: \"Tue\", utc_window: \"03:00\", samples_per_task: 2, concurrency: 32 }\n    - { day: \"Wed\", utc_window: \"15:00\", samples_per_task: 2, concurrency: 32 }\n    - { day: \"Thu\", utc_window: \"21:00\", samples_per_task: 2, concurrency: 32 }\n  order: \"interleave_models_within_wave\"\n  clocks:\n    sandbox_exec_timeout_sec: 900     # Counts ONLY in-container execution\n    api_request_timeout_sec: 180      # Tracked & retried separately from task clock\n  telemetry_required:\n    - \"api_latency_p50_p95_ms\"\n    - \"egress_mbps_per_node\"\n    - \"pod_infra_error_rate\"",
+        "outcome": {
+          "en": "Averages out diurnal API fluctuations and exposes any degraded wave (e.g., an upstream incident or congested egress node) before numbers hit a public leaderboard.",
+          "pt": "Dilui oscilações diurnas de API e expõe qualquer onda degradada (como um incidente no provedor ou nó com egress congestionado) antes de os números irem para um leaderboard público."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Audit every system variable outside model weights: task timeouts, cluster node class, pod concurrency, and egress bandwidth caps.",
+            "Track API latency (p50/p95) and upstream error/retry rates alongside pass rates so degraded time windows are immediately visible.",
+            "For public or high-stakes benchmarks, distribute runs across multiple times of day and multiple days instead of running one monolithic batch at a single hour.",
+            "Clarify up front whether the eval intentionally tests the full end-to-end production stack (including API latency) or aims to isolate pure model capability."
+          ],
+          "pt": [
+            "Audite cada variável de sistema externa aos pesos do modelo: timeouts de tarefa, classe dos nós do cluster, concorrência de pods e limites de banda de saída (egress).",
+            "Monitore latência de API (p50/p95) e taxas de erro/retry junto com as taxas de aprovação para deixar janelas degradadas imediatamente visíveis.",
+            "Em benchmarks públicos ou de alto impacto, distribua as execuções em múltiplos horários do dia e múltiplos dias em vez de rodar um único lote monolítico em um só horário.",
+            "Deixe claro desde o início se o eval pretende testar a pilha completa ponta a ponta (incluindo latência de API) ou isolar a capacidade pura do modelo."
+          ]
+        },
+        "whereToUse": {
+          "en": "Public leaderboard submissions, external third-party model evaluations, and cross-provider coding-agent benchmarks.",
+          "pt": "Submissões a leaderboards públicos, avaliações externas de modelos por terceiros e benchmarks comparativos de agentes de código entre provedores."
+        },
+        "whenToAvoid": {
+          "en": "Rapid inner-loop prompt iteration during local engineering development where multi-day scheduling would stall iteration velocity—reserve multi-day spreading for final benchmark measurements and release gates.",
+          "pt": "Iteração rápida de prompts no ciclo interno de desenvolvimento local, onde agendamento em vários dias travaria a velocidade — reserve a distribuição em múltiplos dias para medições finais de benchmark e gates de release."
+        },
+        "verificationCheck": {
+          "en": "Check whether pass rate correlates with wave timestamp or API p95 latency across your multi-day runs; if a wave shows elevated API errors or latency spikes, flag or re-run that wave.",
+          "pt": "Verifique se a taxa de aprovação se correlaciona com o horário da onda ou com a latência p95 da API nas execuções multi-dia; se uma onda apresentar picos de erro ou latência na API, sinalize ou reexecute essa onda."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Dedicated eval inference hardware vs. shared public API endpoints?", "pt": "Hardware dedicado de inferência para evals vs. endpoints públicos compartilhados?" },
+          "analysis": {
+            "en": "Dedicated hardware shields model providers from traffic/incident variance for crisp internal A/B signal, but makes results harder for external evaluators to reproduce identically unless latency-insensitive clocks are used.",
+            "pt": "Hardware dedicado protege provedores de modelos contra variância de tráfego e incidentes para um sinal A/B interno limpo, mas dificulta a reprodução idêntica por avaliadores externos a menos que sejam usados relógios insensíveis à latência."
+          }
+        },
+        {
+          "decision": { "en": "High concurrency (fast wall-clock completion) vs. capped concurrency (low contention)?", "pt": "Alta concorrência (conclusão rápida) vs. concorrência limitada (baixa contenção)?" },
+          "analysis": {
+            "en": "Spawning hundreds of parallel containers finishes a benchmark in minutes, but saturates shared CPU caches, NAT egress, and API rate limits—silently injecting timeout and install errors that lower apparent model capability.",
+            "pt": "Subir centenas de contêineres em paralelo conclui o benchmark em minutos, mas satura caches de CPU compartilhados, saída NAT e rate limits de API — injetando silenciosamente timeouts e erros de instalação que reduzem a capacidade aparente do modelo."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Running Model A during off-peak night hours and Model B during peak weekday traffic, then declaring a 1.5 pp 'capability winner'.",
+          "Using a single wall-clock timeout that silently penalizes a model whenever an unrelated upstream API incident adds 90 seconds of latency."
+        ],
+        "pt": [
+          "Rodar o Modelo A de madrugada fora do pico e o Modelo B em horário comercial de pico e depois declarar um 'vencedor de capacidade' por 1,5 pp.",
+          "Usar um único timeout de relógio que penaliza silenciosamente o modelo sempre que um incidente não relacionado na API adiciona 90 segundos de latência."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Connects AIE Ch. 9 inference latency/throughput dynamics directly to evaluation validity: variable API latency under load feeds back into agentic pass rates through timeouts and turn budgets.",
+            "pt": "Conecta a dinâmica de latência e vazão de inferência do Cap. 9 de AIE diretamente à validade das avaliações: latência variável da API sob carga retroalimenta as taxas de aprovação agênticas via timeouts e orçamentos de turnos."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "pragmatic-programmer",
+          "targetSection": "pragmatic-projects",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms PRAG's testing discipline: reliable automated tests require isolated, repeatable environments free from hidden external timing and network confounders.",
+            "pt": "Confirma a disciplina de testes de PRAG: testes automatizados confiáveis exigem ambientes isolados e repetíveis, livres de confundidores externos ocultos de tempo e rede."
+          }
+        }
+      ],
+      "searchTerms": "time limits cluster health hardware specs concurrency egress bandwidth time of day API latency traffic patterns incidents dedicated hardware external evaluators multi-day eval runs"
+    },
+    {
+      "id": "dual-parameter-band-calibration",
+      "num": "5",
+      "sourceHeading": "What we recommend",
+      "title": {
+        "en": "Dual-Parameter Per-Task Specs and Empirical Band Calibration",
+        "pt": "Especificação em Dois Parâmetros por Tarefa e Calibração Empírica da Faixa"
+      },
+      "plainIdea": {
+        "en": "When identical hardware everywhere is impractical, match how container runtimes actually work: specify TWO parameters per task—a guaranteed allocation floor and a separate hard kill ceiling—empirically calibrated so floor and ceiling scores stay within statistical noise (e.g., 3x ceiling on Terminal-Bench 2.0 cuts infra errors by ~two-thirds at p < 0.001 while score lift stays noise at p = 0.40).",
+        "pt": "Quando hardware idêntico em todo lugar não é viável, acompanhe como os runtimes de contêiner realmente funcionam: especifique DOIS parâmetros por tarefa — um piso de alocação garantida e um teto rígido separado — calibrados empiricamente para que as notas no piso e no teto fiquem dentro do ruído estatístico (ex.: teto de 3× no Terminal-Bench 2.0 corta erros de infra em ~dois terços com p < 0,001 enquanto o ganho de nota fica no ruído em p = 0,40)."
+      },
+      "fullTheory": {
+        "en": [
+          "The theoretical gold standard for agentic benchmark reproducibility is running every evaluation on identical hardware—both the eval execution scaffold and the inference serving stack. While that guarantees exact apples-to-apples comparison, Anthropic recognizes it is rarely practical across independent labs, open-source maintainers, and cloud providers.",
+          "The practical engineering solution is to align benchmark specifications directly with how container runtimes actually enforce resources: via two distinct parameters—a guaranteed allocation (floor/request) and a separate hard kill threshold (ceiling/limit). Benchmarks should publish BOTH parameters per task rather than a single pinned value. A single exact specification forces operators to set guaranteed allocation equal to the hard kill threshold, leaving zero margin so transient memory spikes destabilize the run. Separating the two parameters gives containers enough breathing room to absorb momentary spikes without spurious OOM kills while preserving a hard ceiling that blocks uncapped score inflation.",
+          "How wide should the band between floor and ceiling be? Anthropic formulates a clean, general empirical calibration principle: calibrate the ceiling so that evaluation scores at the floor and at the ceiling fall within statistical noise of each other. That criterion simultaneously prevents infrastructure crashes and prevents changing what the benchmark measures.",
+          "In Terminal-Bench 2.0, applying this rule selects a `3x` hard ceiling above the per-task recommended spec: it cuts infrastructure error rates by roughly two-thirds (from 5.8% down to 2.1%, significant at p < 0.001) while keeping the score lift modest and well within noise (p = 0.40). Anthropic emphasizes that `3x` is NOT a magic universal constant—the exact calibrated multiplier will vary with each benchmark's task distribution and workload profile, and must always be empirically determined and explicitly reported."
+        ],
+        "pt": [
+          "O padrão-ouro teórico para reprodutibilidade de benchmarks agênticos é rodar cada avaliação exatamente sob as mesmas condições de hardware — tanto o scaffold de execução do eval quanto a pilha de inferência. Embora isso garanta comparação perfeitamente justa, a Anthropic reconhece que raramente é viável entre laboratórios independentes, mantenedores open-source e provedores de nuvem.",
+          "A solução prática de engenharia é alinhar as especificações do benchmark diretamente ao modo como os runtimes de contêiner aplicam recursos: por meio de dois parâmetros distintos — uma alocação garantida (piso/request) e um limiar rígido separado de término (teto/limit). Benchmarks devem publicar AMBOS os parâmetros por tarefa em vez de um único valor fixo. Uma especificação única induz operadores a igualar a alocação garantida ao limiar de término, deixando margem zero para que picos transitórios desestabilizem a execução. Separar os dois parâmetros oferece folga suficiente para absorver oscilações momentâneas sem OOM kills espúrios, mantendo um teto rígido que bloqueia a inflação de pontuações.",
+          "Qual deve ser a largura da faixa entre piso e teto? A Anthropic formula um princípio geral e limpo de calibração empírica: calibre o teto de forma que as pontuações no piso e no teto caiam dentro do ruído estatístico uma da outra. Esse critério evita simultaneamente quedas de infraestrutura e alterações no que o benchmark realmente mede.",
+          "No Terminal-Bench 2.0, aplicar essa regra seleciona um teto rígido de `3x` sobre a especificação recomendada por tarefa: reduz as taxas de erro de infraestrutura em aproximadamente dois terços (de 5,8% para 2,1%, significativo em p < 0,001) enquanto mantém o ganho de pontuação modesto e bem dentro do ruído (p = 0,40). A Anthropic ressalta que `3x` NÃO é uma constante mágica universal — o multiplicador calibrado exato varia conforme o benchmark e a distribuição de tarefas, devendo sempre ser determinado empiricamente e reportado de forma explícita."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Two-Parameter Noise-Bounded Resource Bands", "pt": "Faixas de Recursos em Dois Parâmetros Limitadas pelo Ruído" },
+        "rule": {
+          "en": "Publish every agentic benchmark task with both `guaranteed_allocation` (floor) and `hard_kill_limit` (ceiling), calibrated empirically so infra errors drop sharply while floor-vs-ceiling score difference remains statistically non-significant.",
+          "pt": "Publique toda tarefa de benchmark agêntico com `guaranteed_allocation` (piso) e `hard_kill_limit` (teto), calibrados empiricamente para que os erros de infra caiam fortemente enquanto a diferença de nota entre piso e teto permaneça estatisticamente não significativa."
+        },
+        "rationale": {
+          "en": "Separating floor and ceiling absorbs transient memory spikes without removing resource pressure, neutralizing the infrastructure confounder while preserving construct validity.",
+          "pt": "Separar piso e teto absorve picos transitórios de memória sem remover a pressão de recursos, neutralizando o confundidor de infraestrutura enquanto preserva a validade de construto."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Ideal scenario is running every eval under identical hardware conditions (both eval scaffold and inference stack), though not always practical.",
+            "Recommend specifying BOTH container runtime parameters per task—guaranteed allocation and a separate hard kill threshold—never a single pinned value.",
+            "Empirical calibration principle: calibrate the band between floor and ceiling so scores at the floor and ceiling fall within noise of each other.",
+            "On Terminal-Bench 2.0, a 3x ceiling over per-task specs cut infra error rates by roughly two-thirds (5.8% to 2.1%, p < 0.001) while keeping score lift modest and within noise (p = 0.40).",
+            "The exact multiplier varies by benchmark and task distribution and should always be reported, while the empirical calibration principle is general."
+          ],
+          "pt": [
+            "O cenário ideal é rodar cada eval exatamente nas mesmas condições de hardware (tanto scaffold quanto pilha de inferência), embora nem sempre prático.",
+            "Recomenda especificar AMBOS os parâmetros do runtime por tarefa — alocação garantida e limiar rígido de término separado — nunca um único valor fixo.",
+            "Princípio de calibração empírica: calibrar a faixa entre piso e teto para que as pontuações no piso e no teto caiam dentro do ruído uma da outra.",
+            "No Terminal-Bench 2.0, um teto de 3× sobre as especificações por tarefa cortou erros de infra em cerca de dois terços (5,8% para 2,1%, p < 0,001) mantendo o ganho de nota modesto e dentro do ruído (p = 0,40).",
+            "O multiplicador exato varia por benchmark e distribuição de tarefas e deve sempre ser reportado, enquanto o princípio empírico de calibração é geral."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "In Kubernetes task manifests, this maps directly to `resources.requests` (per-task floor) and `resources.limits` (calibrated multiplier × floor, e.g., `3x` on Terminal-Bench 2.0), paired with node-level overcommit guardrails so concurrent pods do not exhaust physical host RAM simultaneously.",
+            "Benchmark maintainers should ship a small calibration script in their repo so third-party clusters (Docker, GKE, EKS, Firecracker) can verify their observed `infra_error_rate` matches the reference band before publishing scores."
+          ],
+          "pt": [
+            "Em manifestos Kubernetes de tarefas, isso mapeia diretamente para `resources.requests` (piso por tarefa) e `resources.limits` (multiplicador calibrado × piso, ex.: `3x` no Terminal-Bench 2.0), acompanhado de guardrails de overcommit nos nós para que pods concorrentes não esgotem a RAM física do host simultaneamente.",
+            "Mantenedores de benchmarks devem fornecer um pequeno script de calibração no repositório para que clusters de terceiros (Docker, GKE, EKS, Firecracker) validem se sua `infra_error_rate` observada bate com a faixa de referência antes de publicar pontuações."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The dual-parameter task YAML and Kubernetes pod template below are original creations translating Anthropic's floor-vs-ceiling recommendation into a concrete schema.",
+          "pt": "O YAML de tarefa em dois parâmetros e o template de pod Kubernetes abaixo são criações originais traduzindo a recomendação piso-vs-teto da Anthropic em um schema concreto."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Dual-Parameter Benchmark Task Spec & Kubernetes Burstable Pod Manifest",
+          "pt": "Especificação de Tarefa em Dois Parâmetros e Manifesto Kubernetes Burstable"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "You maintain an open-source agentic coding benchmark and want external labs on Kubernetes, Docker, and cloud sandboxes to enforce identical resource boundaries without suffering 6% OOM rates or uncapped inflation.",
+          "pt": "Você mantém um benchmark open-source de código agêntico e quer que laboratórios externos em Kubernetes, Docker e sandboxes na nuvem apliquem fronteiras idênticas de recursos sem sofrer 6% de OOM nem inflação sem teto."
+        },
+        "implementation": {
+          "en": "Extend `task.yaml` with explicit `guaranteed` and `hard_limit` fields plus a `calibration_metadata` block recording the empirical sweep p-values, and map them 1:1 into Kubernetes `requests` and `limits`.",
+          "pt": "Estenda o `task.yaml` com campos explícitos `guaranteed` e `hard_limit` além de um bloco `calibration_metadata` registrando os valores-p da varredura empírica, mapeando-os 1:1 para `requests` e `limits` no Kubernetes."
+        },
+        "codeOrBlueprint": "# task.yaml (Dual-parameter benchmark contract)\nresources:\n  guaranteed:        # Floor reserved up front (Kubernetes requests)\n    cpu: \"2\"\n    memory: \"2Gi\"\n  hard_limit:        # Calibrated kill ceiling (Kubernetes limits)\n    cpu: \"6\"\n    memory: \"6Gi\"    # 3x ceiling calibrated for this benchmark's task distribution\n  enforcement: \"cgroup_v2_hard_oom_kill\"\n  calibration_metadata:\n    multiplier: \"3x\"\n    infra_error_drop: \"5.8% -> 2.1% (p < 0.001)\"\n    floor_to_ceiling_score_p_value: 0.40\n\n# Generated Kubernetes container spec\nresources:\n  requests: { cpu: \"2\", memory: \"2Gi\" }\n  limits:   { cpu: \"6\", memory: \"6Gi\" }",
+        "outcome": {
+          "en": "Eliminates ambiguity across Kubernetes and sandbox providers, slashes transient OOM crashes by roughly two-thirds, and preserves meaningful resource constraints without inflating scores.",
+          "pt": "Elimina ambiguidades entre Kubernetes e provedores de sandbox, derruba quedas por OOM transitório em cerca de dois terços e preserva pressão real de recursos sem inflar as pontuações."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Replace single-number resource specs in your benchmark schema with explicit `guaranteed` (floor) and `hard_limit` (ceiling) fields per task.",
+            "Run a controlled sweep (`1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`) on a representative fixed model to measure both `infra_error_rate` and `mean_reward` at each step.",
+            "Select the ceiling multiplier where infra errors drop substantially (statistically significant) while the score delta versus `1x` stays inside statistical noise.",
+            "Publish the chosen multiplier, enforcement mechanism (e.g., cgroup v2 hard OOM kill), and calibration stats in the benchmark's README and leaderboard metadata."
+          ],
+          "pt": [
+            "Substitua especificações de recurso com número único no schema do seu benchmark por campos explícitos `guaranteed` (piso) e `hard_limit` (teto) por tarefa.",
+            "Execute uma varredura controlada (`1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`) em um modelo fixo representativo para medir `infra_error_rate` e `mean_reward` em cada degrau.",
+            "Selecione o multiplicador de teto em que os erros de infra caem substancialmente (estatisticamente significativo) enquanto o delta de nota frente a `1x` permanece no ruído estatístico.",
+            "Publique o multiplicador escolhido, o mecanismo de aplicação (ex.: cgroup v2 hard OOM kill) e as estatísticas de calibração no README do benchmark e nos metadados do leaderboard."
+          ]
+        },
+        "whereToUse": {
+          "en": "Authoring or updating any containerized agentic benchmark specification (Terminal-Bench, SWE-bench variants, internal coding-agent eval suites).",
+          "pt": "Criação ou atualização de qualquer especificação de benchmark agêntico em contêiner (Terminal-Bench, variantes do SWE-bench, suítes internas de avaliação de agentes de código)."
+        },
+        "whenToAvoid": {
+          "en": "Blindly copying Terminal-Bench 2.0's `3x` multiplier onto a completely different benchmark without calibrating—lighter or heavier task distributions will have different optimal knees.",
+          "pt": "Copiar cegamente o multiplicador `3x` do Terminal-Bench 2.0 para um benchmark totalmente diferente sem calibrar — distribuições de tarefas mais leves ou mais pesadas terão pontos de inflexão diferentes."
+        },
+        "verificationCheck": {
+          "en": "Verify that every task definition carries both floor and ceiling values, that the cluster enforces the ceiling deterministically, and that calibration evidence (`infra_error` p-value + floor-to-ceiling score p-value) is versioned in the repo.",
+          "pt": "Verifique se toda definição de tarefa traz valores de piso e teto, se o cluster aplica o teto de forma determinística e se a evidência de calibração (valor-p de `infra_error` + valor-p da nota piso-teto) está versionada no repositório."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Uniform multiplier across all tasks (e.g., 3x) vs. per-task custom multipliers?", "pt": "Multiplicador uniforme em todas as tarefas (ex.: 3×) vs. multiplicadores customizados por tarefa?" },
+          "analysis": {
+            "en": "A single empirically calibrated multiplier over per-task floors is simple to govern, audit, and report; per-task multipliers can squeeze slightly tighter bounds on outliers like `compile-compcert`, at the risk of overfitting the ceiling to one model's habits.",
+            "pt": "Um único multiplicador calibrado empiricamente sobre pisos por tarefa é simples de governar, auditar e reportar; multiplicadores por tarefa podem apertar um pouco mais outliers como `compile-compcert`, mas correm o risco de sobreajustar o teto aos hábitos de um único modelo."
+          }
+        },
+        {
+          "decision": { "en": "Dedicated bare-metal parity vs. portable dual-parameter container specs?", "pt": "Paridade em bare-metal dedicado vs. especificações portáteis de contêiner em dois parâmetros?" },
+          "analysis": {
+            "en": "Identical dedicated hardware gives the highest theoretical reproducibility, whereas dual-parameter container specs sacrifice microscopic hardware parity in exchange for practical cross-lab portability.",
+            "pt": "Hardware dedicado idêntico dá a maior reprodutibilidade teórica, enquanto especificações de contêiner em dois parâmetros abrem mão de paridade microscópica de hardware em troca de portabilidade prática entre laboratórios."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Hard-coding `3x` as a universal constant across all benchmarks without running an empirical sweep on the target task distribution.",
+          "Publishing only a single `memory_limit` field in a benchmark spec, leaving each lab to guess whether it is a soft request, a hard OOM limit, or a lenient sandbox hint."
+        ],
+        "pt": [
+          "Fixar `3x` como constante universal em todos os benchmarks sem rodar uma varredura empírica na distribuição de tarefas alvo.",
+          "Publicar apenas um único campo `memory_limit` na especificação do benchmark, deixando cada laboratório adivinhar se é uma reserva suave, um limite rígido de OOM ou uma dica para sandbox leniente."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "ai-engineering",
+          "targetSection": "evaluate-ai-systems",
+          "relationType": "updates",
+          "explanation": {
+            "en": "Operationalizes AIE Ch. 4 with a concrete dual-parameter resource contract and empirical noise-bounded calibration criterion for containerized agentic evaluations.",
+            "pt": "Operacionaliza o Cap. 4 de AIE com um contrato concreto de recursos em dois parâmetros e um critério empírico de calibração limitado pelo ruído para avaliações agênticas em contêineres."
+          }
+        },
+        {
+          "targetType": "book",
+          "targetId": "philosophy-design",
+          "targetSection": "define-errors-out-of-existence",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Echoes Ousterhout's design instinct: separating floor from kill ceiling defines transient spike OOM errors largely out of existence by construction instead of patching around flaky runs.",
+            "pt": "Ecoa o princípio de Ousterhout: separar piso e teto define os erros de OOM por picos transitórios praticamente fora de existência por construção, em vez de remendar execuções instáveis."
+          }
+        }
+      ],
+      "searchTerms": "dual parameter guaranteed allocation hard kill threshold floor ceiling 3x multiplier empirical calibration 5.8% to 2.1% p<0.001 p=0.40 Kubernetes requests limits benchmark spec"
+    },
+    {
+      "id": "eval-governance-and-uncertainty-budget",
+      "num": "6",
+      "sourceHeading": "Why we care",
+      "title": {
+        "en": "Governance Roles and the <3 Percentage Point Skepticism Threshold",
+        "pt": "Papéis de Governança e o Limiar de Ceticismo de <3 Pontos Percentuais"
+      },
+      "plainIdea": {
+        "en": "Naive binomial confidence intervals already span 1–2 percentage points, and infrastructure confounders stack ON TOP of them (just under 2 pp across moderate configs, up to 6 pp at extremes). Until resource methodology is standardized, treat undocumented leaderboard leads below 3 percentage points with skepticism—a small lead may just be a bigger VM.",
+        "pt": "Intervalos de confiança binomiais ingênuos já cobrem 1–2 pontos percentuais, e confundidores de infraestrutura se somam ACIMA deles (pouco abaixo de 2 pp na faixa moderada, até 6 pp nos extremos). Até que a metodologia de recursos seja padronizada, trate vantagens não documentadas abaixo de 3 pontos percentuais com ceticismo — uma pequena liderança pode ser apenas uma VM maior."
+      },
+      "fullTheory": {
+        "en": [
+          "The practical stakes of infrastructure noise reach far beyond evaluation engineering teams. Benchmark leaderboards directly influence multi-million-dollar model procurement, developer tool defaults, and public perception of frontier progress—yet reporting rigor has not kept pace with that reliance. Under current industry norms, a 2-percentage-point lead on a leaderboard might signal a genuine capability advantage, or it might simply reflect beefier hardware, a more lenient container sandbox, a luckier time of day, or a combination of all three. Without published and standardized setup configurations, external readers cannot tell the difference unless they expend the effort to reproduce both models under identical conditions.",
+          "Anthropic lays out clear responsibilities across three ecosystem stakeholders. First, **AI labs** (like Anthropic itself) must treat resource configuration for agentic evaluations as a **first-class experimental variable**, documented and controlled with the exact same rigor already expected for prompt format or sampling temperature. Second, **benchmark maintainers** should go beyond publishing recommended per-task resource specs (as Terminal-Bench 2.0 already does) by explicitly specifying **enforcement methodology** to close the floor-vs-ceiling gap. Third, **benchmark consumers** must recalibrate how they read reported precision, recognizing that small score differences carry substantially more uncertainty than single decimal-place numbers imply—especially since some system confounders remain hard to control completely.",
+          "To make this skepticism actionable, Anthropic derives a concrete quantitative uncertainty budget. Naive binomial confidence intervals on benchmark pass rates already span **1–2 percentage points**. Crucially, infrastructure confounders **stack on top of** that sampling uncertainty rather than fitting inside it: across the moderate range of resource configurations on Terminal-Bench, the observed spread sits **just below 2 percentage points**, while across the extremes of the allocation range it reaches **6 percentage points**.",
+          "Putting those components together yields Anthropic's headline decision rule: **until resource methodology is standardized, leaderboard differences below 3 percentage points deserve skepticism until the evaluation configuration is documented and matched.** As the authors close bluntly: a few-point lead might signal a real capability gap—or it might just be a bigger VM."
+        ],
+        "pt": [
+          "As consequências práticas do ruído de infraestrutura vão muito além dos times de avaliação. Leaderboards de benchmarks influenciam diretamente contratos milionários de adoção de modelos, padrões de ferramentas de desenvolvimento e a percepção pública do avanço de fronteira — mas o rigor no relato ainda não acompanhou esse peso decisório. No cenário atual, uma liderança de 2 pontos percentuais num leaderboard pode refletir uma diferença genuína de capacidade ou simplesmente hardware mais potente, uma sandbox mais leniente, um horário mais favorável do dia, ou tudo isso junto. Sem configurações publicadas e padronizadas, quem olha de fora não consegue distinguir a causa sem arcar com o esforço de reproduzir ambos os modelos em condições idênticas.",
+          "A Anthropic define responsabilidades claras para três grupos do ecossistema. Primeiro, **laboratórios de IA** (como a própria Anthropic) devem tratar a configuração de recursos em evals agênticos como uma **variável experimental de primeira classe**, documentada e controlada com o mesmo rigor já exigido para formato de prompt ou temperatura de amostragem. Segundo, **mantenedores de benchmarks** devem ir além de publicar especificações recomendadas por tarefa (como o Terminal-Bench 2.0 já faz) e especificar explicitamente a **metodologia de aplicação** para fechar a brecha entre piso e teto. Terceiro, **consumidores de benchmarks** precisam recalibrar como leem a precisão reportada, reconhecendo que pequenas diferenças carregam muito mais incerteza do que casas decimais sugerem — especialmente porque alguns confundidores são difíceis de controlar por completo.",
+          "Para tornar esse ceticismo acionável, a Anthropic apresenta um orçamento quantitativo concreto de incerteza. Intervalos de confiança binomiais ingênuos sobre taxas de aprovação já variam de **1 a 2 pontos percentuais**. Crucialmente, os confundidores de infraestrutura **se somam acima** dessa incerteza amostral, e não dentro dela: na faixa moderada de configurações de recursos no Terminal-Bench, a dispersão observada fica **logo abaixo de 2 pontos percentuais**, enquanto nos extremos da faixa de alocação chega a **6 pontos percentuais**.",
+          "Reunindo esses fatores, chega-se à regra prática de decisão da Anthropic: **até que a metodologia de recursos seja padronizada, diferenças em leaderboards abaixo de 3 pontos percentuais merecem ceticismo até que a configuração do eval seja documentada e pareada.** Como os autores resumem sem rodeios: uma vantagem de poucos pontos pode sinalizar uma lacuna real de capacidade — ou pode ser apenas uma VM maior."
+        ]
+      },
+      "principle": {
+        "name": { "en": "Treat <3 pp Undocumented Leaderboard Leads as Unproven", "pt": "Trate Vantagens Não Documentadas <3 pp em Leaderboards como Não Comprovadas" },
+        "rule": {
+          "en": "Require matched, documented infrastructure configurations (floor, ceiling, enforcement, timeouts, schedule) before acting on any agentic benchmark difference under 3 percentage points.",
+          "pt": "Exija configurações de infraestrutura documentadas e pareadas (piso, teto, semântica de aplicação, timeouts e agendamento) antes de agir com base em qualquer diferença abaixo de 3 pontos percentuais em benchmarks agênticos."
+        },
+        "rationale": {
+          "en": "Because moderate infrastructure spread (<2 pp) stacks additively on top of 1–2 pp naive binomial confidence intervals (and extremes reach 6 pp), sub-3-point gaps without matched configs cannot separate model capability from hardware.",
+          "pt": "Como a dispersão moderada de infraestrutura (<2 pp) se soma aditivamente sobre intervalos de confiança binomiais ingênuos de 1–2 pp (e os extremos chegam a 6 pp), diferenças abaixo de 3 pontos sem configuração pareada não separam capacidade do modelo de hardware."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "A 2-point lead on a leaderboard might reflect a genuine capability difference, beefier hardware, luckier time of day, or both.",
+            "For labs: treat resource configuration for agentic evals as a first-class experimental variable, documented and controlled with the same rigor as prompt format or sampling temperature.",
+            "For benchmark maintainers: publish recommended resource specs AND specify enforcement methodology.",
+            "For consumers: until resource methodology is standardized, leaderboard differences below 3 percentage points deserve skepticism until eval configuration is documented and matched.",
+            "Moderate-range resource spread in Terminal-Bench is just below 2 percentage points; naive binomial confidence intervals already span 1–2 percentage points; infrastructure confounders stack on top of that, not within it; extremes reach 6 percentage points ('or it might just be a bigger VM')."
+          ],
+          "pt": [
+            "Uma liderança de 2 pontos em um leaderboard pode refletir diferença genuína de capacidade, hardware mais potente, horário mais favorável do dia, ou ambos.",
+            "Para laboratórios: tratar configuração de recursos em evals agênticos como variável experimental de primeira classe, documentada e controlada com o mesmo rigor que formato de prompt ou temperatura de amostragem.",
+            "Para mantenedores de benchmarks: publicar especificações recomendadas de recursos E especificar a metodologia de aplicação.",
+            "Para consumidores: até a metodologia de recursos ser padronizada, diferenças em leaderboards abaixo de 3 pontos percentuais merecem ceticismo até que a configuração do eval seja documentada e pareada.",
+            "A dispersão na faixa moderada de recursos no Terminal-Bench fica logo abaixo de 2 pontos percentuais; intervalos de confiança binomiais ingênuos já cobrem 1–2 pontos percentuais; confundidores de infraestrutura se somam acima disso, não dentro; extremos chegam a 6 pontos percentuais ('ou pode ser apenas uma VM maior')."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "In enterprise model procurement, switching providers solely because Model B leads Model A by 1.5–2.5 pp on a public agentic leaderboard is statistically unjustified unless both models are re-evaluated side-by-side in the buyer's own matched container harness.",
+            "Publishing an 'Eval Environment Card' (analogous to Model Cards) alongside every benchmark submission—listing floor/ceiling specs, cgroup enforcement, concurrency, infra error rate, and run dates—immediately resolves the consumer verification gap."
+          ],
+          "pt": [
+            "Na contratação corporativa de modelos, trocar de provedor apenas porque o Modelo B lidera o Modelo A por 1,5–2,5 pp num leaderboard agêntico público é estatisticamente injustificado, a menos que ambos sejam reavaliados lado a lado no mesmo harness de contêineres do comprador.",
+            "Publicar um 'Eval Environment Card' (análogo a Model Cards) junto a cada submissão de benchmark — listando piso/teto, aplicação de cgroups, concorrência, taxa de erro de infra e datas de execução — resolve imediatamente a lacuna de verificação do consumidor."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Eval Environment Card & procurement decision gate below is an original creation operationalizing Anthropic's three stakeholder obligations and <3 pp skepticism rule.",
+          "pt": "O Eval Environment Card e o gate de decisão de contratação abaixo são criações originais operacionalizando as três obrigações de stakeholders e a regra de ceticismo de <3 pp da Anthropic."
+        }
+      },
+      "workedExample": {
+        "title": {
+          "en": "Eval Environment Card & Model-Procurement Skepticism Gate",
+          "pt": "Eval Environment Card e Gate de Ceticismo na Escolha de Modelos"
+        },
+        "isOriginalCreation": true,
+        "scenario": {
+          "en": "A vendor pitches a new frontier coding model showing a +2.3 percentage point lead over your incumbent model on Terminal-Bench 2.0, reported as a single headline percentage with no container config details.",
+          "pt": "Um fornecedor apresenta um novo modelo de código de fronteira exibindo vantagem de +2,3 pontos percentuais sobre seu modelo atual no Terminal-Bench 2.0, reportada como um único percentual sem detalhes de configuração dos contêineres."
+        },
+        "implementation": {
+          "en": "Require a complete Eval Environment Card before treating any <3 pp claim as signal; if missing or mismatched, run a matched internal paired evaluation in your own calibrated harness.",
+          "pt": "Exija um Eval Environment Card completo antes de tratar qualquer alegação <3 pp como sinal; se estiver ausente ou incompatível, rode uma avaliação interna pareada no seu próprio harness calibrado."
+        },
+        "codeOrBlueprint": "EVAL ENVIRONMENT CARD (REQUIRED WITH EVERY BENCHMARK CLAIM):\n  benchmark        : \"Terminal-Bench 2.0\"\n  prompt_and_temp  : \"standard-v2 | temp=0.0\"\n  resource_floor   : \"per-task spec (1x)\"\n  resource_ceiling : \"3x per-task spec (hard cgroup v2 OOM kill)\"\n  infra_error_rate : \"2.1% (reported separately from pass rate)\"\n  time_limits      : \"per-task wall-clock; API latency logged separately\"\n  run_schedule     : \"3 days x 3 UTC waves (interleaved A/B)\"\n\nPROCUREMENT GATE:\n  IF |delta_pp| < 3.0 AND configs_not_documented_and_matched:\n      STATUS = \"UNPROVEN (inside binomial 1-2pp + infra <2pp uncertainty stack)\"\n      ACTION = \"Run matched in-house eval before switching production models\"",
+        "outcome": {
+          "en": "Prevents costly model migrations triggered by hardware-inflated 2-point leaderboard deltas and establishes auditable parity standards across vendor claims.",
+          "pt": "Evita migrações caras de modelo disparadas por diferenças de 2 pontos infladas por hardware e estabelece padrões auditáveis de paridade frente a alegações de fornecedores."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Record container resource specs (floor + ceiling), enforcement semantics, time limits, concurrency, and run timestamps in the same experiment config file as prompt template and sampling temperature.",
+            "Report infrastructure error rates alongside pass rates and confidence intervals on every internal and external evaluation report.",
+            "When consuming external leaderboards, apply a hard skepticism gate to any difference below 3 percentage points until both runs' runtime configurations are documented and matched.",
+            "When maintaining a benchmark, publish explicit enforcement rules alongside per-task specs so submissions cannot quietly win via uncapped VMs."
+          ],
+          "pt": [
+            "Registre especificações de recursos dos contêineres (piso + teto), semântica de aplicação, timeouts, concorrência e timestamps de execução no mesmo arquivo de configuração experimental que guarda prompt e temperatura.",
+            "Reporte taxas de erro de infraestrutura junto com taxas de aprovação e intervalos de confiança em todo relatório interno e externo de avaliação.",
+            "Ao consumir leaderboards externos, aplique um gate rigoroso de ceticismo a qualquer diferença abaixo de 3 pontos percentuais até que as configurações de runtime de ambas as execuções sejam documentadas e pareadas.",
+            "Ao manter um benchmark, publique regras explícitas de aplicação junto às especificações por tarefa para impedir que submissões vençam silenciosamente via VMs sem limite."
+          ]
+        },
+        "whereToUse": {
+          "en": "Model-selection reviews, benchmark leaderboard governance, lab release announcements, and internal eval reproducibility standards.",
+          "pt": "Revisões de seleção de modelos, governança de leaderboards de benchmarks, anúncios de lançamento de laboratórios e padrões internos de reprodutibilidade de evals."
+        },
+        "whenToAvoid": {
+          "en": "Do not mistake the <3 pp skepticism rule for a claim that 1–2 pp differences can NEVER be real—when two models are evaluated side-by-side under matched, calibrated, multi-day infrastructure with adequate sample sizes, smaller deltas can become statistically detectable.",
+          "pt": "Não confunda a regra de ceticismo de <3 pp com a ideia de que diferenças de 1–2 pp NUNCA são reais — quando dois modelos são avaliados lado a lado sob infraestrutura pareada, calibrada, multi-dia e com tamanho amostral adequado, deltas menores podem se tornar estatisticamente detectáveis."
+        },
+        "verificationCheck": {
+          "en": "Confirm that every internal model-comparison doc includes an Eval Environment Card and explicitly states whether compared scores share identical floor/ceiling enforcement.",
+          "pt": "Confirme que todo documento interno de comparação de modelos inclui um Eval Environment Card e declara explicitamente se as pontuações comparadas compartilham aplicação idêntica de piso/teto."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": { "en": "Trust vendor-reported leaderboard deltas vs. fund matched in-house re-evaluation?", "pt": "Confiar em deltas de leaderboard reportados por fornecedores vs. custear reavaliação interna pareada?" },
+          "analysis": {
+            "en": "In-house re-evaluation costs API spend and cluster time, but prevents making multi-quarter architectural or vendor-lock decisions based on a 2-point gap caused by a bigger VM.",
+            "pt": "Reavaliação interna consome orçamento de API e tempo de cluster, mas evita decisões arquiteturais ou de fornecedor de múltiplos trimestres baseadas numa diferença de 2 pontos causada por uma VM maior."
+          }
+        },
+        {
+          "decision": { "en": "Strict leaderboard submission audits vs. rapid self-reported community scores?", "pt": "Auditorias rigorosas em submissões de leaderboard vs. pontuações comunitárias autorreportadas rápidas?" },
+          "analysis": {
+            "en": "Mandatory config manifests and standardized enforcement slow down submissions slightly, but preserve leaderboard credibility by preventing silent hardware arms races.",
+            "pt": "Manifestos obrigatórios de configuração e aplicação padronizada tornam as submissões ligeiramente mais lentas, mas preservam a credibilidade do leaderboard ao impedir corridas armamentistas silenciosas de hardware."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Citing a 1.5%–2.5% leaderboard lead as decisive proof of model superiority without checking container resource configs or enforcement rules.",
+          "Treating naive binomial confidence intervals (1–2 pp) as the total uncertainty of an agentic eval while ignoring additive infrastructure variance."
+        ],
+        "pt": [
+          "Citar uma liderança de 1,5%–2,5% em um leaderboard como prova decisiva de superioridade do modelo sem checar configurações de recursos dos contêineres ou regras de aplicação.",
+          "Tratar intervalos de confiança binomiais ingênuos (1–2 pp) como a incerteza total de um eval agêntico ignorando a variância aditiva de infraestrutura."
+        ]
+      },
+      "links": [
+        {
+          "targetType": "book",
+          "targetId": "fundamentos-arq",
+          "targetSection": "measuring-and-governing-architecture-characteristics",
+          "relationType": "confirms",
+          "explanation": {
+            "en": "Confirms FSA2 Ch. 6: governance metrics only drive sound engineering decisions when the measurement harness itself is standardized, versioned, and protected against confounding drift.",
+            "pt": "Confirma o Cap. 6 de FSA2: métricas de governança só conduzem a boas decisões de engenharia quando o próprio harness de medição é padronizado, versionado e protegido contra derivas confundidoras."
+          }
+        },
+        {
+          "targetType": "article",
+          "targetId": "anthropic-claude-code-quality-postmortem",
+          "targetSection": "eval-telemetry-and-regression-gates",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Extends ART-10 (Anthropic's Claude Code postmortem): harness and infrastructure behavior can move real-world and benchmark quality metrics independently of model weights.",
+            "pt": "Estende o ART-10 (postmortem do Claude Code da Anthropic): o comportamento do harness e da infraestrutura pode mover métricas reais e de benchmark independentemente dos pesos do modelo."
+          }
+        }
+      ],
+      "searchTerms": "first-class experimental variable prompt format sampling temperature 3 percentage points skepticism naive binomial confidence interval 1-2 pp moderate range 2 pp 6 pp bigger VM leaderboard governance"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-success-vs-infra-error",
+      "figRef": "Figure 1 (Inspected Chart — Success rate vs infra error rate)",
+      "sourceContext": "Dual-axis bar chart (36ce2ba5ce208fb8531d1a840a9cd35ff4959a02.png) in 'How this affects measurement', Terminal-Bench 2.0 across six resource headroom constraints",
+      "title": {
+        "en": "Success Rate (Mean Reward %) vs. Infra Error Rate (%) Across Six Headroom Constraints",
+        "pt": "Taxa de Sucesso (Recompensa Média %) vs. Taxa de Erro de Infra (%) em Seis Restrições de Folga"
+      },
+      "whatItShows": {
+        "en": "A paired dual-axis bar chart plotting Terminal-Bench 2.0 Mean reward (%) on the left axis (20%–80%, blue bars) against Infra error (%) on the right axis (0%–7%, red bars) across all six tested Resource headroom constraints: `1x`, `1.5x`, `2x`, `3x`, `4x`, and `Uncapped`.",
+        "pt": "Um gráfico de barras pareado com eixos duplos plotando a Recompensa média (%) no Terminal-Bench 2.0 no eixo esquerdo (20%–80%, barras azuis) contra Erro de infra (%) no eixo direito (0%–7%, barras vermelhas) nas seis Restrições de folga de recursos testadas: `1x`, `1.5x`, `2x`, `3x`, `4x` e `Uncapped`."
+      },
+      "howToRead": {
+        "en": "Read left-to-right as container headroom loosens from strict floor=ceiling (`1x`) to `Uncapped`. Compare the steep monotonic drop of the red infra-error bars (5.8% at 1x -> ~3.3% at 1.5x -> ~3.0% at 2x -> 2.1% at 3x -> ~1.6% at 4x -> 0.5% Uncapped) against the two-phase rise of the blue mean-reward bars (fluctuating within noise from 1x to 3x at p = 0.40, then accelerating almost +4 pp from 3x to Uncapped for +6 pp total lift at p < 0.01).",
+        "pt": "Leia da esquerda para a direita conforme a folga do contêiner relaxa de piso=teto estrito (`1x`) até `Uncapped`. Compare a queda monotônica acentuada das barras vermelhas de erro de infra (5,8% em 1× -> ~3,3% em 1,5× -> ~3,0% em 2× -> 2,1% em 3× -> ~1,6% em 4× -> 0,5% em Uncapped) com a subida em duas fases das barras azuis de recompensa média (oscilando no ruído de 1× até 3× em p = 0,40, e então acelerando quase +4 pp de 3× até Uncapped para +6 pp de ganho total em p < 0,01)."
+      },
+      "keyInsight": {
+        "en": "3x is the exact knee separating stability gains from strategy inflation: before 3x, infra errors plunge ~2/3 (p < 0.001) while reward stays within noise (p = 0.40); after 3x, reward climbs more than twice as fast as remaining infra errors fall.",
+        "pt": "3× é o ponto de inflexão exato que separa ganhos de estabilidade de inflação de estratégia: antes de 3×, os erros de infra despencam ~2/3 (p < 0,001) enquanto a recompensa permanece no ruído (p = 0,40); após 3×, a recompensa sobe mais de duas vezes mais rápido do que os erros de infra restantes caem."
+      },
+      "asciiDiagram": "Mean Reward (%) [Left]          Success rate vs infra error rate           Infra Error (%) [Right]\n  80% |                                                                                | 7%\n  70% |                                                                     [R]        | 6%\n  65% |   [R][E]      [R]           [R]           [R]           [R]         [R]        | 5%\n  60% |   [R][E]      [R]           [R]           [R]           [R]         [R]        | 4%\n  50% |   [R][E]      [R][E]        [R][E]        [R]           [R]         [R]        | 3%\n  40% |   [R][E]      [R][E]        [R][E]        [R][E]        [R]         [R]        | 2%\n  30% |   [R][E]      [R][E]        [R][E]        [R][E]        [R][E]      [R]        | 1%\n  20% +---[R][E]------[R][E]--------[R][E]--------[R][E]--------[R][E]------[R][e]-----+ 0%\n            1x         1.5x          2x           3x            4x         Uncapped\n        Infra: 5.8%   ~3.3%        ~3.0%         2.1%         ~1.6%         0.5%\n        |<---- REGIME 1: Stability Zone ---->|   |<--- REGIME 2: Strategy Inflation --->|\n        | Infra errors -3.7pp (p < 0.001)    |   | Infra -1.6pp vs Success ~+4pp       |\n        | Score shift within noise (p = 0.40)|   | Total lift vs 1x: +6pp (p < 0.01)   |\n        Legend: [R] = Mean reward (%)  |  [E]/[e] = Infra error (%)"
+    },
+    {
+      "id": "fig-dual-parameter-calibration-band",
+      "figRef": "Architecture & Uncertainty Budget Diagram (Original Synthesis)",
+      "sourceContext": "Synthesized from 'What we recommend' and 'Why we care': dual-parameter container enforcement and additive leaderboard uncertainty stack",
+      "title": {
+        "en": "Dual-Parameter Container Enforcement & Additive Leaderboard Uncertainty Stack",
+        "pt": "Aplicação de Contêineres em Dois Parâmetros e Pilha Aditiva de Incerteza em Leaderboards"
+      },
+      "whatItShows": {
+        "en": "Left: how separating Kubernetes `requests` (guaranteed floor) from empirically calibrated `limits` (hard kill ceiling) avoids both 1x OOM storms and Uncapped score inflation. Right: how moderate infrastructure variance (<2 pp) stacks ON TOP of naive binomial confidence intervals (1–2 pp) to establish the <3 pp skepticism floor (and up to 6 pp at allocation extremes).",
+        "pt": "Esquerda: como separar `requests` do Kubernetes (piso garantido) de `limits` calibrados empiricamente (teto rígido) evita tanto tempestades de OOM em 1× quanto inflação de notas sem limite. Direita: como a variância moderada de infraestrutura (<2 pp) se soma ACIMA dos intervalos de confiança binomiais ingênuos (1–2 pp) estabelecendo o limiar de ceticismo de <3 pp (chegando a 6 pp nos extremos)."
+      },
+      "howToRead": {
+        "en": "Compare the three container enforcement modes vertically on the left to see why the calibrated band hits the sweet spot, then read the stacked uncertainty bars on the right to see why undocumented deltas under 3 percentage points cannot be trusted.",
+        "pt": "Compare verticalmente os três modos de aplicação de contêiner à esquerda para ver por que a faixa calibrada atinge o ponto ideal, e leia as barras empilhadas de incerteza à direita para entender por que diferenças não documentadas abaixo de 3 pontos percentuais não são confiáveis."
+      },
+      "keyInsight": {
+        "en": "Infrastructure noise does not hide inside binomial error bars—it stacks on top of them, making dual-parameter calibration and full config reporting mandatory for trustworthy agentic comparisons.",
+        "pt": "O ruído de infraestrutura não fica contido dentro das barras de erro binomiais — ele se soma acima delas, tornando a calibração em dois parâmetros e o relato completo da configuração obrigatórios para comparações agênticas confiáveis."
+      },
+      "asciiDiagram": "CONTAINER ENFORCEMENT MODES                      ADDITIVE LEADERBOARD UNCERTAINTY STACK\n-------------------------------------------      ------------------------------------------\n1) Strict Pinned (1x Floor == 1x Ceiling)        [  Extreme infra spread: up to 6.0 pp    ]\n   [===1x===]|<-- OOM kill on tiny spike!          (e.g., 1x strict vs Uncapped VM)\n   Result: 5.8% infra errors (unstable)\n                                                 ------------------------------------------\n2) Calibrated Dual-Parameter Band (TARGET)       [  Moderate infra spread:  ~< 2.0 pp     ]\n   [===1x===|---burst buffer---|] (3x kill)         + (stacks ON TOP, not within!)\n   Result: 2.1% infra err, p=0.40 score noise    [  Naive binomial CI:       1.0 - 2.0 pp ]\n                                                 ==========================================\n3) Uncapped (No Hard Ceiling)                    ==> SKEPTICISM FLOOR:  < 3.0 pp delta\n   [===1x===|----unlimited heavyweight----->         Do NOT trust undocumented leads <3pp\n   Result: +6 pp inflation ('bigger VM')"
+    }
+  ],
+  "comparisonTable": {
+    "title": {
+      "en": "Resource Enforcement Regimes in Agentic Coding Evals (Terminal-Bench 2.0 Evidence)",
+      "pt": "Regimes de Aplicação de Recursos em Evals Agênticos de Código (Evidência no Terminal-Bench 2.0)"
+    },
+    "columns": {
+      "en": ["Dimension", "Strict Pinned (1x Floor = Ceiling)", "Calibrated Dual-Parameter Band (e.g., 1x / 3x)", "Uncapped / Unlimited Container"],
+      "pt": ["Dimensão", "Fixado Estrito (1× Piso = Teto)", "Faixa Calibrada em 2 Parâmetros (ex.: 1× / 3×)", "Contêiner Sem Limite (Uncapped)"]
+    },
+    "rows": [
+      {
+        "en": ["Container runtime parameters", "Guaranteed allocation == hard kill ceiling (zero burst margin)", "Guaranteed allocation = 1x floor; separate hard kill ceiling = calibrated multiplier (3x on TB 2.0)", "Guaranteed floor only (or none); no hard kill ceiling"],
+        "pt": ["Parâmetros do runtime", "Alocação garantida == teto rígido (margem zero para picos)", "Alocação garantida = piso 1×; teto rígido separado = multiplicador calibrado (3× no TB 2.0)", "Apenas piso garantido (ou nenhum); sem teto rígido de término"]
+      },
+      {
+        "en": ["Infra error rate (TB 2.0)", "5.8% (up to ~6% pod failures on GKE from transient spikes)", "2.1% (~two-thirds reduction vs. 1x, p < 0.001)", "0.5% (additional −1.6 pp below 3x)"],
+        "pt": ["Taxa de erro de infra (TB 2.0)", "5,8% (até ~6% de falhas de pod no GKE por picos transitórios)", "2,1% (redução de ~dois terços frente a 1×, p < 0,001)", "0,5% (queda adicional de −1,6 pp abaixo de 3×)"]
+      },
+      {
+        "en": ["Score shift vs. 1x baseline", "Baseline (but noisy/fragile on bursts)", "Within statistical noise (p = 0.40); stabilizes eval without making it easier", "+6 percentage points total (p < 0.01); nearly +4 pp jump from 3x alone"],
+        "pt": ["Variação de nota vs. base 1×", "Linha de base (porém frágil a rajadas)", "Dentro do ruído estatístico (p = 0,40); estabiliza sem deixar mais fácil", "+6 pontos percentuais no total (p < 0,01); quase +4 pp só acima de 3×"]
+      },
+      {
+        "en": ["Strategy & task impact", "Kills heavyweight installs (`bn-fit-modify` OOMs during `pandas`/`scikit-learn` install); rewards stdlib-only approaches", "Preserves meaningful resource discipline while preventing spurious transient OOMs", "Unlocks brute-force heavy stacks, large subprocesses, and memory-heavy tests (`rstan-to-pystan`, `compile-compcert`)"],
+        "pt": ["Impacto em estratégia e tarefas", "Mata instalações pesadas (`bn-fit-modify` dá OOM ao instalar `pandas`/`scikit-learn`); premia abordagens só com stdlib", "Preserva disciplina real de recursos enquanto evita OOMs transitórios espúrios", "Destrava pilhas pesadas de força bruta, subprocessos caros e testes pesados (`rstan-to-pystan`, `compile-compcert`)"]
+      },
+      {
+        "en": ["Reproducibility verdict", "Poor: diverges sharply from lenient leaderboards due to transient OOM noise", "Recommended: neutralizes infra noise while preserving construct validity when multiplier is reported", "Misleading if undisclosed: inflates scores ('bigger VM') and risks noisy-neighbor cluster instability"],
+        "pt": ["Veredito de reprodutibilidade", "Ruim: diverge fortemente de leaderboards lenientes por ruído de OOM transitório", "Recomendado: neutraliza ruído de infra preservando validade de construto quando o multiplicador é reportado", "Enganoso se ocultado: infla pontuações ('VM maior') e arrisca instabilidade por vizinhos ruidosos no cluster"]
+      }
+    ]
+  },
+  "bookUpdates": [
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "evaluation-methodology",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates AIE Ch. 3 with Feb 2026 empirical evidence that agentic coding benchmarks are end-to-end system tests where container resource enforcement alone shifts Terminal-Bench 2.0 scores by +6 percentage points (p < 0.01) and SWE-bench by +1.54 pp (5x RAM), requiring runtime configs to be controlled alongside prompt format and temperature.",
+        "pt": "Atualiza o Cap. 3 de AIE com evidência empírica de fev/2026 mostrando que benchmarks agênticos de código são testes de sistema ponta a ponta onde apenas a aplicação de recursos de contêiner desloca o Terminal-Bench 2.0 em +6 pontos percentuais (p < 0,01) e o SWE-bench em +1,54 pp (5× RAM), exigindo controle da configuração do runtime ao lado de prompt e temperatura."
+      },
+      "evidenceDate": "2026-02-05"
+    },
+    {
+      "targetBook": "ai-engineering",
+      "targetChapterId": "evaluate-ai-systems",
+      "stance": "updates",
+      "summary": {
+        "en": "Updates AIE Ch. 4 with Anthropic's dual-parameter calibration recipe (separate per-task guaranteed floor and empirically calibrated hard kill ceiling—e.g., 3x on Terminal-Bench 2.0 cutting infra errors from 5.8% to 2.1% at p < 0.001 with p = 0.40 score noise) and the <3 percentage point skepticism rule for undocumented leaderboard gaps.",
+        "pt": "Atualiza o Cap. 4 de AIE com a receita de calibração em dois parâmetros da Anthropic (piso garantido por tarefa separado do teto rígido calibrado empiricamente — ex.: 3× no Terminal-Bench 2.0 cortando erros de infra de 5,8% para 2,1% em p < 0,001 com p = 0,40 de ruído na nota) e a regra de ceticismo de <3 pontos percentuais para diferenças não documentadas em leaderboards."
+      },
+      "evidenceDate": "2026-02-05"
+    },
+    {
+      "targetBook": "fundamentos-arq",
+      "targetChapterId": "measuring-and-governing-architecture-characteristics",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms FSA2 Ch. 6 on measuring architecture characteristics: an uncalibrated evaluation harness conflates environmental reliability (spurious OOM kills, egress bandwidth, time-of-day latency) with the capability being measured, distorting decisions unless execution boundaries are explicitly governed.",
+        "pt": "Confirma o Cap. 6 de FSA2 sobre medição de características arquiteturais: um harness de avaliação não calibrado mistura confiabilidade do ambiente (OOM kills espúrios, banda de egress, latência por horário) com a capacidade medida, distorcendo decisões se as fronteiras de execução não forem explicitamente governadas."
+      },
+      "evidenceDate": "2026-02-05"
+    },
+    {
+      "targetBook": "pragmatic-programmer",
+      "targetChapterId": "pragmatic-projects",
+      "stance": "confirms",
+      "summary": {
+        "en": "Confirms PRAG's testing and reproducibility discipline in 2026 agentic benchmarks: automated test environments must isolate and version hidden runtime variables (container limits, timeouts, concurrency, multi-day scheduling) before teams trust benchmark numbers for production decisions.",
+        "pt": "Confirma a disciplina de testes e reprodutibilidade de PRAG em benchmarks agênticos de 2026: ambientes automatizados de teste precisam isolar e versionar variáveis ocultas de runtime (limites de contêiner, timeouts, concorrência, agendamento multi-dia) antes de times confiarem em notas de benchmark para decisões de produção."
+      },
+      "evidenceDate": "2026-02-05"
+    }
+  ],
+  "verification": {
+    "ledgerFile": "knowledge/articles/2026/ledgers/13-anthropic-infra-noise-coding-evals.ledger.json",
+    "ledgerStats": { "total": 13, "extracted": 10, "merged": 0, "skipped": 3 },
+    "initialScore": 10,
+    "testScore": 10,
+    "testTotal": 10,
+    "testDate": "2026-12-31",
+    "remediations": [],
+    "questions": [
+      {
+        "num": 1,
+        "question": "Why GKE runs of Terminal-Bench 2.0 saw up to 6% pod errors vs. the official leaderboard's sandbox enforcement",
+        "passed": true,
+        "note": "Complete & accurate (1/1): captured GKE 6% pod errors, two-parameter container enforcement (guaranteed floor vs. hard kill ceiling), zero headroom OOM spikes when pinned equal, and the leaderboard's lenient temporary-overallocation sandbox."
+      },
+      {
+        "num": 2,
+        "question": "Exact infra error rates, success-rate shifts, and p-values across the six-configuration Terminal-Bench 2.0 sweep",
+        "passed": true,
+        "note": "Complete & accurate (1/1): matched every source-published metric (5.8%->2.1% at p<0.001, 2.1%->0.5% / -1.6 pp, 1x-3x score noise p=0.40, ~+4 pp 3x-to-uncapped jump, +6 pp total lift at p<0.01). Verified against original source that the extra sub-interval p-values and 1x-3x point delta flagged in missingDetails are unpublished in the source; added explicit reporting-scope note in sections[1]."
+      },
+      {
+        "num": 3,
+        "question": "Mechanistic split around ~3x headroom (noise-level pass rates below 3x vs. strategy inflation and marginal tasks above 3x)",
+        "passed": true,
+        "note": "Complete & accurate (1/1): explained doomed-trajectory crashes from 1x-3x, unlocking large dependencies/subprocesses/memory-intensive test suites above 3x, and named rstan-to-pystan and compile-compcert."
+      },
+      {
+        "num": 4,
+        "question": "How bn-fit-modify proves resource limits shift construct validity across competing model strategies",
+        "passed": true,
+        "note": "Complete & accurate (1/1): covered Bayesian network fitting, heavyweight pandas/networkx/scikit-learn stack OOM-killing during install before writing solution code vs. lean stdlib-only math from scratch."
+      },
+      {
+        "num": 5,
+        "question": "SWE-bench crossover experiment design/results, smaller effect rationale, and cross-model generalization caveats",
+        "passed": true,
+        "note": "Complete & accurate (1/1): captured up to 5x RAM across 227 problems x 10 samples, monotonic +1.54 pp lift, less resource-intensive tasks rationale, Anthropic model replication (consistent direction, varying magnitude), and non-Claude caveat. Verified against source that baseline RAM size, intermediate scores, model names, and p-value flagged in missingDetails are unpublished in the source; added explicit reporting-scope note in sections[2]."
+      },
+      {
+        "num": 6,
+        "question": "Non-RAM system confounders, anecdotal time-of-day fluctuation, and provider vs. external evaluator asymmetry",
+        "passed": true,
+        "note": "Complete & accurate (1/1): named all five confounders (time limits, cluster health, hardware specs, concurrency, egress bandwidth), anecdotal unquantified time-of-day API latency fluctuation, multi-time/multi-day mitigation, and dedicated-hardware asymmetry."
+      },
+      {
+        "num": 7,
+        "question": "Why single pinned specs fail, dual-parameter per-task proposal, and empirical band calibration rule",
+        "passed": true,
+        "note": "Complete & accurate (1/1): explained floor=ceiling zero-margin OOM instability, separate guaranteed allocation and hard kill threshold, floor-vs-ceiling within-noise calibration rule, 3x Terminal-Bench 2.0 example, and benchmark-specific multiplier reporting."
+      },
+      {
+        "num": 8,
+        "question": "Why leaderboard leads below 3 pp deserve skepticism and how infra confounders stack with binomial CIs",
+        "passed": true,
+        "note": "Complete & accurate (1/1): captured 1-2 pp naive binomial CIs, additive stacking on top (not within), <2 pp moderate Terminal-Bench spread, 6 pp extreme spread, and <3 pp skepticism threshold until configs are documented and matched."
+      },
+      {
+        "num": 9,
+        "question": "Why agentic eval runtimes differ fundamentally from static benchmarks and the two layers needed for ideal reproducibility",
+        "passed": true,
+        "note": "Complete & accurate (1/1): contrasted static output scoring vs. interactive multi-turn problem-solving environments and named both the eval execution scaffold and inference stack hardware layers."
+      },
+      {
+        "num": 10,
+        "question": "Distinct operational responsibilities assigned to frontier AI labs vs. benchmark maintainers",
+        "passed": true,
+        "note": "Complete & accurate (1/1): contrasted labs treating resource config as a first-class experimental variable (like prompt format/temperature) against maintainers specifying enforcement methodology beyond per-task specs."
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "agentic-eval-infra-calibration",
+      "domain": "applied-ai-evals",
+      "sectionIds": [
+        "runtime-enforcement-and-oom-spikes",
+        "two-regime-headroom-scaling",
+        "dual-parameter-band-calibration",
+        "eval-governance-and-uncertainty-budget"
+      ],
+      "title": {
+        "en": "Agentic Coding Eval Infrastructure Calibration & Noise Audit",
+        "pt": "Calibração de Infraestrutura e Auditoria de Ruído em Evals Agênticos de Código"
+      },
+      "description": "Use when setting up, migrating, debugging, or auditing a containerized agentic coding evaluation (e.g., Terminal-Bench, SWE-bench, or internal coding-agent benchmarks) or evaluating vendor leaderboard claims. Separates guaranteed floor from hard kill ceiling, runs a controlled headroom sweep to find the stability-vs-inflation knee, controls time-of-day/concurrency/egress confounders, emits a versioned Eval Environment Card, and enforces the <3 percentage point skepticism gate.",
+      "descriptionPt": "Use ao configurar, migrar, depurar ou auditar uma avaliação agêntica de código em contêineres (ex.: Terminal-Bench, SWE-bench ou benchmarks internos de agentes) ou ao avaliar alegações de leaderboards de fornecedores. Separa piso garantido de teto rígido de término, roda uma varredura controlada de folga para achar o joelho estabilidade-vs-inflação, controla confundidores de horário/concorrência/egress, emite um Eval Environment Card versionado e aplica o gate de ceticismo de <3 pontos percentuais.",
+      "defaultRule": "Never pin container floor equal to hard kill ceiling or trust an undocumented <3 pp agentic leaderboard lead; calibrate a dual-parameter headroom band empirically and log runtime config alongside prompt and temperature.",
+      "defaultRulePt": "Nunca fixe o piso do contêiner igual ao teto rígido de término nem confie em liderança não documentada <3 pp em leaderboards agênticos; calibre empiricamente uma faixa em dois parâmetros e registre a configuração do runtime ao lado do prompt e da temperatura.",
+      "checklist": {
+        "en": [
+          "Separate container infrastructure failures (`OOMKilled` / exit 137, eviction, harness crash) from logical task failures in every eval report.",
+          "Specify TWO resource parameters per task (`guaranteed` floor / Kubernetes `requests` AND a separate `hard_limit` ceiling / Kubernetes `limits`) instead of a single pinned value.",
+          "Run a controlled multi-step headroom sweep (`1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`) with fixed model, harness, and tasks to locate the knee where infra errors drop significantly while floor-to-ceiling score delta stays within statistical noise.",
+          "Audit tasks that flip from fail to pass across headroom tiers (e.g., dependency install OOMs like `bn-fit-modify` vs. memory-heavy compiles like `compile-compcert`) to verify construct validity.",
+          "Control non-RAM confounders: cap concurrency, log API latency (p50/p95) and egress bandwidth, separate inference wait time from sandbox execution timeouts where possible, and spread public evals across multiple times of day and multiple days.",
+          "Publish an Eval Environment Card alongside every benchmark result (treating resource config with the same rigor as prompt format and temperature) and flag any undocumented cross-model delta <3 percentage points as unproven."
+        ],
+        "pt": [
+          "Separe falhas de infraestrutura de contêiner (`OOMKilled` / exit 137, despejo, queda do harness) de falhas lógicas da tarefa em todo relatório de eval.",
+          "Especifique DOIS parâmetros de recursos por tarefa (piso `guaranteed` / `requests` no Kubernetes E teto rígido separado `hard_limit` / `limits`) em vez de um único valor fixo.",
+          "Execute uma varredura controlada de folga em múltiplos degraus (`1x`, `1.5x`, `2x`, `3x`, `4x`, `Uncapped`) com modelo, harness e tarefas fixos para encontrar o joelho onde os erros de infra caem significativamente enquanto o delta de nota piso-teto fica dentro do ruído estatístico.",
+          "Audite tarefas que mudam de falha para aprovação entre níveis de folga (ex.: OOM na instalação de dependências como `bn-fit-modify` vs. compilações pesadas como `compile-compcert`) para verificar a validade de construto.",
+          "Controle confundidores além da RAM: limite a concorrência, registre latência de API (p50/p95) e banda de egress, separe espera de inferência de timeouts locais da sandbox quando possível e distribua evals públicos em múltiplos horários e múltiplos dias.",
+          "Publique um Eval Environment Card junto a todo resultado de benchmark (tratando configuração de recursos com o mesmo rigor de prompt e temperatura) e sinalize qualquer delta não documentado <3 pontos percentuais entre modelos como não comprovado."
+        ]
+      },
+      "blueprint": "AGENTIC EVAL INFRA CALIBRATION PIPELINE:\n[1] Split Telemetry  : task_pass_rate vs. infra_error_rate (OOMKilled/137, timeout, eviction)\n[2] Headroom Sweep   : Fixed model/harness across {1x, 1.5x, 2x, 3x, 4x, Uncapped}\n    └─> Pick ceiling where Δinfra_err is significant (e.g. p<0.001) AND Δscore is noise (e.g. p>0.05)\n[3] Dual-Param Spec  : requests = 1x per-task floor | limits = calibrated_multiplier * floor\n[4] Temporal Control : Spread public runs across >=3 UTC windows x >=3 days; interleave A/B models\n[5] Governance Card  : Version {floor, ceiling, enforcement, timeouts, concurrency, infra_err, dates}\n[6] Decision Gate    : Undocumented |Δscore| < 3.0 pp => SKEPTICAL (binomial 1-2pp + infra <2pp)",
+      "gotchas": {
+        "en": [
+          "Mapping a benchmark's single per-task memory number to both Kubernetes `requests` and `limits` (`Guaranteed` QoS), silently triggering ~5–6% transient OOM kills.",
+          "Running internal evals `Uncapped` to eliminate flakiness and then comparing scores against a resource-capped leaderboard (can inflate scores by up to +6 pp).",
+          "Hard-coding `3x` onto a brand-new benchmark without calibrating—`3x` was calibrated specifically for Terminal-Bench 2.0's task distribution.",
+          "Assuming lighter repo-patching suites like SWE-bench are resource-neutral (RAM scaling to 5x still shifted SWE-bench scores monotonically by +1.54 pp).",
+          "Treating naive 1–2 pp binomial confidence intervals as the full uncertainty budget when unstandardized infrastructure variance stacks additively on top of them.",
+          "Running Model A and Model B on different days or peak vs. off-peak hours, allowing diurnal API latency drift to masquerade as a capability delta."
+        ],
+        "pt": [
+          "Mapear o número único de memória por tarefa de um benchmark para `requests` e `limits` no Kubernetes (QoS `Guaranteed`), disparando silenciosamente ~5–6% de OOM kills transitórios.",
+          "Rodar evals internos sem limite (`Uncapped`) para eliminar instabilidade e depois comparar as pontuações com um leaderboard sujeito a tetos (pode inflar notas em até +6 pp).",
+          "Fixar `3x` em um benchmark novo sem calibrar — `3x` foi calibrado especificamente para a distribuição de tarefas do Terminal-Bench 2.0.",
+          "Presumir que suítes mais leves como o SWE-bench são neutras a recursos (escalar RAM até 5× ainda deslocou o SWE-bench monotonicamente em +1,54 pp).",
+          "Tratar intervalos de confiança binomiais ingênuos de 1–2 pp como o orçamento completo de incerteza quando a variância de infraestrutura não padronizada se soma aditivamente sobre eles.",
+          "Rodar o Modelo A e o Modelo B em dias diferentes ou horários de pico vs. fora de pico, deixando a deriva diurna de latência da API se passar por diferença de capacidade."
+        ]
+      },
+      "validation": {
+        "en": "Confirm the calibration report shows (a) statistically significant infra-error reduction at the chosen ceiling, (b) non-significant floor-to-ceiling score drift, (c) zero merged `OOMKilled` counts hidden inside logical failures, (d) an attached Eval Environment Card, and (e) matched configs before acting on any <3 pp delta.",
+        "pt": "Confirme que o relatório de calibração apresenta (a) redução estatisticamente significativa de erros de infra no teto escolhido, (b) deriva de nota piso-teto não significativa, (c) zero contagens de `OOMKilled` escondidas dentro de falhas lógicas, (d) Eval Environment Card anexado e (e) configurações pareadas antes de agir em qualquer delta <3 pp."
+      },
+      "aiEraTip": {
+        "en": "When an AI coding agent or vendor slide cites a 1–2 point benchmark edge to justify switching frontier models, immediately demand the paired Eval Environment Card—if container floor/ceiling enforcement, infra error rate, and run schedule aren't matched, treat the lead as 'maybe just a bigger VM' until verified in your own calibrated harness.",
+        "pt": "Quando um agente de IA ou slide de fornecedor citar uma vantagem de 1–2 pontos em benchmark para justificar a troca de modelos de fronteira, peça imediatamente o Eval Environment Card pareado — se piso/teto do contêiner, taxa de erro de infra e janela de execução não estiverem pareados, trate a liderança como 'talvez apenas uma VM maior' até validar no seu próprio harness calibrado."
+      }
+    }
+  ]
+}
