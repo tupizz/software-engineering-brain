@@ -4,6 +4,7 @@
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 20–77 (PDF 25–82)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch02-mathematical-building-blocks
+- **Verificação:** 10/10 (2026-12-31) · Ledger 64/81 extracted
 
 > **Resumo direto:** Toda rede neural se reduz a três blocos concretos expressos diretamente em código executável: (1) tensores numéricos definidos por rank (ndim), shape e dtype; (2) cadeias de operações tensoriais diferenciáveis elementares (operações elemento a elemento, broadcasting, produto matricial e reshape) que atuam geometricamente como desamassar uma bola de papel dobrada — exigindo ativações não lineares como ReLU para que camadas afins empilhadas não colapsem em uma única transformação linear; e (3) descida do gradiente estocástica em mini-lotes movida por diferenciação automática reversa (Backpropagation = aplicar a regra da cadeia em um grafo de computação).
 
@@ -143,7 +144,7 @@ O fatiamento de tensores (tensor slicing) seleciona subarrays ao longo de qualqu
 
 Como modelos profundos não processam o dataset inteiro de uma só vez, eles fatiaram ao longo do eixo 0 (eixo de amostras ou dimensão de lote / batch axis) em mini-lotes fixos: `train_images[128 * n : 128 * (n + 1)]`.
 
-Quase todos os dados reais de ML encaixam-se em quatro ranks canônicos: (1) Dados vetoriais (rank 2): `(samples, features)` — ex.: 100.000 pessoas com idade/gênero/renda → `(100000, 3)`, ou 500 documentos bag-of-words em 20.000 palavras → `(500, 20000)`. (2) Séries temporais / sequências (rank 3, Figura 2.3): `(samples, timesteps, features)` com tempo sempre no eixo 1 — ex.: 250 dias de pregão × 390 minutos × 3 preços (atual/máximo/mínimo) → `(250, 390, 3)`, ou 1 milhão de tweets × 280 caracteres × 128 one-hot → `(1000000, 280, 128)`. (3) Imagens (rank 4, Figura 2.4): tons de cinza ainda ganham eixo de canal `(128, 256, 256, 1)` e RGB tem 3 `(128, 256, 256, 3)` em channels-last (padrão JAX/TensorFlow), contra `(128, 3, 256, 256)` em channels-first (padrão PyTorch); Keras aceita ambos. (4) Vídeo (rank 5): `(samples, frames, height, width, channels)` — 4 clipes de 60s 144×256 a 4 fps (240 quadros) têm shape `(4, 240, 144, 256, 3)` = `106.168.320` valores float32 ≈ `405 MB` sem compressão!
+Quase todos os dados reais de ML encaixam-se em quatro ranks canônicos: (1) Dados vetoriais (rank 2): `(samples, features)` — ex.: 100.000 pessoas com idade/gênero/renda → `(100000, 3)`, ou 500 documentos bag-of-words em 20.000 palavras → `(500, 20000)`. (2) Séries temporais / sequências (rank 3, Figura 2.3): `(samples, timesteps, features)` com tempo sempre no eixo 1 — ex.: 250 dias de pregão × 390 minutos × 3 preços (atual/máximo/mínimo) → `(250, 390, 3)`, ou 1 milhão de tweets × 280 caracteres × 128 one-hot → `(1000000, 280, 128)`. (3) Imagens (rank 4, Figura 2.4): tons de cinza ainda ganham eixo de canal `(128, 256, 256, 1)` e RGB tem 3 `(128, 256, 256, 3)` em channels-last (padrão JAX/TensorFlow), contra `(128, 3, 256, 256)` em channels-first (padrão PyTorch); Keras aceita ambos. (4) Vídeo (rank 5): `(samples, frames, height, width, channels)` — 4 clipes de 60s 144×256 a 4 fps (240 quadros) têm shape `(4, 240, 144, 256, 3)` = `106.168.320` valores float32 ≈ `405 MB` sem compressão! Vídeos reais são drasticamente menores que 405 MB porque não são armazenados em `float32` e passam por forte compressão em codecs como o formato MPEG (p. 34).
 
 ### Princípio: Ordenação Canônica de Eixos e Cálculo Prévio de Memória
 - **Regra:** Mantenha sempre o eixo 0 como eixo de lote/amostras, verifique channels-last vs. channels-first ao cruzar fronteiras entre JAX/TF e PyTorch e calcule a RAM em float32 descomprimido (`prod(shape) * 4 bytes`) antes de alocar tensores rank 4 ou rank 5.
@@ -153,6 +154,7 @@ Quase todos os dados reais de ML encaixam-se em quatro ranks canônicos: (1) Dad
 **O autor afirma (MEAP V03):**
 - Demonstra fatiamento NumPy (`[10:100]`, `[:, 14:, 14:]`, recorte central com índices negativos `[:, 7:-7, 7:-7]`) e indexação de mini-lotes no eixo 0 (`train_images[128 * n : 128 * (n + 1)]`) (pp. 29–30).
 - Cataloga as quatro modalidades reais com exemplos exatos: vetores `(100000, 3)` e `(500, 20000)`, séries temporais `(250, 390, 3)` e `(1000000, 280, 128)` (Figura 2.3), imagens `(128, 256, 256, 1/3)` channels-last (JAX/TF) vs. `(128, 1/3, 256, 256)` channels-first (PyTorch) (Figura 2.4) e vídeo `(4, 240, 144, 256, 3)` = `106.168.320` valores = `405 MB` em float32 (pp. 30–34).
+- Esclarece que vídeos reais são muito mais leves do que tensores brutos float32 de 405 MB porque não são armazenados em float32 e costumam ser comprimidos por um grande fator, como no formato MPEG (p. 34).
 
 **Inferência:**
 - Observe a conta exata: `4 * 240 * 144 * 256 * 3 = 106.168.320` valores; multiplicado por 4 bytes (`float32`) dá `424.673.280` bytes = `405,0 MiB` — provando por que pipelines de vídeo decodificam quadros sob demanda em mini-lotes.
@@ -744,6 +746,7 @@ Para deixar cada peça explícita, a Seção 2.13.1 implementa três classes mí
 **O autor afirma (MEAP V03):**
 - Revisa o pipeline MNIST da Seção 2.1 e calcula 2.345 atualizações de gradiente (469 por época em 5 épocas com batch_size=128) (pp. 69–70).
 - Implementa `NaiveDense` (com `keras.Variable` uniforme `W` e zeros `b`, `ops.matmul`, propriedade `weights`), `NaiveSequential` (`assert len(model.weights) == 4`) e `BatchGenerator` (`math.ceil(len(images) / batch_size)`) (pp. 70–73).
+- Inicializa os pesos de NaiveDense com a sintaxe exata da 3ª edição `self.W = keras.Variable(shape=(input_size, output_size), initializer="uniform")` e `self.b = keras.Variable(shape=(output_size,), initializer="zeros")` — sem passar argumentos explícitos `minval`/`maxval` (p. 71).
 
 **Inferência:**
 - Notas práticas sobre a MEAP V03: (1) a p. 69 menciona 'figure 2.26' cuja imagem foi omitida no MEAP V03 (retomando a Figura 1.9); (2) a p. 71 imprime `keras.config.set_backend('tensorflow')` antes de `import keras` — na prática defina `os.environ['KERAS_BACKEND'] = 'tensorflow'` ANTES de `import keras`; (3) `BatchGenerator` não embaralha entre épocas (diferentemente de `fit()`), ajudando a explicar a acurácia menor do loop didático.

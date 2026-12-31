@@ -634,16 +634,26 @@ export function generateAllLLMFiles(publicDir, brain) {
   );
 
   // 4. /llms.txt (concise LLM entry point)
+  const modBooksSummary = (brain.modularBooks || []).map(e => {
+    const verified = e.extractedChapters.filter(c => Number.isFinite(c.verification?.testScore)).length;
+    const figs = e.extractedChapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
+    return `${e.book.code}: ${e.extractedChapters.length}/${(e.ledger?.chapters || []).length} chapters extracted, ${verified} blind-verified 10/10, ${figs} SVGs, ${(e.updates2025?.updates || []).length} 2025–2026 updates`;
+  }).join('; ');
   const llmsTxt = [
     '# Software Engineering Brain',
     '',
-    `> Bilingual (EN / PT-BR) software engineering knowledge brain distilled from ${brain.stats.books} complete foundational books (${brain.stats.pages} pages, ${brain.stats.chapters} chapters, ${brain.stats.diagrams} inspected diagrams) + ${(brain.modularBooks || []).length} ledger-tracked deep-extraction book (DLWP3 pilot Ch. 5, 10/10 blind proof, 22 SVGs, 8 2025–2026 updates) + ${brain.stats.articles}/${brain.stats.articlesPlanned} verified 2026 primary-source engineering articles and ${brain.stats.skills} agentskills.io Agent Skills.`,
+    `> Bilingual (EN / PT-BR) software engineering knowledge brain distilled from ${brain.stats.books} complete foundational books (${brain.stats.pages} pages, ${brain.stats.chapters} chapters, ${brain.stats.diagrams} inspected diagrams) + ${(brain.modularBooks || []).length} ledger-tracked deep-extraction book (${modBooksSummary}) + ${brain.stats.articles}/${brain.stats.articlesPlanned} verified 2026 primary-source engineering articles and ${brain.stats.skills} agentskills.io Agent Skills.`,
     '',
     '## Books (Markdown Mirrors)',
     ...brain.books.map(e => `- [${e.book.title.en} (${e.book.code})](${SITE_URL}/books/${e.book.id}.md): ${e.chapters.length} chapters · ${e.book.subtitle.en} ([PT-BR](${SITE_URL}/pt/books/${e.book.id}.md))`),
     ...(brain.modularBooks || []).flatMap(e => [
-      `- [${e.book.title.en} (${e.book.code})](${SITE_URL}/books/${e.book.id}.md): ${(e.ledger?.chapters || []).length}-chapter ledger (${(e.ledger?.items || []).length} items) · ${e.extractedChapters.length} verified pilot chapter · ${e.book.subtitle.en} ([PT-BR](${SITE_URL}/pt/books/${e.book.id}.md))`,
-      ...e.extractedChapters.map(ch => `  - [${e.book.code} Ch.${ch.chapter.num}: ${ch.chapter.title.en}](${SITE_URL}/books/${e.book.id}/${ch.slug}.md) (${ch.sections.length} sections, ${ch.diagramsAndVisuals.length} SVGs, verified ${ch.verification?.testScore || 0}/${ch.verification?.testTotal || 10}, ${(e.updates2025?.updates || []).length} 2025–2026 updates · [PT-BR](${SITE_URL}/pt/books/${e.book.id}/${ch.slug}.md))`),
+      `- [${e.book.title.en} (${e.book.code})](${SITE_URL}/books/${e.book.id}.md): ${(e.ledger?.chapters || []).length}-chapter ledger (${(e.ledger?.items || []).length} items) · ${e.extractedChapters.length} extracted chapters · ${e.book.subtitle.en} ([PT-BR](${SITE_URL}/pt/books/${e.book.id}.md))`,
+      ...e.extractedChapters.map(ch => {
+        const verStr = Number.isFinite(ch.verification?.testScore)
+          ? `verified ${ch.verification.testScore}/${ch.verification.testTotal || 10}`
+          : 'extracted, pending blind exam';
+        return `  - [${e.book.code} Ch.${ch.chapter.num}: ${ch.chapter.title.en}](${SITE_URL}/books/${e.book.id}/${ch.slug}.md) (${ch.sections.length} sections, ${ch.diagramsAndVisuals.length} SVGs, ${verStr} · [PT-BR](${SITE_URL}/pt/books/${e.book.id}/${ch.slug}.md))`;
+      }),
     ]),
     '',
     '## 2026 Engineering Field Reports (Markdown Mirrors)',

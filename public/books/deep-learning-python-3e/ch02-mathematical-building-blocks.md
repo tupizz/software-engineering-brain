@@ -4,6 +4,7 @@
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 20–77 (PDF 25–82)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch02-mathematical-building-blocks
+- **Verification:** 10/10 (2026-12-31) · Ledger 64/81 extracted
 
 > **Plain-language summary:** Every neural network reduces to three concrete building blocks expressed cleanly as executable code: (1) numerical tensors defined by rank (ndim), shape, and dtype; (2) chains of elementary differentiable tensor operations (element-wise ops, broadcasting, matrix products, reshaping) that act geometrically like uncrumpling a folded paper ball—requiring nonlinear activations like ReLU so stacked affine layers do not collapse into a single linear transform; and (3) mini-batch stochastic gradient descent powered by reverse-mode automatic differentiation (Backpropagation = applying the chain rule over a computation graph).
 
@@ -143,7 +144,7 @@ Tensor slicing selects sub-arrays along any axis (e.g., `train_images[10:100]` e
 
 Because deep models never process an entire dataset at once, they slice along axis 0 (the samples axis / batch axis / batch dimension) into fixed-size mini-batches: `train_images[128 * n : 128 * (n + 1)]`.
 
-Almost all real-world ML data maps cleanly onto four canonical tensor ranks: (1) Vector data (rank 2): `(samples, features)`—e.g., 100,000 people with age/gender/income → `(100000, 3)`, or 500 bag-of-words documents over 20,000 words → `(500, 20000)`. (2) Timeseries/Sequence data (rank 3, Figure 2.3): `(samples, timesteps, features)` with time always on axis 1—e.g., 250 trading days × 390 minutes × 3 stock values (current/high/low) → `(250, 390, 3)`, or 1M tweets × 280 chars × 128 one-hot ASCII → `(1000000, 280, 128)`. (3) Image data (rank 4, Figure 2.4): grayscale still gets a 1-channel axis `(128, 256, 256, 1)` and RGB gets 3 `(128, 256, 256, 3)` under channels-last (JAX/TensorFlow standard), versus `(128, 3, 256, 256)` under channels-first (PyTorch standard); Keras supports both. (4) Video data (rank 5): `(samples, frames, height, width, channels)`—four 60s 144×256 clips at 4 fps (240 frames) have shape `(4, 240, 144, 256, 3)` = `106,168,320` float32 values ≈ `405 MB` uncompressed!
+Almost all real-world ML data maps cleanly onto four canonical tensor ranks: (1) Vector data (rank 2): `(samples, features)`—e.g., 100,000 people with age/gender/income → `(100000, 3)`, or 500 bag-of-words documents over 20,000 words → `(500, 20000)`. (2) Timeseries/Sequence data (rank 3, Figure 2.3): `(samples, timesteps, features)` with time always on axis 1—e.g., 250 trading days × 390 minutes × 3 stock values (current/high/low) → `(250, 390, 3)`, or 1M tweets × 280 chars × 128 one-hot ASCII → `(1000000, 280, 128)`. (3) Image data (rank 4, Figure 2.4): grayscale still gets a 1-channel axis `(128, 256, 256, 1)` and RGB gets 3 `(128, 256, 256, 3)` under channels-last (JAX/TensorFlow standard), versus `(128, 3, 256, 256)` under channels-first (PyTorch standard); Keras supports both. (4) Video data (rank 5): `(samples, frames, height, width, channels)`—four 60s 144×256 clips at 4 fps (240 frames) have shape `(4, 240, 144, 256, 3)` = `106,168,320` float32 values ≈ `405 MB` uncompressed! Real-world videos are dramatically smaller than 405 MB because they are not stored in `float32` and are compressed by a large factor using codecs such as MPEG (p. 34).
 
 ### Principle: Canonical Axis Ordering & Memory-First Sizing
 - **Rule:** Always keep axis 0 as the batch/samples axis, check channels-last vs. channels-first whenever crossing JAX/TF and PyTorch boundaries, and compute uncompressed float32 RAM (`prod(shape) * 4 bytes`) before allocating rank-4/rank-5 tensors.
@@ -153,6 +154,7 @@ Almost all real-world ML data maps cleanly onto four canonical tensor ranks: (1)
 **Author says (MEAP V03):**
 - Demonstrates NumPy tensor slicing (`[10:100]`, `[:, 14:, 14:]`, negative-index center crop `[:, 7:-7, 7:-7]`) and mini-batch indexing along axis 0 (`train_images[128 * n : 128 * (n + 1)]`) (pp. 29–30).
 - Catalogs the four standard real-world tensor modalities with exact examples: vector `(100000, 3)` & `(500, 20000)`, timeseries `(250, 390, 3)` & `(1000000, 280, 128)` (Figure 2.3), images `(128, 256, 256, 1/3)` channels-last (JAX/TF) vs. `(128, 1/3, 256, 256)` channels-first (PyTorch) (Figure 2.4), and video `(4, 240, 144, 256, 3)` = `106,168,320` values = `405 MB` in float32 (pp. 30–34).
+- Clarifies that real-world video files are much lighter than raw 405 MB float32 tensors because they are not stored in float32 and are typically compressed by a large factor, such as the MPEG format (p. 34).
 
 **What we infer:**
 - Notice the exact arithmetic: `4 * 240 * 144 * 256 * 3 = 106,168,320` values; multiplied by 4 bytes (`float32`) gives `424,673,280` bytes = `405.0 MiB`—proving why video pipelines decode frames on the fly in mini-batches rather than loading uncompressed arrays into memory.
@@ -744,6 +746,7 @@ To make every moving part explicit, Section 2.13.1 implements three minimal clas
 **Author says (MEAP V03):**
 - Reviews Section 2.1's MNIST pipeline and calculates 2,345 gradient updates (469 per epoch for 5 epochs at batch_size=128) (pp. 69–70).
 - Implements `NaiveDense` (with `keras.Variable` uniform `W` and zeros `b`, `ops.matmul`, `weights` property), `NaiveSequential` (`assert len(model.weights) == 4`), and `BatchGenerator` (`math.ceil(len(images) / batch_size)`) (pp. 70–73).
+- Initializes NaiveDense weights using exact 3rd Edition syntax `self.W = keras.Variable(shape=(input_size, output_size), initializer="uniform")` and `self.b = keras.Variable(shape=(output_size,), initializer="zeros")`—passing no explicit `minval`/`maxval` arguments (p. 71).
 
 **What we infer:**
 - MEAP V03 practical notes: (1) p. 69 references 'figure 2.26' ('Relationship between the network, layers, loss function, and optimizer') whose image is omitted in MEAP V03 (it recaps Figure 1.9); (2) p. 71 prints `keras.config.set_backend('tensorflow')` before `import keras`—in real Python code, set `os.environ['KERAS_BACKEND'] = 'tensorflow'` BEFORE `import keras`; (3) `NaiveDense` uses default uniform `[-0.05, 0.05]` and `BatchGenerator` does not shuffle between epochs (unlike Keras `fit()`), explaining part of why the scratch loop scores 0.83 vs. 0.9785.

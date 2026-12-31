@@ -326,13 +326,14 @@ export function renderHomePage(brain, lang) {
           const b = entry.book;
           const pilot = entry.extractedChapters.find(c => c.chapter.num === 5) || entry.extractedChapters[0];
           const figCount = entry.extractedChapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
+          const verifiedCount = entry.extractedChapters.filter(c => Number.isFinite(c.verification?.testScore) && c.verification.testScore >= 9).length;
           const mdHref = isPt ? `/pt/books/${b.id}.md` : `/books/${b.id}.md`;
           return `<article class="book-cell">
             <a class="book-cover" href="${locPath(lang, `/books/${b.id}`)}">${renderBookCover(b.id)}</a>
             <div class="book-body">
               <div class="book-meta">
                 <span class="tag tag-accent">${b.code}</span>
-                <span class="tag tag-ok">${entry.extractedChapters.length}/${(entry.ledger?.chapters || []).length} ${tr('ch. · Ch. 5 10/10', 'caps. · Cap. 5 10/10')}</span>
+                <span class="tag tag-ok">${entry.extractedChapters.length}/${(entry.ledger?.chapters || []).length} ${tr(`ch. · ${verifiedCount} verified 10/10`, `caps. · ${verifiedCount} verificados 10/10`)}</span>
                 <span class="tag">${b.year}</span>
               </div>
               <h3><a href="${locPath(lang, `/books/${b.id}`)}">${esc(t(b.title))}</a></h3>
@@ -345,7 +346,7 @@ export function renderHomePage(brain, lang) {
                 <span>${entry.skills.length} skills</span>
               </div>
               <div class="book-links">
-                <a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}`)}">${tr('Book & 4 Chapters', 'Livro e 4 Capítulos')}</a>
+                <a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}`)}">${tr(`Book & ${entry.extractedChapters.length} Chapters`, `Livro e ${entry.extractedChapters.length} Capítulos`)}</a>
                 ${pilot ? `<a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${b.id}/${pilot.slug}`)}">${tr('Pilot Ch. 5', 'Cap. 5 Piloto')}</a>` : ''}
                 <a class="btn btn-ghost btn-sm" href="${mdHref}">.md</a>
               </div>

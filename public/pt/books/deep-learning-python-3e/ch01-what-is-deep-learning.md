@@ -4,6 +4,7 @@
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 1–19 (PDF 6–24)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch01-what-is-deep-learning
+- **Verificação:** 10/10 (2026-12-31) · Ledger 21/26 extracted
 
 > **Resumo direto:** Deep learning não é magia nem uma réplica do cérebro humano: é um arcabouço matemático pragmático que aprende camadas sucessivas de representações de dados cada vez mais úteis para a tarefa por meio de um ciclo simples de feedback (camadas parametrizadas por pesos, uma função de perda que mede o erro e um otimizador com backpropagation que ajusta os pesos). Sua simplicidade (automatizar a engenharia de features), escalabilidade em GPUs e reusabilidade (foundation models via aprendizado autossupervisionado) explicam os avanços atuais — enquanto reconhecer que a IA atual é automação cognitiva, e não inteligência autônoma humana, protege engenheiros tanto de bolhas de hype quanto do cinismo.
 
@@ -566,7 +567,7 @@ Além da tecnologia de consumo, o deep learning vem se espalhando por quase toda
 
 > **Ideia simples:** A IA de hoje é 'automação cognitiva' (codificar e reproduzir habilidades humanas a partir de exemplos de treino), e NÃO 'autonomia cognitiva' (inteligência real capaz de se adaptar ao genuinamente desconhecido). Como um desenho animado realista versus um ser vivo — ou um relógio melhor versus uma máquina do tempo — escalar automação não gera consciência nem AGI iminente.
 
-Chollet desmonta duas frentes do hype de 2023–2024. Primeiro, o hype econômico: logo após o lançamento do GPT-4 no início de 2023, comentaristas previram desemprego em massa em um ano e saltos de produtividade de 10× a 100×; dois anos depois, o desemprego nos EUA estava menor e a produtividade macro permanecia estável, embora a IA generativa tenha alcançado impressionantes alguns bilhões de dólares em receita anual em apenas dois anos de existência.
+Chollet desmonta duas frentes do hype de 2023–2024. Primeiro, o hype econômico: logo após o lançamento do GPT-4 no início de 2023, comentaristas previram desemprego em massa em um ano e saltos de produtividade de 10× a 100×; dois anos depois, o desemprego nos EUA estava menor e a produtividade macro permanecia estável, embora a IA generativa tenha alcançado impressionantes alguns bilhões de dólares em receita anual em apenas dois anos de existência. A OpenAI nasceu em 2015 buscando ser um contrapeso open-source à DeepMind; já no início de 2023, uma fração significativa de engenheiros da Bay Area em São Francisco parecia convencida de que a AGI chegaria em poucos anos (p. 16).
 
 Segundo, o hype de AGI: iniciantes costumam achar que os sucessos práticos da IA generativa geraram a crença em AGI iminente, quando historicamente a causalidade foi o inverso. Já em 2013, temores de que a DeepMind (adquirida pelo Google) estivesse perto da AGI motivaram a fundação da OpenAI em 2015 (cujo pitch de recrutamento em 2016 previa AGI até 2020!), o que acabou impulsionando a IA generativa.
 
@@ -581,6 +582,7 @@ A distinção conceitual central de Chollet é automação cognitiva versus auto
 - Observa que previsões do início de 2023 pós-GPT-4 sobre desemprego em massa e produtividade 10×–100× não se concretizaram dois anos depois (desemprego nos EUA menor, produtividade estável), reconhecendo que a IA generativa atingiu alguns bilhões de dólares/ano em receita de forma impressionante (p. 15).
 - Explica a causalidade histórica invertida: temores em 2013 de que a DeepMind atingisse AGI motivaram a fundação da OpenAI em 2015 (prometendo AGI até 2020 em 2016), o que impulsionou a IA generativa (p. 16).
 - Distingue 'automação cognitiva' (codificar habilidades e conhecimento humano) de 'autonomia cognitiva' (adaptabilidade ao desconhecido), usando a analogia do desenho animado vs. ser vivo e a do relógio melhor vs. máquina do tempo (p. 16).
+- Nota que a OpenAI inicialmente buscava ser um contrapeso open-source à DeepMind e que, no início de 2023, uma fração significativa dos engenheiros da Bay Area (São Francisco) parecia convencida de que a AGI chegaria em dois ou três anos (p. 16).
 
 **Inferência:**
 - Essa distinção antecipa tanto o Capítulo 5 (§5.1.2 interpolação local vs. generalização extrema) quanto evidências primárias de 2025 (ARC-AGI-2 e 'The Illusion of Thinking' da Apple) mostrando que modelos de fronteira ainda sofrem fora de padrões cobertos.

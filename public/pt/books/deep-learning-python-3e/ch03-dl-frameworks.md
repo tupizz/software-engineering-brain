@@ -4,7 +4,7 @@
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 78–127 (PDF 83–132)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch03-dl-frameworks
-- **Cobertura do Ledger:** 67 extracted, 30 merged, 0 skipped (97/97 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2026-12-31) · Ledger 67/97 extracted
 
 > **Resumo direto:** Vivemos em um mundo permanentemente multiframework em que TensorFlow, PyTorch e JAX encarnam três filosofias de engenharia distintas (grafo e plataforma, imperativo orientado a objetos e funcional sem estado com XLA). Dominar as primitivas dos três — e escrever modelos em Keras 3 agnóstico de backend — entrega fluência em baixo nível e portabilidade duradoura entre frameworks e hardware.
 

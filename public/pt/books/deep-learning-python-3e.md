@@ -37,6 +37,7 @@ Deep learning não é magia nem um cérebro artificial: é um arcabouço matemá
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 1–19 (PDF 6–24)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch01-what-is-deep-learning
+- **Verificação:** 10/10 (2026-12-31) · Ledger 21/26 extracted
 
 > **Resumo direto:** Deep learning não é magia nem uma réplica do cérebro humano: é um arcabouço matemático pragmático que aprende camadas sucessivas de representações de dados cada vez mais úteis para a tarefa por meio de um ciclo simples de feedback (camadas parametrizadas por pesos, uma função de perda que mede o erro e um otimizador com backpropagation que ajusta os pesos). Sua simplicidade (automatizar a engenharia de features), escalabilidade em GPUs e reusabilidade (foundation models via aprendizado autossupervisionado) explicam os avanços atuais — enquanto reconhecer que a IA atual é automação cognitiva, e não inteligência autônoma humana, protege engenheiros tanto de bolhas de hype quanto do cinismo.
 
@@ -599,7 +600,7 @@ Além da tecnologia de consumo, o deep learning vem se espalhando por quase toda
 
 > **Ideia simples:** A IA de hoje é 'automação cognitiva' (codificar e reproduzir habilidades humanas a partir de exemplos de treino), e NÃO 'autonomia cognitiva' (inteligência real capaz de se adaptar ao genuinamente desconhecido). Como um desenho animado realista versus um ser vivo — ou um relógio melhor versus uma máquina do tempo — escalar automação não gera consciência nem AGI iminente.
 
-Chollet desmonta duas frentes do hype de 2023–2024. Primeiro, o hype econômico: logo após o lançamento do GPT-4 no início de 2023, comentaristas previram desemprego em massa em um ano e saltos de produtividade de 10× a 100×; dois anos depois, o desemprego nos EUA estava menor e a produtividade macro permanecia estável, embora a IA generativa tenha alcançado impressionantes alguns bilhões de dólares em receita anual em apenas dois anos de existência.
+Chollet desmonta duas frentes do hype de 2023–2024. Primeiro, o hype econômico: logo após o lançamento do GPT-4 no início de 2023, comentaristas previram desemprego em massa em um ano e saltos de produtividade de 10× a 100×; dois anos depois, o desemprego nos EUA estava menor e a produtividade macro permanecia estável, embora a IA generativa tenha alcançado impressionantes alguns bilhões de dólares em receita anual em apenas dois anos de existência. A OpenAI nasceu em 2015 buscando ser um contrapeso open-source à DeepMind; já no início de 2023, uma fração significativa de engenheiros da Bay Area em São Francisco parecia convencida de que a AGI chegaria em poucos anos (p. 16).
 
 Segundo, o hype de AGI: iniciantes costumam achar que os sucessos práticos da IA generativa geraram a crença em AGI iminente, quando historicamente a causalidade foi o inverso. Já em 2013, temores de que a DeepMind (adquirida pelo Google) estivesse perto da AGI motivaram a fundação da OpenAI em 2015 (cujo pitch de recrutamento em 2016 previa AGI até 2020!), o que acabou impulsionando a IA generativa.
 
@@ -614,6 +615,7 @@ A distinção conceitual central de Chollet é automação cognitiva versus auto
 - Observa que previsões do início de 2023 pós-GPT-4 sobre desemprego em massa e produtividade 10×–100× não se concretizaram dois anos depois (desemprego nos EUA menor, produtividade estável), reconhecendo que a IA generativa atingiu alguns bilhões de dólares/ano em receita de forma impressionante (p. 15).
 - Explica a causalidade histórica invertida: temores em 2013 de que a DeepMind atingisse AGI motivaram a fundação da OpenAI em 2015 (prometendo AGI até 2020 em 2016), o que impulsionou a IA generativa (p. 16).
 - Distingue 'automação cognitiva' (codificar habilidades e conhecimento humano) de 'autonomia cognitiva' (adaptabilidade ao desconhecido), usando a analogia do desenho animado vs. ser vivo e a do relógio melhor vs. máquina do tempo (p. 16).
+- Nota que a OpenAI inicialmente buscava ser um contrapeso open-source à DeepMind e que, no início de 2023, uma fração significativa dos engenheiros da Bay Area (São Francisco) parecia convencida de que a AGI chegaria em dois ou três anos (p. 16).
 
 **Inferência:**
 - Essa distinção antecipa tanto o Capítulo 5 (§5.1.2 interpolação local vs. generalização extrema) quanto evidências primárias de 2025 (ARC-AGI-2 e 'The Illusion of Thinking' da Apple) mostrando que modelos de fronteira ainda sofrem fora de padrões cobertos.
@@ -902,6 +904,7 @@ True targets Y ---/
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 20–77 (PDF 25–82)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch02-mathematical-building-blocks
+- **Verificação:** 10/10 (2026-12-31) · Ledger 64/81 extracted
 
 > **Resumo direto:** Toda rede neural se reduz a três blocos concretos expressos diretamente em código executável: (1) tensores numéricos definidos por rank (ndim), shape e dtype; (2) cadeias de operações tensoriais diferenciáveis elementares (operações elemento a elemento, broadcasting, produto matricial e reshape) que atuam geometricamente como desamassar uma bola de papel dobrada — exigindo ativações não lineares como ReLU para que camadas afins empilhadas não colapsem em uma única transformação linear; e (3) descida do gradiente estocástica em mini-lotes movida por diferenciação automática reversa (Backpropagation = aplicar a regra da cadeia em um grafo de computação).
 
@@ -1041,7 +1044,7 @@ O fatiamento de tensores (tensor slicing) seleciona subarrays ao longo de qualqu
 
 Como modelos profundos não processam o dataset inteiro de uma só vez, eles fatiaram ao longo do eixo 0 (eixo de amostras ou dimensão de lote / batch axis) em mini-lotes fixos: `train_images[128 * n : 128 * (n + 1)]`.
 
-Quase todos os dados reais de ML encaixam-se em quatro ranks canônicos: (1) Dados vetoriais (rank 2): `(samples, features)` — ex.: 100.000 pessoas com idade/gênero/renda → `(100000, 3)`, ou 500 documentos bag-of-words em 20.000 palavras → `(500, 20000)`. (2) Séries temporais / sequências (rank 3, Figura 2.3): `(samples, timesteps, features)` com tempo sempre no eixo 1 — ex.: 250 dias de pregão × 390 minutos × 3 preços (atual/máximo/mínimo) → `(250, 390, 3)`, ou 1 milhão de tweets × 280 caracteres × 128 one-hot → `(1000000, 280, 128)`. (3) Imagens (rank 4, Figura 2.4): tons de cinza ainda ganham eixo de canal `(128, 256, 256, 1)` e RGB tem 3 `(128, 256, 256, 3)` em channels-last (padrão JAX/TensorFlow), contra `(128, 3, 256, 256)` em channels-first (padrão PyTorch); Keras aceita ambos. (4) Vídeo (rank 5): `(samples, frames, height, width, channels)` — 4 clipes de 60s 144×256 a 4 fps (240 quadros) têm shape `(4, 240, 144, 256, 3)` = `106.168.320` valores float32 ≈ `405 MB` sem compressão!
+Quase todos os dados reais de ML encaixam-se em quatro ranks canônicos: (1) Dados vetoriais (rank 2): `(samples, features)` — ex.: 100.000 pessoas com idade/gênero/renda → `(100000, 3)`, ou 500 documentos bag-of-words em 20.000 palavras → `(500, 20000)`. (2) Séries temporais / sequências (rank 3, Figura 2.3): `(samples, timesteps, features)` com tempo sempre no eixo 1 — ex.: 250 dias de pregão × 390 minutos × 3 preços (atual/máximo/mínimo) → `(250, 390, 3)`, ou 1 milhão de tweets × 280 caracteres × 128 one-hot → `(1000000, 280, 128)`. (3) Imagens (rank 4, Figura 2.4): tons de cinza ainda ganham eixo de canal `(128, 256, 256, 1)` e RGB tem 3 `(128, 256, 256, 3)` em channels-last (padrão JAX/TensorFlow), contra `(128, 3, 256, 256)` em channels-first (padrão PyTorch); Keras aceita ambos. (4) Vídeo (rank 5): `(samples, frames, height, width, channels)` — 4 clipes de 60s 144×256 a 4 fps (240 quadros) têm shape `(4, 240, 144, 256, 3)` = `106.168.320` valores float32 ≈ `405 MB` sem compressão! Vídeos reais são drasticamente menores que 405 MB porque não são armazenados em `float32` e passam por forte compressão em codecs como o formato MPEG (p. 34).
 
 ### Princípio: Ordenação Canônica de Eixos e Cálculo Prévio de Memória
 - **Regra:** Mantenha sempre o eixo 0 como eixo de lote/amostras, verifique channels-last vs. channels-first ao cruzar fronteiras entre JAX/TF e PyTorch e calcule a RAM em float32 descomprimido (`prod(shape) * 4 bytes`) antes de alocar tensores rank 4 ou rank 5.
@@ -1051,6 +1054,7 @@ Quase todos os dados reais de ML encaixam-se em quatro ranks canônicos: (1) Dad
 **O autor afirma (MEAP V03):**
 - Demonstra fatiamento NumPy (`[10:100]`, `[:, 14:, 14:]`, recorte central com índices negativos `[:, 7:-7, 7:-7]`) e indexação de mini-lotes no eixo 0 (`train_images[128 * n : 128 * (n + 1)]`) (pp. 29–30).
 - Cataloga as quatro modalidades reais com exemplos exatos: vetores `(100000, 3)` e `(500, 20000)`, séries temporais `(250, 390, 3)` e `(1000000, 280, 128)` (Figura 2.3), imagens `(128, 256, 256, 1/3)` channels-last (JAX/TF) vs. `(128, 1/3, 256, 256)` channels-first (PyTorch) (Figura 2.4) e vídeo `(4, 240, 144, 256, 3)` = `106.168.320` valores = `405 MB` em float32 (pp. 30–34).
+- Esclarece que vídeos reais são muito mais leves do que tensores brutos float32 de 405 MB porque não são armazenados em float32 e costumam ser comprimidos por um grande fator, como no formato MPEG (p. 34).
 
 **Inferência:**
 - Observe a conta exata: `4 * 240 * 144 * 256 * 3 = 106.168.320` valores; multiplicado por 4 bytes (`float32`) dá `424.673.280` bytes = `405,0 MiB` — provando por que pipelines de vídeo decodificam quadros sob demanda em mini-lotes.
@@ -1642,6 +1646,7 @@ Para deixar cada peça explícita, a Seção 2.13.1 implementa três classes mí
 **O autor afirma (MEAP V03):**
 - Revisa o pipeline MNIST da Seção 2.1 e calcula 2.345 atualizações de gradiente (469 por época em 5 épocas com batch_size=128) (pp. 69–70).
 - Implementa `NaiveDense` (com `keras.Variable` uniforme `W` e zeros `b`, `ops.matmul`, propriedade `weights`), `NaiveSequential` (`assert len(model.weights) == 4`) e `BatchGenerator` (`math.ceil(len(images) / batch_size)`) (pp. 70–73).
+- Inicializa os pesos de NaiveDense com a sintaxe exata da 3ª edição `self.W = keras.Variable(shape=(input_size, output_size), initializer="uniform")` e `self.b = keras.Variable(shape=(output_size,), initializer="zeros")` — sem passar argumentos explícitos `minval`/`maxval` (p. 71).
 
 **Inferência:**
 - Notas práticas sobre a MEAP V03: (1) a p. 69 menciona 'figure 2.26' cuja imagem foi omitida no MEAP V03 (retomando a Figura 1.9); (2) a p. 71 imprime `keras.config.set_backend('tensorflow')` antes de `import keras` — na prática defina `os.environ['KERAS_BACKEND'] = 'tensorflow'` ANTES de `import keras`; (3) `BatchGenerator` não embaralha entre épocas (diferentemente de `fit()`), ajudando a explicar a acurácia menor do loop didático.
@@ -2012,7 +2017,7 @@ grad(loss_val, w) = grad(loss_val, x2) * grad(x2, x1) * grad(x1, w) = 1 * 1 * 2 
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 78–127 (PDF 83–132)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch03-dl-frameworks
-- **Cobertura do Ledger:** 67 extracted, 30 merged, 0 skipped (97/97 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2026-12-31) · Ledger 67/97 extracted
 
 > **Resumo direto:** Vivemos em um mundo permanentemente multiframework em que TensorFlow, PyTorch e JAX encarnam três filosofias de engenharia distintas (grafo e plataforma, imperativo orientado a objetos e funcional sem estado com XLA). Dominar as primitivas dos três — e escrever modelos em Keras 3 agnóstico de backend — entrega fluência em baixo nível e portabilidade duradoura entre frameworks e hardware.
 
@@ -2730,6 +2735,391 @@ y=-2|          / yyyyyy
 ENCODER: Input -> MHA (+res) -> LN -> Dense->Dense (+res) -> LN ---+
                                                                    | (K,V)
 DECODER: Input -> MHA (+res) -> LN -> Cross-MHA (+res) -> LN -> Dense->Dense (+res) -> LN -> Out
+```
+
+---
+
+# DLWP3 Capítulo 4: Primeiros passos com redes neurais: classificação e regressão
+
+- **Livro:** Deep Learning com Python, 3ª Edição (François Chollet, Matthew Watson)
+- **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
+- **Páginas:** pp. 128–164 (PDF 133–169)
+- **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch04-classification-regression
+- **Cobertura do Ledger:** 64 extracted, 11 merged, 0 skipped (75/75 accounted; pending Step 4 blind exam)
+
+> **Resumo direto:** Três modelos canônicos sobre dados vetoriais cobrem a maioria dos fluxos supervisionados de ML: classificação binária (`Dense(1, sigmoid)` + `binary_crossentropy`), classificação multiclasse de rótulo único (`Dense(N, softmax)` + `categorical_crossentropy`/`sparse_categorical_crossentropy`, sem gargalos ocultos `< N`) e regressão escalar (normalização só no treino, alvos escalados, `Dense(1)` linear irrestrito + `mean_squared_error` / MAE + K-fold em dados pequenos).
+
+## §4.1 · Glossário de Classificação/Regressão e Classificação Binária no IMDb (Multi-Hot, ReLU, Sigmoid) (pp. 129–137)
+
+> **Ideia simples:** Antes de construir os primeiros modelos reais, domine o glossário preciso de ML (amostra, alvo, classe, rótulo, classificação binária/multiclasse/multirrótulo, regressão escalar/vetorial, minilote) e monte um classificador binário de texto: codifique em multi-hot as 10.000 palavras mais frequentes, empilhe duas camadas `Dense(16, relu)` com saída `Dense(1, sigmoid)` e compile com `adam` + `binary_crossentropy`.
+
+O Capítulo 4 abre com um Glossário de 13 termos de Classificação e Regressão (pp. 129–130): amostra/entrada, predição/saída, alvo, erro/perda, classes, rótulo, ground-truth/anotações, classificação binária (2 categorias exclusivas), categórica/multiclasse (>2 categorias exclusivas), multirrótulo (vários rótulos por amostra, ex.: gato e cachorro), regressão escalar (valor contínuo único), regressão vetorial (vetor contínuo como coordenadas de bounding box) e minilote (tipicamente 8–128 amostras, geralmente potência de 2 para alocação em GPU).
+
+A Seção 4.1.1 apresenta o dataset IMDb: 50.000 críticas altamente polarizadas divididas igualmente em 25.000 de treino e 25.000 de teste (50% negativas `0`, 50% positivas `1`). `imdb.load_data(num_words=10000)` mantém apenas as 10.000 palavras mais frequentes (descartando raras entre 88.585 palavras únicas; índice máximo `9999`, Listagem 4.1). Decodificar de volta para texto (Listagem 4.2) subtrai 3 dos índices porque `0`, `1` e `2` são reservados para padding, início de sequência e desconhecido.
+
+A Seção 4.1.2 explica por que listas de inteiros de tamanhos variados não entram direto na rede: você (a) preenche (pad) até `(samples, max_length)` para uma camada `Embedding`, ou (b) aplica multi-hot encoding em vetores binários `(N, 10000)` (Listagem 4.3) e converte rótulos para `float32`. A Seção 4.1.3 monta a pilha de três camadas (`Dense(16, relu)` → `Dense(16, relu)` → `Dense(1, sigmoid)`, Listagem 4.4, Fig. 4.1): o número de unidades define a liberdade do espaço de representação; ReLU (Fig. 4.2) impede o colapso afim para que camadas empilhadas ampliem o espaço de hipóteses (alternativas: `prelu`, `elu`); sigmoid (Fig. 4.3) comprime saídas em probabilidades `(0, 1)`. `binary_crossentropy` (da Teoria da Informação, medindo distância entre distribuições de probabilidade) combinada a `adam` (Listagem 4.5) é a configuração canônica binária.
+
+### Princípio: Alinhe a Camada de Saída e a Perda à Semântica Probabilística
+- **Regra:** Para classificação binária sobre vetores, termine com `Dense(1, activation='sigmoid')` e compile com `binary_crossentropy` e `adam`.
+- **Por que vale:** A entropia cruzada penaliza diretamente probabilidades erradas com alta confiança e combina com o gradiente da sigmoide, enquanto o MSE satura e converge mais devagar em saídas probabilísticas.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Define os 13 termos do glossário incluindo multirrótulo vs. multiclasse e regressão escalar vs. vetorial (pp. 129–130).
+- Carrega IMDb com `num_words=10000` (de 88.585 palavras únicas, download ~80 MB; índices reservados 0=padding, 1=início, 2=desconhecido, pp. 130–131).
+- Aplica multi-hot encoding em sequências de tamanho variável para vetores `(N, 10000)` e constrói `Dense(16, relu)` -> `Dense(16, relu)` -> `Dense(1, sigmoid)` compilado com `adam` + `binary_crossentropy` (pp. 132–137).
+
+**Inferência:**
+- Multi-hot encoding descarta a ordem e a frequência das palavras (apenas presença, estilo bag-of-words), o que funciona muito bem em sentimento polarizado (~88%), mas não distingue 'não é ruim' de 'ruim, não bom' — limitação resolvida depois com modelos sequenciais/Transformers.
+- Note que na 3ª edição Chollet atualizou o otimizador padrão ao longo do Capítulo 4 de `rmsprop` (2ª edição) para `adam`.
+
+*O exemplo criado estende o multi-hot encoding para detecção de urgência em chamados de suporte onde a presença de termos-chave já separa incidentes críticos.*
+
+### Exemplo Prático (Criado): Vetorização Multi-Hot no IMDb e Classificador Binário de 3 Camadas (Listagens 4.1–4.5)
+- **Cenário:** 25.000 críticas do IMDb de tamanhos variados mapeadas aos 10.000 termos mais frequentes.
+- **Implementação:** Converta cada sequência `[8, 5]` em um vetor 0/1 de 10.000 posições, converta alvos para `float32`, empilhe `Dense(16, relu) -> Dense(16, relu) -> Dense(1, sigmoid)` e compile com `adam` + `binary_crossentropy`.
+
+```text
+def multi_hot_encode(sequences, num_classes=10000):
+    results = np.zeros((len(sequences), num_classes))
+    for i, seq in enumerate(sequences):
+        results[i][seq] = 1.
+    return results
+
+model = keras.Sequential([
+    layers.Dense(16, activation='relu'),
+    layers.Dense(16, activation='relu'),
+    layers.Dense(1, activation='sigmoid')
+])
+model.compile(optimizer='adam', loss='binary_crossentropy', metrics=['accuracy'])
+```
+
+- **Resultado:** O modelo Dense recebe tensores uniformes `(batch, 10000)` e produz probabilidades em `(0, 1)` prontas para validação hold-out.
+
+### Como Aplicar
+1. Limite o vocabulário (`num_words=10000`) para descartar palavras raras e limitar memória.
+2. Vetorize sequências de comprimento variável em tensores `float32` fixos via multi-hot (ou padding para `Embedding`).
+3. Empilhe camadas ocultas `Dense(..., activation='relu')` e termine com `Dense(1, activation='sigmoid')`.
+4. Compile com `optimizer='adam'` e `loss='binary_crossentropy'`.
+- **Onde usar:** Baseline rápido e forte para classificação binária sobre sacos de tokens ou features binárias esparsas.
+- **Quando NÃO usar:** Não use multi-hot encoding quando ordem das palavras, escopo de negação ou semântica longa dominarem o rótulo.
+- **Verificação:** Confirme `x_train.shape == (25000, 10000)`, `y_train.dtype == float32` e perda inicial antes do treino próxima de `ln(2) ≈ 0,693`.
+
+### Trade-Offs e Erros Comuns
+- **Multi-hot bag-of-words vs. sequência com padding + Embedding** Multi-hot é ultrarrápido (2s/época em CPU) e simples de depurar, mas descarta ordem e frequência; embeddings sequenciais preservam ordem com maior custo computacional.
+- **16 unidades ocultas vs. 64+ unidades ocultas** Mais unidades aumentam a liberdade de representação para padrões sutis, mas também aceleram a memorização de ruído no treino.
+- [Erro comum] Esquecer o deslocamento de índice 3 ao decodificar sequências IMDb/Reuters no Keras (`0`=pad, `1`=início, `2`=desconhecido), gerando texto embaralhado.
+- [Erro comum] Omitir ativações não lineares (ex.: `relu`) entre camadas `Dense`, colapsando toda a pilha em uma única transformação linear.
+
+### Links
+- [prerequisite] **deep-learning-python-3e/sec-2-8-geometric-interpretation**: O Capítulo 2 prova algebricamente por que empilhar camadas Dense lineares sem ReLU colapsa em uma única transformação afim.
+- [extends] **deep-learning-python-3e/sec-4-2-4-5-imdb-validation-overfitting-retrain**: A Seção 4.2 valida exatamente este modelo IMDb em 10.000 amostras separadas e identifica overfitting após a época 4.
+
+- **Termos de busca:** IMDb binary classification, multi-hot encoding, num_words=10000, offset by 3, Dense(16 relu), sigmoid, binary_crossentropy, adam, glossary binary multiclass multilabel scalar vector regression mini-batch
+
+---
+
+## §4.2–4.5 · Validação no IMDb, Detecção de Overfitting na Época 4, Retreino do Zero e Inferência (pp. 137–143)
+
+> **Ideia simples:** Separe 10.000 críticas de treino para validação (nunca toque no conjunto de teste durante ajustes!), plote perda e acurácia de treino vs. validação em 20 épocas, veja o overfitting começar logo após a época 4, retreine um modelo novo sobre todas as 25.000 amostras de treino por exatamente 4 épocas e alcance ~88,3% no teste intocado.
+
+A Seção 4.2 explica POR QUE você precisa de um conjunto de validação separado em vez de ajustar sobre o teste: cada decisão de hiperparâmetro (tamanho do modelo, número de épocas) vaza informação do conjunto de avaliação para o seu projeto, inflando as métricas — portanto o conjunto de teste deve permanecer totalmente intocado para a medição final imparcial. A Listagem 4.6 separa as primeiras 10.000 amostras (`x_val = x_train[:10000]`, `partial_x_train = x_train[10000:]`), e a Listagem 4.7 treina por 20 épocas (`batch_size=512`, <2 s/época em CPU). Chollet também apresenta `validation_split=0.2` como atalho direto em `fit()`.
+
+Plotar as chaves de `history.history` (`accuracy`, `loss`, `val_accuracy`, `val_loss`, Listagens 4.8–4.9, Figs. 4.4–4.5) escancara o overfitting clássico: a perda de treino cai suavemente perto de 0 e a acurácia de treino bate ~100%, enquanto a perda de validação chega ao fundo na época 3–4 (~0,28) e sobe até ~0,58 na época 20 (acurácia de validação faz pico em ~88,8% e cai para ~86,5%).
+
+A Listagem 4.10 retreina um modelo novo do zero sobre TODAS as 25.000 amostras de treino por `epochs=4`, obtendo perda de teste `0,293` e acurácia de teste `88,33%` (contra ~95% no estado da arte). A Seção 4.3 inspeciona `model.predict(x_test)` mostrando previsões muito confiantes (`0,99`, `0,028`) e outras incertas (`0,65`, `0,82`). A Seção 4.4 propõe experimentos de ablação (1 vs. 3 camadas, 32/64 unidades, `mean_squared_error`, `tanh` vs. `relu`), e a Seção 4.5 consolida as lições da classificação binária.
+
+### Princípio: Detecte o Overfitting na Validação e Retreine do Zero até a Época Ótima
+- **Regra:** Diagnostique overfitting sempre pelas curvas de validação — nunca pelas de treino — e retreine um modelo novo no conjunto de treino completo pelo número ótimo de épocas antes de uma única avaliação final no teste.
+- **Por que vale:** Retreinar com 100% dos dados de treino recupera as 10.000 amostras antes reservadas à validação, mantendo o conjunto de teste totalmente livre de vazamento por ajuste.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Separa 10.000 amostras das 25.000 críticas de treino (`validation_data`, Listagem 4.6) e cita o atalho `validation_split=0.2` (p. 138).
+- Mostra curvas de perda/acurácia de treino vs. validação (Figs. 4.4–4.5) com pico na época 4, define overfitting com precisão e retreina do zero por 4 épocas atingindo perda `0,293` / acurácia `88,33%` no teste (pp. 139–142).
+- Demonstra probabilidades em `model.predict(x_test)` e propõe experimentos com número de camadas, unidades, perda MSE e ativação `tanh` (pp. 142–143).
+
+**Inferência:**
+- Cuidado com `validation_split=0.2` no Keras: o Keras fatia os ÚLTIMOS 20% do array ANTES de embaralhar! Se o dataset estiver ordenado por classe (como as nuvens empilhadas do Cap. 3), `validation_split` cria silenciosamente uma validação de uma única classe — embaralhe sempre antes.
+- Perceba na Fig. 4.5 que a acurácia de validação faz pico bem cedo (épocas 2–4), enquanto a perda sobe monotonicamente após a época 4 — mostrando por que `val_loss` é um sensor mais sensível de excesso de confiança do que acurácia.
+
+*O exemplo criado mostra como um filtro de spam usa faixas de probabilidade (`>0,85` bloqueio automático, `0,35–0,85` fila de revisão) em vez de um corte cego em `0,5`.*
+
+### Exemplo Prático (Criado): Corrida Diagnóstica de 20 Épocas no IMDb e Retreino de 4 Épocas (Listagens 4.6–4.10)
+- **Cenário:** A corrida inicial de 20 épocas sofre overfitting forte após a época 4 (`val_loss` dobra de 0,28 para 0,58).
+- **Implementação:** Instancie um novo `keras.Sequential` do zero, compile igualmente, treine no `(x_train, y_train)` completo por `epochs=4` e chame `model.evaluate(x_test, y_test)` uma única vez.
+
+```text
+model = build_imdb_model()
+model.fit(x_train, y_train, epochs=4, batch_size=512)
+test_loss, test_acc = model.evaluate(x_test, y_test)
+# [0.29299, 0.88328] (~88.3% accuracy)
+```
+
+- **Resultado:** Recupera o pico de generalização (`88,3%` de acurácia no teste) sem overfitting nem vazamento do teste.
+
+### Como Aplicar
+1. Divida o treino em `partial_train` e `val` (mantendo `test` lacrado).
+2. Treine tempo suficiente (ex.: 20 épocas) para ver `val_loss` tocar o mínimo e subir.
+3. Anote a época de menor `val_loss` (`epochs=4`).
+4. Instancie um modelo novo, treine em 100% dos dados de treino por esse número de épocas e avalie uma única vez em `test`.
+- **Onde usar:** Qualquer dataset grande o suficiente para uma divisão hold-out de baixa variância ao ajustar épocas e arquitetura básica.
+- **Quando NÃO usar:** Não ajuste em datasets pequenos (<1.000 amostras) com um único hold-out — use validação cruzada K-fold (Seção 4.11).
+- **Verificação:** Confirme que a perda de treino cai monotonicamente enquanto `val_loss` mostra um mínimo nítido (época 4) e que a acurácia de teste (`~88,3%`) bate com a validação na época 4.
+
+### Trade-Offs e Erros Comuns
+- **Retreinar no treino completo vs. manter modelo parcial com early stopping** Retreinar aproveita 100% dos dados rotulados (frequentemente +1–2% de acurácia), embora aumentar o volume desloque levemente a época ótima.
+- [Erro comum] Chamar `model.fit()` de novo sobre o MESMO objeto de modelo já com overfitting em vez de criar uma instância nova.
+- [Erro comum] Consultar `x_test` repetidamente para escolher épocas ou unidades ocultas, transformando o conjunto de teste em uma validação viciada.
+
+### Links
+- [extends] **deep-learning-python-3e/sec-5-2-evaluating-ml-models**: O Capítulo 5 (§5.2) formaliza o vazamento de informação por ajuste repetido na validação e expande hold-out para K-fold e K-fold iterada.
+
+- **Termos de busca:** IMDb validation overfitting epoch 4, validation_split=0.2, history.history val_loss val_accuracy, retrain from scratch, 88.3% test accuracy, model.predict probabilities
+
+---
+
+## §4.6 · Classificação Multiclasse de Rótulo Único no Reuters (46 Tópicos): Softmax, Top-K, Perda Esparsa e Gargalos de Informação (pp. 143–154)
+
+> **Ideia simples:** Para classificar despachos da Reuters em 46 tópicos mutuamente exclusivos, alargue camadas intermediárias para 64 unidades (evitando gargalo de informação abaixo de 46!), termine com `Dense(46, softmax)` + `categorical_crossentropy` (ou rótulos inteiros + `sparse_categorical_crossentropy`), monitore `TopKCategoricalAccuracy(k=3)`, supere o baseline aleatório desbalanceado de ~19% chegando a ~80% no teste e comprove como um gargalo de 4 unidades derruba a acurácia em ~8%.
+
+A Seção 4.6 distingue classificação multiclasse de rótulo único (cada despacho pertence a exatamente 1 dos 46 tópicos) de multiclasse multirrótulo (vários tópicos por amostra). O dataset Reuters de 1986 tem 8.982 exemplos de treino e 2.246 de teste em 46 tópicos desbalanceados (cada um com >=10 amostras no treino, limitado a `num_words=10000`, Listagens 4.11–4.12). As entradas usam o mesmo multi-hot de 10.000 posições (Listagem 4.13); os rótulos usam codificação one-hot/categórica (`to_categorical`, forma `(N, 46)`, Listagem 4.14) com `categorical_crossentropy`, OU tensores inteiros brutos (`np.array(train_labels)`) com `sparse_categorical_crossentropy` (Seção 4.6.6 — matematicamente idêntica, apenas interface diferente).
+
+Insight arquitetural crucial (Seções 4.6.3 e 4.6.7): em uma pilha `Sequential` de camadas `Dense`, cada camada enxerga apenas a saída da anterior — informação descartada nunca mais é recuperada! Como a saída separa 46 classes, 16 unidades ocultas formariam um gargalo de informação. Usar `Dense(64, relu)` → `Dense(64, relu)` → `Dense(46, softmax)` (Listagem 4.15) produz uma distribuição de probabilidade de 46 posições somando `1,0` (`np.argmax(predictions[0])` dá o tópico previsto, Seção 4.6.5). Como acurácia top-1 é grosseira em 46 classes, a Listagem 4.16 adiciona `keras.metrics.TopKCategoricalAccuracy(k=3, name='top_3_accuracy')`.
+
+Separando 1.000 amostras para validação (Listagem 4.17) e treinando 20 épocas (`batch_size=512`, Listagem 4.18), as Figs. 4.6–4.8 mostram overfitting após a época 9 (`val_loss` mínimo ~0,88, acurácia top-1 ~82%, top-3 ~92%). Retreinar do zero por 9 épocas (Listagem 4.22) entrega perda `0,957` e acurácia de teste `~79,7%` (~80%) — bem acima do baseline aleatório empírico desbalanceado de `~18,7%` (~19%, p. 151). Encolher propositalmente a segunda camada oculta para 4 unidades (`Dense(64) -> Dense(4) -> Dense(46)`, Listagem 4.23) derruba a acurácia de validação para ~71% (queda absoluta de ~8%) porque 4 dimensões não comportam os hiperplanos separadores de 46 classes.
+
+### Princípio: Sem Gargalo de Informação Abaixo da Dimensionalidade de Saída
+- **Regra:** Em um classificador `Sequential` de N classes terminado em `Dense(N, softmax)`, mantenha todas as camadas ocultas intermediárias ao menos tão largas quanto `N` (em geral `>= 1,5x–2x N`) para não esmagar a geometria que separa as classes.
+- **Por que vale:** Informação perdida em uma camada oculta estreita demais não pode ser reconstruída pelas camadas seguintes (Desigualdade de Processamento de Dados).
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Apresenta Reuters (8.982 treino / 2.246 teste, 46 tópicos desbalanceados) e contrasta `categorical_crossentropy` (one-hot) vs. `sparse_categorical_crossentropy` (rótulos inteiros) (pp. 144–152).
+- Adiciona `TopKCategoricalAccuracy(k=3)` (Fig. 4.8), retreina por 9 épocas (~80% de acurácia no teste vs. ~19% no baseline aleatório desbalanceado) e comprova o gargalo de informação com `Dense(4)` (~71%, queda de 8%, Listagem 4.23, pp. 147–153).
+
+**Inferência:**
+- Três erratas da MEAP V03 detectadas nas pp. 150–152: (1) a legenda da Fig. 4.8 na p. 150 imprime 'Training and validation accuracy' embora o título do gráfico seja corretamente 'Training and validation top-3 accuracy'; (2) na p. 151 o trecho do baseline aleatório imprime `hits_array = np.array(test_labels)` omitindo `== np.array(test_labels_copy)` (a saída `0.18655...` vem da comparação!); (3) na p. 152 o texto cita 'listing 4.21' em vez da Listagem 4.16/4.22 para `categorical_crossentropy`.
+- Perceba por que o baseline aleatório desbalanceado em 46 classes dá ~19% em vez de `1/46 = 2,2%`: quando uma classe dominante representa ~35–40% das amostras, embaralhar rótulos ainda coincide nessa classe `sum_c p_c^2 ≈ 0,19` das vezes!
+
+*O exemplo criado aplica a checagem de gargalo a um classificador de 120 categorias de e-commerce, mantendo camadas ocultas em 256+ unidades e acompanhando sugestões top-3 para revisão humana.*
+
+### Exemplo Prático (Criado): Classificador Reuters 46 Classes vs. Gargalo de Informação de 4 Unidades (Listagens 4.15–4.23)
+- **Cenário:** 46 tópicos mutuamente exclusivos com frequências desbalanceadas (baseline aleatório ~19%).
+- **Implementação:** Compare `Dense(64) -> Dense(64) -> Dense(46, softmax)` contra `Dense(64) -> Dense(4) -> Dense(46, softmax)` usando `categorical_crossentropy` e `TopKCategoricalAccuracy(k=3)`.
+
+```text
+top3 = keras.metrics.TopKCategoricalAccuracy(k=3, name='top_3_accuracy')
+model = keras.Sequential([
+    layers.Dense(64, activation='relu'),
+    layers.Dense(64, activation='relu'),   # Dropping this to 4 cuts val_acc ~80% -> ~71%!
+    layers.Dense(46, activation='softmax')
+])
+model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy', top3])
+# Integer labels alternative: loss='sparse_categorical_crossentropy'
+```
+
+- **Resultado:** O modelo de 64 unidades alcança `~79,7%` top-1 (~92% top-3) na época 9; o gargalo de 4 unidades trava em `~71%` (queda de 8%).
+
+### Como Aplicar
+1. Calcule primeiro um baseline empírico aleatório/majoritário (especialmente com classes desbalanceadas).
+2. Use `Dense(N, activation='softmax')` e mantenha todas as camadas ocultas intermediárias mais largas que `N`.
+3. Combine rótulos one-hot com `categorical_crossentropy`, ou rótulos inteiros com `sparse_categorical_crossentropy`.
+4. Monitore `TopKCategoricalAccuracy(k=3 ou 5)` junto da acurácia top-1 sempre que `N` for grande.
+- **Onde usar:** Classificação multiclasse de rótulo único onde cada amostra pertence a exatamente uma de `N > 2` categorias.
+- **Quando NÃO usar:** NÃO use `softmax` + `categorical_crossentropy` em classificação multirrótulo (quando uma amostra pode ter vários rótulos ao mesmo tempo — use `sigmoid` + `binary_crossentropy`, veja Tabela do Cap. 6 p. 220).
+- **Verificação:** Confirme `np.allclose(preds.sum(axis=-1), 1.0)` nas saídas softmax e garanta que nenhuma camada oculta seja menor que `num_classes`.
+
+### Trade-Offs e Erros Comuns
+- **One-hot (`categorical_crossentropy`) vs. rótulos inteiros (`sparse_categorical_crossentropy`)** Gradientes matematicamente idênticos; sparse economiza memória massiva quando `N` é grande (ex.: vocabulários de 50.000 palavras), enquanto one-hot aceita rótulos suaves / label smoothing diretamente.
+- [Erro comum] Inserir uma camada oculta estreita (ex.: 4 ou 16 unidades) antes de uma saída softmax de 46 classes, criando gargalo irreversível de informação.
+- [Erro comum] Usar `categorical_crossentropy` com rótulos inteiros (ou `sparse_categorical_crossentropy` com vetores one-hot), gerando erros de formato/perda.
+
+### Links
+- [related] **deep-learning-python-3e/sec-5-2-evaluating-ml-models**: O baseline aleatório desbalanceado de ~19% do Reuters ilustra diretamente a regra do Capítulo 5 de que baselines de bom senso precisam refletir o desbalanceamento real em vez de `1/N`.
+
+- **Termos de busca:** Reuters 46 topics, single-label multiclass, softmax, categorical_crossentropy, sparse_categorical_crossentropy, to_categorical, TopKCategoricalAccuracy top-3, information bottleneck Dense(4), imbalanced random baseline 19%
+
+---
+
+## §4.7–4.14 · Regressão Escalar no California Housing: Normalização Sem Vazamento, Escala de Alvos, Saída Linear e Validação K-Fold (pp. 154–164)
+
+> **Ideia simples:** Para regressão escalar contínua em dados pequenos (California Housing small: 480 distritos de treino / 120 de teste, 8 features heterogêneas, alvos de US$ 60 mil a US$ 500 mil), normalize as features usando APENAS média/desvio do treino, escale os alvos dividindo por `100000`, use uma rede pequena de duas camadas terminando em `Dense(1)` linear com perda `mean_squared_error` e métrica `mean_absolute_error`, avalie com confiança usando validação cruzada 4-fold, descarte as 10 primeiras épocas no gráfico para enxergar o ponto ótimo em 120–140 épocas e retreine por 130 épocas (~US$ 31 mil de MAE no teste).
+
+A Seção 4.7 define regressão (prever valores contínuos, alertando explicitamente para NÃO confundir regressão com regressão logística, que é um algoritmo de classificação!). A Seção 4.8 apresenta o dataset California Housing Price de 1990 (`california_housing.load_data(version='small')`, Listagem 4.24 — substituto do Boston Housing na 3ª edição): 600 distritos divididos em 480 de treino e 120 de teste (a versão grande tem 20.640 distritos), cada um com 8 features numéricas heterogêneas (longitude, latitude, idade mediana das casas, população média de `1425,5`, domicílios, renda mediana, total de cômodos e total de quartos) e alvos em dólares de `US$ 60.000` a `US$ 500.000`.
+
+A Seção 4.9 impõe dois pré-processamentos essenciais: (1) normalização z-score por feature (`(x - mean) / std`, Listagem 4.25) calculando `mean` e `std` ESTRITAMENTE sobre `train_data` e reaplicando-os em `test_data` (jamais calcule qualquer estatística no conjunto de teste!), e (2) escala dos alvos (`y / 100000`, Listagem 4.26) trazendo-os para `[0,6, 5,0]` para que pesos pequenos inicializados aleatoriamente não precisem escalar centenas de milhares de dólares lentamente. A Seção 4.10 cria a fábrica `get_model()` (`Dense(64, relu)` → `Dense(64, relu)` → `Dense(1)` SEM ativação para saída linear irrestrita, Listagem 4.27), compilada com `adam`, `loss='mean_squared_error'` e `metrics=['mean_absolute_error']` (MAE de `0,5` = erro de `US$ 50.000`).
+
+A Seção 4.11 explica por que uma única divisão de ~100 amostras gera variância enorme em 480 linhas e implementa validação cruzada 4-fold (Fig. 4.9, Listagem 4.28): em 50 épocas, os folds dão `[0,298, 0,349, 0,232, 0,305]` (enorme variação entre folds!), com média `0,296` (`US$ 29.600`). Estender para 200 épocas e tirar a média por época de `val_mean_absolute_error` (Listagens 4.29–4.30) gera a Fig. 4.10, cujo eixo y é esmagado pelo MAE `~1,03` da época 1. Descartar as 10 primeiras épocas (Listagem 4.32, Fig. 4.11) amplia a faixa `[0,28..0,41]` e revela o platô/overfitting após `120–140` épocas. Retreinar do zero nas 480 amostras por `130` épocas (`batch_size=16`, Listagem 4.33) atinge MAE de teste `0,31` (`~US$ 31.000`; amostra 0 prevê `2,834` ≈ `US$ 283.000`, Seção 4.12). As Seções 4.13–4.14 sintetizam os três fluxos do Capítulo 4.
+
+### Princípio: Normalize Apenas no Treino, Use Saída Linear e Aplique K-Fold em Dados Pequenos
+- **Regra:** Para regressão escalar em dados pequenos, calcule a escala das features estritamente nos folds de treino, traga alvos grandes para perto de ordem unitária, termine em `Dense(1)` linear irrestrito + MSE/MAE e faça a média das curvas K-fold (cortando as primeiras épocas para ler a convergência).
+- **Por que vale:** Ajustar normalização no teste vaza a distribuição futura; restringir a ativação de saída trunca faixas válidas; e o K-fold suaviza o ruído da partição quando há poucos dados.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Carrega `california_housing.load_data(version='small')` (480 treino / 120 teste, 8 features, alvos de US$ 60k–500k, pp. 154–155).
+- Normaliza features apenas com média/desvio do treino (Listagem 4.25), divide alvos por `100000` (Listagem 4.26), usa `Dense(1)` linear + MSE + MAE (Listagem 4.27), roda 4-fold CV (média `0,296` em 50 ep; Figs. 4.9–4.11 mostram ponto ótimo em 120–140 ep) e retreina 130 épocas obtendo MAE de teste `0,31` (`~US$ 31.000`, pp. 156–163).
+
+**Inferência:**
+- Quatro erratas autênticas da MEAP V03 detectadas nas pp. 158–163: (1) p. 158 cita 'figure 4.8' para 3-fold CV (é a Fig. 4.9) e p. 160 cita 'figure 4.9' para o gráfico de MAE (é a Fig. 4.10); (2) p. 159 diz 'preços variam de US$ 10.000 a US$ 50.000' — frase remanescente do Boston Housing da 2ª edição (California Housing na p. 155 vai de US$ 60.000 a US$ 500.000); (3) p. 163 chama `model.predict(test_data)` em vez do `x_test` normalizado; (4) em código K-fold rigoroso de produção, `mean` e `std` devem ser recalculados dentro de cada fold apenas sobre `fold_x_train` para evitar qualquer vazamento na normalização.
+
+*O exemplo criado aplica normalização dentro de cada fold e registro de MAE em K-fold para prever gasto mensal de nuvem em 400 contas corporativas.*
+
+### Exemplo Prático (Criado): Validação 4-Fold no California Housing e Convergência de MAE Ampliada (Listagens 4.24–4.33)
+- **Cenário:** Apenas 480 distritos de treino com 8 features heterogêneas (lat/lon, renda, cômodos na casa dos milhares) e alvos de US$ 60k–500k.
+- **Implementação:** Normalize features por z-score só no treino, divida alvos por 100.000, rode 4-fold CV por 200 épocas, descarte épocas 0–9 para inspecionar a Fig. 4.11 e retreine 130 épocas nas 480 amostras.
+
+```text
+mean, std = train_data.mean(axis=0), train_data.std(axis=0)
+x_train, x_test = (train_data - mean) / std, (test_data - mean) / std
+y_train, y_test = train_targets / 100000, test_targets / 100000
+# 4-fold CV -> crop first 10 epochs -> best around 120-140 epochs
+model = get_model()
+model.fit(x_train, y_train, epochs=130, batch_size=16, verbose=0)
+test_mse, test_mae = model.evaluate(x_test, y_test)  # ~0.31 ($31k)
+```
+
+- **Resultado:** Elimina a variância de uma única divisão (`0,232–0,349` entre folds) e entrega MAE de teste confiável de `~US$ 31.000`.
+
+### Como Aplicar
+1. Normalize colunas numéricas heterogêneas usando apenas média e desvio padrão do treino.
+2. Escale alvos contínuos grandes (ex.: `/100000`) para perto da ordem unitária e lembre de multiplicar as predições de volta.
+3. Termine regressão escalar com `Dense(1)` linear (sem ativação), `loss='mean_squared_error'` e `metrics=['mean_absolute_error']`.
+4. Use K-fold CV (`K=4` ou `5`) em datasets pequenos e remova as primeiras épocas ruidosas ao plotar a convergência.
+- **Onde usar:** Tarefas tabulares pequenas a médias de regressão escalar com alvos contínuos abertos e features em unidades heterogêneas.
+- **Quando NÃO usar:** Não use `accuracy` em regressão (não faz sentido em alvos contínuos) e não use K-fold aleatório em previsões financeiras/imobiliárias ordenadas no tempo.
+- **Verificação:** Verifique `np.allclose(x_train.mean(axis=0), 0)` e `np.allclose(x_train.std(axis=0), 1)`, confirme a média dos scores entre folds e garanta que `predict()` receba `x_test` normalizado.
+
+### Trade-Offs e Erros Comuns
+- **Perda MSE vs. métrica MAE** MSE tem gradientes suaves em toda parte e penaliza fortemente outliers grandes, enquanto MAE é diretamente interpretável em dólares (`0,31` = `US$ 31.000`).
+- [Erro comum] Calcular `mean` e `std` sobre `treino + teste` juntos, introduzindo vazamento de normalização do conjunto de teste.
+- [Erro comum] Colocar ativação `sigmoid` ou `relu` na saída de regressão quando os alvos excedem `[0, 1]` ou podem ser negativos, ceifando predições válidas.
+
+### Links
+- [extends] **deep-learning-python-3e/sec-5-2-evaluating-ml-models**: O Capítulo 5 (§5.2) expande este protocolo 4-fold para K-fold iterada com embaralhamento e adiciona auditorias rigorosas contra vazamento.
+
+- **Termos de busca:** California Housing version='small', 480 train 120 test, scalar regression, feature normalization train mean std, target scaling /100000, linear Dense(1), MSE MAE, 4-fold cross validation, crop first 10 epochs, logistic regression is classification
+
+---
+
+## Todas as 11 Figuras Inspecionadas (Redesenhos Originais)
+
+### Fig. 4.1 (p. 134, PDF 139) — O modelo de três camadas
+- **O que mostra:** Fluxo sequencial da entrada de texto vetorizada por `Dense(16)` -> `Dense(16)` -> `Dense(1)` até a probabilidade escalar de saída.
+- **Como ler:** Leia de cima para baixo: duas camadas ReLU de 16 unidades comprimem 10.000 indicadores de palavras em um único escore sigmoide de sentimento.
+- **Insight:** Duas camadas ocultas não lineares pequenas mais cabeça sigmoide formam o modelo canônico para classificação binária vetorial.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-01.svg
+
+```text
+Input(10000) -> [Dense(16, relu) -> Dense(16, relu) -> Dense(1, sigmoid)] -> p in (0, 1)
+```
+
+### Fig. 4.2 (p. 135, PDF 140) — A função unidade linear retificada (ReLU)
+- **O que mostra:** Gráfico de `relu(x) = max(0, x)` em `x em [-2, 1,5]`: plano em `0` para `x <= 0` e reta identidade de inclinação `1` para `x > 0`.
+- **Como ler:** Toda pré-ativação negativa é zerada enquanto sinais positivos passam inalterados.
+- **Insight:** ReLU é a não linearidade linear por partes mínima necessária para quebrar o colapso afim e destravar espaços de hipóteses profundos.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-02.svg
+
+```text
+y=1.5 |           /
+y=0.0 |_______/
+      -2   0   1.5 (relu(x)=max(0,x))
+```
+
+### Fig. 4.3 (p. 136, PDF 141) — A função sigmoide
+- **O que mostra:** Curva em S `1 / (1 + exp(-x))` em `x em [-4, 4]`, passando por `(0, 0,5)` e assintótica a `0` e `1`.
+- **Como ler:** Entradas muito negativas aproximam-se de `0`, zero mapeia para `0,5` e entradas muito positivas aproximam-se de `1`.
+- **Insight:** A sigmoide comprime logits afins ilimitados em `(0, 1)` para que a entropia cruzada binária interprete a saída como probabilidade.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-03.svg
+
+```text
+1.0 |         ____
+0.5 |       /
+0.0 |____/
+     -4   0   4  (sigmoid)
+```
+
+### Fig. 4.4 (p. 140, PDF 145) — [IMDb] Perda de treino e validação
+- **O que mostra:** Curvas de perda no IMDb em 20 épocas: perda de treino (vermelho tracejado) cai `0,56 -> ~0,002`; perda de validação (azul sólido) faz mínimo na época 3–4 (`~0,28`) e sobe até `~0,58`.
+- **Como ler:** A curva em U nítida na linha azul após a época 4 é a assinatura clássica de overfitting.
+- **Insight:** Continuar o SGD após o mínimo da validação zera a perda de treino enquanto degrada progressivamente a generalização real.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-04.svg
+
+```text
+Loss: Train 0.56 -> 0.002 | Val 0.43 -> 0.28 (ep 4 min) -> 0.58 (ep 20 overfit)
+```
+
+### Fig. 4.5 (p. 141, PDF 146) — [IMDb] Acurácia de treino e validação
+- **O que mostra:** Curvas de acurácia no IMDb em 20 épocas: acurácia de treino sobe `0,76 -> ~1,00`; validação faz pico perto de `~0,888` nas épocas 2–4 e recua para `~0,865`.
+- **Como ler:** Compare com a Fig. 4.4: a acurácia de validação cai de leve enquanto a perda dobra — indicando excesso de confiança crescente nos erros.
+- **Insight:** Pare e retreine na época 4 para fixar o pico de ~88,3% de generalização antes que a memorização domine.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-05.svg
+
+```text
+Acc: Train 0.76 -> 1.00 | Val 0.86 -> 0.888 (ep 2-4) -> 0.865
+```
+
+### Fig. 4.6 (p. 148, PDF 153) — [Reuters] Perda de treino e validação
+- **O que mostra:** Perda Reuters 46 classes em 20 épocas: treino cai `~3,3 -> ~0,11`; validação atinge mínimo na época 9 (`~0,88`) antes de subir a `~1,00`.
+- **Como ler:** A tarefa de 46 classes exige mais épocas (~9 vs. 4 no IMDb) para atingir o mínimo de validação antes de divergir.
+- **Insight:** A época ótima de parada depende da complexidade da tarefa e do volume de dados — leia-a sempre diretamente da perda de validação.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-06.svg
+
+```text
+Reuters Loss: Train 3.3 -> 0.11 | Val 2.63 -> 0.88 (ep 9 min) -> 1.00
+```
+
+### Fig. 4.7 (p. 149, PDF 154) — [Reuters] Acurácia de treino e validação
+- **O que mostra:** Acurácia top-1 Reuters em 20 épocas: treino sobe `0,40 -> ~0,96`; validação estabiliza em `~0,81–0,82` a partir da época 9.
+- **Como ler:** A acurácia de validação para de melhorar de forma relevante após a época 9 enquanto o treino segue subindo — confirmando 9 épocas para o retreino.
+- **Insight:** Combinar camadas `Dense(64)` com retreino de 9 épocas entrega ~80% de acurácia top-1 em 46 tópicos (~4x o baseline aleatório).
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-07.svg
+
+```text
+Reuters Top-1: Train 0.40 -> 0.96 | Val 0.49 -> 0.82 (ep 9-12)
+```
+
+### Fig. 4.8 (p. 150, PDF 155) — [Reuters] Acurácia top-3 de treino e validação
+- **O que mostra:** Acurácia top-3 Reuters em 20 épocas (`TopKCategoricalAccuracy(k=3)`): treino chega a `~1,00`, validação sobe de `~0,675` para `~0,92–0,93` até a época 9.
+- **Como ler:** Mesmo quando o tópico nº 1 erra entre 46 assuntos próximos, o tópico verdadeiro está entre os 3 primeiros em mais de 92% dos casos.
+- **Insight:** A acurácia top-k oferece um retrato muito mais nuançado da qualidade multiclasse do que o acerto/erro binário do top-1.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-08.svg
+
+```text
+Reuters Top-3: Train 0.55 -> 1.00 | Val 0.675 -> 0.925 (ep 9+)
+```
+
+### Fig. 4.9 (p. 158, PDF 163) — Validação cruzada 3-fold
+- **O que mostra:** Dados divididos em 3 partições iguais ao longo de 3 folds: cada fold reserva uma partição distinta para validação enquanto treina nas outras 2, tirando a média final dos 3 scores.
+- **Como ler:** Cada amostra serve de validação exatamente uma vez e de treino `K-1` vezes ao longo de `K` modelos instanciados do zero.
+- **Insight:** A validação cruzada K-fold reduz drasticamente o ruído de variância da divisão quando o dataset é pequeno (como as 480 linhas do California Housing).
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-09.svg
+
+```text
+Fold 1: [VAL][TRN][TRN] -> S1
+Fold 2: [TRN][VAL][TRN] -> S2  => Final = mean(S1, S2, S3)
+Fold 3: [TRN][TRN][VAL] -> S3
+```
+
+### Fig. 4.10 (p. 161, PDF 166) — MAE de validação por época
+- **O que mostra:** MAE médio de validação 4-fold nas épocas 1–200 no California Housing: queda abrupta de `~1,03` (época 1) até `~0,30` na época 40, esmagando toda variação posterior em uma linha quase reta.
+- **Como ler:** Erros enormes no início esticam tanto o eixo vertical que impedem localizar visualmente a época ótima entre 50 e 200.
+- **Insight:** Nunca julgue convergência apenas em um gráfico de faixa inteira quando as épocas iniciais são muito mais altas — dê zoom após o aquecimento.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-10.svg
+
+```text
+Val MAE (ep 1..200): 1.03 -> 0.41 (ep 10) -> 0.30 (ep 40) -> ~0.29 (ep 120-200)
+```
+
+### Fig. 4.11 (p. 162, PDF 167) — MAE de validação por época, excluindo os primeiros 10 pontos
+- **O que mostra:** MAE de validação 4-fold ampliado nas épocas 10–200 (`y em [0,28, 0,41]`): cai de `~0,41` até um piso ruidoso em `~0,285–0,295` nas épocas `120–140`, oscilando levemente para cima depois.
+- **Como ler:** Remover as épocas 1–10 devolve resolução visual na faixa `0,28–0,41`, permitindo identificar o ponto ótimo em `120–140` épocas.
+- **Insight:** Boa higiene visual (cortar épocas iniciais que distorcem a escala) transforma logs ilegíveis em uma decisão concreta de retreino em `epochs=130`.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-4-11.svg
+
+```text
+Zoomed Val MAE (ep 10..200): 0.41 -> 0.30 (ep 50) -> min ~0.287 (ep 120-140) -> ~0.295
 ```
 
 ---
@@ -4256,5 +4646,938 @@ Val Loss
 - **O que mudou:** Decompondo detectores de erro de rótulo em benchmarks de visão e tabulares sob ruído sintético e real em três eixos — estratégia de coleta (in-sample vs. out-of-sample), métrica de discordância e agregação — Pickler et al. (out 2025) estabeleceram um benchmark padronizado mostrando que agregação por probabilidade média combinada com margem de logit supera consistentemente o ranqueamento simples por perda na maioria dos cenários reais.
 - **Relação com o Cap. 5:** Confirma e atualiza as Seções 5.1.1 (Fig. 5.3 MNIST mal rotulado) e 5.4.1 ('revise seus rótulos', p. 193): auditoria automatizada por margem de logit operacionaliza em larga escala o conselho de revisão manual de Chollet.
 - **Ação prática:** Use pontuação por margem de logit (diferença entre o logit da classe atribuída e o maior logit concorrente, em média ao longo de épocas/folds) para priorizar a auditoria humana de rótulos em vez de revisar linhas aleatórias.
+
+---
+
+# DLWP3 Capítulo 6: O fluxo de trabalho universal de machine learning
+
+- **Livro:** Deep Learning com Python, 3ª Edição (François Chollet, Matthew Watson)
+- **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
+- **Páginas:** pp. 208–228 (PDF 213–233)
+- **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch06-universal-workflow
+- **Cobertura do Ledger:** 20 extracted, 14 merged, 0 skipped (34/34 accounted; pending Step 4 blind exam)
+
+> **Resumo direto:** ML no mundo real é um ciclo de três etapas — Definir a tarefa, Desenvolver o modelo, Implantar e manter — no qual enquadramento do problema, coleta de dados representativos, combate a target leakage, alinhamento com stakeholders, otimização de inferência (`model.export()`, `model.quantize('int8')`) e monitoramento contínuo contra concept drift importam muito mais do que microajustes de arquitetura.
+
+## §6.1 · Etapa 1 (Definir a Tarefa): Enquadrando Problemas de Negócio como Tarefas de ML, Restrições, Hipóteses e Ética (pp. 208–211)
+
+> **Ideia simples:** Projetos reais de ML nunca começam de `keras.datasets` — começam de um problema de negócio ambíguo. Antes de encostar em código, mapeie entradas, alvos, tipo exato de tarefa de ML (ou alternativa sem ML!), sistemas existentes, restrições de implantação (privacidade/latência), hipóteses explícitas de previsibilidade e impacto ético.
+
+Chollet estrutura o Fluxo Universal de Machine Learning em três macroetapas: (1) Definir a tarefa, (2) Desenvolver o modelo e (3) Implantar o modelo (p. 209). Ele percorre sete projetos realistas de consultoria mostrando como o enquadramento traduz metas de negócio em formulações técnicas exatas: (1) busca personalizada de fotos -> classificação multiclasse multirrótulo; (2) spam/conteúdo ofensivo em chat -> classificação binária ou de 3 classes (restrito ao dispositivo por criptografia ponta a ponta!); (3) recomendação de músicas -> fatoração de matrizes / filtragem colaborativa (NÃO deep learning!); (4) fraude de cartão -> classificação binária; (5) CTR de anúncios -> regressão escalar; (6) biscoitos defeituosos na esteira -> detecção de objeto + classificação binária (NÃO 'detecção de anomalias' genérica!, com restrição de latência embarcada na fábrica); e (7) sítios arqueológicos em imagens de satélite -> ranqueamento por similaridade de imagem.
+
+Todo enquadramento de ML apoia-se em duas hipóteses não comprovadas até que um modelo vença um baseline: (a) os alvos são previsíveis a partir das entradas e (b) os dados disponíveis/coletáveis contêm informação suficiente (ex.: prever ações só pelo histórico recente de preços falha por falta de sinal).
+
+Nota sobre Ética (p. 211): Chollet alerta explicitamente contra projetos eticamente duvidosos como 'avaliar a confiabilidade de alguém por uma foto do rosto'. Além de carecerem de validade científica, lavam preconceitos humanos em uma caixa-preta que a sociedade trata erroneamente como objetiva ('a IA disse'). Tecnologia nunca é neutra — escolhas técnicas são escolhas éticas.
+
+### Princípio: Enquadre Tarefa, Restrições e Ética Antes de Modelar
+- **Regra:** Mapeie sempre problema de negócio -> tarefa exata de ML (ou método mais simples sem ML) -> restrições rígidas de privacidade/latência -> hipóteses explícitas de previsibilidade -> revisão ética ANTES de coletar dados ou escrever um modelo.
+- **Por que vale:** Enquadrar errado a tarefa (ex.: detecção de anomalias em vez de recorte + classificação binária) ou ignorar criptografia ponta a ponta invalida meses de modelagem.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Apresenta o Fluxo Universal em 3 etapas (Definir, Desenvolver, Implantar) e mapeia 7 projetos de consultoria para formulações exatas e restrições (pp. 208–211).
+- Enuncia as duas hipóteses implícitas de enquadramento e alerta na Nota sobre Ética que modelos caixa-preta lavam vieses humanos sob falso verniz de objetividade (p. 211).
+
+**Inferência:**
+- Note como Chollet descarta deep learning na recomendação de música (preferindo filtragem colaborativa / fatoração de matrizes) e descarta detecção genérica de anomalias nos biscoitos defeituosos (como há exemplos rotulados de defeito, recorte + classificação binária supervisionada é muito superior).
+
+*O exemplo criado traduz um pedido de previsão de churn em SaaS em um briefing de enquadramento checando dados, latência e justiça ética.*
+
+### Exemplo Prático (Criado): Enquadramento dos 7 Projetos de Consultoria (Seção 6.1.1)
+- **Cenário:** Sete demandas de clientes com fontes de dados, barreiras de privacidade e orçamentos de latência distintos.
+- **Implementação:** Produza uma ficha de 1 página definindo entradas, alvos, tipo exato de tarefa, baseline humano/heurístico atual, restrições de implantação e checagem ética.
+
+```text
+Photo search      -> Multiclass multilabel (10k tags) | REST API
+Chat spam (E2EE)  -> Binary / 3-way classification    | On-device / Browser (external training data!)
+Music radio       -> Matrix factorization (not DL!)   | REST API
+Credit fraud      -> Binary classification            | REST API (fast daily concept drift)
+Ad CTR            -> Scalar regression                | REST API
+Cookie factory    -> Object crop + Binary classif.    | Embedded factory GPU (strict latency)
+Archeology sat.   -> Image-similarity ranking         | REST API
+```
+
+- **Resultado:** Evita construir um modelo em servidor inutilizável para chat criptografado ou gastar meses em deep learning onde fatoração de matrizes vence.
+
+### Como Aplicar
+1. Entreviste stakeholders para especificar entradas, alvos e fluxo manual/heurístico atual.
+2. Mapeie para a tarefa exata de ML (ou confirme se solução sem ML é melhor).
+3. Documente restrições rígidas (criptografia E2EE, latência offline/edge, limites de hardware).
+4. Registre as duas hipóteses de previsibilidade e aplique um gate explícito de ética/viés.
+- **Onde usar:** Dia 1 de todo projeto de machine learning antes de iniciar coleta de dados ou prototipação.
+- **Quando NÃO usar:** Não avance para coleta de dados se o projeto falhar em validade científica ou revisão ética (ex.: pontuação baseada em fisionomia).
+- **Verificação:** Confirme a existência de um documento de enquadramento listando entradas, alvos, tipo de tarefa, baseline atual, restrições e aprovação ética.
+
+### Trade-Offs e Erros Comuns
+- **Deep learning vs. métodos clássicos/estatísticos** Deep learning brilha em percepção/linguagem, enquanto filtragem colaborativa ou estatística clássica costumam vencer em matrizes de interação ou tabelas pequenas.
+- [Erro comum] Aceitar enquadramento vago ('use IA para achar biscoitos ruins') sem decompor em recorte de objeto + classificação binária supervisionada.
+- [Erro comum] Tratar tarefas eticamente danosas ou pseudocientíficas como 'apenas um problema técnico' — lavando vieses humanos em decisões automatizadas.
+
+### Links
+- [related] **ai-engineering/ai-engineering-intro**: Tanto Chollet quanto Chip Huyen insistem que enquadrar o problema e decidir se IA é mesmo adequada vêm antes de escolher qualquer modelo.
+
+- **Termos de busca:** universal workflow of machine learning, Define Develop Deploy, frame the problem, 7 consulting projects, cookie factory, E2EE chat spam, music recommender matrix factorization, note on ethics trustworthiness face, technology is never neutral
+
+---
+
+## §6.2–6.4 · Coleta de Dados, Infraestrutura de Anotação, Viés de Amostragem, Concept Drift, Análise Exploratória, Target Leakage e Métricas de Sucesso (pp. 212–216)
+
+> **Ideia simples:** Coleta e anotação de dados são a parte mais difícil e de maior retorno em ML ('The Unreasonable Effectiveness of Data'): treine com dados realmente representativos da produção, proteja-se contra viés de amostragem ('DEWEY DEFEATS TRUMAN') e concept drift, inspecione amostras/histogramas/mapas/equilíbrio de classes/target leakage antes de treinar e escolha uma métrica de sucesso ligada às metas do negócio.
+
+A Seção 6.2 enfatiza que generalização vem quase inteiramente de volume de dados, confiabilidade dos rótulos e qualidade das features — citando o artigo do Google de 2009 'The Unreasonable Effectiveness of Data' (alusão ao ensaio de 1960 de Eugene Wigner). Com 50 horas extras, invista em coletar/limpar dados em vez de microajustar arquiteturas. A Seção 6.2.1 pesa trade-offs de anotação: interna (controle total, invista cedo em software produtivo de anotação), crowdsourcing como Mechanical Turk (barato/escalável, ruidoso) ou empresas especializadas — avaliando se o domínio exige especialistas (ex.: médicos para tomografias) e se você entende como os especialistas rotulam.
+
+A Seção 6.2.2 alerta contra dados não representativos ('inferno do machine learning'): ex., treinar um app reconhecedor de pratos com fotos iluminadas de redes gastronômicas bate >90% no teste, mas erra 8 em 10 fotos tremidas de celular em restaurantes. Colete no ambiente real de produção (IMDb != Yelp != Tweets). Concept drift ocorre quando a produção muda com o tempo (música 2013 != hoje; IMDb 2011 != 2020; fraude de cartão muda todo dia), quebrando a premissa de que o futuro repete o passado. Viés de amostragem (Fig. 6.1) surge quando a coleta interage com o alvo — caso célebre da manchete de 1948 do Chicago Tribune 'DEWEY DEFEATS TRUMAN', baseada em pesquisa telefônica quando donos de telefone em 1948 eram mais ricos e republicanos.
+
+A Seção 6.3 proíbe tratar o dataset como caixa-preta: inspecione amostras brutas + rótulos, plote histogramas numéricos, mapeie geolocalização, cheque valores ausentes, imprima contagens por classe e cace TARGET LEAKING (features presentes no histórico que não existirão na inferência — como 'já foi diagnosticado com câncer' ao prever tratamento futuro!). A Seção 6.4 liga métricas ao negócio: acurácia e ROC AUC para classificação balanceada; precisão/revocação ou matriz de confusão para desbalanceamento, ranqueamento ou multirrótulo; ou métricas customizadas (Kaggle ilustra essa variedade).
+
+### Princípio: Audite Representatividade, Vazamento e Métricas Antes de Modelar
+- **Regra:** Trate os dados de treino como ativo de engenharia de primeira classe: verifique se espelham a produção (zero viés de amostragem), audite cada feature contra target leakage, inspecione amostras brutas e conecte métricas diretamente aos resultados do negócio.
+- **Por que vale:** Um modelo treinado em dados enviesados, com drift ou target leakage pode marcar >90% offline enquanto falha catastroficamente no dia 1 de produção.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Cita 'The Unreasonable Effectiveness of Data' (Google 2009 / Wigner 1960) e compara anotação interna vs. Mechanical Turk vs. empresas especializadas (pp. 212–213).
+- Ilustra a falha do app de comida (90% teste vs. 20% produção), concept drift (música, IMDb, fraude diária) e viés de amostragem de 1948 'DEWEY DEFEATS TRUMAN' (Fig. 6.1, pp. 213–215).
+- Lista 6 verificações obrigatórias de EDA incluindo target leakage ('diagnosticado com câncer') e mapeia tipos de tarefa para métricas de sucesso (pp. 215–216).
+
+**Inferência:**
+- Target leakage é ainda mais traiçoeiro em data warehouses modernos onde ETLs sobrescrevem colunas mutáveis (ex.: `account_status='churned'` gravado sobre fotos históricas): sempre faça junções com carimbo temporal point-in-time.
+
+*O exemplo criado audita uma tabela de inadimplência e flagra uma coluna `collections_agency_assigned` preenchida apenas DEPOIS do calote — clássico target leakage.*
+
+### Exemplo Prático (Criado): Checklist de Auditoria de Dados e Vazamento Pré-Modelagem (Seções 6.2–6.4)
+- **Cenário:** App de fotos de pratos marcando >90% offline em fotos gourmet vs. 20% em uploads reais de celular.
+- **Implementação:** Inspecione 50 amostras reais de produção junto às de treino, valide disponibilidade temporal de cada coluna, cheque distribuição de classes e selecione precisão/revocação/ROC AUC.
+
+```text
+# Pre-modeling 6-point audit:
+# 1. Visual sample check (train vs prod look identical?)
+# 2. Numeric histograms & map plots (outliers, ranges)
+# 3. Missing-value rates per feature
+# 4. Class balance counts
+# 5. Point-in-time target-leakage audit (available at inference time?)
+# 6. Business-aligned success metric (ROC AUC / PR / custom)
+```
+
+- **Resultado:** Elimina o abismo entre treino e produção e ilusões de target leakage antes de escrever uma única camada de modelo.
+
+### Como Aplicar
+1. Colete dados diretamente do canal de produção sempre que possível; caso contrário, meça e corrija o viés de coleta.
+2. Construa ou escolha ferramenta de anotação alinhada à especialidade necessária.
+3. Execute a auditoria de 6 pontos de EDA e target leakage antes de treinar.
+4. Fixe uma métrica de sucesso alinhada ao negócio (acurácia/AUC para balanceado; precisão/revocação ou customizada para desbalanceado).
+- **Onde usar:** Obrigatório antes de todo ciclo de desenvolvimento de modelo.
+- **Quando NÃO usar:** Nunca pule a inspeção visual de amostras brutas só porque estatísticas resumidas parecem limpas — erros de rótulo e mudanças de domínio saltam aos olhos em minutos.
+- **Verificação:** Confirme que amostras de treino espelham entradas reais de produção, que nenhuma coluna pós-evento permanece e que o equilíbrio de classes combina com a métrica escolhida.
+
+### Trade-Offs e Erros Comuns
+- **Anotação interna vs. crowdsourcing (Mechanical Turk)** Crowdsourcing escala barato em tarefas de senso comum (gatos vs. cães), mas gera rótulos ruidosos; domínios especializados (medicina, raças) exigem anotadores treinados ou especialistas.
+- [Erro comum] Treinar com fotos impecáveis da web e implantar para fotos tremidas de celular no mundo real ('inferno do machine learning').
+- [Erro comum] Manter colunas pós-evento (ex.: diagnóstico prévio, envio a cobrança) nas features de treino, gerando acurácia falsa perto de 100%.
+
+### Links
+- [extends] **deep-learning-python-3e/sec-5-4-1-dataset-curation**: Aprofunda diretamente a regra do Capítulo 5 de que curadoria de dados vence ajustes algorítmicos, somando viés de amostragem e concept drift em produção.
+
+- **Termos de busca:** Unreasonable Effectiveness of Data, Eugene Wigner, Mechanical Turk, non-representative data, foodie photos vs smartphone, concept drift, sampling bias, Dewey Defeats Truman 1948, target leaking cancer diagnosis, ROC AUC precision recall
+
+---
+
+## §6.5–6.7 · Etapa 2 (Desenvolver o Modelo): Pré-Processamento, Valores Ausentes, Tabela Canônica de Perdas (p. 220) e Ciclo Baseline -> Overfit -> Regularizar (pp. 217–222)
+
+> **Ideia simples:** Desenvolver o modelo é na verdade a etapa mais fácil quando os dados estão limpos: vetorize e normalize entradas para faixas pequenas e homogêneas, trate valores ausentes sem zeros arbitrários (e simule ausências esperadas no teste!), combine tarefa -> ativação -> perda substituta diferenciável -> métricas pela tabela canônica da p. 220 e execute o ciclo de 3 passos: vencer baseline -> escalar até dar overfitting -> regularizar/ajustar evitando viciar a validação.
+
+A Seção 6.5.1 cobre o pré-processamento universal: (1) vetorização para tensores float32, (2) normalização de valores (pequenos ~0–1 e homogêneos entre features, ou média 0 e desvio 1 por feature `x -= x.mean(axis=0); x /= x.std(axis=0)` para evitar atualizações de gradiente instáveis) e (3) valores ausentes: em categóricas, crie uma categoria própria `'ausente'`; em numéricas, NUNCA preencha com `0` arbitrário (cria descontinuidade no espaço latente!) — use média/mediana ou um modelo preditivo para a coluna. Dica crucial (p. 219): se o teste tiver categorias ausentes que não faltavam no treino, duplique artificialmente amostras de treino removendo essas features para o modelo aprender a lidar!
+
+A Seção 6.5.2 escolhe um dos três protocolos de validação do Cap. 5 (hold-out, K-fold, K-fold iterada). A Seção 6.5.3 busca poder estatístico (vencer um baseline simples) via engenharia de features, arquitetura correta e perda diferenciável por minilote. Como métricas como ROC AUC não são diferenciáveis em minilotes, otimizamos perdas substitutas como entropia cruzada. A tabela canônica da p. 220 mapeia: Binária -> Sigmoid + Binary crossentropy (Binary acc, ROC AUC); Multiclasse rótulo único -> Softmax + Categorical crossentropy (Cat acc, Top-k, ROC AUC); Multiclasse multirrótulo -> Sigmoid + Binary crossentropy (Binary acc, ROC AUC); Regressão -> Nenhuma + MSE (MAE). Se nenhum modelo razoável vencer o baseline, as duas hipóteses podem ser falsas — volte à prancheta.
+
+A Seção 6.6 cruza deliberadamente a fronteira underfit/overfit (mais camadas, mais unidades, mais épocas até a validação piorar). A Seção 6.7 gasta a maior parte do tempo maximizando generalização via arquiteturas, dropout, L1/L2 (em modelos pequenos), hiperparâmetros (ou KerasTuner, Cap. 13) e curadoria de dados — alertando que ajustes repetidos vazam informação da validação. Ao final, retreine em `treino + validação` e avalie uma única vez no `teste`; se o teste cair muito abaixo da validação, o protocolo falhou ou vazou — suba para K-fold iterada.
+
+### Princípio: Baseline -> Overfit Deliberado -> Regularizar e Testar Uma Vez
+- **Regra:** Use a tabela canônica tarefa->ativação->perda, trate valores ausentes sem descontinuidades latentes, comprove poder estatístico, cruze deliberadamente para o overfitting e então regularize até o pico na validação antes de uma única checagem final no teste.
+- **Por que vale:** Você só sabe onde está a fronteira ótima de capacidade depois de cruzá-la, e só otimiza métricas não diferenciáveis por meio de uma perda substituta suave por minilote.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Explica vetorização, normalização pequena/homogênea e regras para valores ausentes (nova categoria em categóricas; média/mediana/modelo — nunca 0 arbitrário — em numéricas; injeção artificial de ausência se faltar só no teste, pp. 217–219).
+- Fornece a tabela canônica de 4 linhas Tarefa / Ativação final / Perda / Métricas (p. 220) e explica por que ROC AUC exige perda substituta diferenciável em minilote.
+- Detalha escalar até overfit (Seção 6.6), regularizar/ajustar + KerasTuner + alerta de vazamento na validação e retreino final em treino+validação avaliado uma vez no teste (pp. 221–222).
+
+**Inferência:**
+- Nota remanescente da MEAP V03 (p. 218): o texto menciona 'a primeira feature (índice 0) era taxa de criminalidade per capita', herança do exemplo Boston Housing da 2ª edição (o Cap. 4 da 3ª edição usa California Housing onde a coluna 0 é longitude).
+
+*O exemplo criado mostra um marcador automático de fotos (multiclasse multirrótulo em 10k tags) usando `Dense(10000, activation='sigmoid')` + `binary_crossentropy` em vez de `softmax`.*
+
+### Exemplo Prático (Criado): Aplicando a Tabela Canônica de Perdas (p. 220) + Aumento de Dados Ausentes
+- **Cenário:** Buscador de fotos onde cada imagem pode ter várias tags (`casamento`, `externo`, `noite`) e metadados EXIF da câmera às vezes faltam na produção.
+- **Implementação:** Configure `Dense(num_tags, activation='sigmoid')` + `binary_crossentropy` (Bernoulli independente por tag!), crie uma categoria `'EXIF_ausente'` e remova EXIF aleatoriamente em 15% de cópias de treino.
+
+```text
+# Multiclass, multilabel head (Table p. 220):
+outputs = layers.Dense(num_tags, activation='sigmoid')(x)
+model.compile(
+    optimizer='adam',
+    loss='binary_crossentropy',
+    metrics=[keras.metrics.BinaryAccuracy(), keras.metrics.AUC(name='roc_auc')]
+)
+```
+
+- **Resultado:** O modelo prevê combinações arbitrárias de tags simultaneamente e degrada de forma suave quando metadados EXIF faltam em produção.
+
+### Como Aplicar
+1. Vetorize, normalize features (pequenas e homogêneas) e impute numéricos ausentes com média/mediana (nunca 0 arbitrário).
+2. Selecione ativação final, perda e métricas diretamente da tabela canônica da p. 220.
+3. Vença o baseline -> escale capacidade até `val_loss` piorar -> regularize (dropout, L1/L2, curadoria).
+4. Retreine a configuração final em `treino + val` e teste uma vez; investigue vazamento se teste << val.
+- **Onde usar:** Todo ciclo de desenvolvimento supervisionado assim que dataset e métrica de sucesso estiverem prontos.
+- **Quando NÃO usar:** Nunca itere indefinidamente sobre a validação sem reservar um teste intocado ou migrar para K-fold iterada.
+- **Verificação:** Confirme que o baseline foi vencido, que a validação degrada ao superescalar, que a regularização eleva a validação e que o teste final bate de perto com a validação.
+
+### Trade-Offs e Erros Comuns
+- **Softmax vs. Sigmoid para múltiplas categorias** Softmax força a soma das probabilidades a 1 (rótulo único exclusivo); Sigmoid pontua cada rótulo independentemente (multirrótulo onde 0, 1 ou várias tags podem ocorrer juntas).
+- [Erro comum] Imputar valores numéricos ausentes (como idade ou pressão) com `0`, criando uma descontinuidade artificial no espaço latente.
+- [Erro comum] Usar `softmax` + `categorical_crossentropy` em um problema multirrótulo onde várias classes podem ser verdadeiras ao mesmo tempo.
+
+### Links
+- [extends] **deep-learning-python-3e/sec-5-3-improving-model-fit**: Sintetiza as alavancas de otimização e generalização do Capítulo 5 no manual completo da Etapa 2.
+
+- **Termos de busca:** picking the right loss function table p 220, binary softmax sigmoid multilabel regression, missing values arbitrary 0 discontinuity, artificial missing training samples, beat a baseline, scale up overfit, regularize tune, KerasTuner, validation leakage
+
+---
+
+## §6.8–6.9 · Etapa 3 (Implantar e Manter): Expectativas de Stakeholders, Exportação (TF Serving / ONNX), Borda/Navegador, Poda e Quantização int8, Monitoramento e Drift (pp. 222–228)
+
+> **Ideia simples:** Colocar um modelo em produção é metade comunicação e metade engenharia de sistemas: mostre casos reais de falha e contagens diárias concretas de FP/FN (nunca '98% de acurácia' abstrata), exporte para fora do Python via `model.export()` (TF SavedModel / ONNX) para REST, dispositivo (TFLite) ou navegador (TF.js / ONNX JS), comprima com poda e `model.quantize('int8')` (4x menor), monitore com testes A/B e auditorias manuais em produção e planeje a próxima geração do modelo desde o lançamento.
+
+A Seção 6.8.1 (Stakeholders): Não especialistas costumam esperar senso comum humano e arredondam '98% de acurácia' mentalmente para 100%. Mostre sempre exemplos concretos de falhas surpreendentes e traduza limiares em contagens diárias de negócio — ex.: '5% de falsos negativos e 2,5% de falsos positivos -> 200 transações legítimas revisadas/dia, 14 fraudes perdidas, 266 fraudes bloqueadas' — negociando o limiar de operação com o negócio.
+
+A Seção 6.8.2 (Entregar modelo de inferência): Raramente se serve o objeto Python bruto de treino. O Keras oferece `model.export(path, format='tf_saved_model')` (`tf.saved_model.load(...).serve(...)`) e `model.export(path, format='onnx')` (`onnxruntime.InferenceSession(...).run(...)`). Três modos de implantação: (1) API REST (internet confiável, ~500 ms aceitável, dados descriptografáveis no servidor, próprio ou gerenciado como Cloud AI Platform; foto, música, fraude, satélite); (2) No dispositivo (TFLite / ONNX Runtime em Android, iOS, ARM, Raspberry Pi, microcontroladores — latência estrita, offline ou dados sensíveis como chat E2EE e esteira da fábrica, trocando acurácia máxima por memória/energia); (3) No navegador (TensorFlow.js — originalmente 'WebKeras' — ou ONNX JS: transfere computação ao usuário, mantém dados locais, corta ~100 ms de rede, funciona offline, MAS baixa os pesos publicamente — nunca exponha modelos treinados em dados confidenciais recuperáveis!). Duas otimizações de inferência: poda de pesos (weight pruning) e quantização (`float32` -> `int8`, 4x menor via `model.quantize('int8')`).
+
+A Seção 6.8.3 (Monitorar em campo): Acompanhe KPIs de negócio via testes A/B randomizados, faça auditorias manuais periódicas reusando o pipeline de anotação em amostras de produção ou pesquisas de usuários quando auditoria manual for impossível (chat E2EE). A Seção 6.8.4 (Manter): Nenhum modelo dura para sempre — recomendação de música dura semanas, detecção de fraude dias, busca de imagens alguns anos. Colete continuamente amostras difíceis de produção e treine a próxima geração. A Seção 6.9 resume as 3 etapas.
+
+### Princípio: Operacionalize Expectativas, Exporte Leve, Monitore e Retreine Continuamente
+- **Regra:** Entregue modelos traduzindo taxas de erro em impacto diário de negócio, exportando artefatos otimizados (`tf_saved_model`/`onnx` + quantização `int8`) para a topologia certa (REST/borda/navegador) e rodando ciclos contínuos de A/B, auditoria e retreino contra concept drift.
+- **Por que vale:** ML em produção degrada silenciosamente sob concept drift, e expectativas desalinhadas matam modelos tecnicamente fortes mais rápido do que pequenas diferenças de acurácia.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Traduz acurácia de fraude em números diários concretos (5% FN, 2,5% FP: 200 revisões, 14 perdidas, 266 capturadas, p. 222).
+- Mostra sintaxe exata `model.export(..., format='tf_saved_model')`, `format='onnx'` e `model.quantize('int8')` (4x menor que float32), compara REST (~500ms) vs. Dispositivo (TFLite/ONNX) vs. Navegador (TF.js/WebKeras, alertando sobre extração de dados dos pesos) e informa vidas úteis (fraude=dias, música=semanas, busca de imagens=anos, pp. 223–227).
+
+**Inferência:**
+- Escolher entre REST, Borda e Navegador é um trade-off clássico de arquitetura de software conectando privacidade, latência, custo de servidor, confidencialidade dos pesos e acurácia.
+
+*O exemplo criado exporta um classificador Keras 3 com `model.quantize('int8')` e `model.export(..., format='onnx')`, cortando o artefato de 44 MB para 11 MB para inferência na borda da fábrica.*
+
+### Exemplo Prático (Criado): Exportando, Quantizando e Negociando Limiares com Stakeholders (Seção 6.8)
+- **Cenário:** Lançando um detector de fraudes e um filtro de spam no dispositivo de forma limpa em produção.
+- **Implementação:** Apresente tabela diária de FP/FN em 3 limiares candidatos, quantize o modelo de borda com `model.quantize('int8')`, exporte para ONNX/SavedModel e lance sob teste A/B de 10% com auditorias manuais semanais.
+
+```text
+# 1. Compress 4x (float32 -> int8):
+model.quantize('int8')
+# 2. Export portable inference graph:
+model.export('artifacts/spam_onnx', format='onnx')
+model.export('artifacts/fraud_tf', format='tf_saved_model')
+# 3. Monitor in prod: randomized A/B test + manual audit of hard samples -> next-gen retrain
+```
+
+- **Resultado:** Alinha expectativas de negócio, reduz o modelo em 4x, isola o impacto em produção via A/B e cria um ciclo contínuo de renovação de dados.
+
+### Como Aplicar
+1. Apresente a stakeholders falhas concretas e volumes diários de FP/FN ligados aos limiares de operação.
+2. Escolha a topologia (REST vs. Dispositivo vs. Navegador) por privacidade, latência, conectividade e sigilo dos pesos.
+3. Otimize com poda e `model.quantize('int8')`, e exporte com `model.export(..., format='tf_saved_model' | 'onnx')`.
+4. Lance com teste A/B, auditorias manuais periódicas (ou pesquisas de usuários) e coleta contínua de amostras difíceis para retreino.
+- **Onde usar:** Todo lançamento de ML em produção e cadência de manutenção pós-lançamento.
+- **Quando NÃO usar:** Nunca envie um modelo treinado em dados confidenciais/PII para download público no navegador (TF.js/ONNX JS), pois informações de treino podem ser recuperadas dos pesos.
+- **Verificação:** Verifique se o artefato exportado roda fora do Python com saídas idênticas, se a quantização `int8` preserva a acurácia-alvo, se o painel A/B mede KPIs reais e se a auditoria contínua está ativa.
+
+### Trade-Offs e Erros Comuns
+- **API REST vs. No Dispositivo vs. No Navegador** REST maximiza acurácia e protege a propriedade dos pesos (~500ms, exige internet); Borda/Navegador entregam privacidade offline, baixa latência e baixo custo de servidor ao custo de modelos menores e pesos expostos.
+- [Erro comum] Reportar apenas '98% de acurácia' aos stakeholders, que arredondam mentalmente para 100% e perdem confiança no primeiro erro visível.
+- [Erro comum] Tratar o deploy como linha de chegada em vez de iniciar coleta contínua de amostras difíceis contra concept drift.
+
+### Links
+- [related] **ai-engineering/inference-optimization**: A poda/quantização int8 e topologias de serviço de Chollet conectam-se diretamente ao aprofundamento de Chip Huyen em otimização de inferência e ciclos de feedback em produção.
+
+- **Termos de busca:** stakeholder expectations 98% accuracy, FNR FPR daily counts, model.export tf_saved_model onnx, REST API 500ms, TFLite on-device, TensorFlow.js WebKeras browser, weight pruning, model.quantize int8 4x smaller, A/B testing, manual audit, concept drift lifespan
+
+---
+
+## Todas as 1 Figuras Inspecionadas (Redesenhos Originais)
+
+### Fig. 6.1 (p. 215, PDF 220) — “DEWEY DEFEATS TRUMAN”: um exemplo famoso de viés de amostragem
+- **O que mostra:** Comparação esquemática da falha de pesquisa eleitoral dos EUA em 1948: a amostragem telefônica capturou apenas donos de telefone de 1948 (mais ricos e conservadores, prevendo Dewey), perdendo a maioria sem telefone que elegeu Truman.
+- **Como ler:** Leia da esquerda para a direita: o subconjunto laranja dentro do eleitorado total alimenta a pesquisa enviesada -> manchete errada, enquanto toda a população determina o resultado real.
+- **Insight:** Sempre que o mecanismo de coleta se correlaciona com o que você tenta prever, mesmo amostras enormes produzem modelos confiantemente errados.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-6-01.svg
+
+```text
+Full 1948 Voters: [Phone Owners (wealthier/Dewey)] --poll--> 'DEWEY DEFEATS TRUMAN' (WRONG)
+                  [Non-Phone Majority (Truman)   ] --vote--> Truman Wins (REALITY)
+```
+
+---
+
+# DLWP3 Capítulo 7: Trabalhando com Keras: um mergulho profundo
+
+- **Livro:** Deep Learning com Python, 3ª Edição (François Chollet, Matthew Watson)
+- **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
+- **Páginas:** pp. 229–281 (PDF 234–286)
+- **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch07-keras-deep-dive
+- **Cobertura do Ledger:** 48 extracted, 17 merged, 0 skipped (65/65 accounted; pending Step 4 blind exam)
+
+> **Resumo direto:** O Keras entrega divulgação progressiva de complexidade sobre uma única base interoperável: use a API Funcional + `Layer`s customizadas na maioria dos modelos, estenda `fit()` com `Metric`s customizadas, `Callback`s e TensorBoard antes de abandoná-lo e, quando precisar de matemática de gradiente customizada em TensorFlow, PyTorch ou JAX, sobrescreva `Model.train_step()` com `self.compute_loss()` e `self.metrics` para manter batching, callbacks e compilação JIT automática do `fit()`.
+
+## §7.1–7.2.1 · Divulgação Progressiva de Complexidade e a API Sequential (pp. 229–234)
+
+> **Ideia simples:** O Keras é projetado como o 'Python do deep learning': fluxos simples continuam em poucas linhas, e você só desce para APIs de nível mais baixo quando o problema realmente exige topologias ou matemática de treino customizadas. O modelo Sequential é o ponto de partida mais simples — uma pilha linear de camadas cujos pesos são criados sob demanda na primeira chamada, a menos que você declare `keras.Input(shape=...)` logo no início.
+
+Sec. 7.1 — Divulgação Progressiva de Complexidade (pp. 230–231, Fig. 7.1): Chollet rejeita a falsa dicotomia entre 'ferramentas de alto nível para iniciantes' e 'frameworks flexíveis para pesquisa'. O Keras oferece um espectro contínuo de quatro degraus sobre as mesmas primitivas `Layer` e `Model`: (1) API Sequential + camadas prontas para iniciantes/pilhas lineares; (2) API Funcional + camadas prontas para DAGs padrão de engenharia; (3) API Funcional + camadas, métricas e perdas customizadas para nichos de engenharia; e (4) Subclassing de `Model` + loops customizados para pesquisadores que precisam de execução dinâmica arbitrária. Todos os fluxos interoperam sem atrito — você não precisa reescrever o projeto quando os requisitos crescem.
+
+Sec. 7.2.1 — Modelo Sequential e Criação Preguiçosa de Pesos (pp. 231–234, Listings 7.1–7.7): Você pode criar `keras.Sequential([layers.Dense(64, activation='relu'), layers.Dense(10, activation='softmax')])` (Listing 7.1) ou montar incrementalmente com `model.add(...)` (Listing 7.2). Como as camadas só sabem o formato da matriz de pesos quando veem o formato de entrada, um `Sequential` ainda não construído tem `model.weights == []` e falha se você chamar `model.summary()` antes de construir (Listing 7.3).
+
+Construção, Inspeção, Nomeação e `keras.Input` Antecipado (Listings 7.4–7.7): Chamar `model.build(input_shape=(None, 3))` (onde `None` significa qualquer tamanho de batch, Listing 7.4) cria 4 tensores de peso (`len(model.weights) == 4`): `dense` com `3*64 + 64 = 256` parâmetros e `dense_1` com `64*10 + 10 = 650` parâmetros, somando `Total params: 906 (3.54 KB)` em `model.summary(line_length=80)` (Listing 7.5). Todo modelo e camada aceita `name=...` (identificador Python válido, sem espaços, Listing 7.6). Melhor prática: adicionar `keras.Input(shape=(3,))` primeiro (Listing 7.7) para construir o modelo na hora e conseguir chamar `model.summary()` após cada `.add()` para depurar formas de saída.
+
+### Princípio: Divulgação Progressiva e Declaração Antecipada de Entrada
+- **Regra:** Comece na abstração mais alta do Keras que atende à sua topologia (`Sequential` para pilhas de uma entrada e uma saída), declare `keras.Input(shape=...)` logo no início para validar formas na hora e só desça no espectro quando uma necessidade concreta de arquitetura ou treino exigir.
+- **Por que vale:** Abstrações mais altas eliminam categorias inteiras de bugs de boilerplate e liberam introspecção completa (`summary()`, checagem de shapes); colocar `keras.Input` no início transforma erros de dimensão em tempo de execução em feedback imediato na construção.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Chollet fundamenta o Keras na 'divulgação progressiva de complexidade' (Sec. 7.1, Fig. 7.1, pp. 230–231) e demonstra `Sequential` por lista vs. `.add()`, `.weights` vazio antes do build, `model.build((None, 3))`, `model.summary()` (`906` parâmetros / `3.54 KB`), `name=` e `keras.Input(shape=(3,))` nos Listings 7.1–7.7 (pp. 231–234).
+
+**Inferência:**
+- Inferência prática: No Keras 3, passar `input_shape=` direto na primeira camada (ex.: `Dense(64, input_shape=(3,))`) gera aviso de depreciação — o padrão do Listing 7.7 (`model.add(keras.Input(shape=(3,)))`) é o idioma canônico do Keras 3.
+
+*Exemplo trabalhado segue diretamente os Listings 7.1–7.7 (verificados nas págs. PDF 236–238).*
+
+### Exemplo Prático (Criado): Modelo Sequential Incremental com `keras.Input` Antecipado e Camadas Nomeadas (Listings 7.4–7.7)
+- **Cenário:** Construir um classificador denso de 2 camadas para entradas de 3 features conferindo formas intermediárias e contagem exata de parâmetros antes do treino.
+- **Implementação:** Adicione `keras.Input(shape=(3,))` primeiro e depois acrescente camadas `Dense` nomeadas com `.add()`, chamando `model.summary()` em cada passo.
+
+```text
+import keras
+from keras import layers
+
+# Listing 7.6 + 7.7: Eagerly built, named Sequential model
+model = keras.Sequential(name="my_example_model")
+model.add(keras.Input(shape=(3,)))
+model.add(layers.Dense(64, activation="relu", name="my_first_layer"))
+model.summary()  # Immediately shows (None, 64), 256 params (1.00 KB)
+
+model.add(layers.Dense(10, activation="softmax", name="my_last_layer"))
+model.summary(line_length=80)  # Total params: 906 (3.54 KB)
+assert len(model.weights) == 4  # 2 kernels + 2 biases
+```
+
+- **Resultado:** Cada chamada `.add()` valida dimensões na hora e exibe a contagem exata de parâmetros (`256` após a camada 1; `906` no total / `3.54 KB` após a camada 2) sem precisar de um forward pass fictício.
+
+### Como Aplicar
+1. Confirme se a arquitetura é estritamente linear (1 tensor de entrada -> 1 tensor de saída, sem ramificações nem conexões residuais).
+2. Crie `keras.Sequential(name='...')` usando identificadores Python válidos (sem espaços).
+3. Adicione `keras.Input(shape=formato_da_amostra)` como primeiro elemento (omita o eixo de batch; `shape=(3,)` produz `(None, 3)`).
+4. Adicione camadas incrementalmente e rode `model.summary()` para verificar shapes de saída e memória dos parâmetros antes de compilar.
+- **Onde usar:** MLPs de baseline, ConvNets simples ou pipelines de classificação/regressão de fluxo único onde cada camada alimenta apenas a seguinte.
+- **Quando NÃO usar:** Qualquer modelo com múltiplas entradas, múltiplas saídas, camadas compartilhadas, conexões residuais ou fluxo de controle dependente dos dados — mude logo para a API Funcional ou Subclassing.
+- **Verificação:** Chamar `model.summary()` funciona logo após a construção e `model.weights` já está preenchido antes de chamar `fit()`.
+
+### Trade-Offs e Erros Comuns
+- **** 
+- **** 
+- [Erro comum] Chamar `model.summary()` em um `Sequential` ainda não construído sem `keras.Input` ou `model.build()`.
+- [Erro comum] Colocar espaços ou hifens em `name=` (viola a regra de identificador Python).
+- [Erro comum] Forçar pipelines com ramificações ou múltiplas entradas em gambiarras com `Sequential` em vez de ir direto para a API Funcional.
+
+### Links
+- [prerequisite] **deep-learning-python-3e/ch03**: O Capítulo 3 apresentou as bases de Layers e Model.compile/fit multi-backend do Keras 3 que o Capítulo 7 expande em todo o espectro de APIs.
+- [related] **philosophy-design/ch04**: A divulgação progressiva de Chollet espelha o ideal de módulos profundos de Ousterhout: padrões simples escondem a complexidade liberando controle mais baixo só quando necessário.
+
+- **Termos de busca:** progressive disclosure of complexity, Sequential API, lazy weight creation, model.build, model.summary, keras.Input, Python of deep learning, model has not been built, weights list is empty
+
+---
+
+## §7.2.2 · A API Funcional: DAGs Multi-Entrada/Multi-Saída, Introspecção de Topologia e Extração de Features (pp. 234–243)
+
+> **Ideia simples:** A maioria dos modelos reais de deep learning não é uma linha reta — eles combinam entradas heterogêneas (texto + metadados + imagens), preveem múltiplas saídas ao mesmo tempo ou se ramificam com skip connections. A API Funcional trata camadas como funções chamáveis sobre objetos simbólicos `KerasTensor`, gerando um grafo acíclico dirigido (DAG) estático que você pode plotar, validar antes do treino, serializar e fatiar para reaproveitar features intermediárias.
+
+Tensores Simbólicos (`KerasTensor`, pp. 234–235, Listing 7.8): A partir de `inputs = keras.Input(shape=(3,), name='my_input')`, `inputs` não guarda números reais — é um `KerasTensor` simbólico com `shape=(None, 3)` e `dtype='float32'`. Chamar `features = layers.Dense(64, activation='relu')(inputs)` passa esse tensor simbólico pela camada e devolve um novo `KerasTensor` de forma `(None, 64)`. Envolver tudo em `keras.Model(inputs=inputs, outputs=outputs)` rastreia o grafo das saídas até as entradas.
+
+Classificador Multi-Entrada e Multi-Saída de Chamados (pp. 236–239, Listings 7.9–7.11): Chollet constrói um roteador de chamados de suporte com três entradas (`title` multi-hot `(None, 10000)`, `text_body` multi-hot `(None, 10000)`, `tags` multi-hot `(None, 100)`), concatenadas com `layers.Concatenate()` em `(None, 20100)`, projetadas por `Dense(64, activation='relu')` e enviadas para duas cabeças de saída: `priority` (`Dense(1, activation='sigmoid')`, perda `mean_squared_error`, métrica `mean_absolute_error`) e `department` (`Dense(4, activation='softmax')`, perda `categorical_crossentropy`, métrica `categorical_accuracy`).
+
+Listas Posicionais vs. Dicionários Nomeados em `compile()` / `fit()` (Listings 7.10–7.11): Você pode passar perdas, entradas e alvos como listas posicionais na mesma ordem declarada em `keras.Model` (Listing 7.10). Mais seguro para manutenção: dê `name=` a cada `Input` e camada de saída e passe dicionários Python `{'title': title_data, ...}` e `{'priority': priority_data, ...}` (Listing 7.11), eliminando bugs silenciosos de ordem trocada.
+
+Introspecção do Grafo, `plot_model()` e Extração de Features (pp. 239–243, Figs. 7.2–7.4, Listings 7.12–7.13): Como um modelo Funcional é uma estrutura de grafo explícita, `keras.utils.plot_model(model, ..., show_shapes=True, show_layer_names=True)` desenha toda a topologia com as dimensões exatas (`None` = batch dinâmico, Figs. 7.2–7.3). Você pode inspecionar `model.layers` (7 camadas: índices 0–2 entradas, 3 `Concatenate`, 4 `dense_10`, 5 `priority`, 6 `department`) e ler `model.layers[3].input` / `.output` (Listing 7.12). Melhor ainda: reaproveitar `features = model.layers[4].output` para plugar uma nova cabeça `difficulty` de 3 classes (`quick`, `medium`, `difficult`) sem recriar o tronco do zero (Listing 7.13, Fig. 7.4).
+
+### Princípio: Estrutura Explícita de Grafo Libera Segurança Estática e Reúso de Features
+- **Regra:** Adote a API Funcional como padrão para qualquer arquitetura DAG (multi-entrada, multi-saída, conexões residuais, camadas compartilhadas), nomeie sempre entradas e saídas para usar dicionários e inspecione `plot_model(..., show_shapes=True)` antes de treinar.
+- **Por que vale:** Representar a topologia como grafo simbólico de `KerasTensor` garante compatibilidade de shapes na construção, libera depuração visual (`plot_model`), permite serialização limpa e deixa modelos derivados reutilizarem qualquer camada intermediária via `model.layers[i].output`.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Chollet apresenta `KerasTensor` (Listing 7.8), constrói o modelo de chamados com 3 entradas e 2 saídas (`vocabulary_size=10000`, `num_tags=100`, `num_departments=4`, Listing 7.9), compara treino por listas vs. dicionários (Listings 7.10–7.11), visualiza o grafo com `plot_model()` (Figs. 7.2–7.3) e faz extração de features via `model.layers[4].output` para acoplar a cabeça `difficulty` de 3 classes (Listings 7.12–7.13, Fig. 7.4, pp. 234–243).
+
+**Inferência:**
+- Nota da MEAP V03 (p. 236): Chollet comenta que codificação de texto será vista no 'capítulo 11' (referência remanescente da 2ª edição; na 3ª edição, texto está no Capítulo 14). Observe ainda que `plot_model()` exige `pydot` e `graphviz` instalados; e em modelos multi-saída o Keras soma as perdas das cabeças — quando as escalas diferem muito, passe `loss_weights={...}` em `compile()`.
+
+*Exemplo trabalhado segue diretamente os Listings 7.9, 7.11 e 7.13 (verificados nas págs. PDF 242–247).*
+
+### Exemplo Prático (Criado): Classificador Multi-Entrada / Multi-Saída de Chamados e Extensão por Extração de Features (Listings 7.9, 7.11, 7.13)
+- **Cenário:** Rotear chamados de suporte usando título, corpo do texto e tags para prever prioridade e departamento, e depois reutilizar a representação treinada de 64 dimensões para adicionar uma cabeça de dificuldade em 3 classes.
+- **Implementação:** Defina nós `keras.Input` nomeados, una com `Concatenate`, conecte duas cabeças nomeadas, compile/treine com dicionários e depois ramifique `difficulty` a partir de `model.layers[4].output`.
+
+```text
+import keras
+from keras import layers
+
+vocab_size, num_tags, num_departments = 10000, 100, 4
+
+# Listing 7.9: Multi-input, multi-output Functional model
+title = keras.Input(shape=(vocab_size,), name="title")
+text_body = keras.Input(shape=(vocab_size,), name="text_body")
+tags = keras.Input(shape=(num_tags,), name="tags")
+
+features = layers.Concatenate()([title, text_body, tags])       # (None, 20100)
+features = layers.Dense(64, activation="relu")(features)        # (None, 64) = model.layers[4]
+priority = layers.Dense(1, activation="sigmoid", name="priority")(features)
+department = layers.Dense(num_departments, activation="softmax", name="department")(features)
+
+model = keras.Model(inputs=[title, text_body, tags], outputs=[priority, department])
+
+# Listing 7.11: Dict-based compile/fit (immune to ordering bugs)
+model.compile(
+    optimizer="rmsprop",
+    loss={"priority": "mean_squared_error", "department": "categorical_crossentropy"},
+    metrics={"priority": ["mean_absolute_error"], "department": ["categorical_accuracy"]},
+)
+# model.fit({"title": title_data, "text_body": text_body_data, "tags": tags_data},
+#           {"priority": priority_data, "department": department_data}, epochs=1)
+
+# Listing 7.13: Feature extraction — add 3-class difficulty head reusing dense_10
+shared_features = model.layers[4].output
+difficulty = layers.Dense(3, activation="softmax", name="difficulty")(shared_features)
+new_model = keras.Model(
+    inputs=[title, text_body, tags],
+    outputs=[priority, department, difficulty],
+)
+```
+
+- **Resultado:** Produz um DAG inspecionável de 7 camadas (`plot_model` Figs. 7.2–7.3) que se estende de forma limpa para um modelo de 3 cabeças (`Fig. 7.4`) compartilhando os pesos já treinados de `dense_10`.
+
+### Como Aplicar
+1. Declare um `keras.Input(shape=..., name=...)` nomeado para cada modalidade de entrada.
+2. Componha camadas funcionalmente (`x = layer(x)`) e una ramos com `Concatenate`, `Add` ou `Multiply`.
+3. Atribua `name=` explícito a cada cabeça de saída e encapsule em `keras.Model(inputs=..., outputs=...)`.
+4. Execute `keras.utils.plot_model(model, show_shapes=True, show_layer_names=True)` para conferir visualmente as conexões.
+5. Passe dicionários indexados pelos nomes das entradas e saídas para `compile()`, `fit()` e `evaluate()`.
+6. Para extrair representações intermediárias depois, pegue `model.get_layer('...').output` (ou `model.layers[i].output`) e instancie um novo `keras.Model`.
+- **Onde usar:** Quase todos os modelos de produção e pesquisa representáveis como DAG estático: pipelines multimodais, cabeças multitarefa, ResNets, blocos Inception, U-Nets, redes Siamesas e Transformers padrão.
+- **Quando NÃO usar:** Arquiteturas dinâmicas cujo grafo forward muda a cada amostra em tempo de execução (ex.: Tree-RNNs, laços recursivos de profundidade variável ou ramificação estocástica) — use Subclassing nesses casos.
+- **Verificação:** `plot_model(..., show_shapes=True)` exibe exatamente os shapes esperados em cada nó, e `evaluate()` baseado em dicionários relata métricas para cada cabeça nomeada.
+
+### Trade-Offs e Erros Comuns
+- **** 
+- **** 
+- [Erro comum] Indexar camadas intermediárias por índice numérico frágil (`model.layers[4]`) em produção em vez de nomear a camada e usar `model.get_layer('shared_features').output`.
+- [Erro comum] Passar arrays NumPy/tensores brutos em vez de objetos `keras.Input` ao montar um grafo Funcional.
+- [Erro comum] Treinar modelos multi-saída com escalas de perda muito discrepantes (ex.: MSE em `[0, 1000]` vs. entropia cruzada em `[0, 2]`) sem configurar `loss_weights`.
+
+### Links
+- [related] **deep-learning-python-3e/ch06**: Modelos Funcionais multi-saída operacionalizam simultaneamente as ativações e perdas por tarefa da Tabela da p. 220 do Capítulo 6 em várias cabeças.
+- [related] **fundamentos-arq/ch04**: Nomear entradas/saídas e verificar a topologia via `plot_model()` atua como uma função de fitness estrutural que pega erros de conexão antes de gastar treino.
+
+- **Termos de busca:** Functional API, KerasTensor, multi-input multi-output, Concatenate, plot_model, show_shapes, feature extraction, model.layers, DAG, ticket classifier
+
+---
+
+## §7.2.3–7.2.5 · Subclassing de Model, Seus Pontos Cegos e Combinação de Componentes Funcionais e Subclassed (pp. 243–247)
+
+> **Ideia simples:** Fazer subclassing de `keras.Model` dá liberdade total de Python dentro de `call()` — laços, condicionais, recursão — mas cobra um preço real: o Keras perde a visibilidade do grafo de conexão entre camadas, fazendo sumir `plot_model()`, a conectividade no `summary()` e a extração de features pelo grafo. O ponto ótimo para a maioria dos engenheiros é híbrido: montar o DAG externo com a API Funcional e encapsular blocos internos exóticos como subclasses de `Layer` ou `Model`.
+
+Sec. 7.2.3 — Subclassing de `keras.Model` (pp. 243–245, Listing 7.14): Você cria as camadas em `__init__()` e escreve o forward pass de forma imperativa em `call(self, inputs)` (ex.: `CustomerTicketModel(keras.Model)`). Conceitualmente, uma subclasse de `Model` é quase idêntica a uma subclasse de `Layer` (Cap. 3), com a diferença de que `Model` oferece os métodos de ciclo de vida de topo: `fit()`, `evaluate()`, `predict()` e `save()` — use `Layer` para blocos reutilizáveis e `Model` para o objeto externo que você treina e salva.
+
+Cuidado — O que Modelos Subclassed NÃO Suportam (pp. 245–246): Como o forward pass vive dentro de bytecode Python opaco (`call()`), o Keras NÃO conhece o grafo de camadas. Consequências: (1) `model.summary()` não mostra como as camadas se conectam; (2) `keras.utils.plot_model()` não consegue plotar a topologia interna; (3) você NÃO consegue acessar nós intermediários (`layer.output`) para extração de features; e (4) sua superfície de erro aumenta porque o Keras não valida conexões estaticamente antes da execução.
+
+Sec. 7.2.4–7.2.5 — Interoperabilidade Total e a Ferramenta Certa (pp. 246–247, Listings 7.15–7.16): Todos os paradigmas compartilham a mesma interface `Layer`/`Model`: você pode embutir um `Classifier(keras.Model)` subclassed dentro de um modelo Funcional (Listing 7.15) OU chamar um modelo Funcional dentro do `call()` de um `MyModel(keras.Model)` subclassed (Listing 7.16). Veredito de Chollet (Sec. 7.2.5): a API Funcional entrega o melhor equilíbrio — monte o modelo externo com a API Funcional usando `Layer`s customizadas para lógica especial, reservando o subclassing total de `Model` para fluxos dinâmicos que não cabem num DAG.
+
+### Princípio: Casca Funcional, Núcleos Subclassed
+- **Regra:** Mantenha a arquitetura externa do modelo na API Funcional para preservar validação estática, `plot_model()` e extração de features, e isole cálculos customizados ou dinâmicos dentro de pequenos blocos subclassed de `Layer` (ou `Model`).
+- **Por que vale:** O bytecode Python dentro de `Model.call()` troca introspecção estática de grafo por fluxo de controle arbitrário; confinar o subclassing a sub-blocos autocontidos entrega 100% da expressividade mantendo o sistema externo depurável e inspecionável.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Chollet reescreve o classificador de chamados como `CustomerTicketModel(keras.Model)` (Listing 7.14), contrasta `Layer` vs. `Model` (`fit`/`evaluate`/`predict`/`save`), lista o que modelos subclassed não suportam (pp. 245–246), demonstra aninhamento bidirecional entre Funcional e Subclassed (Listings 7.15–7.16) e recomenda API Funcional + `Layer`s customizadas como ponto ótimo (Sec. 7.2.5, p. 247).
+
+**Inferência:**
+- Regra arquitetural inferida: Trate o subclassing de `Model` como válvula de escape — se o seu método `call()` não tem nenhum `if` ou laço Python dependente de valores de tensor em tempo de execução, reescrevê-lo na API Funcional entrega ferramentas estritamente superiores sem perder nenhuma capacidade.
+
+*Exemplo trabalhado segue diretamente os Listings 7.14–7.16 (verificados nas págs. PDF 249–252).*
+
+### Exemplo Prático (Criado): `Classifier` Subclassed Embutido em Modelo Funcional (Listing 7.15) e Vice-Versa (Listing 7.16)
+- **Cenário:** Combinar uma cabeça de classificação customizada que escolhe a ativação dinamicamente (`num_classes == 2` -> sigmoid, senão softmax) com um backbone Funcional padrão.
+- **Implementação:** Faça subclasse de `keras.Model` para `Classifier`, chame-o sobre um `KerasTensor` simbólico dentro de um modelo Funcional (Listing 7.15) e mostre o padrão inverso embutindo um modelo Funcional dentro de um `MyModel` subclassed (Listing 7.16).
+
+```text
+import keras
+from keras import layers
+
+# Listing 7.15: Functional model containing a subclassed Model
+class Classifier(keras.Model):
+    def __init__(self, num_classes=2):
+        super().__init__()
+        if num_classes == 2:
+            num_units, activation = 1, "sigmoid"
+        else:
+            num_units, activation = num_classes, "softmax"
+        self.dense = layers.Dense(num_units, activation=activation)
+
+    def call(self, inputs):
+        return self.dense(inputs)
+
+inputs = keras.Input(shape=(3,))
+features = layers.Dense(64, activation="relu")(inputs)
+outputs = Classifier(num_classes=10)(features)
+functional_with_subclassed = keras.Model(inputs=inputs, outputs=outputs)
+
+# Listing 7.16: Subclassed model containing a Functional Model
+inner_in = keras.Input(shape=(64,))
+inner_out = layers.Dense(1, activation="sigmoid")(inner_in)
+binary_classifier = keras.Model(inputs=inner_in, outputs=inner_out)
+
+class MyModel(keras.Model):
+    def __init__(self):
+        super().__init__()
+        self.dense = layers.Dense(64, activation="relu")
+        self.classifier = binary_classifier
+
+    def call(self, inputs):
+        return self.classifier(self.dense(inputs))
+```
+
+- **Resultado:** As duas direções compilam, treinam e executam de forma idêntica — permitindo misturar backbones Funcionais com blocos de pesquisa subclassed sem reescrever nenhum dos lados.
+
+### Como Aplicar
+1. Pergunte primeiro: este forward pass pode ser expresso como um DAG estático? Se sim, fique na API Funcional.
+2. Se apenas um bloco precisa de matemática customizada ou ramificação dinâmica, faça subclasse de `keras.layers.Layer` (não `keras.Model`) e plugue em um modelo Funcional.
+3. Ao fazer subclasse de `keras.Model`, instancie TODAS as camadas dentro de `__init__()` (nunca dentro de `call()`) e conecte-as em `call(self, inputs)`.
+4. Lembre que subclasses de `Model` precisam ser chamadas com dados reais (ou `.build()`) antes de `summary()` exibir parâmetros, e não geram grafo no `plot_model()`.
+- **Onde usar:** Tree-RNNs, computação adaptativa / roteamento dinâmico, arquiteturas recursivas ou blocos de pesquisa embutidos em modelos Funcionais maiores.
+- **Quando NÃO usar:** DAGs padrão feed-forward, residuais ou multimodais onde o subclassing sacrifica sem necessidade a checagem estática de shapes, `plot_model()` e extração fácil de features.
+- **Verificação:** Execute um forward pass com entradas fictícias no formato exato de batch/dicionário, confira se `model.trainable_weights` bate com as camadas esperadas e confirme que nenhuma camada é recriada dentro de `call()`.
+
+### Trade-Offs e Erros Comuns
+- **** 
+- **** 
+- [Erro comum] Instanciar `layers.Dense(...)` dentro de `call()` em vez de `__init__()` (cria pesos novos não treinados a cada forward pass!).
+- [Erro comum] Usar subclassing de `Model` por hábito (vindo do `nn.Module` do PyTorch) em um DAG comum e estranhar por que `plot_model()` mostra uma caixa única opaca.
+- [Erro comum] Passar uma lista de 3 entradas para um modelo subclassed cujo `call(self, inputs)` espera um dicionário (`inputs['title']`), ou esquecer `super().__init__()`.
+
+### Links
+- [prerequisite] **deep-learning-python-3e/ch03**: O subclassing de `Model` apoia-se diretamente na mecânica de `keras.Layer` customizada do Capítulo 3 (`__init__`, `build`, `call`, rastreamento de pesos).
+- [related] **pragmatic-programmer/ch02**: Misturar componentes Funcionais e subclassed exemplifica ortogonalidade — cada abstração se compõe sem ditar a implementação dos vizinhos.
+
+- **Termos de busca:** Model subclassing, CustomerTicketModel, Layer vs Model, what subclassed models don't support, opaque Python bytecode, mixing Functional and subclassed, nn.Module equivalent, plot_model not working
+
+---
+
+## §7.3 · Estendendo `fit()`: Métricas Customizadas, Callbacks (Avião de Papel → Drone Autônomo) e TensorBoard (pp. 247–258)
+
+> **Ideia simples:** Raramente você precisa abandonar `model.fit()` só porque quer monitoramento customizado, parada antecipada, checkpoints ou métricas de domínio. O Keras permite estender o loop nativo de três formas cirúrgicas: fazer subclasse de `keras.metrics.Metric` para métricas com estado, acoplar `Callback`s nativos ou customizados que transformam `fit()` de um 'avião de papel' em um 'drone autônomo', e visualizar execuções no TensorBoard para acelerar o Ciclo do Progresso.
+
+Fluxo Padrão de Referência (Sec. 7.3, p. 248, Listing 7.17): Chollet define um benchmark limpo em MNIST (`50.000` treino / `10.000` validação / `10.000` teste, `Dense(512, relu) -> Dropout(0.5) -> Dense(10, softmax)`, `rmsprop`, `sparse_categorical_crossentropy`) rodando `compile()` -> `fit()` -> `evaluate()` -> `predict()`. Antes de escrever loops na mão, estenda `fit()` com métricas customizadas e callbacks.
+
+Sec. 7.3.1 — Métricas Customizadas (`keras.metrics.Metric`, pp. 249–250, Listing 7.18): Ao contrário de uma função de perda sem estado, uma métrica acumula estatísticas ao longo de todos os batches de uma época (evitando viés quando o último batch é menor). Faça subclasse de `keras.metrics.Metric` e implemente quatro métodos: `__init__()` (cria variáveis de estado com `self.add_weight(..., initializer='zeros')`, ex.: `mse_sum` e `total_samples`), `update_state(y_true, y_pred, sample_weight=None)` (atualiza com `.assign_add()` usando `keras.ops` agnóstico de backend — `ops.one_hot`, `ops.sum`, `ops.square`), `result()` (retorna `ops.sqrt(self.mse_sum / self.total_samples)`) e `reset_state()` (zera as variáveis com `.assign(0.0)` entre épocas).
+
+Sec. 7.3.2–7.3.3 — Callbacks Nativos e Customizados (pp. 250–255, Listings 7.19–7.20, Fig. 7.5): Sem callbacks, chamar `model.fit()` é como lançar um avião de papel — depois de soltar, você não corrige a rota. Callbacks transformam o treino em um drone autônomo que observa seu próprio estado e reage dinamicamente: `EarlyStopping`, `ModelCheckpoint(filepath='...keras', monitor='val_loss', save_best_only=True)` (recarregado via `keras.models.load_model()`), `LearningRateScheduler`, `ReduceLROnPlateau` e `CSVLogger`. Para criar o seu, faça subclasse de `keras.callbacks.Callback` e sobrescreva qualquer um dos seis ganchos: `on_train_begin`, `on_train_end`, `on_epoch_begin`, `on_epoch_end`, `on_batch_begin` e `on_batch_end` — como `LossHistory` (Listing 7.20, Fig. 7.5), que registra a perda de cada um dos `1.563` batches da época 0 do MNIST e salva `plot_at_epoch_{epoch}.png` (`dpi=300`).
+
+Sec. 7.3.4 — Monitoramento com TensorBoard e o Ciclo do Progresso (pp. 255–258, Figs. 7.6–7.7): Boa engenharia e pesquisa dependem de encurtar o Ciclo do Progresso (Fig. 7.6): `Ideia` --(Keras)--> `Experimento` --(GPUs/TPUs)--> `Resultados` --(TensorBoard)--> `Ideia`. Anexe `keras.callbacks.TensorBoard(log_dir=...)`, rode `tensorboard --logdir ...` (ou `%load_ext tensorboard` + `%tensorboard --logdir ...` no Colab) e acompanhe curvas suavizadas e brutas ao vivo (Fig. 7.7 mostra `epoch_accuracy` no MNIST chegando a `train 0.9815` vs. `validation 0.9808` no passo 9 com `smoothing=0.6`), histogramas, grafos e embeddings.
+
+### Princípio: Instrumente `fit()` Antes de Substituí-lo
+- **Regra:** Mantenha `model.fit()` como motor padrão para tarefas supervisionadas, estendendo-o com subclasses com estado de `keras.metrics.Metric`, callbacks `EarlyStopping` + `ModelCheckpoint` e logs no `TensorBoard` para encurtar cada volta do Ciclo do Progresso.
+- **Por que vale:** O `fit()` nativo cuida automaticamente de embaralhamento, batching, validação, compilação de grafo por backend, reset de métricas e execução distribuída — escrever loop manual só para logar métrica ou salvar checkpoint duplica encanamento frágil.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Chollet percorre o fluxo padrão no MNIST (`compile/fit/evaluate/predict`, Listing 7.17), a métrica customizada `RootMeanSquaredError` com `add_weight`/`update_state`/`result`/`reset_state` (Listing 7.18), callbacks nativos `EarlyStopping` + `ModelCheckpoint` (Listing 7.19, formato `.keras`), o callback customizado `LossHistory` com 6 ganchos (Listing 7.20, Fig. 7.5), o Ciclo do Progresso (Fig. 7.6) e o monitoramento no TensorBoard (Fig. 7.7, pp. 247–258).
+
+**Inferência:**
+- Errata da MEAP V03 (Listing 7.19, p. 252, verificada na pág. PDF 257): O código imprime `EarlyStopping(monitor='accuracy', patience=1)` enquanto o comentário #3 diz 'Monitora a acurácia de validação do modelo' — em treino real você quase sempre quer `monitor='val_accuracy'` (ou `monitor='val_loss'`) junto com `validation_data=...`! Lembre também que `patience=1` interrompe após 2 épocas sem melhora (1 época de tolerância após o pico).
+
+*Exemplo trabalhado combina os Listings 7.18–7.20 com a correção de `val_accuracy` da errata MEAP destacada (verificados nas págs. PDF 254–259).*
+
+### Exemplo Prático (Criado): Métrica Customizada RMSE com Estado + Pilha de Callbacks de Produção (`EarlyStopping`, `ModelCheckpoint`, `TensorBoard`)
+- **Cenário:** Acompanhar RMSE exato por época em previsões de probabilidade multiclasse enquanto salva automaticamente apenas o melhor checkpoint de validação e envia curvas ao TensorBoard.
+- **Implementação:** Faça subclasse de `keras.metrics.Metric` usando `keras.ops` agnóstico de backend e passe `[EarlyStopping, ModelCheckpoint, TensorBoard]` para `model.fit()`.
+
+```text
+import keras
+from keras import ops
+
+# Listing 7.18: Stateful backend-agnostic custom metric
+class RootMeanSquaredError(keras.metrics.Metric):
+    def __init__(self, name="rmse", **kwargs):
+        super().__init__(name=name, **kwargs)
+        self.mse_sum = self.add_weight(name="mse_sum", initializer="zeros")
+        self.total_samples = self.add_weight(name="total_samples", initializer="zeros")
+
+    def update_state(self, y_true, y_pred, sample_weight=None):
+        y_true = ops.one_hot(y_true, num_classes=ops.shape(y_pred)[1])
+        mse = ops.sum(ops.square(y_true - y_pred))
+        self.mse_sum.assign_add(mse)
+        num_samples = ops.shape(y_pred)[0]
+        self.total_samples.assign_add(num_samples)
+
+    def result(self):
+        return ops.sqrt(self.mse_sum / self.total_samples)
+
+    def reset_state(self):
+        self.mse_sum.assign(0.0)
+        self.total_samples.assign(0.0)
+
+# Listing 7.19 (with val_accuracy fix noted) + Sec 7.3.4 TensorBoard
+callbacks = [
+    keras.callbacks.EarlyStopping(monitor="val_accuracy", patience=2),
+    keras.callbacks.ModelCheckpoint(
+        filepath="best_model.keras", monitor="val_loss", save_best_only=True
+    ),
+    keras.callbacks.TensorBoard(log_dir="./tb_logs"),
+]
+```
+
+- **Resultado:** Calcula o RMSE exato da época mesmo com último batch menor, grava em disco só o melhor checkpoint `.keras`, interrompe épocas desperdiçadas automaticamente e gera curvas ao vivo no TensorBoard.
+
+### Como Aplicar
+1. Em métricas customizadas, acumule numerador e denominador separadamente com `self.add_weight()` em vez de fazer média das médias de batch.
+2. Implemente sempre `reset_state()` em métricas customizadas para a época 2 não se contaminar com os totais da época 1.
+3. Combine `EarlyStopping` com `ModelCheckpoint(save_best_only=True)` e passe sempre `validation_data=...` ao monitorar métricas `val_*`.
+4. Use a extensão moderna `.keras` para checkpoints e recarregue com `keras.models.load_model()`.
+5. Anexe `keras.callbacks.TensorBoard(log_dir=...)` com um subdiretório único por experimento para comparar curvas lado a lado.
+- **Onde usar:** Todo treino supervisionado mais longo que um teste rápido — callbacks e TensorBoard transformam rodadas noturnas cegas em experimentos seguros, auditáveis e interrompíveis.
+- **Quando NÃO usar:** Não coloque I/O síncrono pesado (como salvar PNGs a cada batch!) dentro de `on_batch_end()` — acumule escalares leves por batch e gere gráficos ou arquivos em `on_epoch_end()`.
+- **Verificação:** Verifique se `reset_state()` zera os pesos da métrica entre épocas, confirme que `best_model.keras` recarrega sem erro via `keras.models.load_model()` e valide se o TensorBoard mostra as séries `train` e `validation`.
+
+### Trade-Offs e Erros Comuns
+- **** 
+- **** 
+- [Erro comum] Monitorar `'val_loss'` em `EarlyStopping` ou `ModelCheckpoint` sem passar `validation_data` para `fit()` (o callback apenas emite aviso e nunca dispara).
+- [Erro comum] Esquecer `reset_state()` em uma `keras.metrics.Metric` customizada, gerando média acumulada de todas as épocas em vez do valor da época atual.
+- [Erro comum] Usar `EarlyStopping(monitor='accuracy')` em vez de `'val_accuracy'` — a acurácia de treino continua subindo enquanto o modelo faz overfitting e a parada não dispara.
+- [Erro comum] Gravar todas as execuções exatamente no mesmo `log_dir` do TensorBoard sem subdiretórios por rodada, embaralhando curvas de experimentos diferentes.
+
+### Links
+- [related] **deep-learning-python-3e/ch05**: EarlyStopping e ModelCheckpoint automatizam o ponto de parada guiado por validação do Capítulo 5 logo antes do overfitting degradar a generalização.
+- [related] **ai-engineering/ch03**: O Ciclo do Progresso de Chollet (Ideia -> Experimento -> Resultados via TensorBoard) é a contraparte em deep learning do ciclo iterativo guiado por avaliação de Chip Huyen.
+
+- **Termos de busca:** custom metric, RootMeanSquaredError, add_weight, update_state, reset_state, Callbacks, EarlyStopping, ModelCheckpoint, LossHistory, TensorBoard, Loop of Progress, paper airplane autonomous drone, save_best_only
+
+---
+
+## §7.4.1–7.4.3 · Loops de Treinamento e Métricas de Baixo Nível em TensorFlow, PyTorch e JAX (pp. 258–269)
+
+> **Ideia simples:** Quando o seu algoritmo sai do aprendizado supervisionado padrão — como GANs, difusão, aprendizado autossupervisionado ou aprendizado por reforço — você precisa escrever seu próprio passo de treino. Como a diferenciação automática é específica de cada backend, o Keras 3 oferece padrões explícitos para TensorFlow (`GradientTape`), PyTorch (`loss.backward()` + `torch.no_grad()` + `zero_grad()`) e JAX (`model.stateless_call`, `jax.value_and_grad`, `optimizer.stateless_apply` e métricas stateless).
+
+Sec. 7.4.1 — Treino vs. Inferência e Pesos Treináveis vs. Não Treináveis (pp. 259–260): Duas sutilezas críticas separam o forward pass de treino do de inferência. Primeiro, passe `training=True` durante os passos de gradiente (`model(inputs, training=True)`) para camadas como `Dropout` agirem estocasticamente, e `training=False` na avaliação/inferência. Segundo, separe `model.trainable_weights` (atualizados por backprop — kernels/biases de `Dense`, filtros `Conv`) de `model.non_trainable_weights` (atualizados no forward pass, NÃO por gradiente — ex.: média e variância móveis de `BatchNormalization`, que Chollet destaca ser a ÚNICA camada nativa do Keras com pesos não treináveis!). Calcule gradientes apenas em relação a `model.trainable_weights`.
+
+Sec. 7.4.2 — Mecânica de `train_step` por Backend (pp. 260–268):
+• TensorFlow (pp. 260–261): Abra `with tf.GradientTape() as tape:`, rode `predictions = model(inputs, training=True)`, calcule `loss = loss_fn(targets, predictions)`, obtenha `gradients = tape.gradient(loss, model.trainable_weights)` e aplique `optimizer.apply(gradients, model.trainable_weights)`.
+• PyTorch (pp. 261–263): Rode `predictions = model(inputs, training=True)` e `loss = loss_fn(targets, predictions)`, limpe gradientes com `model.zero_grad()`, rode `loss.backward()` para preencher `.value.grad` em cada variável Keras, extraia `gradients = [v.value.grad for v in model.trainable_weights]` e envolva `with torch.no_grad(): optimizer.apply(gradients, model.trainable_weights)` para o autograd do PyTorch não rastrear a atualização dos pesos!
+• JAX (pp. 263–268): Como transformações do JAX exigem funções puras sem mutação de estado, inicialize `optimizer.build(model.trainable_variables)` antes, escreva uma `compute_loss_and_updates(trainable_variables, non_trainable_variables, inputs, targets)` pura usando `model.stateless_call(trainable_variables, non_trainable_variables, inputs, training=True)` e retornando `(loss, non_trainable_variables)`. Diferencie com `grad_fn = jax.value_and_grad(compute_loss_and_updates, has_aux=True)` (diferencia em relação ao arg 0 = `trainable_variables` devolvendo `non_trainable_variables` como auxiliar), atualize sem mutação via `optimizer.stateless_apply(optimizer_variables, grads, trainable_variables)` e propague `state = (trainable_variables, non_trainable_variables, optimizer_variables)` a cada passo.
+
+Sec. 7.4.3 — Uso de Métricas em Baixo Nível (pp. 268–269): Em TF e PyTorch, conduza qualquer métrica manualmente com `update_state()`, `result()` e `reset_state()` entre épocas, usando `keras.metrics.Mean()` para média móvel de perda escalar. Em funções puras de JAX, mutação é proibida — use a API stateless paralela: `metric_variables = metric.variables`, `metric.stateless_update_state(...)`, `metric.stateless_result(...)` e `metric.stateless_reset_state()`.
+
+### Princípio: Diferencie Apenas o Estado Treinável e Respeite o Modelo de Estado de Cada Backend
+- **Regra:** Passe sempre `training=True` em passos customizados de treino, diferencie estritamente em relação a `trainable_weights` e siga o contrato exato de autograd de cada backend (tape no TF, `zero_grad` + `no_grad` no PyTorch, propagação pura stateless no JAX).
+- **Por que vale:** Omitir `training=True` desliga o Dropout em silêncio; diferenciar `non_trainable_weights` corrompe estatísticas do BatchNorm; esquecer `torch.no_grad()` vaza memória no grafo autograd; mutar variáveis dentro de `jax.jit` dispara erros de tracer.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Chollet explica `training=True/False` e `trainable_weights` vs. `non_trainable_weights` (`BatchNormalization` como a única camada nativa do Keras com pesos não treináveis, Sec. 7.4.1), implementa funções `train_step` independentes em TensorFlow, PyTorch e JAX (`stateless_call`, `jax.value_and_grad(..., has_aux=True)`, `optimizer.build()`, `optimizer.stateless_apply`, Sec. 7.4.2) e mostra métricas de baixo nível com estado e stateless no JAX (`Mean`, `stateless_update_state`, Sec. 7.4.3, pp. 258–269).
+
+**Inferência:**
+- Erratas da MEAP V03 (verificadas diretamente nas págs. PDF 268–270): (1) Na p. 264 o trecho introdutório imprime `model.stateless_call(inputs, trainable_weights, non_trainable_weights)` com ordem trocada de argumentos, enquanto a p. 265 traz a assinatura real do Keras 3 `model.stateless_call(trainable_variables, non_trainable_variables, inputs, training=True)`. (2) Os trechos chamam `keras.config.set_backend(...)` antes de `import keras` — em scripts Python reais, defina `os.environ['KERAS_BACKEND'] = 'jax'` (ou `'torch'` / `'tensorflow'`) ANTES de importar `keras`. (3) A Sec. 7.4 (p. 258) cita o 'capítulo 12' para aprendizado generativo (Capítulo 17 na 3ª edição).
+
+*Exemplo trabalhado sintetiza os padrões exatos de `train_step` de baixo nível nos três backends da Sec. 7.4.2 (usando a assinatura JAX correta da p. 265).*
+
+### Exemplo Prático (Criado): `train_step` Mínimo de Baixo Nível Lado a Lado em TensorFlow, PyTorch e JAX (Sec. 7.4.2)
+- **Cenário:** Implementar um passo manual de descida de gradiente nos três backends do Keras 3 respeitando a semântica de autograd e estado de cada motor.
+- **Implementação:** Mostre o núcleo exato do passo em TF (`GradientTape`), PyTorch (`zero_grad` + `backward` + `torch.no_grad`) e JAX (`stateless_call` + `value_and_grad(has_aux=True)` + `stateless_apply`).
+
+```text
+# --- 1) TensorFlow backend ---
+def tf_train_step(inputs, targets):
+    with tf.GradientTape() as tape:
+        preds = model(inputs, training=True)
+        loss = loss_fn(targets, preds)
+    grads = tape.gradient(loss, model.trainable_weights)
+    optimizer.apply(grads, model.trainable_weights)
+    return loss
+
+# --- 2) PyTorch backend ---
+def torch_train_step(inputs, targets):
+    preds = model(inputs, training=True)
+    loss = loss_fn(targets, preds)
+    model.zero_grad()
+    loss.backward()
+    grads = [v.value.grad for v in model.trainable_weights]
+    with torch.no_grad():
+        optimizer.apply(grads, model.trainable_weights)
+    return loss
+
+# --- 3) JAX backend (pure, stateless — verified p. 265 signature) ---
+optimizer.build(model.trainable_variables)
+def compute_loss_and_updates(trainable_vars, non_trainable_vars, inputs, targets):
+    preds, non_trainable_vars = model.stateless_call(
+        trainable_vars, non_trainable_vars, inputs, training=True
+    )
+    return loss_fn(targets, preds), non_trainable_vars
+
+grad_fn = jax.value_and_grad(compute_loss_and_updates, has_aux=True)
+
+@jax.jit
+def jax_train_step(state, inputs, targets):
+    trainable_vars, non_trainable_vars, opt_vars = state
+    (loss, non_trainable_vars), grads = grad_fn(
+        trainable_vars, non_trainable_vars, inputs, targets
+    )
+    trainable_vars, opt_vars = optimizer.stateless_apply(opt_vars, grads, trainable_vars)
+    return loss, (trainable_vars, non_trainable_vars, opt_vars)
+```
+
+- **Resultado:** Os três loops executam atualizações de gradiente idênticas sobre a mesma arquitetura Keras, deixando claro como cada backend troca mutabilidade por pureza funcional.
+
+### Como Aplicar
+1. Confirme se a tarefa realmente não cabe no `fit()` padrão (ex.: GANs, RL, múltiplos otimizadores ou grafos de perda customizados).
+2. Passe sempre `training=True` nos passos de treino e `training=False` nos passos de avaliação.
+3. Mire apenas em `model.trainable_weights` (nunca `model.weights`, que inclui estatísticas não treináveis do BatchNorm).
+4. No PyTorch, limpe gradientes com `model.zero_grad()` e envolva `optimizer.apply()` em `with torch.no_grad():`.
+5. No JAX, chame `optimizer.build(model.trainable_variables)` uma vez, use `stateless_call` / `stateless_apply` / `stateless_update_state` e retorne as tuplas de estado atualizadas.
+6. Zere as métricas ao fim de cada época (`metric.reset_state()` ou `metric.stateless_reset_state()`).
+- **Onde usar:** Modelos generativos (VAEs, GANs, difusão), aprendizado autossupervisionado contrastivo, aprendizado por reforço, acumulação de gradientes ou otimizadores de pesquisa.
+- **Quando NÃO usar:** Classificação ou regressão supervisionada comum — fique com `fit()` (ou sobrescreva `Model.train_step()` na Sec. 7.4.4) para manter callbacks, batching e compilação JIT de graça.
+- **Verificação:** Verifique se a perda cai monotonicamente em um teste rápido de overfitting em 1 batch, se `non_trainable_weights` atualizam quando há `BatchNormalization` e se a memória GPU no PyTorch fica estável entre iterações (confirmando `torch.no_grad()`).
+
+### Trade-Offs e Erros Comuns
+- **** 
+- **** 
+- [Erro comum] Esquecer `with torch.no_grad():` em volta de `optimizer.apply()` no PyTorch, fazendo o autograd rastrear atualizações de pesos e vazar memória.
+- [Erro comum] Passar `model.weights` em vez de `model.trainable_weights` para `tape.gradient()` ou `optimizer.apply()`.
+- [Erro comum] Esquecer `optimizer.build(model.trainable_variables)` antes de ler `optimizer.variables` no JAX (as variáveis ficam vazias até o build!).
+- [Erro comum] Chamar `metric.update_state()` com estado dentro de uma função `@jax.jit` em vez de `metric.stateless_update_state()`.
+
+### Links
+- [prerequisite] **deep-learning-python-3e/ch03**: Estende diretamente a introdução do Capítulo 3 a `tf.GradientTape`, autograd do PyTorch e `value_and_grad` do JAX para passos completos de treino de modelos Keras.
+- [related] **deep-learning-python-3e/ch05**: Passar `training=False` na avaliação preserva a separação limpa entre treino e validação essencial para medir generalização com honestidade no Capítulo 5.
+
+- **Termos de busca:** custom training loop, training=True, trainable_weights, non_trainable_weights, BatchNormalization, GradientTape, torch.no_grad, zero_grad, stateless_call, stateless_apply, jax.value_and_grad, has_aux, stateless_update_state, keras.metrics.Mean
+
+---
+
+## §7.4.4–7.5 · O Melhor dos Dois Mundos: Sobrescrevendo `Model.train_step()` com `fit()`, `compute_loss()` e `self.metrics` (pp. 269–281)
+
+> **Ideia simples:** Mesmo quando você precisa de matemática de gradiente customizada, quase NUNCA precisa reescrever do zero o loop externo de épocas, batches e callbacks. Sobrescreva `train_step()` em uma subclasse de `keras.Model` para que `model.fit()` continue entregando batching, callbacks, TensorBoard, validação, compilação JIT automática (`@tf.function` / `@jax.jit`), `self.compute_loss()` e `self.metrics` de graça.
+
+Sec. 7.4.4 — Sobrescrevendo `Model.train_step()` (pp. 269–276, Listing 7.21): Escrever o loop inteiro do zero abre mão dos callbacks do `fit()`, do TensorBoard, dos pipelines de dados e da compilação automática. Em vez disso, faça subclasse de `keras.Model` (você AINDA pode montar a arquitetura com a API Funcional e instanciar `CustomModel(inputs, outputs)`!) e sobrescreva APENAS `train_step()`:
+• Assinatura em TensorFlow e PyTorch: `def train_step(self, data):` desempacota `inputs, targets = data`, executa um passo de gradiente, atualiza os rastreadores e retorna um dicionário `{m.name: m.result() for m in self.metrics}`. Se usar rastreadores manuais, defina `@property def metrics(self): return [self.loss_tracker]` para o `fit()` chamar `.reset_state()` automaticamente no início de cada época. Além disso, o `fit()` compila o `train_step` do TF automaticamente — sem precisar de `@tf.function` manual!
+• Assinatura em JAX: `def train_step(self, state, data):` desempacota a 4-tupla `state = (trainable_variables, non_trainable_variables, optimizer_variables, metrics_variables)`, chama `jax.value_and_grad(self.compute_loss_and_updates, has_aux=True)`, atualiza pesos via `self.optimizer.stateless_apply(...)` e retorna `(logs, (trainable_variables, non_trainable_variables, optimizer_variables, metrics_variables))`. O Keras aplica `@jax.jit` automaticamente em `train_step()`!
+
+Sec. 7.4.5 — Integrando Perda e Métricas do `compile()` em `train_step()` (pp. 276–281): Fixar `loss_fn` e `loss_tracker` dentro de `CustomModel` impede reusar a classe com outros argumentos de `compile(loss=..., metrics=...)`. Após chamar `compile()`, `CustomModel` expõe automaticamente dois auxiliares: (1) `self.compute_loss(y=targets, y_pred=predictions)` — que soma a perda passada a `compile()` MAIS eventuais perdas de regularização das camadas (como L2 `kernel_regularizer`); e (2) `self.metrics` — a lista completa de métricas de `compile()` MAIS uma métrica nativa chamada `'loss'` que acompanha a perda média. Em TF e PyTorch, percorra `self.metrics` chamando `metric.update_state(loss)` quando `metric.name == 'loss'` ou `metric.update_state(targets, predictions)` nos demais casos. No JAX, fatie `metrics_variables` por `len(metric.variables)`, chame `stateless_update_state`/`stateless_result` e reempacote `new_metrics_vars` na 4-tupla retornada.
+
+Sec. 7.5 — Resumo do Capítulo 7 (p. 281): (1) Espectro de modelagem: Sequential -> Funcional -> Subclassing (Funcional + `Layer`s customizadas é o ponto ótimo padrão, e todos interoperam); (2) O `fit()` nativo se estende de forma limpa via `Metric`s customizadas, `Callback`s nativos/customizados e TensorBoard; (3) Quando lógica de treino customizada é necessária, sobrescrever `Model.train_step()` une autograd customizado com todo o poder do `fit()`.
+
+### Princípio: Customize o Passo, Mantenha o Motor
+- **Regra:** Sobrescreva `Model.train_step()` em uma subclasse `CustomModel(inputs, outputs)` construída com a API Funcional e delegue perda/métricas para `self.compute_loss()` e `self.metrics` em vez de escrever um loop externo de épocas do zero.
+- **Por que vale:** Sobrescrever apenas `train_step()` preserva compilação JIT automática por backend, callbacks `EarlyStopping`/`ModelCheckpoint`/`TensorBoard`, perdas de regularização via `self.compute_loss()` e reset automático de métricas por época, liberando liberdade total sobre o cálculo de gradientes.
+
+### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
+**O autor afirma (MEAP V03):**
+- Chollet demonstra a sobrescrita de `CustomModel.train_step()` em TF (Listing 7.21, pp. 270–272), PyTorch (pp. 272–274) e JAX (pp. 274–276), explica a compilação JIT automática e `@property def metrics`, atualiza os três backends para `self.compute_loss()` e `self.metrics` na Sec. 7.4.5 (pp. 276–281) e fecha com o resumo do Capítulo 7 (Sec. 7.5, p. 281).
+
+**Inferência:**
+- Erratas da MEAP V03 (verificadas diretamente nas págs. PDF 276–285): (1) No Listing 7.21 em TF (p. 271) e na Sec. 7.4.5 TF (p. 277), o trecho usa a variável global `model.trainable_weights` dentro de `CustomModel.train_step(self, data)` — use sempre `self.trainable_weights`! (2) No `CustomModel.train_step` em PyTorch (pp. 273 e 278), o trecho omite `self.zero_grad()` antes de `loss.backward()` — chame sempre `self.zero_grad()` antes de `loss.backward()` para não acumular gradientes entre batches! (3) Repare que `CustomModel(inputs, outputs)` permite combinar topologia da API Funcional com `train_step()` customizado sem perder `plot_model()` nem `summary()`.
+
+*Exemplo trabalhado reflete a Sec. 7.4.5 (padrões TF + JAX) com a correção de `self.trainable_weights` aplicada (verificados nas págs. PDF 281–285).*
+
+### Exemplo Prático (Criado): Topologia Funcional + `train_step()` Customizado com `self.compute_loss()` e `self.metrics` (Sec. 7.4.5)
+- **Cenário:** Manter a introspecção de grafo da API Funcional E os callbacks/métricas do `fit()` assumindo controle total do passo de gradiente em TensorFlow ou JAX.
+- **Implementação:** Faça subclasse de `keras.Model`, sobrescreva `train_step()` usando `self.compute_loss()` e `self.metrics`, e instancie `CustomModel(inputs, outputs)` a partir de tensores Funcionais.
+
+```text
+import keras
+from keras import layers
+
+# TensorFlow version (Sec. 7.4.5, using self.trainable_weights)
+class CustomTFModel(keras.Model):
+    def train_step(self, data):
+        inputs, targets = data
+        with tf.GradientTape() as tape:
+            predictions = self(inputs, training=True)
+            loss = self.compute_loss(y=targets, y_pred=predictions)  # includes layer reg losses
+        gradients = tape.gradient(loss, self.trainable_weights)
+        self.optimizer.apply(gradients, self.trainable_weights)
+        for metric in self.metrics:
+            if metric.name == "loss":
+                metric.update_state(loss)
+            else:
+                metric.update_state(targets, predictions)
+        return {m.name: m.result() for m in self.metrics}
+
+# JAX version (Sec. 7.4.5, pure 4-tuple state threading)
+class CustomJAXModel(keras.Model):
+    def compute_loss_and_updates(self, trainable_vars, non_trainable_vars, inputs, targets, training=False):
+        preds, non_trainable_vars = self.stateless_call(
+            trainable_vars, non_trainable_vars, inputs, training=training
+        )
+        loss = self.compute_loss(y=targets, y_pred=preds)
+        return loss, (preds, non_trainable_vars)
+
+    def train_step(self, state, data):
+        trainable_vars, non_trainable_vars, opt_vars, metrics_vars = state
+        inputs, targets = data
+        grad_fn = jax.value_and_grad(self.compute_loss_and_updates, has_aux=True)
+        (loss, (preds, non_trainable_vars)), grads = grad_fn(
+            trainable_vars, non_trainable_vars, inputs, targets, training=True
+        )
+        trainable_vars, opt_vars = self.optimizer.stateless_apply(opt_vars, grads, trainable_vars)
+        new_metrics_vars, logs = [], {}
+        for metric in self.metrics:
+            start = len(new_metrics_vars)
+            m_vars = metrics_vars[start : start + len(metric.variables)]
+            if metric.name == "loss":
+                m_vars = metric.stateless_update_state(m_vars, loss)
+            else:
+                m_vars = metric.stateless_update_state(m_vars, targets, preds)
+            logs[metric.name] = metric.stateless_result(m_vars)
+            new_metrics_vars += m_vars
+        return logs, (trainable_vars, non_trainable_vars, opt_vars, new_metrics_vars)
+```
+
+- **Resultado:** Instanciar `CustomTFModel(inputs, outputs)` ou `CustomJAXModel(inputs, outputs)` preserva inspeção completa do grafo Funcional, compilação JIT automática, perdas de regularização das camadas e todos os callbacks do `fit()`.
+
+### Como Aplicar
+1. Monte a arquitetura com a API Funcional (`inputs -> ... -> outputs`) e passe `(inputs, outputs)` para sua subclasse `CustomModel`.
+2. Chame `self.compute_loss(y=targets, y_pred=predictions)` para somar automaticamente a perda de `compile()` E as perdas de regularização das camadas.
+3. Atualize cada métrica em `self.metrics` — passando `(loss)` quando `metric.name == 'loss'` e `(targets, predictions)` nos demais casos.
+4. Em `train_step()` no PyTorch, chame sempre `self.zero_grad()` antes de `loss.backward()` e envolva `self.optimizer.apply()` em `with torch.no_grad():`.
+5. Em `train_step(self, state, data)` no JAX, fatie `metrics_variables` usando `len(metric.variables)` e retorne `(logs, 4_tupla_atualizada)`.
+6. Dispense `@tf.function` / `@jax.jit` manuais — o `fit()` compila `train_step()` automaticamente (use `compile(..., run_eagerly=True)` só temporariamente ao depurar).
+- **Onde usar:** VAEs, GANs, perdas contrastivas/autossupervisionadas, recorte/acumulação de gradientes ou objetivos com múltiplos termos onde você ainda quer os callbacks, TensorBoard, validação e pipeline de dados do `fit()`.
+- **Quando NÃO usar:** Ambientes de RL multiagente ou agendamentos irregulares de meta-learning onde o próprio loop externo de coleta de dados não é uma iteração de épocas sobre batches do `fit()`.
+- **Verificação:** Confirme se `model.fit(..., callbacks=[EarlyStopping(...), TensorBoard(...)], validation_data=...)` roda de ponta a ponta, imprime `loss` e métricas do `compile()` a cada época e zera os valores das métricas corretamente entre épocas.
+
+### Trade-Offs e Erros Comuns
+- **** 
+- **** 
+- [Erro comum] Esquecer de sobrescrever `@property def metrics` ao usar `self.loss_tracker` manual (faz as médias acumularem de uma época para a outra sem zerar).
+- [Erro comum] Chamar `self.loss(targets, predictions)` direto em vez de `self.compute_loss(y=targets, y_pred=predictions)`, descartando em silêncio as perdas de regularização das camadas (`kernel_regularizer` / `activity_regularizer`)!
+- [Erro comum] Copiar o `CustomModel.train_step` em PyTorch da MEAP sem `self.zero_grad()` (acumula gradientes entre todos os batches) ou copiar `model.trainable_weights` em vez de `self.trainable_weights`.
+- [Erro comum] Retornar a ordem errada na tupla do `train_step()` em JAX (precisa ser `(trainable_variables, non_trainable_variables, optimizer_variables, metrics_variables)`).
+
+### Links
+- [related] **deep-learning-python-3e/ch05**: Usar `self.compute_loss()` garante que as perdas de regularização L1/L2 do Capítulo 5 anexadas às camadas nunca sejam descartadas por acidente em um `train_step()` customizado.
+- [related] **legacy-code/ch04**: Sobrescrever uma única costura bem definida (`Model.train_step`) preservando todo o arcabouço do `fit()` espelha o princípio de extensão por costuras de Michael Feathers.
+
+- **Termos de busca:** CustomModel, train_step, self.compute_loss, self.metrics, property def metrics, regularization losses, JAX 4-tuple state, run_eagerly, custom fit, zero_grad bug
+
+---
+
+## Todas as 7 Figuras Inspecionadas (Redesenhos Originais)
+
+### Fig. 7.1 (p. 231, PDF 236) — Divulgação Progressiva de Complexidade na Construção de Modelos
+- **O que mostra:** Um espectro em quatro estágios, indo de Sequential + camadas prontas (iniciantes), passando por API Funcional + camadas prontas e Funcional + componentes customizados (engenheiros), até Subclassing total de Model (pesquisadores).
+- **Como ler:** Leia da esquerda para a direita como aumento de flexibilidade e menor abstração: avance para a direita só quando o problema exigir recursos indisponíveis à esquerda.
+- **Insight:** O Keras não obriga a escolher entre facilidade e poder — cada estágio compartilha a mesma base Layer/Model e interopera sem atrito.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-7-01.svg
+
+```text
+[Stage 1: Sequential + built-in] -> [Stage 2: Functional + built-in] -> [Stage 3: Functional + custom] -> [Stage 4: Subclassing]
+  <-- Higher abstraction, fewer bugs                                              Total research flexibility -->
+```
+
+### Fig. 7.2 (p. 240, PDF 245) — Gráfico Básico de Topologia via plot_model(model)
+- **O que mostra:** Diagrama padrão de conectividade do classificador de chamados com 3 entradas e 2 saídas mostrando apenas as classes das camadas (3x InputLayer -> Concatenate -> Dense -> 2x Dense).
+- **Como ler:** Siga as setas de cima para baixo desde os três nós de entrada convergindo em Concatenate, passando pela camada Dense compartilhada e bifurcando para duas cabeças Dense.
+- **Insight:** Modelos Funcionais são grafos explícitos que podem ser auditados visualmente antes de escrever uma única linha de treino.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-7-02.svg
+
+```text
+[InputLayer]  [InputLayer]  [InputLayer]
+      \            |            /
+       -----> [Concatenate] <---
+                   |
+                [Dense]
+               /       \
+           [Dense]   [Dense]
+```
+
+### Fig. 7.3 (p. 241, PDF 246) — Grafo Funcional Anotado com Formas e Nomes de Camadas
+- **O que mostra:** plot_model(model, show_shapes=True, show_layer_names=True) revelando nomes e formas exatas: title (None, 10000), text_body (None, 10000), tags (None, 100) -> concatenate (None, 20100) -> dense_10 (None, 64) -> priority (None, 1) e department (None, 4).
+- **Como ler:** Observe a primeira dimensão None (batch variável) e confira a soma exata das larguras em Concatenate (10000 + 10000 + 100 = 20100) antes de reduzir para 64 e dividir em 1 e 4.
+- **Insight:** Ativar show_shapes=True e show_layer_names=True transforma plot_model() em um depurador estático de dimensões para DAGs multimodais complexos.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-7-03.svg
+
+```text
+title (None,10000)   text_body (None,10000)   tags (None,100)
+         \                     |                    /
+          ----------> concatenate (None,20100) <----
+                               |
+                       dense_10 (None,64)
+                         /            \
+            priority (None,1)      department (None,4)
+```
+
+### Fig. 7.4 (p. 243, PDF 248) — Extração de Features: Reutilizando a Camada Intermediária dense_10
+- **O que mostra:** O modelo Funcional estendido de 3 saídas reutilizando model.layers[4].output (dense_10, forma (None, 64)) para acoplar uma nova cabeça difficulty de 3 classes (quick, medium, difficult) ao lado de priority e department.
+- **Como ler:** Acompanhe o ramo tracejado âmbar saindo de dense_10 para a nova cabeça difficulty (None, 3) enquanto todas as camadas anteriores e cabeças existentes permanecem intactas.
+- **Insight:** O acesso ao grafo Funcional permite extração de features e extensão multitarefa sem boilerplate — algo indisponível em subclasses opacas de Model.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-7-04.svg
+
+```text
+title, text_body, tags -> concatenate (20100) -> dense_10 [model.layers[4].output] (64)
+                                                 /          |               \
+                                        priority (1)  department (4)  difficulty (3) [NEW]
+```
+
+### Fig. 7.5 (p. 255, PDF 260) — Callback Customizado LossHistory: Perda por Batch (Época 0)
+- **O que mostra:** Gráfico de linha gerado por LossHistory.on_epoch_end() mostrando a perda ruidosa por batch ao longo dos 1.563 batches da época 0 no MNIST, despencando de ~2,3 para ~0,45 nos primeiros 200 batches e oscilando em torno de ~0,28–0,35.
+- **Como ler:** O eixo X marca o índice do batch (0..1563 para 50.000 amostras / batch 32); o eixo Y mostra a perda de entropia cruzada do mini-batch. A oscilação serrilhada é a variância estocástica normal.
+- **Insight:** Curvas por batch dentro da época revelam velocidade inicial de convergência e instabilidades que médias únicas por época escondem por completo.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-7-05.svg
+
+```text
+Loss
+2.3 |*
+1.5 | *
+0.5 |   **~~~~~~~
+0.3 |        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    +---------------------------------------------> Batch (0 .. 1563)
+```
+
+### Fig. 7.6 (p. 256, PDF 261) — O Ciclo do Progresso em Deep Learning
+- **O que mostra:** Um ciclo de três nós ligando IDEIA -> EXPERIMENTO (acelerado por frameworks como o Keras) -> RESULTADOS (acelerado por GPUs/TPUs) -> IDEIA (acelerado por frameworks de visualização como o TensorBoard).
+- **Como ler:** Siga no sentido horário pelo ciclo: cada ferramenta da pilha de ML existe para reduzir a latência em uma das três arestas.
+- **Insight:** O progresso em deep learning é limitado pela velocidade do ciclo completo — GPUs rápidas se desperdiçam se código lento ou visualização ruim travarem as outras duas arestas.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-7-06.svg
+
+```text
+                  [ IDEA ]
+          TensorBoard ^  \ Keras
+                      |   v
+            [ RESULTS ] <- [ EXPERIMENT ]
+                     GPUs / TPUs
+```
+
+### Fig. 7.7 (p. 258, PDF 263) — Painel TensorBoard: Acurácia de Treino e Validação
+- **O que mostra:** Visão de escalares do TensorBoard para epoch_accuracy no MNIST em 10 épocas (passos 0–9) exibindo curvas suavizadas (0,6) e brutas translúcidas convergindo juntas: train 0,9815 vs. validation 0,9808.
+- **Como ler:** Compare as linhas sólidas suavizadas para a tendência e as linhas translúcidas de fundo para o ruído bruto por época; distância pequena entre treino e validação indica boa generalização.
+- **Insight:** Painéis ao vivo no navegador permitem detectar divergência, comparar rodadas e decidir quando parar ou ajustar hiperparâmetros durante o treino.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/deep-learning-python-3e/fig-7-07.svg
+
+```text
+epoch_accuracy (smoothing 0.6)
+0.98 |                  === train 0.9815 / val 0.9808
+0.96 |    ___---===----
+0.90 |*---
+     +---------------------------------> Step (0..9)
+```
 
 ---

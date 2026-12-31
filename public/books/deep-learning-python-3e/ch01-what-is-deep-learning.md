@@ -4,6 +4,7 @@
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 1–19 (PDF 6–24)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch01-what-is-deep-learning
+- **Verification:** 10/10 (2026-12-31) · Ledger 21/26 extracted
 
 > **Plain-language summary:** Deep learning is neither magic nor a model of the human brain: it is a pragmatic mathematical framework that learns successive layers of increasingly task-useful data representations via a simple feedback loop (layers parameterized by weights, a loss function measuring prediction error, and a backpropagation optimizer nudging weights downward). Its simplicity (automating feature engineering), GPU scalability, and reusability (foundation models via self-supervised learning) explain today's breakthroughs—while recognizing that current AI is cognitive automation, not autonomous human-level intelligence, protects engineers from both hype bubbles and cynicism.
 
@@ -566,7 +567,7 @@ Beyond consumer tech, deep learning is spreading into nearly every field of huma
 
 > **Plain idea:** Today's AI is 'cognitive automation' (encoding and replaying human skills from training examples), NOT 'cognitive autonomy' (true intelligence that adapts to the genuinely unknown). Like a realistic cartoon versus a living being—or a better clock versus a time machine—scaling automation does not spontaneously produce sentience or imminent AGI.
 
-Chollet dismantles two strands of 2023–2024 hype. First, economic hype: right after GPT-4's early-2023 release, pundits predicted mass unemployment within a year and 10×–100× productivity explosions; two years later, US unemployment was lower and macro productivity remained flat, even though generative AI impressively scaled to a few billion dollars in annual revenue within two years of existing.
+Chollet dismantles two strands of 2023–2024 hype. First, economic hype: right after GPT-4's early-2023 release, pundits predicted mass unemployment within a year and 10×–100× productivity explosions; two years later, US unemployment was lower and macro productivity remained flat, even though generative AI impressively scaled to a few billion dollars in annual revenue within two years of existing. OpenAI originally launched in 2015 aiming to be an open-source counter-weight to DeepMind; by early 2023, a significant fraction of engineers in the San Francisco Bay Area seemed convinced that AGI would arrive within the following couple of years (p. 16).
 
 Second, AGI hype: newcomers often assume generative AI's practical successes caused belief in imminent AGI, when historically the causality ran backwards. As early as 2013, fears that Google-acquired DeepMind was close to AGI spurred the 2015 founding of OpenAI (whose 2016 recruiting pitch promised AGI by 2020!), which then kickstarted generative AI.
 
@@ -581,6 +582,7 @@ Chollet's core conceptual distinction is cognitive automation versus cognitive a
 - Notes that early-2023 post-GPT-4 predictions of mass unemployment and 10×–100× productivity did not materialize two years later (US unemployment lower, productivity flat), while acknowledging GenAI reached a few billion dollars/year in revenue impressively fast (p. 15).
 - Explains the reversed historical causality: 2013 fears of DeepMind reaching AGI motivated OpenAI's 2015 founding (pitching AGI by 2020 in 2016), which then kickstarted generative AI (p. 16).
 - Distinguishes 'cognitive automation' (encoding human skills/knowledge) from 'cognitive autonomy' (adaptability to the unknown), using the cartoon-vs-living-being analogy and the better-clock-vs-time-travel analogy (p. 16).
+- Notes that OpenAI initially aimed to be an open-source counter-weight to DeepMind, and that by early 2023 a significant fraction of engineers in the San Francisco Bay Area seemed convinced that AGI would arrive within the next couple of years (p. 16).
 
 **What we infer:**
 - This distinction foreshadows both Chapter 5 (§5.1.2 local interpolation vs. extreme generalization) and 2025 primary-source evidence (ARC-AGI-2 and Apple's 'The Illusion of Thinking') showing frontier models still struggle outside covered templates.

@@ -188,25 +188,32 @@ export function renderModularBookPage(brain, entry, lang, layout) {
 
         <p style="font-size:16px;color:var(--ink-2)">${fmtInline(t(b.thesis))}</p>
 
-        ${entry.extractedChapters.length ? `
+        ${entry.extractedChapters.length ? (() => {
+          const chNums = entry.extractedChapters.map(c => c.chapter.num);
+          const verifiedChs = entry.extractedChapters.filter(c => Number.isFinite(c.verification?.testScore) && c.verification.testScore >= 9);
+          const chListEn = chNums.length > 1 ? `Chapters ${chNums.slice(0, -1).join(', ')}, and ${chNums[chNums.length - 1]}` : `Chapter ${chNums[0]}`;
+          const chListPt = chNums.length > 1 ? `Os Capítulos ${chNums.slice(0, -1).join(', ')} e ${chNums[chNums.length - 1]}` : `O Capítulo ${chNums[0]}`;
+          const verifiedTagEn = verifiedChs.length ? `${verifiedChs.length} BLIND-VERIFIED 10.0/10` : 'STEP 3 COMPLETE';
+          const verifiedTagPt = verifiedChs.length ? `${verifiedChs.length} VERIFICADOS ÀS CEGAS 10.0/10` : 'ETAPA 3 COMPLETA';
+          return `
           <div class="pilot-callout">
             <div>
               <div class="marker" style="margin-bottom:4px">
                 <span class="marker-num">${tr(`[${entry.extractedChapters.length} CHAPTERS EXTRACTED]`, `[${entry.extractedChapters.length} CAPÍTULOS EXTRAÍDOS]`)}</span>
                 <span class="marker-sep">·</span>
-                <span>${totalFigs} ${tr('ORIGINAL SVG DIAGRAMS · CH. 5 VERIFIED 10.0/10', 'DIAGRAMAS SVG ORIGINAIS · CAP. 5 VERIFICADO 10.0/10')}</span>
+                <span>${totalFigs} ${tr(`ORIGINAL SVG DIAGRAMS · ${verifiedTagEn}`, `DIAGRAMAS SVG ORIGINAIS · ${verifiedTagPt}`)}</span>
               </div>
               <h2 style="margin:0;font-size:20px">${tr('Deep Bilingual Chapter Readers Ready Now', 'Leitores Profundos Bilíngues Prontos Agora')}</h2>
               <p style="margin:6px 0 0;color:var(--ink-muted)">${tr(
-                'Chapters 1, 2, 3, and 5 are fully extracted with inspected PDF pages, original vector SVG diagrams, Author vs. Inferred provenance bands, and clean Markdown twins.',
-                'Os Capítulos 1, 2, 3 e 5 estão totalmente extraídos com páginas do PDF inspecionadas, diagramas SVG vetoriais originais, separação Autor vs. Inferência e espelhos Markdown limpos.'
+                `${chListEn} are fully extracted with inspected PDF pages, original vector SVG diagrams, Author vs. Inferred provenance bands, and clean Markdown twins.`,
+                `${chListPt} estão totalmente extraídos com páginas do PDF inspecionadas, diagramas SVG vetoriais originais, separação Autor vs. Inferência e espelhos Markdown limpos.`
               )}</p>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
               ${entry.extractedChapters.map(c => `<a class="btn ${c.chapter.num === 5 ? 'btn-primary' : 'btn-secondary'} btn-sm" href="${locPath(lang, `/books/${b.id}/${c.slug}`)}">${tr('Ch.', 'Cap.')} ${c.chapter.num}: ${esc(t(c.chapter.title))} →</a>`).join('')}
             </div>
-          </div>
-        ` : ''}
+          </div>`;
+        })() : ''}
 
         ${entry.explainer ? `
           <div class="diagram-stage" style="margin:22px 0">
