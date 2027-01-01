@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 173–184 (PDF 196–207)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch12-many-changes-pinch-points
-- **Cobertura do Ledger:** 10 extracted, 0 merged, 0 skipped (10/10 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 10/10 extracted
 
 > **Resumo direto:** Quando uma funcionalidade espalha edições por três ou quatro classes legadas fortemente acopladas, quebrar dependências em cada classe separadamente pode consumir horas antes de começar. Rastreando esboços de efeito a partir dos pontos de mudança, você encontra Pontos de Interceptação — e idealmente Pontos de Estrangulamento (Pinch Points), afunilamentos onde testes em um ou dois métodos detectam mudanças em vários métodos e classes acima. Pinch points revelam fronteiras naturais de encapsulamento (até classes ocultas como Tokenizer dentro de Parser), mas são andaimes temporários: como traçar uma linha na floresta para tomar posse do terreno, aposente testes volumosos de pinch point à medida que testes unitários finos crescem abaixo deles.
 

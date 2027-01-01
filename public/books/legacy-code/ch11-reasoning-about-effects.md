@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 151–172 (PDF 174–195)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch11-reasoning-about-effects
-- **Ledger Coverage:** 19 extracted, 0 merged, 0 skipped (19/19 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 19/19 extracted
 
 > **Plain-language summary:** In tangled legacy code, testing only the method you edit misses silent downstream ripples. Effect Sketches—lightweight oval-and-arrow graphs tracing how state mutations propagate to return values, mutated parameters, and static/global data—let you reason forward from change points to observable test surfaces. Mastering your language's propagation firewalls and loopholes (Java immutability and package scope, C++ const vs. mutable), removing tiny duplication to simplify effect graphs, and prioritizing test coverage over pure encapsulation turn guesswork into deterministic test placement.
 

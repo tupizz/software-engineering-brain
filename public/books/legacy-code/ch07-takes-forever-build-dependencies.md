@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 77–86 (PDF 100–109)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch07-takes-forever-build-dependencies
-- **Ledger Coverage:** 8 extracted, 1 merged, 0 skipped (9/9 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 8/9 extracted
 
 > **Plain-language summary:** Changes drag out for hours for two distinct reasons: poor code understanding and build/test lag time. Like manually steering the Mars rover Spirit across a 14-minute round-trip delay, slow builds force teams to batch edits and break concentration ('waiting at a bus stop' instead of 'driving'). Breaking concrete build dependencies with Extract Implementer/Interface and splitting packages behind stable interfaces installs a compilation firewall (Dependency Inversion Principle): full-system rebuild time rises slightly, yet average incremental build-and-test time drops under 5–10 seconds forever.
 

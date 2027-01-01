@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 137–150 (PDF 160–173)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch10-method-into-test-harness
-- **Ledger Coverage:** 5 extracted, 0 merged, 0 skipped (5/5 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 5/5 extracted
 
 > **Plain-language summary:** Instantiating a class is only half the battle; running a specific method under test can still be blocked by private accessibility, unconstructible sealed/final parameters, dangerous side effects, or undetectable void outputs. Rather than sneaking around encapsulation with reflection (which hides rotting design), expose private logic safely via public methods, protected testing subclasses, or extracted classes; wrap sealed/final library types with Adapt Parameter and Skin and Wrap the API; and separate GUI side effects from business commands using conservative Extract Method + Command/Query Separation before splitting collaborators.
 

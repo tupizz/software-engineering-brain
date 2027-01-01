@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 137–150 (PDF 160–173)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch10-method-into-test-harness
-- **Cobertura do Ledger:** 5 extracted, 0 merged, 0 skipped (5/5 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 5/5 extracted
 
 > **Resumo direto:** Instanciar uma classe é só metade da batalha; rodar um método específico sob teste ainda pode esbarrar em visibilidade privada, parâmetros sealed/final impossíveis de construir, efeitos colaterais perigosos ou saídas void indetectáveis. Em vez de burlar o encapsulamento com reflexão (o que esconde o apodrecimento do design), exponha lógica privada via métodos públicos, subclasses de teste protected ou classes extraídas; envolva tipos sealed/final de biblioteca com Adapt Parameter e Skin and Wrap the API; e separe efeitos colaterais de GUI de comandos de negócio com Extract Method conservador + Separação Comando/Consulta antes de dividir colaboradores.
 

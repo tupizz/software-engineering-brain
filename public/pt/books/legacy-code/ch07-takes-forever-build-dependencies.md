@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 77–86 (PDF 100–109)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch07-takes-forever-build-dependencies
-- **Cobertura do Ledger:** 8 extracted, 1 merged, 0 skipped (9/9 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 8/9 extracted
 
 > **Resumo direto:** Mudanças se arrastam por horas por dois motivos distintos: baixa compreensão do código e tempo de atraso (lag time) de build/testes. Como pilotar manualmente o rover Spirit em Marte com 14 minutos de ida e volta, builds lentos forçam times a empilhar alterações e quebram a concentração ('esperar no ponto de ônibus' em vez de 'dirigir'). Quebrar dependências concretas de compilação com Extract Implementer/Interface e separar pacotes atrás de interfaces estáveis instala um firewall de compilação (Princípio da Inversão de Dependência): o rebuild completo do sistema sobe ligeiramente, mas o tempo médio de build incremental e teste cai para menos de 5–10 segundos para sempre.
 

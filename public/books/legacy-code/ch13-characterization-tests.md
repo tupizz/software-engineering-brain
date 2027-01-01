@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 185–196 (PDF 208–219)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch13-characterization-tests
-- **Ledger Coverage:** 4 extracted, 0 merged, 0 skipped (4/4 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 4/4 extracted
 
 > **Plain-language summary:** Automated tests in legacy code are not built primarily to hunt every historic bug—they preserve actual current behavior so new edits don't introduce regressions. Because what a legacy system actually does matters more than outdated specs, Characterization Tests use a white-box, curiosity-driven 5-step discovery loop (fail deliberately -> record actual output -> repeat) to turn living behavior into executable documentation without 'moral authority'. Combine class-level characterization heuristics (sensing variables, failure modes, extreme inputs, invariants) with Targeted Testing that explicitly exercises moved branches and subtle type conversions (catching silent double-to-long truncation traps).
 

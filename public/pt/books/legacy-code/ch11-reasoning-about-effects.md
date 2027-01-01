@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 151–172 (PDF 174–195)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch11-reasoning-about-effects
-- **Cobertura do Ledger:** 19 extracted, 0 merged, 0 skipped (19/19 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 19/19 extracted
 
 > **Resumo direto:** Em código legado emaranhado, testar apenas o método editado deixa passar efeitos colaterais silenciosos rio abaixo. Esboços de Efeito (Effect Sketches) — grafos leves de ovais e setas rastreando como mutações se propagam para retornos, parâmetros modificados e dados estáticos/globais — permitem raciocinar para frente a partir dos pontos de mudança até superfícies observáveis de teste. Dominar firewalls e brechas da linguagem (imutabilidade e escopo de pacote em Java, const vs. mutable em C++), eliminar pequenas duplicações para simplificar grafos de efeito e priorizar cobertura de testes sobre encapsulamento puro transformam palpites em posicionamento determinístico de testes.
 

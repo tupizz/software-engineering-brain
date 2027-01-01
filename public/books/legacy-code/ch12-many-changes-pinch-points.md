@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 173–184 (PDF 196–207)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch12-many-changes-pinch-points
-- **Ledger Coverage:** 10 extracted, 0 merged, 0 skipped (10/10 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 10/10 extracted
 
 > **Plain-language summary:** When a feature scatters edits across three or four tightly coupled legacy classes, breaking dependencies in each class separately can take hours before you even start coding. By tracing effect sketches forward from your change points, you can locate Interception Points—and ideally Pinch Points, narrowings where tests on one or two methods detect changes across many upstream methods and classes. Pinch points serve as natural encapsulation boundaries (even revealing hidden classes like Tokenizer inside Parser), yet they are temporary scaffolding: like drawing a line in a forest to claim territory, delete bulky pinch-point tests once finer unit tests grow beneath them.
 

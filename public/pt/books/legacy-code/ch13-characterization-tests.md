@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 185–196 (PDF 208–219)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch13-characterization-tests
-- **Cobertura do Ledger:** 4 extracted, 0 merged, 0 skipped (4/4 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 4/4 extracted
 
 > **Resumo direto:** Testes automatizados em código legado não servem primariamente para caçar todos os bugs históricos — eles preservam o comportamento real atual para impedir regressões nas novas edições. Como o que um sistema legado realmente faz importa mais do que especificações antigas, Testes de Caracterização usam um ciclo caixa-branca movido por curiosidade em 5 passos (falhar de propósito -> registrar saída real -> repetir) para transformar o comportamento vivo em documentação executável sem 'autoridade moral'. Combine heurísticas de classe (variáveis de sensoriamento, modos de falha, valores extremos, invariantes) com Testes Direcionados que exercitam explicitamente ramos movidos e conversões sutis de tipo (evitando armadilhas silenciosas de truncamento double-para-long).
 
