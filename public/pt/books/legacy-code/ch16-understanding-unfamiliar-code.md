@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 209–214 (PDF 232–237)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch16-understanding-unfamiliar-code
-- **Cobertura do Ledger:** 5 extracted, 0 merged, 0 skipped (5/5 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (undefined) · Ledger 5/5 extracted
 
 > **Resumo direto:** Desenvolvedores frequentemente mergulham às cegas em código legado desconhecido porque parar para entender parece 'não estar trabalhando', acabando tontos e perdendo dias. Quatro técnicas simples e de alta alavancagem constroem compreensão sólida antes de editar: (1) Notas e Esboços informais no papel para sustentar o estado mental; (2) Marcação de Listagens impressas de métodos longos (agrupar responsabilidades, alinhar blocos de dentro para fora, circular extrações com contagem de acoplamento e marcar efeitos); (3) Scratch Refactoring em um checkout descartável que você NUNCA comita (atento a falsos modelos mentais e apego excessivo); e (4) Deletar Código Não Usado sem dó, pois o controle de versão guarda o histórico.
 

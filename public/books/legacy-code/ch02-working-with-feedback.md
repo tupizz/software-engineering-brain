@@ -296,3 +296,13 @@ Change points: InvoiceUpdateResponder.getResponseText() & Invoice.getValue()
                                         : (implements)
                                  [DBConnection]
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [CONFIRMS] METR Randomized Controlled Trial (Jul 2025, arXiv:2507.09089): Experienced Developers in Mature Open-Source Codebases Were 19% Slower With Early-2025 AI Tools Despite Expecting a 24% Speedup (2025-07-10)
+- **Primary source:** https://arxiv.org/abs/2507.09089 (Joel Becker, Nate Rush, Elizabeth Barnes, David Rein (METR) · arXiv:2507.09089)
+- **What changed:** In a landmark randomized controlled trial across 246 real tasks in large, mature open-source repositories (averaging 22k+ stars and 1M+ LOC), METR measured that experienced maintainers allowed to use frontier AI coding tools took 19% LONGER to complete tasks than without AI—even though they estimated afterward that AI had sped them up by 20%. The slowdown stemmed from hidden implicit repo context, reviewing/fixing plausible-looking AI edits, and slow test verification in complex brownfield code.
+- **Relation to Ch. 5:** Strongly confirms Chapters 2, 13, and 16: proves empirically in the AI era that typing code faster ('Edit and Pray' at 100× speed!) does NOT solve legacy software—without fast, isolated unit-test harnesses, clear seams, and solid comprehension, faster code generation amplifies review and debugging drag.
+- **Engineering takeaway:** Invest in fast (<1s) characterization tests, clean seams, and explicit repo conventions BEFORE delegating legacy changes to AI coding agents—fast empirical verification is what turns AI generation into net speedup.

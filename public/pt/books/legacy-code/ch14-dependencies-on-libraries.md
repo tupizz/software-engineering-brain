@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 197–198 (PDF 220–221)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch14-dependencies-on-libraries
-- **Cobertura do Ledger:** 1 extracted, 0 merged, 0 skipped (1/1 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (undefined) · Ledger 1/1 extracted
 
 > **Resumo direto:** Comprar ou adotar uma biblioteca externa ou de plataforma acelera a entrega inicial, mas espalhar chamadas diretas às classes da biblioteca por todo o código transforma 'nunca vamos trocá-la' em profecia autorrealizável — mesmo quando um fornecedor sobe royalties acima da margem de lucro. Pior: autores de bibliotecas que impõem restrições de produção via classes final/sealed, singletons (o Dilema da Instância Única) ou métodos não virtuais (o Dilema da Sobrescrita Restrita) esquecem que bom código roda tanto em produção QUANTO em testes; wrappers finos e convenções de código entregam o melhor dos dois mundos.
 

@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 215–226 (PDF 238–249)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch17-application-no-structure
-- **Ledger Coverage:** 3 extracted, 0 merged, 0 skipped (3/3 accounted; pending Step 4 blind exam)
+- **Verification:** 9/10 (undefined) · Ledger 3/3 extracted
 
 > **Plain-language summary:** Long-lived systems sprawl until developers only know recent 'hack points' and either hit a rewrite crisis or limp along slowly for years. Because an ivory-tower architect detached from day-to-day code inevitably diverges from reality, every developer touching the code must share a living grasp of the architecture. Three team practices keep architecture alive continuously: (1) Telling the Story of the System in 2–3 core concepts (using deliberate simplifications as a compass for where new features belong); (2) Naked CRC using blank index cards for instances and overlapping stacks for collections; and (3) Conversation Scrutiny—turning recurring spoken domain concepts like `LockingPolicy` into real code abstractions because design is never 'over'.
 

@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 197–198 (PDF 220–221)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch14-dependencies-on-libraries
-- **Ledger Coverage:** 1 extracted, 0 merged, 0 skipped (1/1 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (undefined) · Ledger 1/1 extracted
 
 > **Plain-language summary:** Buying or adopting a third-party or platform library accelerates initial delivery, but littering direct calls to library classes across your codebase turns 'we will never replace it' into a self-fulfilling prophecy—even when a vendor hikes royalties past profitability. Worse, library authors who enforce production design constraints via final/sealed classes, singletons (the Once Dilemma), or non-virtual methods (the Restricted Override Dilemma) forget that good code must run in BOTH production and test environments; thin wrappers and coding conventions instead of hard language locks give you the best of both worlds.
 

@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 309–318 (PDF 332–341)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch23-safe-editing-without-tests
-- **Cobertura do Ledger:** 4 extracted, 0 merged, 0 skipped (4/4 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (undefined) · Ledger 4/4 extracted
 
 > **Resumo direto:** Diferente de metal, madeira ou plástico, código nunca sofre fadiga — salvo um raio cósmico virando um bit, a ÚNICA forma de quebrar software é alguém editá-lo. Como as refatorações iniciais de quebra de dependência (Capítulo 25) ocorrem ANTES dos testes existirem, Feathers reúne cinco redutores de risco mecânicos e psicológicos: **Hyperaware Editing** (saber se cada tecla muda comportamento), **Single-Goal Editing** ('programar é a arte de fazer uma coisa de cada vez'), **Preserve Signatures** (disciplina exata de copiar/colar em 6 passos), **Lean on the Compiler** (conhecendo seu **ponto cego de herança**) e **Pair Programming** ('trabalhar em código legado é cirurgia, e médicos nunca operam sozinhos').
 
@@ -132,3 +132,13 @@ Exchange exchange; // Comment out bare globals -> compiler flags every site need
 ---
 
 ## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] Rust 2024 Edition (Rust 1.85.0, Fev 2025): Borrow Checking, Pattern Matching Exaustivo e Costuras por Traits Eliminam Classes Inteiras de Bugs Pré-Teste (2025-02-20)
+- **Fonte primária:** https://doc.rust-lang.org/edition-guide/rust-2024/index.html (The Rust Project Developers · The Rust Edition Guide — Rust 2024 Edition (Shipped in Rust 1.85.0))
+- **O que mudou:** O Rust 2024 Edition (lançado em 20/02/2025 no Rust 1.85.0), ao lado de TypeScript 5.8 estrito e analisadores de nulidade modernos, expandiu drasticamente o que o compilador prova antes de rodar qualquer teste: borrow checking elimina use-after-free e aliasing mutável (como no `Supersede Instance Variable` C++ do Cap. 25), `match` exaustivo flagra ramos faltantes e a ausência de herança de implementação elimina o ponto cego de superclasse do Cap. 23!
+- **Relação com o Cap. 5:** Confirma e atualiza o Capítulo 23: valida `Lean on the Compiler` de Feathers mostrando como sistemas de tipos algébricos/afins fecham pontos cegos clássicos de C++/Java (nulos, herança silenciosa, vazamentos de ponteiros) — embora regras de negócio continuem exigindo testes.
+- **Ação prática:** Ative checagens estritas do compilador (`strictNullChecks`, `-Werror`, Clippy/traits Rust) ao modernizar legado para que `Lean on the Compiler` capture falhas estruturais e de ciclo de vida automaticamente.

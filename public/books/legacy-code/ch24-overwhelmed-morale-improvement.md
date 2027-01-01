@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 319–322 (PDF 342–345)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch24-overwhelmed-morale-improvement
-- **Ledger Coverage:** 1 extracted, 0 merged, 0 skipped (1/1 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (undefined) · Ledger 1/1 extracted
 
 > **Plain-language summary:** Sustaining energy in a massive legacy system is psychological as much as technical. Fantasizing about green-field rewrites is an illusion—organizations move their 'best people (and sometimes trouble-makers!)' onto a replacement team that gets crushed doing double-duty chasing a live system still absorbing urgent features until everyone realizes the legacy maintainers are tending the company's real investment. Thriving comes from reconnecting with what makes programming fun, working with people you respect, engaging the wider craft community, practicing fast-harness TDD outside work, and—when morale hits bottom—**picking the ugliest, most obnoxious set of classes in the project and getting them under test as a team** to build **oases of good code**.
 

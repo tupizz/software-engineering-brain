@@ -225,3 +225,13 @@ ConsultantSchedulerDB      OpportunityItem
                                        + OpportunityItemImpl
                                        + OpportunityItemImplTest
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] ArchUnit v1.5.1 (Set 2026, junto a dependency-cruiser v18.9.1 Dez 2026): Regras Executáveis no CI Travam Costuras Extraídas, Pacotes Acíclicos e Isolamento de Domínio (2026-09-25)
+- **Fonte primária:** https://github.com/TNG/ArchUnit/releases/tag/v1.5.1 (TNG Technology Consulting (ArchUnit) & Sander Verweij (dependency-cruiser) · ArchUnit Official Release v1.5.1 (paired with dependency-cruiser v18.9.1))
+- **O que mudou:** ArchUnit v1.5.1 (JVM) e dependency-cruiser v18.9.1 (JS/TS) permitem codificar as fronteiras conquistadas nos Caps. 7, 14, 17 e 20 como testes rápidos no CI — quebrando o build se classes de domínio voltarem a importar SDKs externos, criar ciclos de pacotes ou furar costuras extraídas, além de 'congelar' violações legadas antigas para que nenhuma nova entre!
+- **Relação com o Cap. 5:** Atualiza os Capítulos 7, 14, 17 e 20: transforma a história arquitetural do Cap. 17 e os 'oásis de bom código' do Cap. 24 de convenções puramente sociais em catracas automatizadas (`FreezingArchRule`) que impedem novo acoplamento de corroer costuras limpas.
+- **Ação prática:** Combine imediatamente toda nova costura extraída ou 'oásis de bom código' com uma regra de CI no ArchUnit (`FreezingArchRule`) ou dependency-cruiser para garantir que o acoplamento só melhore.

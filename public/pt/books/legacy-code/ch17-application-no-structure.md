@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 215–226 (PDF 238–249)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch17-application-no-structure
-- **Cobertura do Ledger:** 3 extracted, 0 merged, 0 skipped (3/3 accounted; pending Step 4 blind exam)
+- **Verificação:** 9/10 (undefined) · Ledger 3/3 extracted
 
 > **Resumo direto:** Sistemas longevos se espalham sem controle até que desenvolvedores só conheçam 'pontos de hack' recentes e cheguem a uma crise de reescrita ou se arrastem por anos. Como um arquiteto afastado do código diário inevitavelmente diverge da realidade, todo desenvolvedor que toca o código precisa compartilhar uma visão viva da arquitetura. Três práticas em equipe mantêm a arquitetura viva: (1) Contar a História do Sistema em 2–3 conceitos centrais (usando simplificações deliberadas como bússola para novas funcionalidades); (2) Naked CRC usando cartões em branco para instâncias e sobreposição para coleções; e (3) Escrutínio de Conversas — transformando conceitos falados recorrentes como `LockingPolicy` em abstrações reais no código, pois o design nunca 'acaba'.
 

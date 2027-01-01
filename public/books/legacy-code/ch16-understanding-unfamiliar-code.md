@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 209–214 (PDF 232–237)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch16-understanding-unfamiliar-code
-- **Ledger Coverage:** 5 extracted, 0 merged, 0 skipped (5/5 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (undefined) · Ledger 5/5 extracted
 
 > **Plain-language summary:** Developers often rush blindly into editing unfamiliar legacy code because stopping to read feels suspiciously like 'not working', only to get dizzy and burn days. Four low-tech, high-leverage exploration techniques build rapid, solid comprehension before writing production changes: (1) Notes/Sketching informal blobs and lines on paper to hold mental state; (2) Listing Markup on printed long methods (grouping responsibilities, inside-out block alignment, circling extractions with coupling counts, and marking change effects); (3) Scratch Refactoring on a throwaway checkout you NEVER check in (watching for false mental models and over-attachment); and (4) Deleting Unused Code ruthlessly because version control preserves history.
 

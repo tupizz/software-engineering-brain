@@ -153,3 +153,13 @@ assertEquals(15.6, share.getCost(), 0.001); // FAILS if computeValue returns lon
 ---
 
 ## All 0 Inspected Figures (Original Redraws)
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] ApprovalTests.Java 32.2.0 (Nov 2026): Golden-Master Output Locking, Scrubbers for Nondeterminism & CombinationApprovals Across Legacy Matrices (2026-11-23)
+- **Primary source:** https://github.com/approvals/ApprovalTests.Java/releases/tag/32.2.0 (Llewellyn Falco & ApprovalTests Contributors · ApprovalTests.Java Official GitHub Release 32.2.0)
+- **What changed:** Through release 32.2.0 (Nov 2026) and sibling ports in C++, C#, Python, and TypeScript, ApprovalTests turned Feathers' manual 'write a bogus assertion -> read failure -> paste actual output' characterization loop into a one-line workflow (`Approvals.verify(...)` and `CombinationApprovals.verifyAllCombinations(...)`) with built-in diff reporters and regex/date/GUID scrubbers that tame nondeterministic timestamps and IDs.
+- **Relation to Ch. 5:** Confirms and updates Chapter 13: validates Feathers' characterization-test workflow for locking down actual legacy behavior before refactoring, while solving two major 2004 pain points—tedious manual assertion transcription and brittle timestamps/UUIDs via scrubbers and combinatorial Cartesian sweeps.
+- **Engineering takeaway:** Use ApprovalTests with CombinationApprovals and scrubbers to lock down complex multi-branch legacy functions (like pricing or invoice engines) in minutes before refactoring, then replace broad approval snapshots with targeted unit tests as responsibilities separate.

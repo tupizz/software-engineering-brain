@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 289–308 (PDF 312–331)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch22-monster-methods
-- **Ledger Coverage:** 8 extracted, 0 merged, 0 skipped (8/8 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (undefined) · Ledger 8/8 extracted
 
 > **Plain-language summary:** Monster methods—hundreds or thousands of lines long—paralyze teams because they are too sprawling to test directly. Recognize their two overlapping varieties ('like platypuses'): **Bulleted Methods** (shallow sequential blocks tied by shared temps, Fig. 22.1) and **Snarled Methods** (deeply nested logic causing visual vertigo, Figs. 22.2–22.3). With an automated `Extract Method` tool, use the tool **exclusively** (no manual reordering/edits) to separate logic and open seams (`CommoditySelectionPanel` -> `CommodityFilter`, Fig. 22.4). Without a tool, defend against the 3 manual extraction bugs using **Introduce Sensing Variable**, **Extract What You Know** (favoring low/0 **Coupling Count**), **Gleaning Dependencies**, and **Break Out Method Object**—guided by 5 strategic habits (`Skeletonize Methods` vs. `Find Sequences`, `Extract to the Current Class First`, `Extract Small Pieces`, `Be Prepared to Redo Extractions`).
 

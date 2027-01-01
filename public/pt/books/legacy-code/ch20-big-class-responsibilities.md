@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 245–268 (PDF 268–291)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch20-big-class-responsibilities
-- **Cobertura do Ledger:** 18 extracted, 0 merged, 0 skipped (18/18 accounted; pending Step 4 blind exam)
+- **Verificação:** 9/10 (undefined) · Ledger 18/18 extracted
 
 > **Resumo direto:** Classes grandes geram confusão, conflitos concorrentes entre desenvolvedores e 'apodrecimento por excesso de encapsulamento' que empurra times de volta ao Edit-and-Pray. Pare o sangramento com Sprout Class/Method e desmonte-as incrementalmente usando o Princípio da Responsabilidade Única (SRP) e as 7 Heurísticas de Feathers — incluindo Feature Sketches (setas invertidas frente a Effect Sketches, apontando de quem usa para o que é usado para revelar grupos como `FeeCalculator` em `Reservation`) e decomposição em duas fases SRP/ISP (`ScheduledJob` delegando internamente primeiro e depois segregando interfaces via `JobController` / `StandardJobController`). Evite maratonas de refatoração: divida sob demanda e, sem testes, siga o protocolo conservador de 7 passos com prefixo `MOVING` (protegendo contra shadowing de variáveis e sobrescritas herdadas!).
 

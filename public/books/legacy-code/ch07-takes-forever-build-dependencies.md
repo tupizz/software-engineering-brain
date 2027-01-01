@@ -225,3 +225,13 @@ ConsultantSchedulerDB      OpportunityItem
                                        + OpportunityItemImpl
                                        + OpportunityItemImplTest
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] ArchUnit v1.5.1 (Sep 2026, paired with dependency-cruiser v18.9.1 Dec 2026): Executable CI Rules Lock Down Extracted Seams, Acyclic Packages & Domain Isolation (2026-09-25)
+- **Primary source:** https://github.com/TNG/ArchUnit/releases/tag/v1.5.1 (TNG Technology Consulting (ArchUnit) & Sander Verweij (dependency-cruiser) · ArchUnit Official Release v1.5.1 (paired with dependency-cruiser v18.9.1))
+- **What changed:** ArchUnit v1.5.1 (JVM) and dependency-cruiser v18.9.1 (JS/TS) allow teams to codify Chapter 7, 14, 17, and 20's hard-won boundaries as fast unit tests in CI—automatically failing builds if domain classes re-import sealed vendor SDKs, introduce circular package cycles, or bypass newly extracted seams (`noClasses().that().resideInAPackage("..domain..").should().dependOnClassesThat().resideInAPackage("..vendor..")`) plus 'freezing' existing legacy violations so zero new violations enter!
+- **Relation to Ch. 5:** Updates Chapters 7, 14, 17, and 20: turns Chapter 17's shared architectural story and Chapter 24's 'oases of good code' from purely social conventions into automated ratchet gates ('FreezingArchRule') that stop new coupling from eroding cleaned-up seams behind your back.
+- **Engineering takeaway:** Immediately pair every newly extracted seam or 'oasis of good code' with an ArchUnit (`FreezingArchRule`) or dependency-cruiser CI rule so dependency direction only ever improves.

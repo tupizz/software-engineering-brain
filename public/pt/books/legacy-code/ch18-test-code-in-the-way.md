@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 227–230 (PDF 250–253)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch18-test-code-in-the-way
-- **Cobertura do Ledger:** 2 extracted, 0 merged, 0 skipped (2/2 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (undefined) · Ledger 2/2 extracted
 
 > **Resumo direto:** Conforme suítes de testes unitários crescem, times sem convenções claras de nomes e pastas ficam soterrados confundindo código de produção com teste. Priorize ergonomia de navegação: nomeie testes com o sufixo `*Test` (para listas alfabéticas da IDE parearem cada classe ao lado do seu teste), use prefixo `Fake*` para colaboradores falsos e `Testing*` para subclasses de teste agrupando cada categoria com clareza, e mantenha testes no mesmo diretório da produção salvo restrições reais de tamanho de deploy (usando árvores paralelas como `source/` + `test/` em Java ou scripts de build para removê-los) — nunca separando apenas por motivo estético.
 

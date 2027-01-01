@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 269–288 (PDF 292–311)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch21-removing-code-duplication
-- **Ledger Coverage:** 6 extracted, 0 merged, 0 skipped (6/6 accounted; pending Step 4 blind exam)
+- **Verification:** 9/10 (undefined) · Ledger 6/6 extracted
 
 > **Plain-language summary:** Duplication forces repetitive, error-prone edits across a legacy codebase—yet removing it does NOT require a grand reengineering project. Working incrementally under tests on two Java wire-protocol commands (`AddEmployeeCmd` and `LoginCommand`, Figs. 21.1–21.5), Feathers demonstrates how removing tiny pieces of duplication first (`writeField`), extracting differences (`writeBody`, `getCommandChar`, `getBodySize`, `getFieldSize`), and generalizing via a `fields` `List` distills an emergent design with **orthogonality** ('a big box with one knob per behavior') that naturally obeys Bertrand Meyer's **Open/Closed Principle** (adding `AggregateCommand` by pure subclassing).
 
@@ -19,7 +19,7 @@
 **Step-by-Step Collapse Into `Command` (Figures 21.2–21.5, pp. 272–283):**
 1. Extract `writeField(OutputStream, String)` (string bytes + `0x00`), introduce superclass `Command`, and pull `writeField` up (**Fig. 21.2**).
 2. **Core Callout Rule (p. 275):** *'When two methods look roughly the same, extract the differences to other methods. When you do that, you can often make them exactly the same and get rid of one.'* Extract `writeBody(OutputStream)` from both `write()` methods.
-3. Pull shared constants (`header`, `footer`, `SIZE_LENGTH`, `CMD_BYTE_LENGTH`, temporarily `protected`) up to `Command`; replace differing `commandChar` fields with abstract `protected abstract char[] getCommandChar();` (`0x02` vs. `0x01`); pull up `write()` with abstract `writeBody()` (**Fig. 21.3**).
+3. Pull shared constants (`header`, `footer`, `SIZE_LENGTH`, `CMD_BYTE_LENGTH`, temporarily `protected`) up to `Command`; replace differing `commandChar` fields with abstract `protected abstract char[] getCommandChar();` (`0x02` vs. `0x01`); pull up `write()` with abstract `writeBody()` (**Fig. 21.3**). **Checkpoint right after pulling up `write()` (p. 278):** Feathers explicitly pauses to note that *'the only things that remain in each of the subclasses are the `getSize` methods, the `getCommandChar` method, and the constructors'* (alongside their fields and `writeBody` shown in Fig. 21.3).
 4. Extract differing payload size calculation from `getSize()` into abstract `getBodySize()`; pull up `getSize()` (**Fig. 21.4**).
 5. Zealous micro-cleanup: extract `getFieldSize(String field) { return field.getBytes().length + 1; }` and pull it up to `Command`.
 6. **Generalize via `protected List fields = new ArrayList();` (pp. 281–283):** Subclass constructors simply `fields.add(...)`; now `getBodySize()` and `writeBody()` iterate `fields` identically and pull up into `Command` as `private` methods (**Fig. 21.5**), leaving `AddEmployeeCmd` and `LoginCommand` as ultra-thin 10-line shells implementing only constructor + `getCommandChar()`.
@@ -32,6 +32,7 @@
 **Author says (1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)):**
 - Walks through `AddEmployeeCmd` and `LoginCommand` (pp. 269–283, Figs. 21.1–21.5), including exact hex constants (`0xde,0xad`, `0xbe,0xef`, `0x01`, `0x02`, `0x00`).
 - Provides 'Deciding Where to Start' sidebar (`aa/bb` vs. `ab/ab`, name-driven & start-small heuristics, p. 273) and the extract-differences callout (p. 275).
+- Explicitly checkpoints immediately after pulling up `write()`: the only things remaining in each subclass are `getSize`, `getCommandChar`, and the constructors (plus fields and `writeBody` in Fig. 21.3) (p. 278).
 
 **What we infer:**
 - The mechanical sequence naturally discovers the Gang-of-Four Template Method pattern (`Command.write` calling hooks `getCommandChar` and `writeBody`) without ever needing to design it upfront.
@@ -86,7 +87,7 @@ public class LoginCommand extends Command {
 
 **Should We Eliminate the Tiny Subclasses? (p. 284):** Once `AddEmployeeCmd` and `LoginCommand` become tiny shells, Feathers evaluates two static-method alternatives and rejects BOTH: (1) `Command.send(stream, 0x01, arguments)` forces clients to build `ArrayList`s and remember raw hex command chars (`0x01`); (2) `Command.SendAddEmployee(...)` / `Command.SendLogin(...)` forces changing every existing client call site that constructs `AddEmployeeCmd` and `LoginCommand`. Keeping the thin subclasses costs nothing and preserves client stability!
 
-**Consistent Naming & Sidebar — Abbreviations (p. 284):** Rename `AddEmployeeCmd` to **`AddEmployeeCommand`** to match `LoginCommand`. Sidebar warning: inconsistent abbreviations are toxic—Feathers cites a team that put *manager/management* in nearly every class name while abbreviating it inconsistently (`XXXXMgr` vs. `XXXXMngr`), forcing developers to look up class names constantly and **guessing wrong more than 50% of the time**.
+**Consistent Naming & Sidebar — Abbreviations (p. 284):** Rename `AddEmployeeCmd` to **`AddEmployeeCommand`** to match `LoginCommand`. Sidebar rule (p. 284): abbreviations can be acceptable ONLY when used **completely consistently across the entire codebase** (otherwise avoid abbreviations altogether in favor of full names like `AddEmployeeCommand`); inconsistent abbreviations are toxic—Feathers cites a team that put *manager/management* in nearly every class name while abbreviating it inconsistently (`XXXXMgr` vs. `XXXXMngr`), forcing developers to look up class names constantly and **guessing wrong more than 50% of the time**.
 
 **Flexibility Check — Non-String Types & `AggregateCommand` (p. 285):** Adding new commands now requires subclassing `Command` instead of error-prone copy/paste. Non-string inputs (like `int yearlySalary`) convert cleanly in the subclass constructor. Even a completely different nested wire format—**`AggregateCommand`** (`commandChar = {0x03}`, `appendCommand(Command)`)—simply subclasses `Command` and overrides `writeBody(OutputStream)` to write `commands.getSize()` and call `innerCommand.write(out)`; everything else just works!
 
@@ -103,6 +104,7 @@ public class LoginCommand extends Command {
 **Author says (1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)):**
 - Rejects `Command.send(stream, 0x01, args)` and `Command.SendLogin(...)`, renames `AddEmployeeCmd` -> `AddEmployeeCommand`, and shares the `XXXXMgr`/`XXXXMngr` >50% wrong-guess abbreviation anecdote (p. 284).
 - Demonstrates `AggregateCommand` (`0x03`, overriding `writeBody`, p. 285), defines Orthogonality via the 'big box with knobs' metaphor (`0x01` / double `0x00` terminators, `writeHeader`/`writeBody`/`writeFooter`, pp. 285–287), and attributes Open/Closed Principle to Bertrand Meyer (p. 287).
+- States the positive rule for abbreviations: if used at all, apply them completely consistently across the entire codebase—otherwise avoid abbreviations altogether in favor of full names like `AddEmployeeCommand` (p. 284).
 
 **What we infer:**
 - Notice that Feathers' 'one knob per behavior' orthogonality is the practical dual of DRY: removing duplication concentrates every axis of variation into a single, overridable method.

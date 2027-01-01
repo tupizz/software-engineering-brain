@@ -296,3 +296,13 @@ Change points: InvoiceUpdateResponder.getResponseText() & Invoice.getValue()
                                         : (implements)
                                  [DBConnection]
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [CONFIRMS] Estudo Controlado Randomizado da METR (Jul 2025, arXiv:2507.09089): Desenvolvedores Experientes em Bases Maduras Foram 19% Mais Lentos com Ferramentas de IA do Início de 2025 Apesar de Esperarem +24% de Velocidade (2025-07-10)
+- **Fonte primária:** https://arxiv.org/abs/2507.09089 (Joel Becker, Nate Rush, Elizabeth Barnes, David Rein (METR) · arXiv:2507.09089)
+- **O que mudou:** Em um estudo controlado randomizado com 246 tarefas reais em repositórios maduros (>1M linhas), a METR mediu que mantenedores experientes usando ferramentas de IA levaram 19% MAIS tempo do que sem IA — mesmo acreditando depois terem ganhado 20% de velocidade. O atraso veio de contexto implícito oculto, revisão/correção de edições plausíveis da IA e verificação lenta em bases brownfield complexas.
+- **Relação com o Cap. 5:** Confirma fortemente os Capítulos 2, 13 e 16: prova empiricamente na era da IA que gerar código mais rápido ('Editar e Rezar' a 100×!) NÃO resolve legado — sem harnesses unitários rápidos, costuras claras e compreensão sólida, gerar código rápido amplia o custo de revisão e depuração.
+- **Ação prática:** Invista em testes de caracterização rápidos (<1s), costuras limpas e convenções explícitas ANTES de delegar mudanças em legado a agentes de IA — verificação empírica rápida é o que converte geração de IA em ganho real.

@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 227–230 (PDF 250–253)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch18-test-code-in-the-way
-- **Ledger Coverage:** 2 extracted, 0 merged, 0 skipped (2/2 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (undefined) · Ledger 2/2 extracted
 
 > **Plain-language summary:** As unit test suites grow, teams without crisp naming and placement conventions get swamped and lose track of what is production code versus test code. Prioritize navigation ergonomics: name test classes with the `*Test` suffix (so alphabetical IDE lists pair each class directly beside its tests), prefix fake collaborators with `Fake*` and testing subclasses with `Testing*` so each category clusters cleanly, and keep tests in the same directory as production code unless real deployment-size constraints require parallel trees (like Java's `source/` + `test/` unified package view) or build-script stripping—never separating tests merely for aesthetic dislike.
 

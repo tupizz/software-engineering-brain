@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 319–322 (PDF 342–345)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch24-overwhelmed-morale-improvement
-- **Cobertura do Ledger:** 1 extracted, 0 merged, 0 skipped (1/1 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (undefined) · Ledger 1/1 extracted
 
 > **Resumo direto:** Sustentar energia em um sistema legado gigante é tanto psicológico quanto técnico. Fantasiar sobre reescritas green-field é ilusão — organizações movem suas 'melhores pessoas (e às vezes os encrenqueiros!)' para um time substituto que acaba esmagado em jornada dupla perseguindo um sistema vivo que continua recebendo features urgentes, até todos verem que quem mantém o legado cuida do investimento real da empresa. Prosperar vem de reconectar-se ao prazer de programar, trabalhar com gente que você respeita, participar da comunidade, praticar TDD fora do trabalho e — quando o moral cair — **escolher o conjunto de classes mais feio e insuportável do projeto e colocá-lo sob testes em equipe** para criar **oásis de bom código**.
 

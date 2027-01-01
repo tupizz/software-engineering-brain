@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 309–318 (PDF 332–341)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch23-safe-editing-without-tests
-- **Ledger Coverage:** 4 extracted, 0 merged, 0 skipped (4/4 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (undefined) · Ledger 4/4 extracted
 
 > **Plain-language summary:** Unlike metal, wood, or plastic, code never fatigues—short of a stray cosmic ray flipping a bit, the ONLY way software breaks is when a human edits it (a stray dropped book cover on a keyboard, or an obfuscated C poem that compiles). Because initial dependency-breaking refactorings (Chapter 25) happen BEFORE tests exist, Feathers equips you with five mechanical and psychological risk-reducers: **Hyperaware Editing** (knowing whether every keystroke changes behavior), **Single-Goal Editing** ('programming is the art of doing one thing at a time'), **Preserve Signatures** (exact 6-step copy-paste buffer discipline), **Lean on the Compiler** (with strict awareness of its **inheritance blind spot**), and **Pair Programming** ('working in legacy code is surgery, and doctors never operate alone').
 
@@ -132,3 +132,13 @@ Exchange exchange; // Comment out bare globals -> compiler flags every site need
 ---
 
 ## All 0 Inspected Figures (Original Redraws)
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] Rust 2024 Edition (Rust 1.85.0, Feb 2025): Borrow Checking, Exhaustive Pattern Matching & Trait-Based Seams Eliminate Whole Classes of Pre-Test Refactoring Bugs (2025-02-20)
+- **Primary source:** https://doc.rust-lang.org/edition-guide/rust-2024/index.html (The Rust Project Developers · The Rust Edition Guide — Rust 2024 Edition (Shipped in Rust 1.85.0))
+- **What changed:** Rust 2024 Edition (released Feb 20, 2025 in Rust 1.85.0), alongside strict TypeScript 5.8 and modern Kotlin/C# nullability analyzers, dramatically expanded what static compilers prove before a single test executes: ownership/borrow checking prevents use-after-free and aliased-mutation bugs (such as Chapter 25's C++ `Supersede Instance Variable` dangling-alias hazard), exhaustive `match` catches missing enum branches, and Rust's lack of implementation inheritance completely eliminates Chapter 23's silent superclass-fallback blind spot!
+- **Relation to Ch. 5:** Confirms and updates Chapter 23: validates Feathers' `Lean on the Compiler` discipline while showing how modern affine/algebraic type systems close classic C++/Java compiler blind spots (null dereferences, hidden inheritance overrides, raw-pointer lifetime leaks)—though logical/business-rule changes still require unit tests.
+- **Engineering takeaway:** Enable strict compiler/nullability/exhaustiveness checks (`strictNullChecks`, `-Werror`, Clippy/Rust traits) when modernizing legacy code so `Lean on the Compiler` catches structural and lifetime faults automatically.

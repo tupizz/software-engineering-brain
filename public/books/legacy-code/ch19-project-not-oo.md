@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 231–244 (PDF 254–267)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch19-project-not-oo
-- **Ledger Coverage:** 5 extracted, 0 merged, 0 skipped (5/5 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (undefined) · Ledger 5/5 extracted
 
 > **Plain-language summary:** Procedural legacy systems (C, COBOL, FORTRAN, Pascal, BASIC) lack the convenient Object Seams of OO and many functional languages, making it tempting to 'think really hard, patch, and pray'. Still, safe change is completely achievable: find Pinch Points and apply Link Seams or C Preprocessing Seams (`#ifdef TESTING` + separate `.h`/`.tst` includes), write new features via pure-logic extraction (`form_command` before `mart_key_send`) or function-pointer structs (`struct database`), and—whenever an OO successor like C++ exists—mechanically subdivide 'the one giant object' using `Encapsulate Global References` + `Parameterize Constructor` to unlock design-improving Object Seams.
 

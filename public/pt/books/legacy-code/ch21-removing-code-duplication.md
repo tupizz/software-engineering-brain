@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 269–288 (PDF 292–311)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch21-removing-code-duplication
-- **Cobertura do Ledger:** 6 extracted, 0 merged, 0 skipped (6/6 accounted; pending Step 4 blind exam)
+- **Verificação:** 9/10 (undefined) · Ledger 6/6 extracted
 
 > **Resumo direto:** Duplicação obriga edições repetitivas e propensas a erro em toda a base legada — mas removê-la NÃO exige uma grande reengenharia. Trabalhando incrementalmente sob testes em dois comandos de protocolo de rede Java (`AddEmployeeCmd` e `LoginCommand`, Figs. 21.1–21.5), Feathers mostra como remover pequenas duplicações primeiro (`writeField`), extrair diferenças (`writeBody`, `getCommandChar`, `getBodySize`, `getFieldSize`) e generalizar via uma `List fields` faz emergir um design com **ortogonalidade** ('uma caixa grande com um botão por comportamento') que obedece naturalmente ao **Princípio Aberto/Fechado** de Bertrand Meyer (adicionando `AggregateCommand` por pura subclasse).
 
@@ -19,7 +19,7 @@
 **Colapso Passo a Passo em `Command` (Figuras 21.2–21.5, pp. 272–283):**
 1. Extraia `writeField(OutputStream, String)` (bytes + `0x00`), crie a superclasse `Command` e suba `writeField` (**Fig. 21.2**).
 2. **Regra em Destaque (p. 275):** *'Quando dois métodos parecem quase iguais, extraia as diferenças para outros métodos. Assim eles ficam exatamente iguais e você elimina um deles.'* Extraia `writeBody(OutputStream)` de ambos os `write()`.
-3. Suba constantes compartilhadas (`header`, `footer`, `SIZE_LENGTH`, `CMD_BYTE_LENGTH`) para `Command`; troque `commandChar` por `protected abstract char[] getCommandChar();` (`0x02` vs. `0x01`); suba `write()` com `writeBody()` abstrato (**Fig. 21.3**).
+3. Suba constantes compartilhadas (`header`, `footer`, `SIZE_LENGTH`, `CMD_BYTE_LENGTH`) para `Command`; troque `commandChar` por `protected abstract char[] getCommandChar();` (`0x02` vs. `0x01`); suba `write()` com `writeBody()` abstrato (**Fig. 21.3**). **Ponto de checagem logo após subir `write()` (p. 278):** Feathers destaca explicitamente que *'as únicas coisas que restam em cada subclasse são os métodos `getSize`, o método `getCommandChar` e os construtores'* (além dos campos e `writeBody` mostrados na Fig. 21.3).
 4. Extraia o tamanho variável em `getBodySize()` abstrato e suba `getSize()` (**Fig. 21.4**).
 5. Extraia `getFieldSize(String field)` (`field.getBytes().length + 1`) e suba para `Command`.
 6. **Generalize com `protected List fields = new ArrayList();` (pp. 281–283):** Os construtores das subclasses apenas chamam `fields.add(...)`; `getBodySize()` e `writeBody()` iteram `fields` de forma idêntica e sobem para `Command` como `private` (**Fig. 21.5**), deixando `AddEmployeeCmd` e `LoginCommand` enxutíssimos.
@@ -32,6 +32,7 @@
 **O autor afirma (1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)):**
 - Percorre `AddEmployeeCmd` e `LoginCommand` (pp. 269–283, Figs. 21.1–21.5), incluindo constantes hexadecimais exatas (`0xde,0xad`, `0xbe,0xef`, `0x01`, `0x02`, `0x00`).
 - Fornece o quadro 'Deciding Where to Start' (`aa/bb` vs. `ab/ab`, heurísticas de nome e começar pequeno, p. 273) e a regra de extrair diferenças (p. 275).
+- Destaca logo após subir `write()` que as únicas coisas restantes em cada subclasse são `getSize`, `getCommandChar` e os construtores (além dos campos e `writeBody` da Fig. 21.3) (p. 278).
 
 **Inferência:**
 - A sequência mecânica descobre naturalmente o padrão Template Method (`Command.write` chamando `getCommandChar` e `writeBody`) sem precisar planejá-lo de antemão.
@@ -86,7 +87,7 @@ public class LoginCommand extends Command {
 
 **Devemos Eliminar as Subclasses Minúsculas? (p. 284):** Com `AddEmployeeCmd` e `LoginCommand` reduzidas a cascas finas, Feathers avalia duas alternativas estáticas e rejeita AMBAS: (1) `Command.send(stream, 0x01, arguments)` obriga clientes a montar listas e decorar códigos hex (`0x01`); (2) `Command.SendAddEmployee(...)` / `Command.SendLogin(...)` exige reescrever todos os pontos que instanciam as classes. Manter as subclasses finas não custa nada e evita churn nos clientes!
 
-**Consistência de Nomes e Quadro — Abreviações (p. 284):** Renomeie `AddEmployeeCmd` para **`AddEmployeeCommand`** para combinar com `LoginCommand`. Alerta do quadro: abreviações inconsistentes sabotam o time — Feathers cita uma equipe que usava *manager/management* em quase toda classe variando entre `XXXXMgr` e `XXXXMngr`, fazendo o desenvolvedor **errar o sufixo mais de 50% das vezes** ao tentar adivinhar.
+**Consistência de Nomes e Quadro — Abreviações (p. 284):** Renomeie `AddEmployeeCmd` para **`AddEmployeeCommand`** para combinar com `LoginCommand`. Regra do quadro (p. 284): abreviações só são aceitáveis quando usadas de forma **completamente consistente em toda a base de código** (senão, evite abreviações completamente preferindo nomes inteiros como `AddEmployeeCommand`); abreviações inconsistentes sabotam o time — Feathers cita uma equipe que usava *manager/management* em quase toda classe variando entre `XXXXMgr` e `XXXXMngr`, fazendo o desenvolvedor **errar o sufixo mais de 50% das vezes** ao tentar adivinhar.
 
 **Teste de Flexibilidade — Outros Tipos e `AggregateCommand` (p. 285):** Novos comandos agora apenas herdam de `Command` sem copiar/colar. Tipos não-string (como `int yearlySalary`) são convertidos no construtor da subclasse. Até um formato aninhado diferente — **`AggregateCommand`** (`commandChar = {0x03}`, `appendCommand(Command)`) — apenas herda de `Command` e sobrescreve `writeBody(OutputStream)` escrevendo `commands.getSize()` e cada `innerCommand.write(out)`!
 
@@ -103,6 +104,7 @@ public class LoginCommand extends Command {
 **O autor afirma (1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)):**
 - Rejeita `Command.send(stream, 0x01, args)` e `Command.SendLogin(...)`, renomeia `AddEmployeeCmd` -> `AddEmployeeCommand` e conta o caso `XXXXMgr`/`XXXXMngr` (>50% de erro ao adivinhar) (p. 284).
 - Demonstra `AggregateCommand` (`0x03`, sobrescrevendo `writeBody`, p. 285), define Ortogonalidade com a metáfora da 'caixa com botões' (`0x01` / duplo `0x00`, `writeHeader`/`writeBody`/`writeFooter`, pp. 285–287) e atribui o Princípio Aberto/Fechado a Bertrand Meyer (p. 287).
+- Define a regra positiva para abreviações: se usadas, sejam completamente consistentes em toda a base de código — caso contrário evite abreviações preferindo nomes completos como `AddEmployeeCommand` (p. 284).
 
 **Inferência:**
 - Note que a ortogonalidade de 'um botão por comportamento' de Feathers é a face prática do DRY: remover duplicação concentra cada eixo de variação em um único método sobrescrevível.

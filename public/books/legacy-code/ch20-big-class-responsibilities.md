@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 245–268 (PDF 268–291)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch20-big-class-responsibilities
-- **Ledger Coverage:** 18 extracted, 0 merged, 0 skipped (18/18 accounted; pending Step 4 blind exam)
+- **Verification:** 9/10 (undefined) · Ledger 18/18 extracted
 
 > **Plain-language summary:** Big classes breed confusion, concurrent team thrashing, and 'over-encapsulation rot' that pushes teams back into Edit-and-Pray. Stop adding to them via Sprout Class/Method, then dismantle them incrementally using the Single-Responsibility Principle (SRP) and Feathers' 7 Heuristics—including Feature Sketches (arrows reversed from Effect Sketches, pointing from user to used feature to reveal clusters like `FeeCalculator` inside `Reservation`) and two-stage SRP/ISP decomposition (`ScheduledJob` delegating internally first, then segregating client interfaces via `JobController` / `StandardJobController`). Avoid destabilizing refactoring binges: break classes down as needed, using a careful 7-step `MOVING`-prefix protocol (guarding against variable shadowing and inherited method overrides!) whenever tests cannot yet be written.
 

@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 289–308 (PDF 312–331)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch22-monster-methods
-- **Cobertura do Ledger:** 8 extracted, 0 merged, 0 skipped (8/8 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (undefined) · Ledger 8/8 extracted
 
 > **Resumo direto:** Métodos monstro — com centenas ou milhares de linhas — paralisam times por serem grandes demais para testar diretamente. Reconheça suas duas variedades misturadas ('como ornitorrincos'): **Bulleted Methods** (blocos sequenciais rasos ligados por variáveis temporárias, Fig. 22.1) e **Snarled Methods** (aninhamento profundo que dá vertigem, Figs. 22.2–22.3). Com ferramenta automatizada de `Extract Method`, use a ferramenta **exclusivamente** (sem reordenar nem editar à mão) para separar lógica e abrir costuras (`CommoditySelectionPanel` -> `CommodityFilter`, Fig. 22.4). Sem ferramenta, proteja-se dos 3 erros manuais com **Introduce Sensing Variable**, **Extract What You Know** (priorizando **Coupling Count** baixo/0), **Gleaning Dependencies** e **Break Out Method Object** — guiados por 5 estratégias práticas.
 

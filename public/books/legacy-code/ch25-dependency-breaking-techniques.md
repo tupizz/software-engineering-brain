@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 325–414 (PDF 348–437)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch25-dependency-breaking-techniques
-- **Ledger Coverage:** 30 extracted, 0 merged, 0 skipped (30/30 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (undefined) · Ledger 30/30 extracted
 
 > **Plain-language summary:** Unlike traditional refactorings (Martin Fowler, 1999) performed AFTER tests exist, Chapter 25 catalogs **24 conservative, behavior-preserving dependency-breaking techniques designed to be executed WITHOUT tests—specifically to get tests in place!** Feathers warns upfront that some techniques will make developers with good design sense flinch—they do NOT immediately make design cleaner; they decouple classes enough to get them under test so real test-backed refactoring can follow. Always pair them with Chapter 23's safety disciplines (`Preserve Signatures`, `Lean on the Compiler`, `Pair Programming`). Every single one of the 24 techniques (alphabetically from `Adapt Parameter` to `Text Redefinition`) is preserved below in full fidelity with its exact steps, concrete book examples, language caveats (C++, Java, C#, Ruby), and all 6 UML/Paper-View figures (Figs. 25.1–25.6).
 

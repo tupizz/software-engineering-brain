@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 199–208 (PDF 222–231)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch15-application-all-api-calls
-- **Cobertura do Ledger:** 2 extracted, 0 merged, 0 skipped (2/2 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (undefined) · Ledger 2/2 extracted
 
 > **Resumo direto:** Aplicações construídas em torno de APIs de plataforma ou fornecedores (J2EE, .NET, JavaMail) começam enganosamente simples ('só chamando alguns métodos') e endurecem em colchas de retalhos intestáveis onde pistas de design somem e você não é dono da API para renomear ou estender. Quase todo sistema cheio de API esconde um núcleo computacional — como as quatro responsabilidades de `MailingListServer` (`ListDriver`, `MailReceiver`, `MailForwarder`, `MailSender`) separadas por `MessageProcessor` e `MailService` (Figura 15.1). Saia desse bloqueio com duas estratégias complementares — `Skin and Wrap the API` (APIs pequenas, isolamento total) ou `Extração Baseada em Responsabilidades` (APIs complexas como `Session` `final` do JavaMail com apoio de ferramentas) — ou combine ambas em um wrapper fino de teste mais uma fachada de domínio.
 

@@ -208,3 +208,13 @@ void testSimpleStatement() {
 (Item.getSupplier) -> (Item.setSupplier) ---------------------------+                                    
                              \-----------------------------------------> [InventoryControl.run] - - >
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] Stryker Mutator v10.3.0 (Dec 2026, alongside PITest for JVM): Incremental Mutation Testing Measures Whether Legacy Safety Nets Actually Catch Bugs (2026-12-27)
+- **Primary source:** https://github.com/stryker-mutator/stryker-js/releases/tag/v10.3.0 (Stryker Mutator Team & Henry Coles (PITest) · Stryker Mutator Official GitHub Release v10.3.0)
+- **What changed:** Modern incremental mutation testing engines—Stryker v10.3.0 (JS/TS, C#, Scala) and PITest (Java/Kotlin)—inject small AST/bytecode faults (flipped conditionals, boundary off-by-ones, removed statements) strictly on changed lines/files and report surviving mutants in seconds, proving whether a characterization or pinch-point test suite genuinely asserts behavior rather than merely executing lines for vanity coverage.
+- **Relation to Ch. 5:** Updates Chapters 12 and 13: gives teams an objective automated check for Feathers' Chapter 13 question ('How do I know my characterization tests cover enough before I touch the code?') and catches weak pinch-point suites that exercise code without asserting side effects.
+- **Engineering takeaway:** Run incremental mutation testing strictly on the legacy hotspot you are about to refactor—every surviving mutant in the change area reveals a missing characterization test before you make your edit.

@@ -235,3 +235,19 @@ Fitnesse Wiki Page: BillingDiscountAcceptance
 ---
 
 ## All 0 Inspected Figures (Original Redraws)
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] OpenRewrite v8.x (Docs & Release Stream Through 2026): Format-Preserving Lossless Semantic Tree (LST) Refactoring Recipes Across Entire Repositories (2026-12-30)
+- **Primary source:** https://docs.openrewrite.org/ (OpenRewrite & Moderne Open-Source Maintainers · OpenRewrite Official Documentation & GitHub Release Stream)
+- **What changed:** OpenRewrite matured through 2025–2026 into an industry-standard automated refactoring engine operating on type-attributed Lossless Semantic Trees (LSTs) across Java, Kotlin, Groovy, Python, TypeScript, YAML, XML, and Maven/Gradle builds—executing deterministic, format-preserving framework upgrades (e.g., JUnit 4 -> 5, Spring Boot 2 -> 3/4, Java 8 -> 21/25), API migrations, and duplication-removal recipes across thousands of repositories automatically.
+- **Relation to Ch. 5:** Updates Chapters 5, 21, and 23: dramatically expands Chapter 5's single-IDE Refactoring Browser / Extract Method safety model into repository-wide deterministic AST/LST recipes that guarantee signature preservation and type safety without manual edits, while still requiring tests for non-trivial behavioral or business-logic migrations.
+- **Engineering takeaway:** Run deterministic OpenRewrite LST recipes in dedicated mechanical PRs before writing manual edits when upgrading legacy frameworks, deprecated APIs, or test runners across large repositories.
+
+### [UPDATES] JUnit Framework r6.1.3 (Aug 2026) & Catch2 v3.16.1 (Oct 2026): Annotation/Extension Architectures, Parameterized Tests & Modern C++ Test Discovery (2026-08-07)
+- **Primary source:** https://github.com/junit-team/junit-framework/releases/tag/r6.1.3 (JUnit Team & Catch2 Maintainers (Martin Hořeňovský et al.) · JUnit Framework Release r6.1.3 (paired with Catch2 Release v3.16.1))
+- **What changed:** JUnit evolved from Chapter 5's JUnit 3 (`extends TestCase`, `test*` reflection naming, `try { ... fail(); } catch` exception boilerplate) through JUnit 5 to JUnit Framework 6 (`r6.1.3`, Aug 2026), featuring `@Test`, `@ParameterizedTest`, `assertThrows`, composable `@ExtendWith` extensions, and parallel execution; in C++, Catch2 `v3.16.1` (Oct 2026) superseded Feathers' CppUnitLite with expression-decomposing `REQUIRE(a == b)`, nested `SECTION` fixtures, and compiled library separation for fast incremental rebuilds.
+- **Relation to Ch. 5:** Updates Chapter 5: replaces 2004 harness mechanics (JUnit 3 inheritance, CppUnitLite hand-rolled macros, NUnit 2, FIT tables) while fully preserving Feathers' four unit-test speed/isolation rules (<100ms, zero DB/network/filesystem/environment config).
+- **Engineering takeaway:** Adopt JUnit 5/6 (`@ParameterizedTest`, `assertThrows`) on JVM and Catch2 v3 (compiled library target, not header-only) in C++ to maximize Chapter 2's sub-second feedback loop and Chapter 7's build-time discipline.

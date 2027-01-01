@@ -153,3 +153,13 @@ assertEquals(15.6, share.getCost(), 0.001); // FAILS if computeValue returns lon
 ---
 
 ## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] ApprovalTests.Java 32.2.0 (Nov 2026): Travamento Golden-Master, Scrubbers para Não-Determinismo e CombinationApprovals em Matrizes Legadas (2026-11-23)
+- **Fonte primária:** https://github.com/approvals/ApprovalTests.Java/releases/tag/32.2.0 (Llewellyn Falco & ApprovalTests Contributors · ApprovalTests.Java Official GitHub Release 32.2.0)
+- **O que mudou:** Até a release 32.2.0 (nov 2026) e portes irmãos em C++, C#, Python e TypeScript, o ApprovalTests transformou o loop manual de caracterização de Feathers ('escreva asserção falsa -> leia falha -> cole saída real') em fluxo de uma linha (`Approvals.verify(...)` e `CombinationApprovals.verifyAllCombinations(...)`) com diffs visuais e scrubbers para timestamps e GUIDs.
+- **Relação com o Cap. 5:** Confirma e atualiza o Capítulo 13: valida o fluxo de testes de caracterização de Feathers para travar o comportamento real antes de refatorar, resolvendo duas dores de 2004 — transcrição manual trabalhosa e datas/UUIDs frágeis via scrubbers e varreduras combinatórias.
+- **Ação prática:** Use ApprovalTests com CombinationApprovals e scrubbers para travar funções legadas cheias de ramificações em minutos antes de refatorar, substituindo depois por testes unitários focados conforme as responsabilidades se separam.

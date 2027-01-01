@@ -208,3 +208,13 @@ void testSimpleStatement() {
 (Item.getSupplier) -> (Item.setSupplier) ---------------------------+                                    
                              \-----------------------------------------> [InventoryControl.run] - - >
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] Stryker Mutator v10.3.0 (Dez 2026, ao lado do PITest para JVM): Teste de Mutação Incremental Mede Se a Rede de Segurança Realmente Pega Bugs (2026-12-27)
+- **Fonte primária:** https://github.com/stryker-mutator/stryker-js/releases/tag/v10.3.0 (Stryker Mutator Team & Henry Coles (PITest) · Stryker Mutator Official GitHub Release v10.3.0)
+- **O que mudou:** Motores modernos de teste de mutação incremental — Stryker v10.3.0 (JS/TS, C#, Scala) e PITest (Java/Kotlin) — injetam pequenas falhas de AST/bytecode estritamente nos trechos alterados e reportam mutantes sobreviventes em segundos, provando se os testes de caracterização ou pinch points realmente protegem o comportamento em vez de gerar cobertura cosmética.
+- **Relação com o Cap. 5:** Atualiza os Capítulos 12 e 13: fornece verificação automatizada objetiva para a pergunta do Cap. 13 ('Como sei se meus testes de caracterização cobrem o suficiente antes de alterar?') e flagra suítes de pinch points que executam linhas sem validar efeitos.
+- **Ação prática:** Rode teste de mutação incremental estritamente no hotspot legado que você vai refatorar — cada mutante sobrevivente na área de mudança revela um teste de caracterização faltante antes da edição.

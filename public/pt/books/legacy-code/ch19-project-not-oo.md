@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 231–244 (PDF 254–267)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch19-project-not-oo
-- **Cobertura do Ledger:** 5 extracted, 0 merged, 0 skipped (5/5 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (undefined) · Ledger 5/5 extracted
 
 > **Resumo direto:** Sistemas legados procedurais (C, COBOL, FORTRAN, Pascal, BASIC) carecem das Costuras de Objeto das linguagens OO e funcionais, tentando desenvolvedores a 'pensar muito forte, remendar e rezar'. Ainda assim, mudanças seguras são totalmente possíveis: encontre Pinch Points e aplique Link Seams ou Costuras de Pré-Processador em C (`#ifdef TESTING` + arquivos `.h`/`.tst` separados), adicione recursos via extração de lógica pura (`form_command` antes de `mart_key_send`) ou structs com ponteiros de função (`struct database`), e — quando houver sucessor OO como C++ — subdivida mecanicamente 'o único grande objeto' via `Encapsulate Global References` + `Parameterize Constructor` para destravar Costuras de Objeto.
 

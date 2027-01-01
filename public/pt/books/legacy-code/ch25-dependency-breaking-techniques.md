@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 325–414 (PDF 348–437)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch25-dependency-breaking-techniques
-- **Cobertura do Ledger:** 30 extracted, 0 merged, 0 skipped (30/30 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (undefined) · Ledger 30/30 extracted
 
 > **Resumo direto:** Diferente das refatorações tradicionais (Martin Fowler, 1999) feitas DEPOIS de existirem testes, o Capítulo 25 cataloga **24 técnicas conservadoras e preservadoras de comportamento projetadas para rodar SEM testes — justamente para colocar testes no lugar!** Feathers avisa de saída que algumas fazem quem tem bom senso de design estremecer — elas NÃO deixam o design bonito na hora; elas desacoplam o suficiente para testar e depois refatorar com segurança. Combine-as sempre com as disciplinas do Capítulo 23 (`Preserve Signatures`, `Lean on the Compiler`, `Pair Programming`). Todas as 24 técnicas (em ordem alfabética de `Adapt Parameter` a `Text Redefinition`) estão preservadas integralmente abaixo com passos exatos, exemplos concretos, ressalvas de linguagem (C++, Java, C#, Ruby) e todas as 6 figuras (Figs. 25.1–25.6).
 
