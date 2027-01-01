@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Páginas:** pp. 1–22 (PDF 19–40)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch01-no-best-practices
-- **Cobertura do Ledger:** 15 extracted, 12 merged, 0 skipped (27/27 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 15/27 extracted
 
 > **Resumo direto:** Todo problema relevante de arquitetura distribuída é um 'floco de neve' único, sem balas de prata ou boas práticas universais — arquitetos têm sucesso ao buscar a combinação menos pior de trade-offs. Como microsserviços trazem o banco de dados para dentro de contextos delimitados de DDD, dados operacionais (OLTP) e analíticos (OLAP) se tornam preocupações arquiteturais de primeira classe. Registrar decisões em ADRs enxutos, governar invariantes estruturais e de segurança continuamente via fitness functions automatizadas (JDepend, ArchUnit, NetArchTest), adotar definições simples e ancorar a análise no monólito brownfield Sysops Squad (18 componentes, 24 tabelas) formam a base de todo o livro.
 

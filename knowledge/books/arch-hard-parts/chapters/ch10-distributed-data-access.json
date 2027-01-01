@@ -1,0 +1,1006 @@
+{
+  "schemaVersion": "1.1.0",
+  "bookId": "arch-hard-parts",
+  "code": "SAHP",
+  "chapter": {
+    "id": "distributed-data-access",
+    "num": 10,
+    "partId": "part-2",
+    "printedPages": "283–298",
+    "pdfPages": "301–316",
+    "edition": "1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)",
+    "focus": {
+      "en": "4 Distributed Data Access Patterns (Interservice Communication, Column Schema Replication, Replicated Caching, Data Domain), Caching Models & ADR-11",
+      "pt": "4 Padrões de Acesso Distribuído a Dados (Comunicação Entre Serviços, Replicação de Coluna, Cache Replicado, Domínio de Dados), Modelos de Cache e ADR-11"
+    },
+    "title": {
+      "en": "Distributed Data Access",
+      "pt": "Acesso Distribuído a Dados"
+    },
+    "coreIdea": {
+      "en": "Reading data owned by another service's bounded context replaces trivial monolithic SQL joins with four explicit architectural patterns—Interservice Communication (simple, unbounded volume, but up to ~1s network/security/data latency and availability coupling), Column Schema Replication (fast local SQL, but weakens ownership and requires async sync; best for reporting/aggregation), Replicated Caching (nanosecond owner-written / consumer-read-only in-memory replicas via Hazelcast/Ignite/Coherence, bounded by startup order, <500 MB × instances, low churn, and cloud IP discovery), and Data Domain (shared schema with SQL joins and FK/trigger integrity, trading broader change scope, write governance, and access security).",
+      "pt": "Ler dados pertencentes ao contexto delimitado de outro serviço substitui joins SQL triviais do monólito por quatro padrões arquiteturais explícitos — Comunicação Entre Serviços (simples e sem limite de volume, mas até ~1s de latência de rede/segurança/dados e acoplamento de disponibilidade), Replicação de Coluna (SQL local rápido, mas enfraquece propriedade e exige sincronização assíncrona; melhor para relatórios/agregação), Cache Replicado (réplicas em memória em nanossegundos via Hazelcast/Ignite/Coherence com escrita só pelo dono, limitado por ordem de startup, <500 MB × instâncias, baixa volatilidade e descoberta em nuvem) e Domínio de Dados (schema compartilhado com joins SQL e integridade de FKs/triggers, trocando escopo de mudança mais amplo, governança de escrita e segurança de acesso)."
+    },
+    "inspectedPdfPages": [
+      303,
+      304,
+      305,
+      306,
+      307,
+      308,
+      309,
+      311,
+      312,
+      313,
+      315,
+      316
+    ]
+  },
+  "sections": [
+    {
+      "id": "ch10-sec-10-1",
+      "num": "10.1–10.2",
+      "sourceHeading": "Interservice Communication Pattern · Column Schema Replication Pattern",
+      "title": {
+        "en": "Interservice Communication & Column Schema Replication Patterns",
+        "pt": "Padrões de Comunicação Entre Serviços e Replicação de Coluna no Schema"
+      },
+      "source": {
+        "book": "Software Architecture: The Hard Parts",
+        "edition": "1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)",
+        "chapter": 10,
+        "section": "10.1–10.2",
+        "printedPages": "pp. 283–288",
+        "pdfPages": "pp. 301–306"
+      },
+      "plainIdea": {
+        "en": "Once databases are split into service-owned schemas, simple SQL joins disappear. The two most obvious ways to read another service's data sit at opposite extremes: Interservice Communication simply calls the owning service remotely on every request (simple, handles any volume, but stacks up to ~1s of network/security/data latency and couples availability and scaling); Column Schema Replication copies needed columns into the reader's own table (local SQL speed and zero runtime dependency, but requires async sync and undermines data consistency and write governance).",
+        "pt": "Depois que bancos são divididos em schemas por serviço, joins SQL simples desaparecem. As duas formas mais óbvias de ler dados de outro serviço ficam em extremos opostos: Comunicação Entre Serviços simplesmente chama o serviço dono remotamente a cada requisição (simples e sem limite de volume, mas soma até ~1s de latência de rede/segurança/dados e acopla disponibilidade e escala); Replicação de Coluna no Schema copia as colunas necessárias na tabela do leitor (velocidade SQL local e zero dependência em runtime, mas exige sincronização assíncrona e enfraquece consistência e governança de propriedade)."
+      },
+      "fullTheory": {
+        "en": [
+          "Opening Sysops Squad Saga (Monday, January 3, 12:43, pp. 283–284): After ADR-09 assigned expert_profile to User Management Service, Sydney, Addison, and Taylen face a performance crisis. Taylen refuses to rewrite the Ticket Assignment algorithms to reduce queries, and rejects remote calls—even over messaging—because Ticket Assignment still has to wait synchronously for the answer. Addison consults Logan to learn all four distributed read-access patterns, illustrated via Wishlist Service needing item_desc from Catalog Service's Product table (Figure 10-1).",
+          "Pattern 1 — Interservice Communication (pp. 285–286, Figure 10-2, Table 10-1): The most common pattern—Wishlist sends a synchronous remote call with [item_ids] and receives [item_descs]. Though simple and unbounded by data volume, it stacks three distinct latency penalties on EVERY request: Network latency (30–300 ms packet round-trip), Security latency (20–400 ms endpoint re-authorization), and Data latency (10–50 ms extra DB query instead of a single SQL join)—totalling up to ~1 full second just to fetch descriptions! Worse, it creates tight semantic AND static coupling: if Catalog goes down, Wishlist goes down (zero fault tolerance), and when Wishlist scales for peak traffic, Catalog must scale with it. It also requires explicit service contracts (Table 10-1).",
+          "Pattern 2 — Column Schema Replication (pp. 287–288, Figure 10-3, Table 10-2): Replicates the item_desc column directly into the Wishlist table so Wishlist performs fast local SQL queries with zero runtime service dependency, full fault tolerance, and independent scalability. Trade-offs: whenever Catalog creates, edits, or deletes a product, it must notify all replicating services—preferably via asynchronous queues, topics, or event streaming (unless strict transactional sync is mandatory). Furthermore, replicating columns weakens ownership governance because non-owning services can accidentally update the copied column, worsening data consistency. Authors generally CAUTION AGAINST this pattern for transactional service lookups like Wishlist/Catalog, reserving it for data aggregation, reporting, or extreme data volumes combined with strict responsiveness and fault-tolerance demands (Table 10-2)."
+        ],
+        "pt": [
+          "Saga de Abertura Sysops Squad (Segunda, 3 de janeiro, 12:43, pp. 283–284): Após o ADR-09 entregar expert_profile ao User Management Service, Sydney, Addison e Taylen enfrentam um impasse de desempenho. Taylen recusa reescrever os algoritmos do Ticket Assignment e rejeita chamadas remotas — inclusive via mensageria — porque o serviço ainda teria de esperar sincronamente pela resposta. Addison procura Logan para conhecer os quatro padrões de leitura distribuída, ilustrados pelo Wishlist Service precisando de item_desc da tabela Product do Catalog Service (Figura 10-1).",
+          "Padrão 1 — Comunicação Entre Serviços / Interservice Communication (pp. 285–286, Figura 10-2, Tabela 10-1): O padrão mais comum — Wishlist faz chamada remota síncrona enviando [item_ids] e recebe [item_descs]. Embora simples e sem restrição de volume, empilha três latências em TODA requisição: Latência de rede (30–300 ms ida e volta), Latência de segurança (20–400 ms reautorização no endpoint) e Latência de dados (10–50 ms consulta extra no banco em vez de um join SQL) — somando até ~1 segundo inteiro só para buscar descrições! Pior, cria acoplamento semântico E estático: se Catalog cair, Wishlist cai junto (sem tolerância a falhas), e quando Wishlist escalar, Catalog precisa escalar junto. Também exige contratos entre serviços (Tabela 10-1).",
+          "Padrão 2 — Replicação de Coluna no Schema / Column Schema Replication (pp. 287–288, Figura 10-3, Tabela 10-2): Replica a coluna item_desc na tabela Wishlist, liberando consultas SQL locais rápidas sem dependência em runtime, com tolerância a falhas e escalabilidade independente. Trade-offs: sempre que Catalog cria, altera ou remove um produto, precisa sincronizar todos os serviços replicadores — preferencialmente via filas, tópicos ou event streams assíncronos. Além disso, enfraquece a governança de propriedade, pois serviços não-donos podem alterar a coluna copiada, piorando a consistência. Os autores geralmente DESACONSELHAM esse padrão para consultas transacionais como Wishlist/Catalog, reservando-o a agregação de dados, relatórios ou volumes imensos com alta exigência de responsividade e tolerância a falhas (Tabela 10-2)."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Measure the Three-Tier Remote Latency Tax Before Defaulting to RPC Reads",
+          "pt": "Meça o Imposto de Três Camadas de Latência Remota Antes de Adotar Leituras via RPC"
+        },
+        "rule": {
+          "en": "Account for Network (30–300ms) + Security (20–400ms) + Data (10–50ms) latency and availability coupling before choosing Interservice Communication; reserve Column Schema Replication mainly for reporting, aggregation, or massive read-heavy datasets.",
+          "pt": "Contabilize latência de Rede (30–300ms) + Segurança (20–400ms) + Dados (10–50ms) e acoplamento de disponibilidade antes de escolher Comunicação Entre Serviços; reserve Replicação de Coluna principalmente para relatórios, agregação ou grandes volumes."
+        },
+        "rationale": {
+          "en": "Switching REST to messaging does not remove synchronous wait penalties, while indiscriminate column duplication erodes data ownership and consistency.",
+          "pt": "Trocar REST por mensageria não elimina a espera síncrona, enquanto duplicar colunas indiscriminadamente corrói propriedade e consistência dos dados."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Quantifies Interservice Communication latency breakdown: Network 30–300 ms, Security 20–400 ms, Data 10–50 ms (up to ~1 second total, pp. 285–286) and provides full Table 10-1.",
+            "Cautions against Column Schema Replication for typical Wishlist/Catalog lookups while noting valid uses (data aggregation, reporting, large volumes with high responsiveness/fault-tolerance needs, pp. 287–288, Table 10-2)."
+          ],
+          "pt": [
+            "Quantifica a decomposição de latência na Comunicação Entre Serviços: Rede 30–300 ms, Segurança 20–400 ms, Dados 10–50 ms (até ~1 segundo no total, pp. 285–286) e apresenta a Tabela 10-1 completa.",
+            "Desaconselha Replicação de Coluna para consultas típicas como Wishlist/Catalog, mas lista casos válidos (agregação, relatórios, grandes volumes com alta responsividade/tolerância a falhas, pp. 287–288, Tabela 10-2)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Replacing REST with synchronous request-reply messaging for hot-path reads (as Sydney initially suggested on p. 283) often INCREASES latency by adding broker hops without removing blocking waits."
+          ],
+          "pt": [
+            "Trocar REST por mensageria request-reply síncrona em leituras de caminho quente (como Sydney sugeriu na p. 283) frequentemente AUMENTA a latência por adicionar saltos no broker sem eliminar a espera bloqueante."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The latency budget below directly applies SAHP's exact millisecond ranges from pp. 285–286 to compare both patterns.",
+          "pt": "O orçamento de latência abaixo aplica diretamente as faixas exatas em milissegundos de SAHP pp. 285–286 para comparar os dois padrões."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": false,
+        "title": {
+          "en": "Latency Budget for Interservice Communication vs. Column Schema Replication",
+          "pt": "Orçamento de Latência: Comunicação Entre Serviços vs. Replicação de Coluna"
+        },
+        "scenario": {
+          "en": "Wishlist Service needs item_desc from Catalog Service on every customer wishlist page load (Figures 10-1 to 10-3).",
+          "pt": "Wishlist Service precisa de item_desc do Catalog Service em todo carregamento da lista de desejos (Figuras 10-1 a 10-3)."
+        },
+        "implementation": {
+          "en": "Sum worst-case remote latency tiers and compare against the async synchronization and ownership-governance overhead of copying item_desc into Wishlist.",
+          "pt": "Some as camadas de latência remota no pior caso e compare com o custo de sincronização assíncrona e governança de copiar item_desc para Wishlist."
+        },
+        "codeOrBlueprint": "Interservice Communication Latency Budget (SAHP pp. 285–286, Fig. 10-2):\n  Network latency (round-trip packet transit) :  30 ms – 300 ms\n  Security latency (endpoint re-authorization):  20 ms – 400 ms\n  Data latency (extra Catalog DB query)       :  10 ms –  50 ms\n  -------------------------------------------------------------\n  Worst-case added latency per request        :  60 ms – 750 ms (up to ~1 second!)\n  Coupling impact                             :  Catalog outage = Wishlist outage (static + semantic)\n\nColumn Schema Replication Alternative (SAHP pp. 287–288, Fig. 10-3):\n  Wishlist DB schema: (cust_id, item_id, item_desc [replicated], date_added)\n  Sync trigger      : Catalog publishes async event on Product create / update / delete\n  Risk              : Wishlist (non-owner) could accidentally mutate item_desc -> drift",
+        "outcome": {
+          "en": "Explains why hot-path high-frequency reads (like Ticket Assignment) cannot rely on synchronous Interservice Communication and need caching or data domains.",
+          "pt": "Explica por que leituras frequentes em caminho quente (como Ticket Assignment) não suportam Comunicação Entre Serviços síncrona e exigem cache ou domínio de dados."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Use Interservice Communication first when read volume is low, data volume is huge, and 100–500ms latency plus availability coupling are acceptable.",
+            "Never switch REST to messaging expecting to eliminate synchronous read latency—if the caller must wait for the reply, blocking remains.",
+            "Only adopt Column Schema Replication when data volume exceeds in-memory cache limits AND high fault tolerance/responsiveness are mandatory (e.g., reporting, materialized aggregations), and enforce read-only DB/code guardrails on replicated columns."
+          ],
+          "pt": [
+            "Use Comunicação Entre Serviços primeiro quando o volume de leituras for baixo, o volume de dados for imenso e 100–500ms de latência + acoplamento de disponibilidade forem aceitáveis.",
+            "Nunca troque REST por mensageria achando que eliminará latência de leitura síncrona — se o chamador precisa esperar a resposta, o bloqueio continua.",
+            "Só adote Replicação de Coluna quando o volume exceder limites de cache em memória E alta tolerância a falhas/responsividade forem obrigatórias (relatórios, agregações), aplicando travas de somente-leitura nas colunas replicadas."
+          ]
+        },
+        "whereToUse": {
+          "en": "Interservice Communication: low-frequency reads or massive datasets; Column Schema Replication: reporting, aggregations, and read-optimized projections.",
+          "pt": "Comunicação Entre Serviços: leituras pouco frequentes ou volumes enormes; Replicação de Coluna: relatórios, agregações e projeções otimizadas para leitura."
+        },
+        "whenToAvoid": {
+          "en": "Avoid Interservice Communication on high-frequency hot paths (like expert-assignment loops); avoid Column Schema Replication for general transactional service-to-service lookups.",
+          "pt": "Evite Comunicação Entre Serviços em caminhos quentes de alta frequência (como loops de atribuição de especialistas); evite Replicação de Coluna para consultas transacionais comuns entre serviços."
+        },
+        "verificationCheck": {
+          "en": "If using Interservice Communication, have you load-tested combined Network + Security + Data latency and verified graceful degradation if the target service goes down?",
+          "pt": "Ao usar Comunicação Entre Serviços, você testou em carga a latência somada de Rede + Segurança + Dados e verificou degradação graciosa se o serviço alvo cair?"
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": {
+            "en": "Interservice Communication (Table 10-1) vs. Column Schema Replication (Table 10-2)?",
+            "pt": "Comunicação Entre Serviços (Tabela 10-1) vs. Replicação de Coluna (Tabela 10-2)?"
+          },
+          "analysis": {
+            "en": "Interservice Communication maximizes simplicity and handles arbitrary data sizes at the cost of latency, scaling coupling, contracts, and zero fault tolerance; Column Schema Replication flips every trade-off—fast local reads and zero runtime coupling at the cost of synchronization plumbing, eventual consistency, and ownership governance.",
+            "pt": "Comunicação Entre Serviços maximiza simplicidade e suporta qualquer volume de dados ao custo de latência, acoplamento de escala, contratos e falta de tolerância a falhas; Replicação de Coluna inverte todos os trade-offs — leituras locais rápidas e zero acoplamento em runtime ao custo de sincronização, consistência eventual e governança de propriedade."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Assuming switching from REST to messaging fixes a synchronous read-latency bottleneck.",
+          "Replicating columns into other services' tables without automated async synchronization or write-prevention governance."
+        ],
+        "pt": [
+          "Assumir que trocar REST por mensageria resolve um gargalo de leitura síncrona.",
+          "Replicar colunas nas tabelas de outros serviços sem sincronização assíncrona automatizada nem governança contra escritas indevidas."
+        ]
+      },
+      "links": [
+        {
+          "targetId": "arch-hard-parts",
+          "targetSection": "ch09-data-ownership-and-distributed-transactions",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Directly solves the read-only access problem deferred by Chapter 9's ADR-09 (Single Table Ownership).",
+            "pt": "Resolve diretamente o problema de leitura somente-leitura deixado em aberto pelo ADR-09 (Propriedade Única de Tabela) do Capítulo 9."
+          }
+        },
+        {
+          "targetId": "fundamentos-arq",
+          "targetSection": "ch01-introduction",
+          "relationType": "applies",
+          "explanation": {
+            "en": "Applies FSA2's First Law of Software Architecture and Fallacies of Distributed Computing (latency is not zero) to concrete read-access budgets.",
+            "pt": "Aplica a Primeira Lei da Arquitetura e as Falácias da Computação Distribuída de FSA2 (latência não é zero) a orçamentos concretos de leitura."
+          }
+        }
+      ],
+      "searchTerms": "distributed data access interservice communication latency network 30-300ms security 20-400ms data 10-50ms column schema replication Table 10-1 Table 10-2 Wishlist Catalog item_desc"
+    },
+    {
+      "id": "ch10-sec-10-3",
+      "num": "10.3",
+      "sourceHeading": "Replicated Caching Pattern",
+      "title": {
+        "en": "Replicated Caching Pattern: Comparing Caching Models & Four Strict Trade-Offs",
+        "pt": "Padrão de Cache Replicado: Comparando Modelos de Cache e Quatro Trade-Offs Rígidos"
+      },
+      "source": {
+        "book": "Software Architecture: The Hard Parts",
+        "edition": "1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)",
+        "chapter": 10,
+        "section": "10.3",
+        "printedPages": "pp. 288–293",
+        "pdfPages": "pp. 306–311"
+      },
+      "plainIdea": {
+        "en": "Caching isn't just for speed (turning dozens of milliseconds into nanoseconds)—an in-memory Replicated Cache (Hazelcast, Apache Ignite, Oracle Coherence) is a premier pattern for sharing read-only data across bounded contexts. Unlike a single in-memory cache (no sharing) or an external distributed cache (still a remote SPOF + breaks ownership), replicated caching keeps a synchronized read-only replica inside the reader's own memory—subject to four critical limits: initial startup dependency, memory volume (<500 MB x instances), low update rate, and cloud/container TCP/IP discovery.",
+        "pt": "Cache não serve só para velocidade (trocando dezenas de milissegundos por nanossegundos) — um Cache Replicado em memória (Hazelcast, Apache Ignite, Oracle Coherence) é um padrão de excelência para compartilhar leituras entre contextos delimitados. Diferente do cache único em memória (sem compartilhamento) ou do cache distribuído externo (continua sendo SPOF remoto e quebra propriedade), o cache replicado mantém uma réplica somente-leitura sincronizada na memória do leitor — sujeito a quatro limites críticos: dependência inicial de startup, volume de memória (<500 MB x instâncias), baixa taxa de atualização e descoberta TCP/IP em nuvem/contêineres."
+      },
+      "fullTheory": {
+        "en": [
+          "Comparing Three Caching Models (pp. 288–291, Figures 10-4 to 10-6):\n1. Single In-Memory Cache (Figure 10-4): Simplest model—each service holds its own isolated unsynchronized cache. Boosts local responsiveness and scalability, but cannot share data across services.\n2. Distributed Cache (Figure 10-5): External centralized caching server accessed over a proprietary remote protocol. Poor fit for distributed data access for THREE reasons: (a) zero fault-tolerance gain—it merely shifts the single point of failure from the owning service to the external cache server; (b) breaks bounded-context data ownership because any service can mutate centralized cache entries, creating DB-vs-cache drift; (c) incurs remote network latency on every lookup.\n3. Replicated Cache (Figure 10-6): Each service holds the EXACT SAME data in-memory with zero external cache server; updates propagate asynchronously peer-to-peer behind the scenes. Not all caching products support it—verified supporting products named by the authors include Hazelcast, Apache Ignite, and Oracle Coherence.",
+          "Applying Replicated Caching to Wishlist & Catalog (Figure 10-7, p. 291): Catalog Service owns the product-description cache (sole writer); Wishlist Service holds a read-only in-memory replica. Benefits: nanosecond local reads, independent scaling, strong consistency, preserved data ownership, and high fault tolerance—once Wishlist's cache is populated, Catalog can go down and restart without disrupting Wishlist!",
+          "Four Trade-Offs (First Law of Software Architecture, pp. 291–293, Table 10-3):\n1. Initial Startup Dependency: Because Catalog owns and populates the cache, Catalog MUST be running when the FIRST Wishlist instance starts (otherwise Wishlist enters a wait state). Once populated, additional Wishlist instances can boot from existing Wishlist replicas even if Catalog is down, and Catalog outages no longer affect Wishlist.\n2. Data Volume x Service Instances: Feasibility drops sharply above ~500 MB—a 500 MB cache across 5 service instances consumes 2.5 GB of aggregate RAM. Always multiply cache payload size by peak total instance count across all participating services!\n3. Update Rate (Data Volatility): Replicated caches cannot keep replicas fully synchronized under high update rates (unsuitable for volatile inventory counts; ideal for relatively static data like product descriptions or expert skills).\n4. Cloud & Container Configuration: Peer nodes discover each other via TCP/IP broadcasts and lookups. Broad IP ranges slow socket handshakes, and ephemeral dynamic IP addresses in cloud/container platforms make cluster discovery significantly harder."
+        ],
+        "pt": [
+          "Comparando Três Modelos de Cache (pp. 288–291, Figuras 10-4 a 10-6):\n1. Cache Único em Memória (Figura 10-4): Modelo mais simples — cada serviço tem seu cache interno sem sincronização. Melhora desempenho local, mas não compartilha dados entre serviços.\n2. Cache Distribuído (Figura 10-5): Servidor de cache externo centralizado acessado via protocolo proprietário remoto. Inadequado para acesso distribuído por TRÊS motivos: (a) nenhum ganho de tolerância a falhas — apenas transfere a dependência do serviço dono para o servidor de cache; (b) quebra propriedade de contexto delimitado porque outros serviços podem gravar no cache centralizado, gerando inconsistência com o banco; (c) adiciona latência de rede em cada leitura.\n3. Cache Replicado (Figura 10-6): Cada serviço mantém exatamente os mesmos dados em memória sem servidor externo; atualizações propagam-se assincronamente peer-to-peer nos bastidores. Nem todo produto suporta esse modelo — os autores citam Hazelcast, Apache Ignite e Oracle Coherence.",
+          "Aplicando Cache Replicado a Wishlist e Catalog (Figura 10-7, p. 291): Catalog Service é dono e único escritor do cache de descrições; Wishlist mantém réplica somente-leitura em memória. Vantagens: leituras em nanossegundos, escala independente, consistência, propriedade preservada e alta tolerância a falhas — depois de populado, Catalog pode cair e voltar sem afetar Wishlist!",
+          "Quatro Trade-Offs (Primeira Lei da Arquitetura de Software, pp. 291–293, Tabela 10-3):\n1. Dependência de Startup Inicial: Como Catalog popula o cache, ele PRECISA estar ativo quando a PRIMEIRA instância de Wishlist subir (senão Wishlist entra em espera). Depois de populado, novas instâncias de Wishlist podem copiar o cache de instâncias irmãs mesmo com Catalog fora do ar.\n2. Volume de Dados x Número de Instâncias: A viabilidade despenca acima de ~500 MB — um cache de 500 MB em 5 instâncias consome 2,5 GB totais de RAM. Sempre multiplique o tamanho do cache pelo pico de instâncias de todos os serviços participantes!\n3. Taxa de Atualização (Volatilidade): Caches replicados não acompanham taxas altíssimas de escrita (inadequado para contagens voláteis de estoque; excelente para dados relativamente estáticos como descrições de produto ou habilidades de especialistas).\n4. Configuração em Nuvem e Contêineres: Nós descobrem pares via broadcasts e lookups TCP/IP. Faixas amplas de IP atrasam handshakes e IPs dinâmicos efêmeros em nuvem/contêineres tornam a configuração bem mais difícil."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Verify Volume, Volatility, Startup Order, and Discovery Before Adopting Replicated Caching",
+          "pt": "Verifique Volume, Volatilidade, Ordem de Startup e Descoberta Antes de Adotar Cache Replicado"
+        },
+        "rule": {
+          "en": "Use an owner-write / consumer-read-only in-memory Replicated Cache (not an external distributed cache) for small (<500 MB), relatively static cross-context reads—and always calculate peak RAM as cache_size × total_service_instances.",
+          "pt": "Use um Cache Replicado em memória (dono grava / consumidor só lê, nunca cache distribuído externo) para leituras pequenas (<500 MB) e relativamente estáticas entre contextos — calculando sempre RAM de pico como tamanho_cache × total_instâncias."
+        },
+        "rationale": {
+          "en": "In-memory replication eliminates network hops and runtime SPOFs while keeping strict write ownership, as long as memory footprint, update frequency, and startup/network constraints remain within safe bounds.",
+          "pt": "A replicação em memória elimina saltos de rede e SPOFs em runtime mantendo propriedade rígida de escrita, desde que memória, frequência de atualização e startup/rede permaneçam dentro dos limites seguros."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Contrasts Single In-Memory (Fig. 10-4), Distributed (Fig. 10-5, with 3 specific disqualifiers), and Replicated Caching (Figs. 10-6 & 10-7, naming Hazelcast, Apache Ignite, and Oracle Coherence, pp. 288–291).",
+            "Explicitly cites the First Law of Software Architecture and enumerates all 4 trade-offs (startup dependency for initial instance only, >500 MB threshold with 500 MB × 5 = 2.5 GB example, high update rates like inventory counts, and TCP/IP broadcast/lookup challenges in cloud/containers, pp. 291–293, Table 10-3)."
+          ],
+          "pt": [
+            "Contrasta Cache Único em Memória (Fig. 10-4), Distribuído (Fig. 10-5, com 3 desqualificadores específicos) e Cache Replicado (Figs. 10-6 e 10-7, citando Hazelcast, Apache Ignite e Oracle Coherence, pp. 288–291).",
+            "Cita explicitamente a Primeira Lei da Arquitetura de Software e enumera todos os 4 trade-offs (dependência de startup apenas para a primeira instância, limiar de >500 MB com exemplo 500 MB × 5 = 2,5 GB, altas taxas de atualização como estoque, e desafios de broadcast/lookup TCP/IP em nuvem/contêineres, pp. 291–293, Tabela 10-3)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "In Kubernetes/cloud deployments, replacing raw TCP/IP multicast broadcasts with platform-native discovery plugins (Kubernetes DNS/API discovery in Hazelcast/Ignite) directly mitigates the fourth trade-off."
+          ],
+          "pt": [
+            "Em deploys Kubernetes/cloud, substituir broadcasts multicast TCP/IP brutos por plugins nativos de descoberta (Kubernetes DNS/API no Hazelcast/Ignite) mitiga diretamente o quarto trade-off."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The sizing & suitability checklist below uses the exact 500 MB × 5 = 2.5 GB benchmark and named products from SAHP pp. 290–293.",
+          "pt": "O checklist de dimensionamento abaixo usa exatamente a referência de 500 MB × 5 = 2,5 GB e os produtos citados em SAHP pp. 290–293."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": false,
+        "title": {
+          "en": "Replicated Cache Feasibility Audit (Memory Sizing, Volatility & Startup Check)",
+          "pt": "Auditoria de Viabilidade de Cache Replicado (Memória, Volatilidade e Startup)"
+        },
+        "scenario": {
+          "en": "Evaluating whether a replicated cache fits product descriptions vs. volatile inventory counts across multiple service replicas.",
+          "pt": "Avaliando se um cache replicado serve para descrições de produto vs. contagens voláteis de estoque em múltiplas réplicas."
+        },
+        "implementation": {
+          "en": "Verify product support, compute worst-case RAM across maximum instances, check write volatility, and confirm startup-ordering and container discovery rules.",
+          "pt": "Verifique suporte do produto, calcule RAM no pior caso pelo máximo de instâncias, cheque volatilidade de escrita e confirme ordem de startup e descoberta em contêineres."
+        },
+        "codeOrBlueprint": "Replicated Cache Feasibility Checklist (SAHP pp. 290–293, Table 10-3):\n  1. Supported Products : Hazelcast | Apache Ignite | Oracle Coherence (NOT plain Redis/Memcached)\n  2. Memory Formula     : Total RAM = Cache Size × (Max Owner Instances + Max Reader Instances)\n                          Book warning threshold: 500 MB × 5 instances = 2.5 GB (feasibility drops!)\n  3. Update Rate        : Static / low-churn (product descriptions, skills) -> GOOD FIT\n                          Highly volatile (live inventory counts)           -> BAD FIT\n  4. Startup Rule       : Owner MUST be up before the FIRST reader instance boots\n                          (Subsequent reader instances can hydrate from sibling readers!)\n  5. Cloud / Container  : Verify firewalls, AZ crossovers & dynamic IP discovery (avoid broad TCP scans)",
+        "outcome": {
+          "en": "Prevents choosing an external distributed cache by mistake or blowing container RAM budgets in production.",
+          "pt": "Evita escolher cache distribuído externo por engano ou estourar limites de RAM em contêineres de produção."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Confirm the caching vendor natively supports peer-to-peer in-memory replicated caching (e.g., Hazelcast, Apache Ignite, Oracle Coherence).",
+            "Project only the columns the reading service truly needs (minimize cache size) and multiply by peak instance count across owner + readers.",
+            "Verify the cached fields have low update volatility and enforce write-only access in the owning service (read-only replica elsewhere).",
+            "Configure orchestrator startup health checks (owner healthy before first reader boots) and cloud/Kubernetes peer discovery."
+          ],
+          "pt": [
+            "Confirme se o fornecedor suporta nativamente cache replicado em memória peer-to-peer (ex.: Hazelcast, Apache Ignite, Oracle Coherence).",
+            "Projete apenas as colunas de que o serviço leitor realmente precisa (minimize o tamanho do cache) e multiplique pelo pico de instâncias entre dono + leitores.",
+            "Verifique se os campos têm baixa volatilidade de atualização e restrinja escrita ao serviço dono (réplica somente-leitura nos demais).",
+            "Configure checagens de startup no orquestrador (dono saudável antes da primeira instância leitora) e descoberta de pares em nuvem/Kubernetes."
+          ]
+        },
+        "whereToUse": {
+          "en": "High-frequency, low-latency cross-context reads of relatively static datasets under ~500 MB where fault tolerance and strict data ownership matter.",
+          "pt": "Leituras entre contextos de alta frequência e baixa latência sobre conjuntos relativamente estáticos abaixo de ~500 MB onde tolerância a falhas e propriedade rígida importam."
+        },
+        "whenToAvoid": {
+          "en": "Datasets exceeding ~500 MB across many instances, rapidly mutating data (inventory counts, financial balances), or environments where dynamic-IP/firewall rules block peer replication.",
+          "pt": "Conjuntos acima de ~500 MB em muitas instâncias, dados com alta mutação (estoques, saldos financeiros) ou ambientes onde firewalls/IPs dinâmicos bloqueiam replicação peer-to-peer."
+        },
+        "verificationCheck": {
+          "en": "Did you calculate Total RAM = payload_size × (max_owner_instances + max_reader_instances) and verify startup behavior when the owning service boots after readers?",
+          "pt": "Você calculou RAM Total = tamanho_payload × (máx_instâncias_dono + máx_instâncias_leitor) e validou o comportamento quando o dono sobe depois dos leitores?"
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": {
+            "en": "External Distributed Cache (Fig. 10-5) vs. In-Memory Replicated Cache (Fig. 10-6/10-7)?",
+            "pt": "Cache Distribuído Externo (Fig. 10-5) vs. Cache Replicado em Memória (Fig. 10-6/10-7)?"
+          },
+          "analysis": {
+            "en": "External distributed caches handle larger datasets without duplicating RAM per pod, but retain remote network latency, create a centralized SPOF, and weaken write ownership; in-memory replicated caches achieve nanosecond reads, fault tolerance, and owner-controlled writes at the cost of per-instance RAM, startup ordering, low-churn limits, and cluster discovery setup.",
+            "pt": "Caches distribuídos externos comportam volumes maiores sem duplicar RAM por pod, mas mantêm latência de rede, criam SPOF centralizado e enfraquecem propriedade de escrita; caches replicados em memória entregam leituras em nanossegundos, tolerância a falhas e escrita controlada pelo dono ao custo de RAM por instância, ordem de startup, limite de volatilidade e configuração de descoberta."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Confusing an external distributed cache (Redis/Memcached cluster) with an in-memory replicated cache and claiming zero network latency or SPOF elimination.",
+          "Caching entire multi-gigabyte tables or high-frequency inventory counters inside a replicated cache.",
+          "Forgetting to multiply cache size by maximum autoscaled instance counts."
+        ],
+        "pt": [
+          "Confundir um cache distribuído externo (cluster Redis/Memcached) com um cache replicado em memória e achar que eliminou latência de rede ou SPOF.",
+          "Colocar tabelas inteiras de gigabytes ou contadores de estoque altamente voláteis em cache replicado.",
+          "Esquecer de multiplicar o tamanho do cache pelo número máximo de instâncias em autoescala."
+        ]
+      },
+      "links": [
+        {
+          "targetId": "arch-hard-parts",
+          "targetSection": "ch09-data-ownership-and-distributed-transactions",
+          "relationType": "connects",
+          "explanation": {
+            "en": "Pairs directly with Chapter 9's Delegate Technique (Primary Domain Priority), where the authors recommend replicated caching to absorb read latency.",
+            "pt": "Combina diretamente com a Técnica de Delegação (Prioridade de Domínio Primário) do Cap. 9, onde os autores recomendam cache replicado para absorver latência de leitura."
+          }
+        },
+        {
+          "targetId": "fundamentos-arq",
+          "targetSection": "ch15-space-based-architecture",
+          "relationType": "connects",
+          "explanation": {
+            "en": "Uses the exact same replicated in-memory data-grid technology (Hazelcast, Ignite, Coherence) that underpins FSA2's Space-Based Architecture.",
+            "pt": "Usa exatamente a mesma tecnologia de data grid replicado em memória (Hazelcast, Ignite, Coherence) que fundamenta a Arquitetura Baseada em Espaço de FSA2."
+          }
+        }
+      ],
+      "searchTerms": "replicated caching pattern single in-memory cache distributed cache Hazelcast Apache Ignite Oracle Coherence 500 MB startup dependency update rate TCP/IP cloud containerized Table 10-3"
+    },
+    {
+      "id": "ch10-sec-10-4",
+      "num": "10.4–10.5",
+      "sourceHeading": "Data Domain Pattern · Sysops Squad Saga: Data Access for Ticket Assignment (ADR-11)",
+      "title": {
+        "en": "Data Domain Pattern & Sysops Squad Saga: Choosing Replicated Caching (ADR-11)",
+        "pt": "Padrão Domínio de Dados e Saga Sysops Squad: Escolhendo Cache Replicado (ADR-11)"
+      },
+      "source": {
+        "book": "Software Architecture: The Hard Parts",
+        "edition": "1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)",
+        "chapter": 10,
+        "section": "10.4–10.5",
+        "printedPages": "pp. 293–298",
+        "pdfPages": "pp. 311–316"
+      },
+      "plainIdea": {
+        "en": "When Interservice Communication is too slow/fragile, Column Schema Replication is too inconsistent, and Replicated Caching fails on data volume, the fourth option is the Data Domain Pattern: place both tables in a shared schema so services run direct SQL joins with foreign keys, views, triggers, and zero runtime coupling—trading away tight schema-change isolation, write governance, and fine-grained data security. In the closing Sysops Squad saga, Addison, Sydney, and Taylen run a hypothesis-based trade-off analysis for Ticket Assignment, calculate exact RAM (900 experts × 1.3 KB ≈ 1.2 MB across 6 max instances), and ratify ADR-11 choosing Replicated Caching.",
+        "pt": "Quando Comunicação Entre Serviços é lenta/frágil demais, Replicação de Coluna é inconsistente demais e Cache Replicado falha no volume de dados, a quarta opção é o Padrão Domínio de Dados: colocar ambas as tabelas em um schema compartilhado para joins SQL diretos com chaves estrangeiras, views, triggers e zero acoplamento em runtime — trocando isolamento fino de mudanças de schema, governança de escrita e segurança granular de acesso. No encerramento da saga Sysops Squad, Addison, Sydney e Taylen rodam análise por hipótese para o Ticket Assignment, calculam a RAM exata (900 especialistas × 1,3 KB ≈ 1,2 MB em 6 instâncias máximas) e ratificam o ADR-11 escolhendo Cache Replicado."
+      },
+      "fullTheory": {
+        "en": [
+          "Pattern 4 — Data Domain Pattern (pp. 293–295, Figure 10-8, Table 10-4): Reuses Chapter 9's shared-schema concept for distributed READ access when all three other patterns fail (e.g., Catalog reliability/latency blocks Interservice, strict consistency blocks Column Replication, and high data volume blocks Replicated Caching). Placing Wishlist and Product inside one shared schema lets Wishlist perform normal SQL joins with no in-service aggregation, zero service dependency, high scalability/throughput, zero fault-tolerance issues, strong consistency, and preserved DB artifacts (foreign-key constraints, views, stored procedures, triggers). Crucially, the table schema ITSELF becomes the contract—eliminating interservice DTO contracts, but also removing the abstraction layer that insulated other services from structural schema changes. Table 10-4's three disadvantages: (1) broader bounded context to manage data changes, (2) data ownership governance, and (3) data access security—every service connecting to the schema can read ALL columns/tables inside it unless restricted.",
+          "Sysops Squad Saga: Data Access for Ticket Assignment (Thursday, March 3, 14:59, pp. 295–298, ADR-11): After Logan explains all four patterns, Addison, Sydney, and Taylen eliminate Service Consolidation (User Management and Ticket Assignment belong to completely different domains) and Data Domain (Ticket Assignment already connects to the ticketing data domain schema and cannot connect to two schemas). That leaves Interservice Communication vs. Replicated Caching.",
+          "Quantitative Sizing & Hypothesis-Based Trade-Off Review (pp. 296–297): Taylen specifies Ticket Assignment only needs static fields (expert's skills, service location zones, standard scheduled availability—live GPS feeds come from elsewhere). Sydney measures 1.3 KB/expert × 900 experts ≈ 1,200 KB (~1.2 MB), relatively static. Peak instances: max 2 User Management + max 4 Ticket Assignment = 6 instances total (~7.2 MB aggregate RAM—negligible!). Using the hypothesis-based approach ('assume we pick replicated caching; now find every negative'), the team surfaces three real trade-offs: (1) startup dependency (User Management must start before the first Ticket Assignment instance, though still MORE fault-tolerant post-startup than remote RPC!), (2) zero team experience with replicated caching products (mitigated by Taylen volunteering for a POC), and (3) product licensing costs plus cloud deployment checks (AZ crossovers, firewalls—researched by Addison). After a successful POC and Logan's approval, Addison writes ADR-11 ('ADR: Use of In-Memory Replicated Caching for Expert Profile Data', pp. 297–298)."
+        ],
+        "pt": [
+          "Padrão 4 — Padrão Domínio de Dados / Data Domain (pp. 293–295, Figura 10-8, Tabela 10-4): Reaproveita o conceito de schema compartilhado do Cap. 9 para LEITURA distribuída quando os outros três padrões falham (latência/confiabilidade bloqueiam Interservice, consistência bloqueia Replicação de Coluna e alto volume bloqueia Cache Replicado). Colocar Wishlist e Product no mesmo schema permite joins SQL diretos sem agregação em código, zero dependência entre serviços, alta escala/vazão, tolerância a falhas, consistência forte e preservação de artefatos do banco (chaves estrangeiras, views, stored procedures, triggers). O próprio schema da tabela vira o contrato — eliminando DTOs entre serviços, mas removendo a camada de abstração que isolava mudanças estruturais. Três desvantagens da Tabela 10-4: (1) contexto delimitado mais amplo para gerenciar mudanças de dados, (2) governança de propriedade de dados e (3) segurança de acesso — todo serviço conectado ao schema enxerga TODAS as tabelas/colunas lá dentro.",
+          "Saga Sysops Squad: Acesso a Dados para Ticket Assignment (Quinta, 3 de março, 14:59, pp. 295–298, ADR-11): Após Logan explicar os quatro padrões, Addison, Sydney e Taylen descartam Consolidação (User Management e Ticket Assignment são domínios distintos) e Domínio de Dados (Ticket Assignment já conecta ao schema de tickets e não pode conectar a dois schemas). Restam Comunicação Entre Serviços vs. Cache Replicado.",
+          "Dimensionamento Quantitativo e Revisão por Hipótese (pp. 296–297): Taylen esclarece que Ticket Assignment só precisa de dados estáticos (habilidades do especialista, zonas de atendimento e agenda padrão — localização ao vivo vem de outro feed). Sydney mede 1,3 KB/especialista × 900 especialistas ≈ 1.200 KB (~1,2 MB), relativamente estático. Pico de instâncias: máx. 2 User Management + máx. 4 Ticket Assignment = 6 instâncias totais (~7,2 MB de RAM agregada — irrisório!). Usando a abordagem baseada em hipótese ('suponha que vamos de cache replicado; ache todos os pontos negativos'), o time identifica três trade-offs reais: (1) dependência de startup (User Management deve subir antes da primeira instância do Ticket Assignment, embora ainda seja MAIS tolerante a falhas após o startup do que RPC remoto!), (2) falta de experiência do time com o produto (mitigada por POC conduzida por Taylen) e (3) custos de licenciamento + restrições de nuvem (cruzamento de zonas de disponibilidade, firewalls — investigados por Addison). Após POC bem-sucedida e aprovação de Logan, Addison redige o ADR-11 (pp. 297–298)."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Eliminate Patterns Systematically by Numbers, Domain Boundaries, and POC Evidence",
+          "pt": "Elimine Padrões Sistematicamente por Números, Fronteiras de Domínio e Evidência de POC"
+        },
+        "rule": {
+          "en": "Choose among the four distributed data access patterns by measuring exact data volume, peak instance count, update rate, schema-connection constraints, and security exposure—then stress-test the winning hypothesis via a POC before writing the ADR.",
+          "pt": "Escolha entre os quatro padrões de acesso distribuído medindo volume exato de dados, pico de instâncias, taxa de atualização, restrições de conexão a schemas e exposição de segurança — validando a hipótese vencedora com POC antes de gravar o ADR."
+        },
+        "rationale": {
+          "en": "Concrete numbers (like 900 × 1.3 KB = 1.2 MB × 6 instances) dissolve abstract debates, while POCs de-risk unfamiliar infrastructure before production commitment.",
+          "pt": "Números concretos (como 900 × 1,3 KB = 1,2 MB × 6 instâncias) dissolvem debates abstratos, enquanto POCs reduzem o risco de infraestrutura desconhecida antes da produção."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Details Data Domain Pattern benefits (SQL joins, FK integrity, views, stored procedures, triggers; schema becomes contract) and three disadvantages (broader bounded context, ownership governance, data access security, pp. 293–295, Fig. 10-8, Table 10-4).",
+            "Presents Sysops Squad's exact numbers (900 experts × 1.3 KB ≈ 1,200 KB; max 2 User Management + max 4 Ticket Assignment instances), hypothesis-based trade-off dialogue, POC + licensing/firewall/AZ check, and complete ADR-11 (pp. 295–298, PDF pp. 313–316)."
+          ],
+          "pt": [
+            "Detalha benefícios do Padrão Domínio de Dados (joins SQL, integridade de FKs, views, stored procedures, triggers; schema vira contrato) e três desvantagens (contexto delimitado amplo, governança de propriedade, segurança de acesso, pp. 293–295, Fig. 10-8, Tabela 10-4).",
+            "Apresenta os números exatos da Sysops Squad (900 especialistas × 1,3 KB ≈ 1.200 KB; máx. 2 User Management + máx. 4 Ticket Assignment), diálogo de trade-off por hipótese, checagem de POC/licenciamento/firewalls/AZ e ADR-11 completo (pp. 295–298, PDF pp. 313–316)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Many teams dismiss Data Domain out of hand as an 'anti-pattern', yet Chapter 10 explicitly legitimizes it whenever high data volumes, strict consistency, and FK/stored-procedure integrity defeat the other three patterns—provided security and change-control trade-offs are acceptable."
+          ],
+          "pt": [
+            "Muitos times descartam Domínio de Dados automaticamente como 'antipadrão', mas o Capítulo 10 o legitima explicitamente quando grandes volumes, consistência forte e integridade de FKs/procedures derrotam os outros três padrões — desde que os trade-offs de segurança e mudança sejam aceitos."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The ADR-11 block reproduces Context, Decision, and Consequences faithfully from SAHP pp. 297–298 alongside the four-pattern Chapter 10 decision selector.",
+          "pt": "O bloco ADR-11 reproduz fielmente Contexto, Decisão e Consequências de SAHP pp. 297–298 junto ao seletor dos quatro padrões do Capítulo 10."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": false,
+        "title": {
+          "en": "Complete Uncompressed ADR-11 (Sysops Squad) & Four-Pattern Selector",
+          "pt": "ADR-11 Completo Não Comprimido (Sysops Squad) e Seletor dos 4 Padrões"
+        },
+        "scenario": {
+          "en": "Giving Ticket Assignment fast, fault-tolerant read access to User Management's expert_profile table without violating schema boundaries.",
+          "pt": "Dar ao Ticket Assignment leitura rápida e tolerante a falhas na tabela expert_profile do User Management sem violar fronteiras de schema."
+        },
+        "implementation": {
+          "en": "Size the static projection (900 experts × 1.3 KB ≈ 1,200 KB across max 2 + 4 = 6 instances), run a POC for technology & firewall/AZ fit, and ratify ADR-11.",
+          "pt": "Dimensione a projeção estática (900 especialistas × 1,3 KB ≈ 1.200 KB em máx. 2 + 4 = 6 instâncias), rode uma POC de tecnologia/firewalls/AZ e ratifique o ADR-11."
+        },
+        "codeOrBlueprint": "=== ADR-11: Use of In-Memory Replicated Caching for Expert Profile Data (pp. 297–298) ===\nContext:      Ticket Assignment Service needs continuous access to expert_profile, owned\n              by User Management Service in a separate bounded context. Options:\n              interservice communication, in-memory replicated caching, or data domain.\nDecision:     Use replicated caching between User Management (sole owner for writes) and\n              Ticket Assignment (read-only replica of skills, location zones, schedule;\n              900 experts × 1.3 KB ≈ 1,200 KB; max 2 + 4 = 6 instances).\n              Common data domain is rejected because Ticket Assignment already connects\n              to the shared ticket data domain schema and both are separate domains.\n              Replicated caching resolves interservice performance & fault-tolerance issues.\nConsequences: (1) At least one instance of User Management Service must be running when\n                  starting the first instance of Ticket Assignment Service;\n              (2) Licensing costs for the caching product are required.\n\n=== Chapter 10 Quick Distributed Data Access Selector ===\n  Low read freq / huge data / latency OK      -> Interservice Communication (Table 10-1)\n  Reporting / aggregation / huge data + HA    -> Column Schema Replication (Table 10-2)\n  High read freq / static / <500 MB / HA      -> Replicated Caching (Table 10-3)\n  High data volume + strict consistency + FKs -> Data Domain / Shared Schema (Table 10-4)",
+        "outcome": {
+          "en": "Resolves Ticket Assignment's read bottleneck cleanly without regressing into shared cross-domain schemas or brittle remote RPC calls.",
+          "pt": "Resolve o gargalo de leitura do Ticket Assignment sem regredir a schemas compartilhados entre domínios nem chamadas RPC remotas frágeis."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "List exact columns needed by the reading service (filter out volatile feeds stored elsewhere) and calculate total payload size × peak instance count.",
+            "Eliminate options disqualified by hard constraints (e.g., one-schema-per-service rule disqualifies Data Domain across separate domains; >500 MB or high churn disqualifies Replicated Cache).",
+            "Run a hypothesis-based trade-off session with the dev team to surface operational risks (startup order, skill gaps, licensing, AZ firewalls).",
+            "Execute a time-boxed POC to validate unfamiliar technology and record the final trade-offs in an ADR."
+          ],
+          "pt": [
+            "Liste as colunas exatas necessárias ao serviço leitor (exclua feeds voláteis de outras fontes) e calcule tamanho do payload × pico de instâncias.",
+            "Elimine opções desqualificadas por restrições duras (ex.: regra de um schema por serviço descarta Data Domain entre domínios separados; >500 MB ou alta volatilidade descarta Cache Replicado).",
+            "Conduza uma sessão de trade-offs baseada em hipótese com o time para expor riscos operacionais (ordem de startup, lacunas de conhecimento, licenças, firewalls de AZ).",
+            "Execute uma POC com prazo fechado para validar tecnologias novas e registre os trade-offs finais em um ADR."
+          ]
+        },
+        "whereToUse": {
+          "en": "Selecting cross-service read-access patterns after completing write-ownership assignment (Chapter 9).",
+          "pt": "Escolha de padrões de leitura entre serviços após concluir a atribuição de propriedade de escrita (Capítulo 9)."
+        },
+        "whenToAvoid": {
+          "en": "Avoid Data Domain when sensitive columns (PII, payment tokens) must be hidden from neighboring services via strict API contracts, or when a service already connects to a different schema.",
+          "pt": "Evite Domínio de Dados quando colunas sensíveis (PII, tokens de pagamento) precisam ficar ocultas de serviços vizinhos por contratos de API, ou quando o serviço já se conecta a outro schema."
+        },
+        "verificationCheck": {
+          "en": "Does your ADR document the exact data-volume calculation, update-rate assessment, and operational consequences (startup order, licensing, or schema-security scope)?",
+          "pt": "Seu ADR documenta o cálculo exato de volume de dados, avaliação de taxa de atualização e consequências operacionais (ordem de startup, licenciamento ou escopo de segurança do schema)?"
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": {
+            "en": "Replicated Caching (Table 10-3) vs. Data Domain (Table 10-4)?",
+            "pt": "Cache Replicado (Tabela 10-3) vs. Domínio de Dados (Tabela 10-4)?"
+          },
+          "analysis": {
+            "en": "Replicated Caching preserves tight bounded contexts, strict data-access security (only projected fields are replicated), and single-schema isolation—limited by ~500 MB RAM, low churn, startup order, and licensing; Data Domain supports unlimited data sizes, SQL joins, and FK/trigger integrity with zero licensing—trading away tight change isolation, write governance, and fine-grained security.",
+            "pt": "Cache Replicado preserva contextos delimitados rígidos, segurança granular (replica só os campos projetados) e isolamento de schema — limitado por ~500 MB de RAM, baixa volatilidade, ordem de startup e licenciamento; Domínio de Dados suporta volumes ilimitados, joins SQL e integridade de FKs/triggers sem licença — abrindo mão de isolamento de mudanças, governança de escrita e segurança granular."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Allowing a service to connect to two separate schemas simultaneously just to avoid designing a distributed read pattern.",
+          "Putting tables with sensitive PII/security restrictions into a broad shared Data Domain accessible to every service in the domain.",
+          "Committing to a new caching technology in production without checking licensing costs, AZ firewall rules, and running a POC."
+        ],
+        "pt": [
+          "Permitir que um serviço conecte a dois schemas separados simultaneamente só para evitar projetar um padrão distribuído de leitura.",
+          "Colocar tabelas com dados sensíveis/PII em um Domínio de Dados compartilhado aberto a todos os serviços do domínio.",
+          "Comprometer-se com uma nova tecnologia de cache em produção sem checar licenças, regras de firewall entre AZs e rodar uma POC."
+        ]
+      },
+      "links": [
+        {
+          "targetId": "arch-hard-parts",
+          "targetSection": "ch09-data-ownership-and-distributed-transactions",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Completes the Sysops Squad expert_profile story begun in Chapter 9's opening saga and ADR-09.",
+            "pt": "Completa a história da tabela expert_profile da Sysops Squad iniciada na saga de abertura e ADR-09 do Capítulo 9."
+          }
+        },
+        {
+          "targetId": "arch-hard-parts",
+          "targetSection": "ch11-managing-distributed-workflows",
+          "relationType": "connects",
+          "explanation": {
+            "en": "With operational data ownership (Ch. 9) and read access (Ch. 10) settled, Chapter 11 moves to orchestrating vs. choreographing distributed workflows.",
+            "pt": "Com propriedade de dados (Cap. 9) e acesso de leitura (Cap. 10) resolvidos, o Capítulo 11 avança para orquestração vs. coreografia de fluxos distribuídos."
+          }
+        }
+      ],
+      "searchTerms": "data domain pattern shared schema SQL joins foreign key views triggers security Table 10-4 Sysops Squad Ticket Assignment expert_profile 900 experts 1.3 KB 1200 KB ADR-11 replicated caching POC Logan Addison Sydney Taylen"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-10-1",
+      "figRef": "Figure 10-1",
+      "printedPage": 285,
+      "pdfPage": 303,
+      "svgRedraw": "knowledge/books/arch-hard-parts/figures/fig-10-1.svg",
+      "title": {
+        "en": "Distributed Data Access Problem: Wishlist Needs item_desc",
+        "pt": "Problema de Acesso Distribuído: Wishlist Precisa de item_desc"
+      },
+      "whatItShows": {
+        "en": "Wishlist Service must return {item_id, item_desc}, but its Wishlist table only holds cust_id, item_id, date_added while item_desc belongs to Catalog Service's Product table.",
+        "pt": "Wishlist Service precisa retornar {item_id, item_desc}, mas sua tabela Wishlist tem só cust_id, item_id e date_added, enquanto item_desc pertence à tabela Product do Catalog Service."
+      },
+      "howToRead": {
+        "en": "Trace the red question-marked arrow from Wishlist Service across the bounded-context gap to the circled item_desc column under Product.",
+        "pt": "Siga a seta vermelha com interrogação saindo do Wishlist Service até a coluna item_desc circulada sob a tabela Product."
+      },
+      "keyInsight": {
+        "en": "Once data is split into separate service-owned bounded contexts (Ch. 6 & Ch. 9), simple SQL joins vanish—every cross-context READ requires selecting among four explicit data access patterns.",
+        "pt": "Depois que os dados são separados em contextos delimitados por serviço (Cap. 6 e Cap. 9), joins SQL simples somem — toda LEITURA entre contextos exige escolher um de quatro padrões explícitos."
+      },
+      "asciiDiagram": "[Wishlist: cust_id, item_id, date_added] --?--> [Catalog/Product: item_id, (item_desc), dimensions]"
+    },
+    {
+      "id": "fig-10-2",
+      "figRef": "Figure 10-2",
+      "printedPage": 286,
+      "pdfPage": 304,
+      "svgRedraw": "knowledge/books/arch-hard-parts/figures/fig-10-2.svg",
+      "title": {
+        "en": "Interservice Communication Data Access Pattern",
+        "pt": "Padrão de Acesso por Comunicação Entre Serviços"
+      },
+      "whatItShows": {
+        "en": "Wishlist makes a synchronous remote call passing [item_ids] to Catalog Service and waits for [item_descs], incurring network (30–300ms), security (20–400ms), and data (10–50ms) latency.",
+        "pt": "Wishlist faz chamada remota síncrona enviando [item_ids] ao Catalog Service e aguarda [item_descs], sofrendo latência de rede (30–300ms), segurança (20–400ms) e dados (10–50ms)."
+      },
+      "howToRead": {
+        "en": "Follow the amber [item_ids] request and teal [item_descs] reply arrows plus the three latency tiers stacked underneath.",
+        "pt": "Siga a requisição âmbar [item_ids], a resposta verde-água [item_descs] e as três camadas de latência listadas abaixo."
+      },
+      "keyInsight": {
+        "en": "Simplest pattern with zero data-volume ceiling, but adds up to ~1s latency per call and creates semantic + static coupling (if Catalog fails or throttles, Wishlist goes down too).",
+        "pt": "Padrão mais simples e sem limite de volume de dados, mas pode somar até ~1s de latência por chamada e cria acoplamento semântico + estático (se Catalog cair, Wishlist cai junto)."
+      },
+      "asciiDiagram": "[Wishlist] --[item_ids]--> [Catalog] --[item_descs]--> [Wishlist]  (30-300ms net + 20-400ms sec + 10-50ms DB)"
+    },
+    {
+      "id": "fig-10-3",
+      "figRef": "Figure 10-3",
+      "printedPage": 287,
+      "pdfPage": 305,
+      "svgRedraw": "knowledge/books/arch-hard-parts/figures/fig-10-3.svg",
+      "title": {
+        "en": "Column Schema Replication Data Access Pattern",
+        "pt": "Padrão de Replicação de Coluna no Schema"
+      },
+      "whatItShows": {
+        "en": "Adds item_desc directly into the Wishlist table so Wishlist serves local SQL reads, while Catalog asynchronously publishes create/edit/delete updates to keep copies synced.",
+        "pt": "Adiciona a coluna item_desc diretamente na tabela Wishlist para leituras SQL locais, enquanto Catalog publica atualizações assíncronas de criação/edição/exclusão."
+      },
+      "howToRead": {
+        "en": "Notice item_desc circled in red inside Wishlist's column list and the dashed async-sync arrow flowing from Catalog to Wishlist.",
+        "pt": "Note item_desc circulado em vermelho na lista de colunas da tabela Wishlist e a seta tracejada de sincronização assíncrona vindo do Catalog."
+      },
+      "keyInsight": {
+        "en": "Delivers local SQL speed, scaling, and fault tolerance, but weakens write-ownership governance and adds async sync/consistency overhead—generally cautioned against except for reporting, aggregation, or huge volumes.",
+        "pt": "Entrega velocidade SQL local, escala e tolerância a falhas, mas enfraquece governança de propriedade e exige sincronização assíncrona — autores recomendam cautela salvo para relatórios, agregação ou volumes imensos."
+      },
+      "asciiDiagram": "[Wishlist: cust_id, item_id, (item_desc), date_added] <--async sync-- [Catalog/Product: item_desc]"
+    },
+    {
+      "id": "fig-10-4",
+      "figRef": "Figure 10-4",
+      "printedPage": 289,
+      "pdfPage": 307,
+      "svgRedraw": "knowledge/books/arch-hard-parts/figures/fig-10-4.svg",
+      "title": {
+        "en": "Single In-Memory Cache: Unique Data Per Service",
+        "pt": "Cache Único em Memória: Dados Exclusivos por Serviço"
+      },
+      "whatItShows": {
+        "en": "Services A, B, and C each hold an isolated internal in-memory cache with zero synchronization between them.",
+        "pt": "Serviços A, B e C mantêm cada um seu cache em memória isolado sem sincronização entre si."
+      },
+      "howToRead": {
+        "en": "Observe three independent cache grids enclosed strictly inside Services A, B, and C with no connecting arrows.",
+        "pt": "Observe três grades de cache independentes fechadas dentro dos Serviços A, B e C sem setas conectando-as."
+      },
+      "keyInsight": {
+        "en": "Great for single-service responsiveness and scalability, but completely useless for sharing cross-service data.",
+        "pt": "Ótimo para responsividade e escalabilidade dentro de um único serviço, mas inútil para compartilhar dados entre serviços."
+      },
+      "asciiDiagram": "[Svc A: local cache]   [Svc B: local cache]   [Svc C: local cache]  (no sharing)"
+    },
+    {
+      "id": "fig-10-5",
+      "figRef": "Figure 10-5",
+      "printedPage": 290,
+      "pdfPage": 308,
+      "svgRedraw": "knowledge/books/arch-hard-parts/figures/fig-10-5.svg",
+      "title": {
+        "en": "Distributed Cache: External Centralized Caching Server",
+        "pt": "Cache Distribuído: Servidor de Cache Centralizado Externo"
+      },
+      "whatItShows": {
+        "en": "Services A, B, and C make remote calls over a proprietary protocol to an external centralized caching server.",
+        "pt": "Serviços A, B e C fazem chamadas remotas por protocolo proprietário a um servidor externo centralizado de cache."
+      },
+      "howToRead": {
+        "en": "Trace the three amber remote-call arrows converging downward onto the external cache server.",
+        "pt": "Siga as três setas âmbar de chamada remota convergindo para o servidor externo de cache."
+      },
+      "keyInsight": {
+        "en": "Poor fit for the Replicated Caching data access pattern: shifts the SPOF from the owning service to the cache server, allows non-owners to mutate shared cache (breaking bounded contexts), and adds network latency.",
+        "pt": "Escolha ruim para este padrão: apenas transfere o SPOF do serviço dono para o servidor de cache, permite que não-donos alterem dados (quebrando contextos) e adiciona latência de rede."
+      },
+      "asciiDiagram": "{Svc A, Svc B, Svc C} --remote proprietary protocol--> [External Cache Server]"
+    },
+    {
+      "id": "fig-10-6",
+      "figRef": "Figure 10-6",
+      "printedPage": 290,
+      "pdfPage": 308,
+      "svgRedraw": "knowledge/books/arch-hard-parts/figures/fig-10-6.svg",
+      "title": {
+        "en": "Replicated Cache: Synchronized In-Memory Data Across Services",
+        "pt": "Cache Replicado: Dados em Memória Sincronizados Entre Serviços"
+      },
+      "whatItShows": {
+        "en": "Each service holds an identical in-memory cache replica; behind-the-scenes peer-to-peer async replication (Hazelcast, Apache Ignite, Oracle Coherence) keeps all copies in sync with no external cache server.",
+        "pt": "Cada serviço mantém uma réplica idêntica em memória; replicação assíncrona peer-to-peer nos bastidores (Hazelcast, Apache Ignite, Oracle Coherence) sincroniza todas as cópias sem servidor externo."
+      },
+      "howToRead": {
+        "en": "Trace bidirectional dashed arrows underneath connecting Services A, B, and C directly to one another.",
+        "pt": "Siga as setas bidirecionais tracejadas por baixo conectando os Serviços A, B e C diretamente entre si."
+      },
+      "keyInsight": {
+        "en": "Gives nanosecond local reads with zero external SPOF—requiring a caching product that explicitly supports peer-to-peer replicated caching.",
+        "pt": "Entrega leituras locais em nanossegundos sem SPOF externo — exigindo um produto de cache que suporte explicitamente o modelo replicado peer-to-peer."
+      },
+      "asciiDiagram": "[Svc A: cache] <==async peer sync==> [Svc B: cache] <==async peer sync==> [Svc C: cache]"
+    },
+    {
+      "id": "fig-10-7",
+      "figRef": "Figure 10-7",
+      "printedPage": 291,
+      "pdfPage": 309,
+      "svgRedraw": "knowledge/books/arch-hard-parts/figures/fig-10-7.svg",
+      "title": {
+        "en": "Replicated Caching Data Access Pattern (Wishlist & Catalog)",
+        "pt": "Padrão de Acesso por Cache Replicado (Wishlist e Catalog)"
+      },
+      "whatItShows": {
+        "en": "Catalog Service owns and writes the in-memory cache of product descriptions; Wishlist Service holds a read-only in-memory replica updated asynchronously.",
+        "pt": "Catalog Service é dono e único escritor do cache em memória de descrições; Wishlist Service mantém réplica em memória somente-leitura atualizada assincronamente."
+      },
+      "howToRead": {
+        "en": "Follow the green dashed Async replication arrow flowing right-to-left from Catalog's cache into Wishlist's read-only cache.",
+        "pt": "Siga a seta tracejada verde de replicação assíncrona indo do cache do Catalog para o cache somente-leitura do Wishlist."
+      },
+      "keyInsight": {
+        "en": "Preserves write ownership, nanosecond reads, fault tolerance (Wishlist survives Catalog outages once started), and independent scaling—subject to 4 strict trade-offs (startup dependency, <500 MB data volume x instances, low update rate, dynamic cloud IP discovery).",
+        "pt": "Preserva propriedade de escrita, leituras em nanossegundos, tolerância a falhas (Wishlist sobrevive a quedas do Catalog após subir) e escala independente — sujeito a 4 trade-offs rígidos (dependência de startup inicial, volume <500 MB x instâncias, baixa taxa de atualização e descoberta TCP/IP em nuvem/contêineres)."
+      },
+      "asciiDiagram": "[Wishlist: DB + read-only cache] <--async replication-- [Catalog (owner): DB + cache]"
+    },
+    {
+      "id": "fig-10-8",
+      "figRef": "Figure 10-8",
+      "printedPage": 294,
+      "pdfPage": 312,
+      "svgRedraw": "knowledge/books/arch-hard-parts/figures/fig-10-8.svg",
+      "title": {
+        "en": "Data Domain Data Access Pattern (Shared Schema)",
+        "pt": "Padrão de Acesso por Domínio de Dados (Schema Compartilhado)"
+      },
+      "whatItShows": {
+        "en": "Wishlist and Product tables reside together in one shared schema accessed directly via SQL joins by both Wishlist Service and Catalog Service.",
+        "pt": "Tabelas Wishlist e Product residem juntas em um único schema compartilhado acessado diretamente via SQL joins por Wishlist Service e Catalog Service."
+      },
+      "howToRead": {
+        "en": "Notice Wishlist and Product tables side-by-side inside one shared amber Data Domain box below both services.",
+        "pt": "Note as tabelas Wishlist e Product lado a lado dentro de uma única caixa âmbar de Domínio de Dados abaixo dos dois serviços."
+      },
+      "keyInsight": {
+        "en": "Fallback when interservice latency/SPOF, column-replication consistency, and replicated-cache memory volume all fail—preserving SQL joins, FK constraints, views/triggers, and zero service dependency at the cost of a broader bounded context, write governance, and weaker data-access security.",
+        "pt": "Alternativa quando latência/SPOF entre serviços, consistência de replicação de coluna e volume de memória em cache replicado falham — preservando SQL joins, FKs, views/triggers e zero dependência entre serviços ao custo de contexto delimitado mais amplo, governança de escrita e menor segurança de acesso."
+      },
+      "asciiDiagram": "[Wishlist Svc] & [Catalog Svc] --SQL join--> [Shared Data Domain: Wishlist + Product]"
+    }
+  ],
+  "tables": [
+    {
+      "id": "tab-10-1",
+      "tblRef": "Table 10-1",
+      "printedPage": 286,
+      "pdfPage": 304,
+      "title": {
+        "en": "Trade-offs for the Interservice Communication data access pattern",
+        "pt": "Trade-offs do padrão de acesso a dados por Comunicação Entre Serviços"
+      },
+      "columns": {
+        "en": [
+          "Advantages",
+          "Disadvantages"
+        ],
+        "pt": [
+          "Vantagens",
+          "Desvantagens"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "Simplicity",
+            "Network, data, and security latency (performance)"
+          ],
+          "pt": [
+            "Simplicidade",
+            "Latência de rede, dados e segurança (desempenho)"
+          ]
+        },
+        {
+          "en": [
+            "No data volume issues",
+            "Scalability and throughput issues"
+          ],
+          "pt": [
+            "Sem problemas de volume de dados",
+            "Problemas de escalabilidade e vazão"
+          ]
+        },
+        {
+          "en": [
+            "—",
+            "No fault tolerance (availability issues)"
+          ],
+          "pt": [
+            "—",
+            "Sem tolerância a falhas (problemas de disponibilidade)"
+          ]
+        },
+        {
+          "en": [
+            "—",
+            "Requires contracts between services"
+          ],
+          "pt": [
+            "—",
+            "Exige contratos entre serviços"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tab-10-2",
+      "tblRef": "Table 10-2",
+      "printedPage": 288,
+      "pdfPage": 306,
+      "title": {
+        "en": "Trade-offs for the Column Schema Replication data access pattern",
+        "pt": "Trade-offs do padrão de acesso a dados por Replicação de Coluna no Schema"
+      },
+      "columns": {
+        "en": [
+          "Advantages",
+          "Disadvantages"
+        ],
+        "pt": [
+          "Vantagens",
+          "Desvantagens"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "Good data access performance",
+            "Data consistency issues"
+          ],
+          "pt": [
+            "Bom desempenho de acesso a dados",
+            "Problemas de consistência de dados"
+          ]
+        },
+        {
+          "en": [
+            "No scalability and throughput issues",
+            "Data ownership issues"
+          ],
+          "pt": [
+            "Sem problemas de escalabilidade e vazão",
+            "Problemas de propriedade de dados"
+          ]
+        },
+        {
+          "en": [
+            "No fault-tolerance issues",
+            "Data synchronization is required"
+          ],
+          "pt": [
+            "Sem problemas de tolerância a falhas",
+            "Sincronização de dados é obrigatória"
+          ]
+        },
+        {
+          "en": [
+            "No service dependencies",
+            "—"
+          ],
+          "pt": [
+            "Sem dependências entre serviços",
+            "—"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tab-10-3",
+      "tblRef": "Table 10-3",
+      "printedPage": 293,
+      "pdfPage": 311,
+      "title": {
+        "en": "Trade-offs associated with the replicated caching data access pattern",
+        "pt": "Trade-offs associados ao padrão de acesso a dados por Cache Replicado"
+      },
+      "columns": {
+        "en": [
+          "Advantages",
+          "Disadvantages"
+        ],
+        "pt": [
+          "Vantagens",
+          "Desvantagens"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "Good data access performance",
+            "Cloud and containerized configuration can be hard"
+          ],
+          "pt": [
+            "Bom desempenho de acesso a dados",
+            "Configuração em nuvem e contêineres pode ser difícil"
+          ]
+        },
+        {
+          "en": [
+            "No scalability and throughput issues",
+            "Not good for high data volumes"
+          ],
+          "pt": [
+            "Sem problemas de escalabilidade e vazão",
+            "Não é bom para altos volumes de dados"
+          ]
+        },
+        {
+          "en": [
+            "Good level of fault tolerance",
+            "Not good for high update rates"
+          ],
+          "pt": [
+            "Bom nível de tolerância a falhas",
+            "Não é bom para altas taxas de atualização"
+          ]
+        },
+        {
+          "en": [
+            "Data remains consistent",
+            "Initial service startup dependency"
+          ],
+          "pt": [
+            "Dados permanecem consistentes",
+            "Dependência na inicialização do primeiro serviço"
+          ]
+        },
+        {
+          "en": [
+            "Data ownership is preserved",
+            "—"
+          ],
+          "pt": [
+            "Propriedade dos dados é preservada",
+            "—"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tab-10-4",
+      "tblRef": "Table 10-4",
+      "printedPage": 295,
+      "pdfPage": 313,
+      "title": {
+        "en": "Trade-offs associated with the data domain data access pattern",
+        "pt": "Trade-offs associados ao padrão de acesso a dados por Domínio de Dados"
+      },
+      "columns": {
+        "en": [
+          "Advantages",
+          "Disadvantages"
+        ],
+        "pt": [
+          "Vantagens",
+          "Desvantagens"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "Good data access performance",
+            "Broader bounded context to manage data changes"
+          ],
+          "pt": [
+            "Bom desempenho de acesso a dados",
+            "Contexto delimitado mais amplo para gerenciar mudanças de dados"
+          ]
+        },
+        {
+          "en": [
+            "No scalability and throughput issues",
+            "Data ownership governance"
+          ],
+          "pt": [
+            "Sem problemas de escalabilidade e vazão",
+            "Governança de propriedade de dados"
+          ]
+        },
+        {
+          "en": [
+            "No fault tolerance issues",
+            "Data access security"
+          ],
+          "pt": [
+            "Sem problemas de tolerância a falhas",
+            "Segurança de acesso a dados"
+          ]
+        },
+        {
+          "en": [
+            "No service dependency",
+            "—"
+          ],
+          "pt": [
+            "Sem dependência entre serviços",
+            "—"
+          ]
+        },
+        {
+          "en": [
+            "Data remains consistent",
+            "—"
+          ],
+          "pt": [
+            "Dados permanecem consistentes",
+            "—"
+          ]
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "status": "verified",
+    "ledgerStats": {
+      "total": 19,
+      "extracted": 16,
+      "merged": 3,
+      "skipped": 0
+    },
+    "testScore": 10.0,
+    "testTotal": 10,
+    "testDate": "2027-01-01",
+    "protocol": "Independent 2-session blind Step 4 exam (Session 2 wrote 10 questions from PDF pp. 301–316; Session 3 answered using only stored JSON + SVGs; Session 2 graded 10.0/10 PASS with 0 gaps)."
+  }
+}

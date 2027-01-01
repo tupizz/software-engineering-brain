@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Páginas:** pp. 45–62 (PDF 63–80)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch03-architectural-modularity
-- **Cobertura do Ledger:** 14 extracted, 4 merged, 0 skipped (18/18 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2027-01-01) · Ledger 14/18 extracted
 
 > **Resumo direto:** Nunca desmonte um monólito apenas porque 'nada mais funcionou' — construa um caso de negócio baseado em evidências ligando falhas concretas do sistema aos cinco direcionadores de modularidade arquitetural: Manutenibilidade, Testabilidade e Implantabilidade (que impulsionam Agilidade e Speed-to-Market), mais Escalabilidade/Elasticidade e Disponibilidade/Tolerância a Falhas (que juntos entregam Vantagem Competitiva). Crucialmente, modularidade nem sempre exige distribuição (Monólito Modular e Microkernel já entregam forte manutenibilidade/testabilidade/implantabilidade), e excesso de chamadas síncronas entre serviços corrói todos os ganhos em uma 'grande bola de lama distribuída'.
 
@@ -75,6 +75,8 @@ Manutenibilidade mede a facilidade de adicionar, alterar ou remover funcionalida
 
 Testabilidade une facilidade de testar e completude dos testes. Monólitos gigantes obrigam desenvolvedores a rodar centenas ou milhares de testes de regressão para uma mudança mínima e investigar falhas sem relação. Dividir em unidades independentes reduz o escopo e eleva a completude — EXCETO quando os serviços conversam demais entre si: a Figura 3-7 mostra que, enquanto alterar o Serviço A isolado testa só o Serviço A, conectar A -> B -> C -> A expande o escopo de teste de volta aos três serviços. Implantabilidade engloba igualmente três fatores — facilidade, frequência e risco (equilibrados à capacidade do cliente absorver mudanças). Monólitos sofrem com cerimônia mensal/quinzenal (code freezes, deploys simulados, lotes arriscados). Porém serviços pequenos e acoplados também arruínam a implantabilidade; citando Matt Stine: 'Se seus microsserviços precisam ser implantados como conjunto completo em ordem específica, coloque-os de volta em um monólito e poupe-se dessa dor' — a infame 'grande bola de lama distribuída'.
 
+Definições exatas das métricas de manutenibilidade por componente no Capítulo 3 (p. 51 / PDF p. 69): (1) Acoplamento de componentes (Component coupling) — 'O grau e a maneira como os componentes conhecem uns aos outros'; (2) Coesão de componentes (Component cohesion) — 'O grau e a maneira como as operações de um componente se inter-relacionam'; (3) Complexidade ciclomática (Cyclomatic complexity) — 'O nível geral de indireção e aninhamento dentro de um componente'; (4) Tamanho do componente (Component size) — 'O número de instruções de código agregadas dentro de um componente'; e (5) Particionamento técnico versus de domínio — componentes alinhados por uso técnico ou propósito de domínio. No exemplo de data de expiração da Wishlist (p. 52 / PDF p. 70), a mudança em camadas coordena ao menos três times: UI adiciona o campo na tela; Backend adiciona regras de negócio e altera contratos; Banco de dados altera o schema da tabela Wishlist para incluir a coluna de expiração.
+
 ### Princípio: Ganhos de Modularidade Exigem Baixo Acoplamento Entre Serviços (Evite o Monólito Distribuído)
 - **Regra:** Acompanhe juntos o escopo de mudança (aplicação -> domínio -> função), escopo de testes de regressão e implantabilidade independente; se serviços exigirem testes em bloco ou deploy ordenado conjunto, pare de fatiar e revise o acoplamento.
 - **Por que vale:** Serviços verbosos recriam a dor de testes e deploy do monólito sobre a rede — gerando uma 'grande bola de lama distribuída' com custo operacional maior que o monólito original.
@@ -85,6 +87,7 @@ Testabilidade une facilidade de testar e completude dos testes. Monólitos gigan
 - Acompanha a adição de data de expiração à wish list em Camadas (Fig. 3-4, 3 times: UI/backend/banco), Baseada em Serviços (Fig. 3-5, nível de domínio) e Microsserviços (Fig. 3-6, nível de função) (pp. 51–53).
 - Define Testabilidade (facilidade + completude) e ilustra na Figura 3-7 como chamadas entre serviços (A->B->C->A) expandem o escopo de testes de volta aos 3 serviços (pp. 54–55).
 - Define Implantabilidade (facilidade + frequência + risco, equilibrados à absorção do usuário) e cita Matt Stine alertando contra deploys ordenados da 'grande bola de lama distribuída' (pp. 55–56).
+- Define explicitamente as cinco métricas de manutenibilidade por componente na p. 51 (PDF p. 69): Acoplamento de componentes, Coesão de componentes, Complexidade ciclomática, Tamanho do componente e Particionamento técnico vs. domínio, além do exemplo dos três times na p. 52.
 
 **Inferência:**
 - O exemplo da data de expiração na wish list expõe a Lei de Conway na prática: particionamento em camadas técnicas força handoffs entre 3 times para uma única feature, enquanto particionamento por domínio permite entrega ponta a ponta por um único time.

@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Pages:** pp. 63–80 (PDF 81–98)
 - **URL:** https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch04-architectural-decomposition
-- **Ledger Coverage:** 16 extracted, 6 merged, 0 skipped (22/22 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 16/22 extracted
 
 > **Plain-language summary:** While architectural modularity explains WHY to break apart a monolith, architectural decomposition explains HOW—avoiding the unstructured 'Elephant Migration Anti-Pattern' (eating a monolith one bite at a time into a distributed monolith). First verify codebase decomposability objectively using Afferent/Efferent Coupling (Ca/Ce), Abstractness (A), Instability (I), and Distance from the Main Sequence (D = |A + I - 1|). If components cluster near the Main Sequence with definable boundaries, apply Component-Based Decomposition (building services from components—not classes—using Service-Based Architecture as a stepping-stone); if the codebase is a structureless Big Ball of Mud, apply Tactical Forking (clone and delete unwanted code).
 

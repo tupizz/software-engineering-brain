@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SAHP Ch.10 · Acesso Distribuído a Dados · Cérebro de Engenharia de Software</title>
+  <meta name="description" content="Ler dados pertencentes ao contexto delimitado de outro serviço substitui joins SQL triviais do monólito por quatro padrões arquiteturais explícitos — Comunicação Entre Serviços (simples e sem limite de volume, mas até ~1s de latência de rede/segurança/dados e acoplamento de disponibilidade), Replicação de Coluna (SQL local rápido, mas enfraquece propriedade e exige sincronização assíncrona; melhor para relatórios/agregação), Cache Replicado (réplicas em memória em nanossegundos via Hazelcast/Ignite/Coherence com escrita só pelo dono, limitado por ordem de startup, &lt;500 MB × instâncias, baixa volatilidade e descoberta em nuvem) e Domínio de Dados (schema compartilhado com joins SQL e integridade de FKs/triggers, trocando escopo de mudança mais amplo, governança de escrita e segurança de acesso).">
+  <link rel="canonical" href="https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch10-distributed-data-access">
+  <link rel="alternate" hreflang="en" href="https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch10-distributed-data-access">
+  <link rel="alternate" hreflang="pt-BR" href="https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch10-distributed-data-access">
+  <link rel="alternate" hreflang="x-default" href="https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch10-distributed-data-access">
+  <link rel="alternate" type="text/markdown" href="https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch10-distributed-data-access.md">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M8 9.5h12M8 14h8M8 18.5h12' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='19.5' cy='14' r='2.4' fill='%23fb923c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <div class="reading-rail" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/pt/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="24" height="24" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <path d="M8 9.5h12M8 14h8M8 18.5h12" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="19.5" cy="14" r="2.2" fill="#fb923c"/>
+  </svg>
+        <span>SE·BRAIN</span>
+        <span class="brand-tag">7 BOOKS · 2026 · LLMs</span>
+      </a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="/pt/">Cérebro</a><a href="/pt/books/fundamentos-arq" aria-current="page">Livros</a><a href="/pt/articles">Artigos 2026</a><a href="/pt/concepts">Princípios</a><a href="/pt/skills">Agent Skills</a><a href="/pt/workbench">Bancada</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cmd-trigger" type="button" data-open-palette aria-label="Abrir busca rápida">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+          <span class="cmd-label">Buscar…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="icon-btn" href="/books/arch-hard-parts/ch10-distributed-data-access" data-lang-switch="en" aria-label="Switch to English">EN</a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Alternar tema claro/escuro"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <nav class="mobile-nav" aria-label="Navegação mobile">
+    <a href="/pt/">Cérebro</a><a href="/pt/books/fundamentos-arq" aria-current="page">Livros</a><a href="/pt/articles">Artigos 2026</a><a href="/pt/concepts">Princípios</a><a href="/pt/skills">Agent Skills</a><a href="/pt/workbench">Bancada</a>
+  </nav>
+
+  <main class="shell">
+    
+    <div class="reader-layout">
+      <aside class="reader-left" aria-label="Seções do capítulo">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
+          <span>SAHP · Cap. 10</span>
+          <span data-chapter-count>3 / 3</span>
+        </div>
+        <input class="toc-filter" type="search" data-toc-filter placeholder="Filtrar seções…" aria-label="Filtrar seções do Capítulo 10">
+        <nav><div class="toc-part-lbl">SAHP · Cap. 10</div><a class="toc-link" href="#ch10-sec-10-1"><span class="toc-num">10.1–10.2</span><span>Padrões de Comunicação Entre Serviços e Replicação de Coluna no Schema</span></a><a class="toc-link" href="#ch10-sec-10-3"><span class="toc-num">10.3</span><span>Padrão de Cache Replicado: Comparando Modelos de Cache e Quatro Trade-Offs Rígidos</span></a><a class="toc-link" href="#ch10-sec-10-4"><span class="toc-num">10.4–10.5</span><span>Padrão Domínio de Dados e Saga Sysops Squad: Escolhendo Cache Replicado (ADR-11)</span></a><a class="toc-link" href="#figures"><span class="toc-num">08</span><span>Todas as 8 Figuras</span></a><a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>Prova Cega 10/10</span></a></nav>
+      </aside>
+
+      <div class="reader-main">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/pt/">Cérebro</a><span>/</span>
+          <a href="/pt/books/arch-hard-parts">SAHP</a><span>/</span>
+          <span>Cap. 10</span>
+        </nav>
+
+        <div class="book-header-row">
+          <div>
+            <div class="book-meta" style="margin-bottom:10px">
+              <span class="tag tag-accent">SAHP · CAP 10</span>
+              <span class="tag">pp. 283–298 (SAHP)</span>
+              <span class="tag tag-ok">Verificado 10/10</span>
+              <span class="tag">8 SVGs</span>
+            </div>
+            <h1>Acesso Distribuído a Dados</h1>
+            <p style="margin:6px 0 0;font-size:15.5px;color:var(--ink-muted)">Arquitetura de Software: As Partes Difíceis · Neal Ford, Mark Richards, Pramod J. Sadalage, Zhamak Dehghani</p>
+          </div>
+          <div class="copy-bar">
+            <button class="btn btn-secondary btn-sm" type="button" data-copy-url="/pt/books/arch-hard-parts/ch10-distributed-data-access.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg> Copiar .md</button>
+            <a class="btn btn-ghost btn-sm" href="/pt/books/arch-hard-parts/ch10-distributed-data-access.md" download="arch-hard-parts-ch10-distributed-data-access-pt.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/></svg> Baixar .md</a>
+          </div>
+        </div>
+
+        <!-- Short Plain-Language Summary (Top of Progressive Depth) -->
+        <div class="chapter-core" style="margin:18px 0 22px">
+          <strong>Resumo direto em linguagem simples:</strong> Ler dados pertencentes ao contexto delimitado de outro serviço substitui joins SQL triviais do monólito por quatro padrões arquiteturais explícitos — Comunicação Entre Serviços (simples e sem limite de volume, mas até ~1s de latência de rede/segurança/dados e acoplamento de disponibilidade), Replicação de Coluna (SQL local rápido, mas enfraquece propriedade e exige sincronização assíncrona; melhor para relatórios/agregação), Cache Replicado (réplicas em memória em nanossegundos via Hazelcast/Ignite/Coherence com escrita só pelo dono, limitado por ordem de startup, &lt;500 MB × instâncias, baixa volatilidade e descoberta em nuvem) e Domínio de Dados (schema compartilhado com joins SQL e integridade de FKs/triggers, trocando escopo de mudança mais amplo, governança de escrita e segurança de acesso).
+        </div>
+
+        
+
+        <!-- HyperFrames Big-Idea Explainer (DLWP3 Ch. 5) -->
+        
+
+        
+      <article class="chapter" id="ch10-sec-10-1" data-search="10.1–10.2 Interservice Communication &amp; Column Schema Replication Patterns Padrões de Comunicação Entre Serviços e Replicação de Coluna no Schema Once databases are split into service-owned schemas, simple SQL joins disappear. The two most obvious ways to read another service's data sit at opposite extremes: Interservice Communication simply calls the owning service remotely on every request (simple, handles any volume, but stacks up to ~1s of network/security/data latency and couples availability and scaling); Column Schema Replication copies needed columns into the reader's own table (local SQL speed and zero runtime dependency, but requires async sync and undermines data consistency and write governance). Depois que bancos são divididos em schemas por serviço, joins SQL simples desaparecem. As duas formas mais óbvias de ler dados de outro serviço ficam em extremos opostos: Comunicação Entre Serviços simplesmente chama o serviço dono remotamente a cada requisição (simples e sem limite de volume, mas soma até ~1s de latência de rede/segurança/dados e acopla disponibilidade e escala); Replicação de Coluna no Schema copia as colunas necessárias na tabela do leitor (velocidade SQL local e zero dependência em runtime, mas exige sincronização assíncrona e enfraquece consistência e governança de propriedade). distributed data access interservice communication latency network 30-300ms security 20-400ms data 10-50ms column schema replication Table 10-1 Table 10-2 Wishlist Catalog item_desc">
+        <div class="marker">
+          <span class="marker-num">[§10.1–10.2]</span>
+          <span class="marker-sep">·</span>
+          <span>pp. 283–288 (PDF pp. 301–306)</span>
+          <span class="marker-sep">·</span>
+          <span>SAHP</span>
+        </div>
+        <h2>Padrões de Comunicação Entre Serviços e Replicação de Coluna no Schema</h2>
+
+        <!-- Progressive Depth 1: Short Plain-Language Answer -->
+        <div class="chapter-core"><strong>Em linguagem direta:</strong> Depois que bancos são divididos em schemas por serviço, joins SQL simples desaparecem. As duas formas mais óbvias de ler dados de outro serviço ficam em extremos opostos: Comunicação Entre Serviços simplesmente chama o serviço dono remotamente a cada requisição (simples e sem limite de volume, mas soma até ~1s de latência de rede/segurança/dados e acopla disponibilidade e escala); Replicação de Coluna no Schema copia as colunas necessárias na tabela do leitor (velocidade SQL local e zero dependência em runtime, mas exige sincronização assíncrona e enfraquece consistência e governança de propriedade).</div>
+
+        <!-- Progressive Depth 2: Full Theory -->
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Saga de Abertura Sysops Squad (Segunda, 3 de janeiro, 12:43, pp. 283–284): Após o ADR-09 entregar expert_profile ao User Management Service, Sydney, Addison e Taylen enfrentam um impasse de desempenho. Taylen recusa reescrever os algoritmos do Ticket Assignment e rejeita chamadas remotas — inclusive via mensageria — porque o serviço ainda teria de esperar sincronamente pela resposta. Addison procura Logan para conhecer os quatro padrões de leitura distribuída, ilustrados pelo Wishlist Service precisando de item_desc da tabela Product do Catalog Service (Figura 10-1).</p><p>Padrão 1 — Comunicação Entre Serviços / Interservice Communication (pp. 285–286, Figura 10-2, Tabela 10-1): O padrão mais comum — Wishlist faz chamada remota síncrona enviando [item_ids] e recebe [item_descs]. Embora simples e sem restrição de volume, empilha três latências em TODA requisição: Latência de rede (30–300 ms ida e volta), Latência de segurança (20–400 ms reautorização no endpoint) e Latência de dados (10–50 ms consulta extra no banco em vez de um join SQL) — somando até ~1 segundo inteiro só para buscar descrições! Pior, cria acoplamento semântico E estático: se Catalog cair, Wishlist cai junto (sem tolerância a falhas), e quando Wishlist escalar, Catalog precisa escalar junto. Também exige contratos entre serviços (Tabela 10-1).</p><p>Padrão 2 — Replicação de Coluna no Schema / Column Schema Replication (pp. 287–288, Figura 10-3, Tabela 10-2): Replica a coluna item_desc na tabela Wishlist, liberando consultas SQL locais rápidas sem dependência em runtime, com tolerância a falhas e escalabilidade independente. Trade-offs: sempre que Catalog cria, altera ou remove um produto, precisa sincronizar todos os serviços replicadores — preferencialmente via filas, tópicos ou event streams assíncronos. Além disso, enfraquece a governança de propriedade, pois serviços não-donos podem alterar a coluna copiada, piorando a consistência. Os autores geralmente DESACONSELHAM esse padrão para consultas transacionais como Wishlist/Catalog, reservando-o a agregação de dados, relatórios ou volumes imensos com alta exigência de responsividade e tolerância a falhas (Tabela 10-2).</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Meça o Imposto de Três Camadas de Latência Remota Antes de Adotar Leituras via RPC</div>
+              <div class="principle-rule">Contabilize latência de Rede (30–300ms) + Segurança (20–400ms) + Dados (10–50ms) e acoplamento de disponibilidade antes de escolher Comunicação Entre Serviços; reserve Replicação de Coluna principalmente para relatórios, agregação ou grandes volumes.</div>
+              <div class="principle-why">Trocar REST por mensageria não elimina a espera síncrona, enquanto duplicar colunas indiscriminadamente corrói propriedade e consistência dos dados.</div>
+            </div>
+          </div>
+        
+
+        <!-- Explicit Provenance Separation: Author Says / What We Infer / Created Examples -->
+        
+          <div class="chapter-sub">Separação de Proveniência (O Autor Diz vs. Inferência vs. Exemplo Criado)</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (SAHP)</span></div>
+              <ul><li>Quantifica a decomposição de latência na Comunicação Entre Serviços: Rede 30–300 ms, Segurança 20–400 ms, Dados 10–50 ms (até ~1 segundo no total, pp. 285–286) e apresenta a Tabela 10-1 completa.</li><li>Desaconselha Replicação de Coluna para consultas típicas como Wishlist/Catalog, mas lista casos válidos (agregação, relatórios, grandes volumes com alta responsividade/tolerância a falhas, pp. 287–288, Tabela 10-2).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">O Que Inferimos</span></div>
+              <ul><li>Trocar REST por mensageria request-reply síncrona em leituras de caminho quente (como Sydney sugeriu na p. 283) frequentemente AUMENTA a latência por adicionar saltos no broker sem eliminar a espera bloqueante.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note"><span class="tag tag-heat" style="margin-right:6px">Exemplo Criado</span>O orçamento de latência abaixo aplica diretamente as faixas exatas em milissegundos de SAHP pp. 285–286 para comparar os dois padrões.</p>
+        
+
+        <!-- Worked Example -->
+        
+          <div class="chapter-sub">Exemplo Prático</div>
+          <div class="example-box">
+            <h4>Orçamento de Latência: Comunicação Entre Serviços vs. Replicação de Coluna</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Wishlist Service precisa de item_desc do Catalog Service em todo carregamento da lista de desejos (Figuras 10-1 a 10-3).</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Some as camadas de latência remota no pior caso e compare com o custo de sincronização assíncrona e governança de copiar item_desc para Wishlist.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Diagnóstico</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-ch10-sec-10-1">Copiar</button>
+                </div>
+                <pre id="ex-ch10-sec-10-1"><code>Interservice Communication Latency Budget (SAHP pp. 285–286, Fig. 10-2):
+  Network latency (round-trip packet transit) :  30 ms – 300 ms
+  Security latency (endpoint re-authorization):  20 ms – 400 ms
+  Data latency (extra Catalog DB query)       :  10 ms –  50 ms
+  -------------------------------------------------------------
+  Worst-case added latency per request        :  60 ms – 750 ms (up to ~1 second!)
+  Coupling impact                             :  Catalog outage = Wishlist outage (static + semantic)
+
+Column Schema Replication Alternative (SAHP pp. 287–288, Fig. 10-3):
+  Wishlist DB schema: (cust_id, item_id, item_desc [replicated], date_added)
+  Sync trigger      : Catalog publishes async event on Product create / update / delete
+  Risk              : Wishlist (non-owner) could accidentally mutate item_desc -&gt; drift</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> Explica por que leituras frequentes em caminho quente (como Ticket Assignment) não suportam Comunicação Entre Serviços síncrona e exigem cache ou domínio de dados.</div>
+          </div>
+        
+
+        <!-- How to Apply -->
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Use Comunicação Entre Serviços primeiro quando o volume de leituras for baixo, o volume de dados for imenso e 100–500ms de latência + acoplamento de disponibilidade forem aceitáveis.</li><li>Nunca troque REST por mensageria achando que eliminará latência de leitura síncrona — se o chamador precisa esperar a resposta, o bloqueio continua.</li><li>Só adote Replicação de Coluna quando o volume exceder limites de cache em memória E alta tolerância a falhas/responsividade forem obrigatórias (relatórios, agregações), aplicando travas de somente-leitura nas colunas replicadas.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde se aplica</strong>Comunicação Entre Serviços: leituras pouco frequentes ou volumes enormes; Replicação de Coluna: relatórios, agregações e projeções otimizadas para leitura.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Evite Comunicação Entre Serviços em caminhos quentes de alta frequência (como loops de atribuição de especialistas); evite Replicação de Coluna para consultas transacionais comuns entre serviços.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Como verificar</strong>Ao usar Comunicação Entre Serviços, você testou em carga a latência somada de Rede + Segurança + Dados e verificou degradação graciosa se o serviço alvo cair?</div>
+        
+
+        <!-- Trade-Offs & Common Mistakes -->
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Comunicação Entre Serviços (Tabela 10-1) vs. Replicação de Coluna (Tabela 10-2)?</div>
+                <p class="tradeoff-a">Comunicação Entre Serviços maximiza simplicidade e suporta qualquer volume de dados ao custo de latência, acoplamento de escala, contratos e falta de tolerância a falhas; Replicação de Coluna inverte todos os trade-offs — leituras locais rápidas e zero acoplamento em runtime ao custo de sincronização, consistência eventual e governança de propriedade.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Assumir que trocar REST por mensageria resolve um gargalo de leitura síncrona.</li><li>Replicar colunas nas tabelas de outros serviços sem sincronização assíncrona automatizada nem governança contra escritas indevidas.</li></ul>
+        
+
+        <!-- Links with 1-sentence explanations -->
+        
+          <div class="chapter-sub">Links Relacionados, Opostos e Pré-Requisitos</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Estende</span>
+                    <a href="/pt/books/arch-hard-parts/ch09-data-ownership-and-distributed-transactions">SAHP · ch09-data-ownership-and-distributed-transactions</a>
+                  </div>
+                  <p class="tradeoff-a">Resolve diretamente o problema de leitura somente-leitura deixado em aberto pelo ADR-09 (Propriedade Única de Tabela) do Capítulo 9.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag ">applies</span>
+                    <a href="/pt/books/fundamentos-arq#ch01-introduction">FSA2 · Fundamentos da Arquitetura de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Aplica a Primeira Lei da Arquitetura e as Falácias da Computação Distribuída de FSA2 (latência não é zero) a orçamentos concretos de leitura.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="ch10-sec-10-3" data-search="10.3 Replicated Caching Pattern: Comparing Caching Models &amp; Four Strict Trade-Offs Padrão de Cache Replicado: Comparando Modelos de Cache e Quatro Trade-Offs Rígidos Caching isn't just for speed (turning dozens of milliseconds into nanoseconds)—an in-memory Replicated Cache (Hazelcast, Apache Ignite, Oracle Coherence) is a premier pattern for sharing read-only data across bounded contexts. Unlike a single in-memory cache (no sharing) or an external distributed cache (still a remote SPOF + breaks ownership), replicated caching keeps a synchronized read-only replica inside the reader's own memory—subject to four critical limits: initial startup dependency, memory volume (&lt;500 MB x instances), low update rate, and cloud/container TCP/IP discovery. Cache não serve só para velocidade (trocando dezenas de milissegundos por nanossegundos) — um Cache Replicado em memória (Hazelcast, Apache Ignite, Oracle Coherence) é um padrão de excelência para compartilhar leituras entre contextos delimitados. Diferente do cache único em memória (sem compartilhamento) ou do cache distribuído externo (continua sendo SPOF remoto e quebra propriedade), o cache replicado mantém uma réplica somente-leitura sincronizada na memória do leitor — sujeito a quatro limites críticos: dependência inicial de startup, volume de memória (&lt;500 MB x instâncias), baixa taxa de atualização e descoberta TCP/IP em nuvem/contêineres. replicated caching pattern single in-memory cache distributed cache Hazelcast Apache Ignite Oracle Coherence 500 MB startup dependency update rate TCP/IP cloud containerized Table 10-3">
+        <div class="marker">
+          <span class="marker-num">[§10.3]</span>
+          <span class="marker-sep">·</span>
+          <span>pp. 288–293 (PDF pp. 306–311)</span>
+          <span class="marker-sep">·</span>
+          <span>SAHP</span>
+        </div>
+        <h2>Padrão de Cache Replicado: Comparando Modelos de Cache e Quatro Trade-Offs Rígidos</h2>
+
+        <!-- Progressive Depth 1: Short Plain-Language Answer -->
+        <div class="chapter-core"><strong>Em linguagem direta:</strong> Cache não serve só para velocidade (trocando dezenas de milissegundos por nanossegundos) — um Cache Replicado em memória (Hazelcast, Apache Ignite, Oracle Coherence) é um padrão de excelência para compartilhar leituras entre contextos delimitados. Diferente do cache único em memória (sem compartilhamento) ou do cache distribuído externo (continua sendo SPOF remoto e quebra propriedade), o cache replicado mantém uma réplica somente-leitura sincronizada na memória do leitor — sujeito a quatro limites críticos: dependência inicial de startup, volume de memória (&lt;500 MB x instâncias), baixa taxa de atualização e descoberta TCP/IP em nuvem/contêineres.</div>
+
+        <!-- Progressive Depth 2: Full Theory -->
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Comparando Três Modelos de Cache (pp. 288–291, Figuras 10-4 a 10-6):
+1. Cache Único em Memória (Figura 10-4): Modelo mais simples — cada serviço tem seu cache interno sem sincronização. Melhora desempenho local, mas não compartilha dados entre serviços.
+2. Cache Distribuído (Figura 10-5): Servidor de cache externo centralizado acessado via protocolo proprietário remoto. Inadequado para acesso distribuído por TRÊS motivos: (a) nenhum ganho de tolerância a falhas — apenas transfere a dependência do serviço dono para o servidor de cache; (b) quebra propriedade de contexto delimitado porque outros serviços podem gravar no cache centralizado, gerando inconsistência com o banco; (c) adiciona latência de rede em cada leitura.
+3. Cache Replicado (Figura 10-6): Cada serviço mantém exatamente os mesmos dados em memória sem servidor externo; atualizações propagam-se assincronamente peer-to-peer nos bastidores. Nem todo produto suporta esse modelo — os autores citam Hazelcast, Apache Ignite e Oracle Coherence.</p><p>Aplicando Cache Replicado a Wishlist e Catalog (Figura 10-7, p. 291): Catalog Service é dono e único escritor do cache de descrições; Wishlist mantém réplica somente-leitura em memória. Vantagens: leituras em nanossegundos, escala independente, consistência, propriedade preservada e alta tolerância a falhas — depois de populado, Catalog pode cair e voltar sem afetar Wishlist!</p><p>Quatro Trade-Offs (Primeira Lei da Arquitetura de Software, pp. 291–293, Tabela 10-3):
+1. Dependência de Startup Inicial: Como Catalog popula o cache, ele PRECISA estar ativo quando a PRIMEIRA instância de Wishlist subir (senão Wishlist entra em espera). Depois de populado, novas instâncias de Wishlist podem copiar o cache de instâncias irmãs mesmo com Catalog fora do ar.
+2. Volume de Dados x Número de Instâncias: A viabilidade despenca acima de ~500 MB — um cache de 500 MB em 5 instâncias consome 2,5 GB totais de RAM. Sempre multiplique o tamanho do cache pelo pico de instâncias de todos os serviços participantes!
+3. Taxa de Atualização (Volatilidade): Caches replicados não acompanham taxas altíssimas de escrita (inadequado para contagens voláteis de estoque; excelente para dados relativamente estáticos como descrições de produto ou habilidades de especialistas).
+4. Configuração em Nuvem e Contêineres: Nós descobrem pares via broadcasts e lookups TCP/IP. Faixas amplas de IP atrasam handshakes e IPs dinâmicos efêmeros em nuvem/contêineres tornam a configuração bem mais difícil.</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Verifique Volume, Volatilidade, Ordem de Startup e Descoberta Antes de Adotar Cache Replicado</div>
+              <div class="principle-rule">Use um Cache Replicado em memória (dono grava / consumidor só lê, nunca cache distribuído externo) para leituras pequenas (&lt;500 MB) e relativamente estáticas entre contextos — calculando sempre RAM de pico como tamanho_cache × total_instâncias.</div>
+              <div class="principle-why">A replicação em memória elimina saltos de rede e SPOFs em runtime mantendo propriedade rígida de escrita, desde que memória, frequência de atualização e startup/rede permaneçam dentro dos limites seguros.</div>
+            </div>
+          </div>
+        
+
+        <!-- Explicit Provenance Separation: Author Says / What We Infer / Created Examples -->
+        
+          <div class="chapter-sub">Separação de Proveniência (O Autor Diz vs. Inferência vs. Exemplo Criado)</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (SAHP)</span></div>
+              <ul><li>Contrasta Cache Único em Memória (Fig. 10-4), Distribuído (Fig. 10-5, com 3 desqualificadores específicos) e Cache Replicado (Figs. 10-6 e 10-7, citando Hazelcast, Apache Ignite e Oracle Coherence, pp. 288–291).</li><li>Cita explicitamente a Primeira Lei da Arquitetura de Software e enumera todos os 4 trade-offs (dependência de startup apenas para a primeira instância, limiar de &gt;500 MB com exemplo 500 MB × 5 = 2,5 GB, altas taxas de atualização como estoque, e desafios de broadcast/lookup TCP/IP em nuvem/contêineres, pp. 291–293, Tabela 10-3).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">O Que Inferimos</span></div>
+              <ul><li>Em deploys Kubernetes/cloud, substituir broadcasts multicast TCP/IP brutos por plugins nativos de descoberta (Kubernetes DNS/API no Hazelcast/Ignite) mitiga diretamente o quarto trade-off.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note"><span class="tag tag-heat" style="margin-right:6px">Exemplo Criado</span>O checklist de dimensionamento abaixo usa exatamente a referência de 500 MB × 5 = 2,5 GB e os produtos citados em SAHP pp. 290–293.</p>
+        
+
+        <!-- Worked Example -->
+        
+          <div class="chapter-sub">Exemplo Prático</div>
+          <div class="example-box">
+            <h4>Auditoria de Viabilidade de Cache Replicado (Memória, Volatilidade e Startup)</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Avaliando se um cache replicado serve para descrições de produto vs. contagens voláteis de estoque em múltiplas réplicas.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Verifique suporte do produto, calcule RAM no pior caso pelo máximo de instâncias, cheque volatilidade de escrita e confirme ordem de startup e descoberta em contêineres.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Diagnóstico</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-ch10-sec-10-3">Copiar</button>
+                </div>
+                <pre id="ex-ch10-sec-10-3"><code>Replicated Cache Feasibility Checklist (SAHP pp. 290–293, Table 10-3):
+  1. Supported Products : Hazelcast | Apache Ignite | Oracle Coherence (NOT plain Redis/Memcached)
+  2. Memory Formula     : Total RAM = Cache Size × (Max Owner Instances + Max Reader Instances)
+                          Book warning threshold: 500 MB × 5 instances = 2.5 GB (feasibility drops!)
+  3. Update Rate        : Static / low-churn (product descriptions, skills) -&gt; GOOD FIT
+                          Highly volatile (live inventory counts)           -&gt; BAD FIT
+  4. Startup Rule       : Owner MUST be up before the FIRST reader instance boots
+                          (Subsequent reader instances can hydrate from sibling readers!)
+  5. Cloud / Container  : Verify firewalls, AZ crossovers &amp; dynamic IP discovery (avoid broad TCP scans)</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> Evita escolher cache distribuído externo por engano ou estourar limites de RAM em contêineres de produção.</div>
+          </div>
+        
+
+        <!-- How to Apply -->
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Confirme se o fornecedor suporta nativamente cache replicado em memória peer-to-peer (ex.: Hazelcast, Apache Ignite, Oracle Coherence).</li><li>Projete apenas as colunas de que o serviço leitor realmente precisa (minimize o tamanho do cache) e multiplique pelo pico de instâncias entre dono + leitores.</li><li>Verifique se os campos têm baixa volatilidade de atualização e restrinja escrita ao serviço dono (réplica somente-leitura nos demais).</li><li>Configure checagens de startup no orquestrador (dono saudável antes da primeira instância leitora) e descoberta de pares em nuvem/Kubernetes.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde se aplica</strong>Leituras entre contextos de alta frequência e baixa latência sobre conjuntos relativamente estáticos abaixo de ~500 MB onde tolerância a falhas e propriedade rígida importam.</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Conjuntos acima de ~500 MB em muitas instâncias, dados com alta mutação (estoques, saldos financeiros) ou ambientes onde firewalls/IPs dinâmicos bloqueiam replicação peer-to-peer.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Como verificar</strong>Você calculou RAM Total = tamanho_payload × (máx_instâncias_dono + máx_instâncias_leitor) e validou o comportamento quando o dono sobe depois dos leitores?</div>
+        
+
+        <!-- Trade-Offs & Common Mistakes -->
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Cache Distribuído Externo (Fig. 10-5) vs. Cache Replicado em Memória (Fig. 10-6/10-7)?</div>
+                <p class="tradeoff-a">Caches distribuídos externos comportam volumes maiores sem duplicar RAM por pod, mas mantêm latência de rede, criam SPOF centralizado e enfraquecem propriedade de escrita; caches replicados em memória entregam leituras em nanossegundos, tolerância a falhas e escrita controlada pelo dono ao custo de RAM por instância, ordem de startup, limite de volatilidade e configuração de descoberta.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Confundir um cache distribuído externo (cluster Redis/Memcached) com um cache replicado em memória e achar que eliminou latência de rede ou SPOF.</li><li>Colocar tabelas inteiras de gigabytes ou contadores de estoque altamente voláteis em cache replicado.</li><li>Esquecer de multiplicar o tamanho do cache pelo número máximo de instâncias em autoescala.</li></ul>
+        
+
+        <!-- Links with 1-sentence explanations -->
+        
+          <div class="chapter-sub">Links Relacionados, Opostos e Pré-Requisitos</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag ">connects</span>
+                    <a href="/pt/books/arch-hard-parts/ch09-data-ownership-and-distributed-transactions">SAHP · ch09-data-ownership-and-distributed-transactions</a>
+                  </div>
+                  <p class="tradeoff-a">Combina diretamente com a Técnica de Delegação (Prioridade de Domínio Primário) do Cap. 9, onde os autores recomendam cache replicado para absorver latência de leitura.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag ">connects</span>
+                    <a href="/pt/books/fundamentos-arq#ch15-space-based-architecture">FSA2 · Fundamentos da Arquitetura de Software</a>
+                  </div>
+                  <p class="tradeoff-a">Usa exatamente a mesma tecnologia de data grid replicado em memória (Hazelcast, Ignite, Coherence) que fundamenta a Arquitetura Baseada em Espaço de FSA2.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="ch10-sec-10-4" data-search="10.4–10.5 Data Domain Pattern &amp; Sysops Squad Saga: Choosing Replicated Caching (ADR-11) Padrão Domínio de Dados e Saga Sysops Squad: Escolhendo Cache Replicado (ADR-11) When Interservice Communication is too slow/fragile, Column Schema Replication is too inconsistent, and Replicated Caching fails on data volume, the fourth option is the Data Domain Pattern: place both tables in a shared schema so services run direct SQL joins with foreign keys, views, triggers, and zero runtime coupling—trading away tight schema-change isolation, write governance, and fine-grained data security. In the closing Sysops Squad saga, Addison, Sydney, and Taylen run a hypothesis-based trade-off analysis for Ticket Assignment, calculate exact RAM (900 experts × 1.3 KB ≈ 1.2 MB across 6 max instances), and ratify ADR-11 choosing Replicated Caching. Quando Comunicação Entre Serviços é lenta/frágil demais, Replicação de Coluna é inconsistente demais e Cache Replicado falha no volume de dados, a quarta opção é o Padrão Domínio de Dados: colocar ambas as tabelas em um schema compartilhado para joins SQL diretos com chaves estrangeiras, views, triggers e zero acoplamento em runtime — trocando isolamento fino de mudanças de schema, governança de escrita e segurança granular de acesso. No encerramento da saga Sysops Squad, Addison, Sydney e Taylen rodam análise por hipótese para o Ticket Assignment, calculam a RAM exata (900 especialistas × 1,3 KB ≈ 1,2 MB em 6 instâncias máximas) e ratificam o ADR-11 escolhendo Cache Replicado. data domain pattern shared schema SQL joins foreign key views triggers security Table 10-4 Sysops Squad Ticket Assignment expert_profile 900 experts 1.3 KB 1200 KB ADR-11 replicated caching POC Logan Addison Sydney Taylen">
+        <div class="marker">
+          <span class="marker-num">[§10.4–10.5]</span>
+          <span class="marker-sep">·</span>
+          <span>pp. 293–298 (PDF pp. 311–316)</span>
+          <span class="marker-sep">·</span>
+          <span>SAHP</span>
+        </div>
+        <h2>Padrão Domínio de Dados e Saga Sysops Squad: Escolhendo Cache Replicado (ADR-11)</h2>
+
+        <!-- Progressive Depth 1: Short Plain-Language Answer -->
+        <div class="chapter-core"><strong>Em linguagem direta:</strong> Quando Comunicação Entre Serviços é lenta/frágil demais, Replicação de Coluna é inconsistente demais e Cache Replicado falha no volume de dados, a quarta opção é o Padrão Domínio de Dados: colocar ambas as tabelas em um schema compartilhado para joins SQL diretos com chaves estrangeiras, views, triggers e zero acoplamento em runtime — trocando isolamento fino de mudanças de schema, governança de escrita e segurança granular de acesso. No encerramento da saga Sysops Squad, Addison, Sydney e Taylen rodam análise por hipótese para o Ticket Assignment, calculam a RAM exata (900 especialistas × 1,3 KB ≈ 1,2 MB em 6 instâncias máximas) e ratificam o ADR-11 escolhendo Cache Replicado.</div>
+
+        <!-- Progressive Depth 2: Full Theory -->
+        <div class="chapter-sub">Teoria Completa e Raciocínio</div>
+        <p>Padrão 4 — Padrão Domínio de Dados / Data Domain (pp. 293–295, Figura 10-8, Tabela 10-4): Reaproveita o conceito de schema compartilhado do Cap. 9 para LEITURA distribuída quando os outros três padrões falham (latência/confiabilidade bloqueiam Interservice, consistência bloqueia Replicação de Coluna e alto volume bloqueia Cache Replicado). Colocar Wishlist e Product no mesmo schema permite joins SQL diretos sem agregação em código, zero dependência entre serviços, alta escala/vazão, tolerância a falhas, consistência forte e preservação de artefatos do banco (chaves estrangeiras, views, stored procedures, triggers). O próprio schema da tabela vira o contrato — eliminando DTOs entre serviços, mas removendo a camada de abstração que isolava mudanças estruturais. Três desvantagens da Tabela 10-4: (1) contexto delimitado mais amplo para gerenciar mudanças de dados, (2) governança de propriedade de dados e (3) segurança de acesso — todo serviço conectado ao schema enxerga TODAS as tabelas/colunas lá dentro.</p><p>Saga Sysops Squad: Acesso a Dados para Ticket Assignment (Quinta, 3 de março, 14:59, pp. 295–298, ADR-11): Após Logan explicar os quatro padrões, Addison, Sydney e Taylen descartam Consolidação (User Management e Ticket Assignment são domínios distintos) e Domínio de Dados (Ticket Assignment já conecta ao schema de tickets e não pode conectar a dois schemas). Restam Comunicação Entre Serviços vs. Cache Replicado.</p><p>Dimensionamento Quantitativo e Revisão por Hipótese (pp. 296–297): Taylen esclarece que Ticket Assignment só precisa de dados estáticos (habilidades do especialista, zonas de atendimento e agenda padrão — localização ao vivo vem de outro feed). Sydney mede 1,3 KB/especialista × 900 especialistas ≈ 1.200 KB (~1,2 MB), relativamente estático. Pico de instâncias: máx. 2 User Management + máx. 4 Ticket Assignment = 6 instâncias totais (~7,2 MB de RAM agregada — irrisório!). Usando a abordagem baseada em hipótese ('suponha que vamos de cache replicado; ache todos os pontos negativos'), o time identifica três trade-offs reais: (1) dependência de startup (User Management deve subir antes da primeira instância do Ticket Assignment, embora ainda seja MAIS tolerante a falhas após o startup do que RPC remoto!), (2) falta de experiência do time com o produto (mitigada por POC conduzida por Taylen) e (3) custos de licenciamento + restrições de nuvem (cruzamento de zonas de disponibilidade, firewalls — investigados por Addison). Após POC bem-sucedida e aprovação de Logan, Addison redige o ADR-11 (pp. 297–298).</p>
+
+        
+          <div class="chapter-sub">Princípio e Regra</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">Elimine Padrões Sistematicamente por Números, Fronteiras de Domínio e Evidência de POC</div>
+              <div class="principle-rule">Escolha entre os quatro padrões de acesso distribuído medindo volume exato de dados, pico de instâncias, taxa de atualização, restrições de conexão a schemas e exposição de segurança — validando a hipótese vencedora com POC antes de gravar o ADR.</div>
+              <div class="principle-why">Números concretos (como 900 × 1,3 KB = 1,2 MB × 6 instâncias) dissolvem debates abstratos, enquanto POCs reduzem o risco de infraestrutura desconhecida antes da produção.</div>
+            </div>
+          </div>
+        
+
+        <!-- Explicit Provenance Separation: Author Says / What We Infer / Created Examples -->
+        
+          <div class="chapter-sub">Separação de Proveniência (O Autor Diz vs. Inferência vs. Exemplo Criado)</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">O Autor Afirma (SAHP)</span></div>
+              <ul><li>Detalha benefícios do Padrão Domínio de Dados (joins SQL, integridade de FKs, views, stored procedures, triggers; schema vira contrato) e três desvantagens (contexto delimitado amplo, governança de propriedade, segurança de acesso, pp. 293–295, Fig. 10-8, Tabela 10-4).</li><li>Apresenta os números exatos da Sysops Squad (900 especialistas × 1,3 KB ≈ 1.200 KB; máx. 2 User Management + máx. 4 Ticket Assignment), diálogo de trade-off por hipótese, checagem de POC/licenciamento/firewalls/AZ e ADR-11 completo (pp. 295–298, PDF pp. 313–316).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">O Que Inferimos</span></div>
+              <ul><li>Muitos times descartam Domínio de Dados automaticamente como 'antipadrão', mas o Capítulo 10 o legitima explicitamente quando grandes volumes, consistência forte e integridade de FKs/procedures derrotam os outros três padrões — desde que os trade-offs de segurança e mudança sejam aceitos.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note"><span class="tag tag-heat" style="margin-right:6px">Exemplo Criado</span>O bloco ADR-11 reproduz fielmente Contexto, Decisão e Consequências de SAHP pp. 297–298 junto ao seletor dos quatro padrões do Capítulo 10.</p>
+        
+
+        <!-- Worked Example -->
+        
+          <div class="chapter-sub">Exemplo Prático</div>
+          <div class="example-box">
+            <h4>ADR-11 Completo Não Comprimido (Sysops Squad) e Seletor dos 4 Padrões</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Cenário</div><div>Dar ao Ticket Assignment leitura rápida e tolerante a falhas na tabela expert_profile do User Management sem violar fronteiras de schema.</div></div>
+              <div><div class="example-lbl">Implementação</div><div>Dimensione a projeção estática (900 especialistas × 1,3 KB ≈ 1.200 KB em máx. 2 + 4 = 6 instâncias), rode uma POC de tecnologia/firewalls/AZ e ratifique o ADR-11.</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Código / Blueprint Diagnóstico</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-ch10-sec-10-4">Copiar</button>
+                </div>
+                <pre id="ex-ch10-sec-10-4"><code>=== ADR-11: Use of In-Memory Replicated Caching for Expert Profile Data (pp. 297–298) ===
+Context:      Ticket Assignment Service needs continuous access to expert_profile, owned
+              by User Management Service in a separate bounded context. Options:
+              interservice communication, in-memory replicated caching, or data domain.
+Decision:     Use replicated caching between User Management (sole owner for writes) and
+              Ticket Assignment (read-only replica of skills, location zones, schedule;
+              900 experts × 1.3 KB ≈ 1,200 KB; max 2 + 4 = 6 instances).
+              Common data domain is rejected because Ticket Assignment already connects
+              to the shared ticket data domain schema and both are separate domains.
+              Replicated caching resolves interservice performance &amp; fault-tolerance issues.
+Consequences: (1) At least one instance of User Management Service must be running when
+                  starting the first instance of Ticket Assignment Service;
+              (2) Licensing costs for the caching product are required.
+
+=== Chapter 10 Quick Distributed Data Access Selector ===
+  Low read freq / huge data / latency OK      -&gt; Interservice Communication (Table 10-1)
+  Reporting / aggregation / huge data + HA    -&gt; Column Schema Replication (Table 10-2)
+  High read freq / static / &lt;500 MB / HA      -&gt; Replicated Caching (Table 10-3)
+  High data volume + strict consistency + FKs -&gt; Data Domain / Shared Schema (Table 10-4)</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Resultado:</strong> Resolve o gargalo de leitura do Ticket Assignment sem regredir a schemas compartilhados entre domínios nem chamadas RPC remotas frágeis.</div>
+          </div>
+        
+
+        <!-- How to Apply -->
+        
+          <div class="chapter-sub">Como Aplicar Passo a Passo</div>
+          <ol class="steps-ol"><li>Liste as colunas exatas necessárias ao serviço leitor (exclua feeds voláteis de outras fontes) e calcule tamanho do payload × pico de instâncias.</li><li>Elimine opções desqualificadas por restrições duras (ex.: regra de um schema por serviço descarta Data Domain entre domínios separados; &gt;500 MB ou alta volatilidade descarta Cache Replicado).</li><li>Conduza uma sessão de trade-offs baseada em hipótese com o time para expor riscos operacionais (ordem de startup, lacunas de conhecimento, licenças, firewalls de AZ).</li><li>Execute uma POC com prazo fechado para validar tecnologias novas e registre os trade-offs finais em um ADR.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Onde se aplica</strong>Escolha de padrões de leitura entre serviços após concluir a atribuição de propriedade de escrita (Capítulo 9).</div>
+            <div class="apply-box"><strong>Quando NÃO usar</strong>Evite Domínio de Dados quando colunas sensíveis (PII, tokens de pagamento) precisam ficar ocultas de serviços vizinhos por contratos de API, ou quando o serviço já se conecta a outro schema.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>Como verificar</strong>Seu ADR documenta o cálculo exato de volume de dados, avaliação de taxa de atualização e consequências operacionais (ordem de startup, licenciamento ou escopo de segurança do schema)?</div>
+        
+
+        <!-- Trade-Offs & Common Mistakes -->
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q">Cache Replicado (Tabela 10-3) vs. Domínio de Dados (Tabela 10-4)?</div>
+                <p class="tradeoff-a">Cache Replicado preserva contextos delimitados rígidos, segurança granular (replica só os campos projetados) e isolamento de schema — limitado por ~500 MB de RAM, baixa volatilidade, ordem de startup e licenciamento; Domínio de Dados suporta volumes ilimitados, joins SQL e integridade de FKs/triggers sem licença — abrindo mão de isolamento de mudanças, governança de escrita e segurança granular.</p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Erros Comuns e Anti-Padrões</div>
+          <ul class="anti-list"><li>Permitir que um serviço conecte a dois schemas separados simultaneamente só para evitar projetar um padrão distribuído de leitura.</li><li>Colocar tabelas com dados sensíveis/PII em um Domínio de Dados compartilhado aberto a todos os serviços do domínio.</li><li>Comprometer-se com uma nova tecnologia de cache em produção sem checar licenças, regras de firewall entre AZs e rodar uma POC.</li></ul>
+        
+
+        <!-- Links with 1-sentence explanations -->
+        
+          <div class="chapter-sub">Links Relacionados, Opostos e Pré-Requisitos</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag tag-accent">Estende</span>
+                    <a href="/pt/books/arch-hard-parts/ch09-data-ownership-and-distributed-transactions">SAHP · ch09-data-ownership-and-distributed-transactions</a>
+                  </div>
+                  <p class="tradeoff-a">Completa a história da tabela expert_profile da Sysops Squad iniciada na saga de abertura e ADR-09 do Capítulo 9.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag ">connects</span>
+                    <a href="/pt/books/arch-hard-parts/ch11-managing-distributed-workflows">SAHP · ch11-managing-distributed-workflows</a>
+                  </div>
+                  <p class="tradeoff-a">Com propriedade de dados (Cap. 9) e acesso de leitura (Cap. 10) resolvidos, o Capítulo 11 avança para orquestração vs. coreografia de fluxos distribuídos.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+
+        
+    <section id="figures" class="chapter">
+      <div class="marker"><span class="marker-num">[ALL 8 FIGURES]</span><span class="marker-sep">·</span><span>REDESENHOS VETORIAIS ORIGINAIS + ASCII COPIÁVEL · INSPECIONADOS VISUALMENTE</span></div>
+      <h2>Figuras do Capítulo 10 (Figure 10-1 – Figure 10-8)</h2>
+      <p style="color:var(--ink-muted)">Cada figura abaixo foi inspecionada visualmente nas páginas originais do PDF (SAHP) e redesenhada do zero como vetor SVG original em estilo blueprint escuro mais esquema ASCII copiável (nenhuma imagem original copiada).</p>
+      
+          <div class="diagram-stage" id="fig-10-1">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 10-1 · p. 285 (PDF 303) — Problema de Acesso Distribuído: Wishlist Precisa de item_desc</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-10-1">Copiar ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/arch-hard-parts/fig-10-1.svg" alt="Figure 10-1: Problema de Acesso Distribuído: Wishlist Precisa de item_desc" loading="eager" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>O que mostra</dt><dd>Wishlist Service precisa retornar {item_id, item_desc}, mas sua tabela Wishlist tem só cust_id, item_id e date_added, enquanto item_desc pertence à tabela Product do Catalog Service.</dd></div>
+              <div><dt>Como ler</dt><dd>Siga a seta vermelha com interrogação saindo do Wishlist Service até a coluna item_desc circulada sob a tabela Product.</dd></div>
+              <div><dt>Insight central</dt><dd>Depois que os dados são separados em contextos delimitados por serviço (Cap. 6 e Cap. 9), joins SQL simples somem — toda LEITURA entre contextos exige escolher um de quatro padrões explícitos.</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Mostrar / copiar esquema ASCII (amigável para LLMs)</summary>
+              <pre id="ascii-fig-10-1"><code>[Wishlist: cust_id, item_id, date_added] --?--&gt; [Catalog/Product: item_id, (item_desc), dimensions]</code></pre>
+            </details>
+          </div>
+        
+          <div class="diagram-stage" id="fig-10-2">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 10-2 · p. 286 (PDF 304) — Padrão de Acesso por Comunicação Entre Serviços</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-10-2">Copiar ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/arch-hard-parts/fig-10-2.svg" alt="Figure 10-2: Padrão de Acesso por Comunicação Entre Serviços" loading="eager" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>O que mostra</dt><dd>Wishlist faz chamada remota síncrona enviando [item_ids] ao Catalog Service e aguarda [item_descs], sofrendo latência de rede (30–300ms), segurança (20–400ms) e dados (10–50ms).</dd></div>
+              <div><dt>Como ler</dt><dd>Siga a requisição âmbar [item_ids], a resposta verde-água [item_descs] e as três camadas de latência listadas abaixo.</dd></div>
+              <div><dt>Insight central</dt><dd>Padrão mais simples e sem limite de volume de dados, mas pode somar até ~1s de latência por chamada e cria acoplamento semântico + estático (se Catalog cair, Wishlist cai junto).</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Mostrar / copiar esquema ASCII (amigável para LLMs)</summary>
+              <pre id="ascii-fig-10-2"><code>[Wishlist] --[item_ids]--&gt; [Catalog] --[item_descs]--&gt; [Wishlist]  (30-300ms net + 20-400ms sec + 10-50ms DB)</code></pre>
+            </details>
+          </div>
+        
+          <div class="diagram-stage" id="fig-10-3">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 10-3 · p. 287 (PDF 305) — Padrão de Replicação de Coluna no Schema</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-10-3">Copiar ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/arch-hard-parts/fig-10-3.svg" alt="Figure 10-3: Padrão de Replicação de Coluna no Schema" loading="lazy" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>O que mostra</dt><dd>Adiciona a coluna item_desc diretamente na tabela Wishlist para leituras SQL locais, enquanto Catalog publica atualizações assíncronas de criação/edição/exclusão.</dd></div>
+              <div><dt>Como ler</dt><dd>Note item_desc circulado em vermelho na lista de colunas da tabela Wishlist e a seta tracejada de sincronização assíncrona vindo do Catalog.</dd></div>
+              <div><dt>Insight central</dt><dd>Entrega velocidade SQL local, escala e tolerância a falhas, mas enfraquece governança de propriedade e exige sincronização assíncrona — autores recomendam cautela salvo para relatórios, agregação ou volumes imensos.</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Mostrar / copiar esquema ASCII (amigável para LLMs)</summary>
+              <pre id="ascii-fig-10-3"><code>[Wishlist: cust_id, item_id, (item_desc), date_added] &lt;--async sync-- [Catalog/Product: item_desc]</code></pre>
+            </details>
+          </div>
+        
+          <div class="diagram-stage" id="fig-10-4">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 10-4 · p. 289 (PDF 307) — Cache Único em Memória: Dados Exclusivos por Serviço</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-10-4">Copiar ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/arch-hard-parts/fig-10-4.svg" alt="Figure 10-4: Cache Único em Memória: Dados Exclusivos por Serviço" loading="lazy" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>O que mostra</dt><dd>Serviços A, B e C mantêm cada um seu cache em memória isolado sem sincronização entre si.</dd></div>
+              <div><dt>Como ler</dt><dd>Observe três grades de cache independentes fechadas dentro dos Serviços A, B e C sem setas conectando-as.</dd></div>
+              <div><dt>Insight central</dt><dd>Ótimo para responsividade e escalabilidade dentro de um único serviço, mas inútil para compartilhar dados entre serviços.</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Mostrar / copiar esquema ASCII (amigável para LLMs)</summary>
+              <pre id="ascii-fig-10-4"><code>[Svc A: local cache]   [Svc B: local cache]   [Svc C: local cache]  (no sharing)</code></pre>
+            </details>
+          </div>
+        
+          <div class="diagram-stage" id="fig-10-5">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 10-5 · p. 290 (PDF 308) — Cache Distribuído: Servidor de Cache Centralizado Externo</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-10-5">Copiar ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/arch-hard-parts/fig-10-5.svg" alt="Figure 10-5: Cache Distribuído: Servidor de Cache Centralizado Externo" loading="lazy" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>O que mostra</dt><dd>Serviços A, B e C fazem chamadas remotas por protocolo proprietário a um servidor externo centralizado de cache.</dd></div>
+              <div><dt>Como ler</dt><dd>Siga as três setas âmbar de chamada remota convergindo para o servidor externo de cache.</dd></div>
+              <div><dt>Insight central</dt><dd>Escolha ruim para este padrão: apenas transfere o SPOF do serviço dono para o servidor de cache, permite que não-donos alterem dados (quebrando contextos) e adiciona latência de rede.</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Mostrar / copiar esquema ASCII (amigável para LLMs)</summary>
+              <pre id="ascii-fig-10-5"><code>{Svc A, Svc B, Svc C} --remote proprietary protocol--&gt; [External Cache Server]</code></pre>
+            </details>
+          </div>
+        
+          <div class="diagram-stage" id="fig-10-6">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 10-6 · p. 290 (PDF 308) — Cache Replicado: Dados em Memória Sincronizados Entre Serviços</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-10-6">Copiar ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/arch-hard-parts/fig-10-6.svg" alt="Figure 10-6: Cache Replicado: Dados em Memória Sincronizados Entre Serviços" loading="lazy" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>O que mostra</dt><dd>Cada serviço mantém uma réplica idêntica em memória; replicação assíncrona peer-to-peer nos bastidores (Hazelcast, Apache Ignite, Oracle Coherence) sincroniza todas as cópias sem servidor externo.</dd></div>
+              <div><dt>Como ler</dt><dd>Siga as setas bidirecionais tracejadas por baixo conectando os Serviços A, B e C diretamente entre si.</dd></div>
+              <div><dt>Insight central</dt><dd>Entrega leituras locais em nanossegundos sem SPOF externo — exigindo um produto de cache que suporte explicitamente o modelo replicado peer-to-peer.</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Mostrar / copiar esquema ASCII (amigável para LLMs)</summary>
+              <pre id="ascii-fig-10-6"><code>[Svc A: cache] &lt;==async peer sync==&gt; [Svc B: cache] &lt;==async peer sync==&gt; [Svc C: cache]</code></pre>
+            </details>
+          </div>
+        
+          <div class="diagram-stage" id="fig-10-7">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 10-7 · p. 291 (PDF 309) — Padrão de Acesso por Cache Replicado (Wishlist e Catalog)</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-10-7">Copiar ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/arch-hard-parts/fig-10-7.svg" alt="Figure 10-7: Padrão de Acesso por Cache Replicado (Wishlist e Catalog)" loading="lazy" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>O que mostra</dt><dd>Catalog Service é dono e único escritor do cache em memória de descrições; Wishlist Service mantém réplica em memória somente-leitura atualizada assincronamente.</dd></div>
+              <div><dt>Como ler</dt><dd>Siga a seta tracejada verde de replicação assíncrona indo do cache do Catalog para o cache somente-leitura do Wishlist.</dd></div>
+              <div><dt>Insight central</dt><dd>Preserva propriedade de escrita, leituras em nanossegundos, tolerância a falhas (Wishlist sobrevive a quedas do Catalog após subir) e escala independente — sujeito a 4 trade-offs rígidos (dependência de startup inicial, volume &lt;500 MB x instâncias, baixa taxa de atualização e descoberta TCP/IP em nuvem/contêineres).</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Mostrar / copiar esquema ASCII (amigável para LLMs)</summary>
+              <pre id="ascii-fig-10-7"><code>[Wishlist: DB + read-only cache] &lt;--async replication-- [Catalog (owner): DB + cache]</code></pre>
+            </details>
+          </div>
+        
+          <div class="diagram-stage" id="fig-10-8">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 10-8 · p. 294 (PDF 312) — Padrão de Acesso por Domínio de Dados (Schema Compartilhado)</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-10-8">Copiar ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/arch-hard-parts/fig-10-8.svg" alt="Figure 10-8: Padrão de Acesso por Domínio de Dados (Schema Compartilhado)" loading="lazy" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>O que mostra</dt><dd>Tabelas Wishlist e Product residem juntas em um único schema compartilhado acessado diretamente via SQL joins por Wishlist Service e Catalog Service.</dd></div>
+              <div><dt>Como ler</dt><dd>Note as tabelas Wishlist e Product lado a lado dentro de uma única caixa âmbar de Domínio de Dados abaixo dos dois serviços.</dd></div>
+              <div><dt>Insight central</dt><dd>Alternativa quando latência/SPOF entre serviços, consistência de replicação de coluna e volume de memória em cache replicado falham — preservando SQL joins, FKs, views/triggers e zero dependência entre serviços ao custo de contexto delimitado mais amplo, governança de escrita e menor segurança de acesso.</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Mostrar / copiar esquema ASCII (amigável para LLMs)</summary>
+              <pre id="ascii-fig-10-8"><code>[Wishlist Svc] &amp; [Catalog Svc] --SQL join--&gt; [Shared Data Domain: Wishlist + Product]</code></pre>
+            </details>
+          </div>
+        
+    </section>
+  
+
+        
+
+        
+
+        
+
+        
+    <section id="verification" class="chapter">
+      <div class="marker"><span class="marker-num">[STEP 4 · INDEPENDENT PROOF]</span><span class="marker-sep">·</span><span>10/10 · 2027-01-01</span></div>
+      <h2>Completude do Ledger e Prova Cega de 10 Perguntas</h2>
+      <div class="apply-grid">
+        <div class="apply-box">
+          <strong>Prestação de Contas do Ledger (Cap. 10)</strong>
+          19 / 19 itens contabilizados: 16 extraídos, 3 mesclados às seções-pai, 0 ignorados com motivo explícito (0 pendentes).
+        </div>
+        <div class="apply-box">
+          <strong>Nota da Prova Cega em 2 Sessões</strong>
+          10 / 10 (2027-01-01) — Independent 2-session blind Step 4 exam (Session 2 wrote 10 questions from PDF pp. 301–316; Session 3 answered using only stored JSON + SVGs; Session 2 graded 10.0/10 PASS with 0 gaps).
+        </div>
+      </div>
+    </section>
+  
+
+        <nav style="display:flex;justify-content:space-between;gap:16px;padding-top:28px;border-top:1px solid var(--rule);margin-top:24px;font-weight:600">
+          <a href="/pt/books/arch-hard-parts/ch09-data-ownership-and-distributed-transactions">← Cap. 9: Propriedade de Dados e Transações Distribuídas</a>
+          <a href="/pt/books/arch-hard-parts/ch11-managing-distributed-workflows" style="text-align:right">Cap. 11: Gerenciando Fluxos de Trabalho Distribuídos →</a>
+        </nav>
+      </div>
+
+      <aside class="reader-right" aria-label="Ferramentas e skills do capítulo">
+        <div class="rail-box">
+          <div class="rail-title">Capítulos Aprofundados (SAHP)</div>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch01-no-best-practices">
+              <strong>Cap. 1 · O Que Acontece Quando Não Existem "Boas Práticas"?</strong>
+              <small>4 SVGs · pp. 1–22</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch02-discerning-coupling">
+              <strong>Cap. 2 · Discernindo o Acoplamento na Arquitetura de Software</strong>
+              <small>13 SVGs · pp. 25–44</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch03-architectural-modularity">
+              <strong>Cap. 3 · Modularidade Arquitetural</strong>
+              <small>9 SVGs · pp. 45–62</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch04-architectural-decomposition">
+              <strong>Cap. 4 · Decomposição Arquitetural</strong>
+              <small>11 SVGs · pp. 63–80</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch05-component-based-decomposition-patterns">
+              <strong>Cap. 5 · Padrões de Decomposição Baseada em Componentes</strong>
+              <small>22 SVGs · pp. 81–130</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch06-pulling-apart-operational-data">
+              <strong>Cap. 6 · Separando Dados Operacionais</strong>
+              <small>37 SVGs · pp. 131–184</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch07-service-granularity">
+              <strong>Cap. 7 · Granularidade de Serviços</strong>
+              <small>19 SVGs · pp. 185–216</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch08-reuse-patterns">
+              <strong>Cap. 8 · Padrões de Reuso</strong>
+              <small>19 SVGs · pp. 219–248</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch09-data-ownership-and-distributed-transactions">
+              <strong>Cap. 9 · Propriedade de Dados e Transações Distribuídas</strong>
+              <small>21 SVGs · pp. 249–282</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch10-distributed-data-access" aria-current="page">
+              <strong>Cap. 10 · Acesso Distribuído a Dados</strong>
+              <small>8 SVGs · pp. 283–298</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch11-managing-distributed-workflows">
+              <strong>Cap. 11 · Gerenciando Fluxos de Trabalho Distribuídos</strong>
+              <small>16 SVGs · pp. 299–322</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch12-transactional-sagas">
+              <strong>Cap. 12 · Sagas Transacionais</strong>
+              <small>24 SVGs · pp. 323–364</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch13-contracts">
+              <strong>Cap. 13 · Contratos</strong>
+              <small>9 SVGs · pp. 365–380</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch14-managing-analytical-data">
+              <strong>Cap. 14 · Gerenciando Dados Analíticos</strong>
+              <small>4 SVGs · pp. 381–398</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/books/arch-hard-parts/ch15-build-your-own-trade-off-analysis">
+              <strong>Cap. 15 · Construa Sua Própria Análise de Trade-Offs</strong>
+              <small>12 SVGs · pp. 399–416</small>
+            </a>
+          
+        </div>
+        <div class="rail-box">
+          <div class="rail-title">Agent Skills (SAHP)</div>
+          
+            <a class="rail-link" href="/pt/skills/architecture-quantum-coupling">
+              <strong>Auditoria de Quantum Arquitetural e Acoplamento Estático/Dinâmico</strong>
+              <small>architecture-quantum-coupling</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/monolith-component-decomposition">
+              <strong>Decomponibilidade de Monólito e Migração em 6 Padrões de Componentes</strong>
+              <small>monolith-component-decomposition</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/operational-data-decomposition">
+              <strong>Decomposição de Banco Operacional e Seleção Poliglota</strong>
+              <small>operational-data-decomposition</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/service-granularity-tradeoffs">
+              <strong>Equilíbrio de Forças de Granularidade de Serviços (Desintegradores vs. Integradores)</strong>
+              <small>service-granularity-tradeoffs</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/distributed-reuse-patterns">
+              <strong>Seleção de Padrões de Reuso de Código e Infraestrutura Distribuída</strong>
+              <small>distributed-reuse-patterns</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/distributed-data-ownership-access">
+              <strong>Propriedade Distribuída de Dados, Consistência Eventual e Acesso de Leitura</strong>
+              <small>distributed-data-ownership-access</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/orchestration-vs-choreography">
+              <strong>Coordenação de Workflows Distribuídos: Orquestração vs. Coreografia</strong>
+              <small>orchestration-vs-choreography</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/transactional-saga-designer">
+              <strong>Designer de Sagas Transacionais (8 Padrões) e Máquinas de Estado</strong>
+              <small>transactional-saga-designer</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/contract-evolution-fitness">
+              <strong>Rigidez de Contratos, Contratos Guiados pelo Consumidor e Auditoria de Stamp Coupling</strong>
+              <small>contract-evolution-fitness</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/tradeoff-analysis-adr">
+              <strong>Análise Própria de Trade-Offs, Avaliação MECE e Autoria de ADRs</strong>
+              <small>tradeoff-analysis-adr</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/sahp-component-decomposition">
+              <strong>SAHP Decomposição por Componentes e os 6 Padrões Táticos</strong>
+              <small>sahp-component-decomposition</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/sahp-data-decomposition">
+              <strong>SAHP Decomposição de Dados Operacionais (5 Passos e Seleção Poliglota)</strong>
+              <small>sahp-data-decomposition</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/sahp-service-granularity-reuse">
+              <strong>SAHP Granularidade de Serviços e Decisões de Reuso Distribuído</strong>
+              <small>sahp-service-granularity-reuse</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/sahp-distributed-workflows-sagas">
+              <strong>SAHP Propriedade de Dados, Acesso Distribuído, Workflows e as 8 Sagas Transacionais</strong>
+              <small>sahp-distributed-workflows-sagas</small>
+            </a>
+          
+            <a class="rail-link" href="/pt/skills/sahp-contracts-datamesh-tradeoffs">
+              <strong>SAHP Contratos, Data Mesh (DPQs) e Análise de Trade-Offs MECE</strong>
+              <small>sahp-contracts-datamesh-tradeoffs</small>
+            </a>
+          
+        </div>
+        <div class="rail-box">
+          <div class="rail-title">Exportações e Prova</div>
+          <a class="rail-link" href="/pt/books/arch-hard-parts/ch10-distributed-data-access.md"><strong>ch10-distributed-data-access.md</strong><small>Espelho Markdown completo</small></a>
+          
+          <a class="rail-link" href="#figures"><strong>8 Figuras SVG</strong><small>Redesenhos originais blueprint</small></a>
+          <a class="rail-link" href="/pt/books/arch-hard-parts"><strong>Livro Completo (SAHP)</strong><small>Todos os capítulos e ledger</small></a>
+        </div>
+      </aside>
+    </div>
+  
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h4>SE·BRAIN</h4>
+        <p>Cérebro bilíngue de engenharia de software feito para humanos e LLMs — destilado de 6 livros fundamentais com diagramas inspecionados, exemplos práticos, explainers HyperFrames e skills agentskills.io.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Livros</h4>
+        <ul>
+          <li><a href="/pt/books/fundamentos-arq">FSA2 · Fundamentals of Software Architecture 2e</a></li>
+          <li><a href="/pt/books/arch-hard-parts">SAHP · Software Architecture: The Hard Parts</a></li>
+          <li><a href="/pt/books/ai-engineering">AIE · AI Engineering</a></li>
+          <li><a href="/pt/books/philosophy-design">APOSD · A Philosophy of Software Design 2e</a></li>
+          <li><a href="/pt/books/pragmatic-programmer">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
+          <li><a href="/pt/books/legacy-code">WELC · Working Effectively with Legacy Code</a></li>
+          <li><a href="/pt/books/deep-learning-python-3e">DLWP3 · Deep Learning com Python 3ª Ed. (19 Caps. · 190 SVGs)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Ferramentas</h4>
+        <ul>
+          <li><a href="/pt/articles">Artigos de Engenharia 2026 (Top 50)</a></li>
+          <li><a href="/pt/concepts">Grafo de Princípios e Conceitos</a></li>
+          <li><a href="/pt/skills">Agent Skills Instaláveis</a></li>
+          <li><a href="/pt/workbench">Bancada Interativa de Decisão</a></li>
+          <li><a href="/books/arch-hard-parts/ch10-distributed-data-access" data-lang-switch="en">Read in English (EN)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Para LLMs e Agentes</h4>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a></li>
+          <li><a href="/skills/manifest.json">/skills/manifest.json</a></li>
+          <li><a href="/search-index.json">/search-index.json</a></li>
+          <li><a href="/knowledge/brain.json">/knowledge/brain.json</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>Sínteses originais, diagramas e skills com citações exatas de livro e página. Licença MIT.</span>
+      <span><kbd>⌘K</kbd> Buscar de qualquer página</span>
+    </div>
+  </footer>
+
+  <script src="/client.js"></script>
+  <script src="/palette.js"></script>
+  
+</body>
+</html>
