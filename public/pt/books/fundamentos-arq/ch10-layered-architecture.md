@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 251–267 (PDF 251–267)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch10-layered-architecture
-- **Cobertura do Ledger:** 17 extracted, 3 merged, 0 skipped (20/20 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Resumo direto:** O estilo de Arquitetura em Camadas (n-tiered) organiza componentes em camadas horizontais técnicas — tipicamente Apresentação, Negócio, Persistência e Banco de Dados — destacando-se em baixo custo ($) e Simplicidade (5★) para aplicações pequenas e prazos apertados de viabilidade. Camadas fechadas impõem Camadas de Isolamento (combinadas com camadas Abertas como uma camada de Serviços para governar objetos compartilhados), enquanto equipes vigiam o antipadrão Architecture Sinkhole pela regra 80-20, automatizam regras com ArchUnit e reconhecem que Modularidade, Manutenibilidade, Implantabilidade, Evoluibilidade, Escalabilidade, Elasticidade e Tolerância a Falhas recebem 1★ conforme o monólito de quantum único cresce.
 

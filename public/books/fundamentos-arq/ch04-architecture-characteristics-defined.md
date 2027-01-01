@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 98–119 (PDF 98–119)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch04-architecture-characteristics-defined
-- **Ledger Coverage:** 11 extracted, 6 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Plain-language summary:** A software solution merges domain behavior (requirements) with non-domain capabilities called architecture characteristics—preferred over the self-deprecating label 'nonfunctional requirements'. A true architecture characteristic satisfies three interlocking criteria (specifies a nondomain design consideration, influences structural design, and is critical/important to application success), spans four practical categories (Operational, Structural, Cloud, and Cross-Cutting—alongside ISO/IEC 25010), and interacts synergistically like helicopter controls, forcing architects to iterate toward the 'least worst architecture' rather than chasing a mythical 'best' one.
 

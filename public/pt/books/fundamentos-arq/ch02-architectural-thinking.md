@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 37–71 (PDF 37–71)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch02-architectural-thinking
-- **Cobertura do Ledger:** 16 extracted, 10 merged, 0 skipped (26/26 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Resumo direto:** Pensar como um arquiteto exige quatro mudanças concretas de mentalidade: classificar decisões no espectro contínuo Arquitetura vs. Design (estratégico vs. tático, esforço para mudar, peso dos trade-offs), trocar profundidade estreita por amplitude técnica (via Regra dos 20 Minutos e Radar Tecnológico Pessoal, fugindo do antipadrão Homem das Cavernas Congelado), analisar vantagens e desvantagens no contexto ('arquitetura é o que você não consegue pesquisar no Google ou perguntar a um LLM'), traduzir direcionadores de negócio em '-ilidades' e manter contato prático com o código sem cair na Armadilha do Gargalo.
 

@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 37–71 (PDF 37–71)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch02-architectural-thinking
-- **Ledger Coverage:** 16 extracted, 10 merged, 0 skipped (26/26 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Plain-language summary:** Thinking like an architect means seeing systems through four concrete shifts: classifying decisions along the continuous Architecture-versus-Design spectrum (strategic vs. tactical, effort to change, significance of trade-offs), trading narrow technical depth for wide technical breadth (via the 20-Minute Rule and a Personal Technology Radar while avoiding the Frozen Caveman antipattern), evaluating both pros and cons in context ('architecture is the stuff you can't Google or ask an LLM'), translating business drivers into '-ilities', and staying hands-on with code without falling into the Bottleneck Trap.
 

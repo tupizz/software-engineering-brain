@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 120–143 (PDF 120–143)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch05-identifying-architecture-characteristics
-- **Cobertura do Ledger:** 11 extracted, 6 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Resumo direto:** Arquitetos descobrem características arquiteturais direcionadoras em três fontes: preocupações do domínio de negócio (superando o problema de 'perda na tradução' pela Tabela 5-1 e decompondo características compostas como agilidade ou precificação de fundos em partes mensuráveis), requisitos explícitos do projeto e conhecimento implícito do domínio (como procrastinação de estudantes nos últimos 10 minutos ou integridade de dados médicos). Praticada por meio dos Katas de Arquitetura de Ted Neward (percorrido ponta a ponta com Silicon Sandwiches, contrastando escalabilidade vs. elasticidade e arquitetura vs. design), a etapa final evita superespecificação estilo Vasa limitando características direcionadoras a ~7 na Planilha de Características Arquiteturais e escolhendo colaborativamente um Top 3 sem ordem rígida.
 

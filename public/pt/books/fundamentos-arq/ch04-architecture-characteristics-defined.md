@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 98–119 (PDF 98–119)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch04-architecture-characteristics-defined
-- **Cobertura do Ledger:** 11 extracted, 6 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Resumo direto:** Uma solução de software combina comportamento de domínio (requisitos) com capacidades fora do domínio chamadas características arquiteturais — termo preferido ao autodepreciativo 'requisitos não funcionais'. Uma característica arquitetural verdadeira cumpre três critérios interligados (especifica uma consideração de design fora do domínio, influencia algum aspecto estrutural e é crítica/importante para o sucesso da aplicação), abrange quatro categorias práticas (Operacionais, Estruturais, de Nuvem e Transversais — além da ISO/IEC 25010) e interage sinergicamente como os controles de um helicóptero, obrigando arquitetos a iterar rumo à 'arquitetura menos pior' em vez de buscar uma arquitetura 'melhor' mítica.
 

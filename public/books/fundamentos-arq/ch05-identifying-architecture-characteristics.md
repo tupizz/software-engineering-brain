@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 120–143 (PDF 120–143)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch05-identifying-architecture-characteristics
-- **Ledger Coverage:** 11 extracted, 6 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Plain-language summary:** Architects discover driving architecture characteristics from three sources: business domain concerns (bridging the 'lost in translation' gap via Table 5-1 and decomposing composite characteristics like agility or end-of-day fund pricing into measurable parts), explicit project requirements, and implicit domain knowledge (like student last-10-minute procrastination or medical data integrity). Practiced through Ted Neward's Architecture Katas (walked through end-to-end with Silicon Sandwiches, contrasting scalability vs. elasticity and architecture vs. design), the final step prevents Vasa-style over-specification by capping driving characteristics to ~7 on the Architecture Characteristics Worksheet and collaboratively choosing an unordered Top 3.
 
