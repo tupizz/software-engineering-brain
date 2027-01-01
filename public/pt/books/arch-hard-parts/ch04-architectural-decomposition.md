@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Páginas:** pp. 63–80 (PDF 81–98)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch04-architectural-decomposition
-- **Cobertura do Ledger:** 16 extracted, 6 merged, 0 skipped (22/22 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 16/22 extracted
 
 > **Resumo direto:** Enquanto modularidade arquitetural explica o PORQUÊ de desmontar um monólito, decomposição arquitetural explica o COMO — evitando o 'Antipadrão da Migração do Elefante' (comer o monólito uma mordida por vez gerando um monólito distribuído). Primeiro verifique objetivamente se o código é decomponível usando Acoplamento Aferente/Eferente (Ca/Ce), Abstração (A), Instabilidade (I) e Distância da Sequência Principal (D = |A + I - 1|). Se os componentes ficam próximos à Sequência Principal com fronteiras definíveis, aplique Decomposição Baseada em Componentes (construindo serviços a partir de componentes — não classes — usando Arquitetura Baseada em Serviços como degrau); se for uma Grande Bola de Lama sem estrutura, aplique Tactical Forking (clonar e excluir o código indesejado).
 

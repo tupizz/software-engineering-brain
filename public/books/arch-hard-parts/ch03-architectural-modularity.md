@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Pages:** pp. 45–62 (PDF 63–80)
 - **URL:** https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch03-architectural-modularity
-- **Ledger Coverage:** 14 extracted, 4 merged, 0 skipped (18/18 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2027-01-01) · Ledger 14/18 extracted
 
 > **Plain-language summary:** Never break apart a monolith just because 'nothing else worked'—build an evidence-backed business case linking concrete system failures to the five architectural modularity drivers: Maintainability, Testability, and Deployability (which drive Agility and Speed-to-Market), plus Scalability/Elasticity and Availability/Fault Tolerance (which together deliver Competitive Advantage). Crucially, modularity does not always require distribution (Modular Monolith and Microkernel achieve strong maintainability/testability/deployability), and excessive synchronous inter-service chatter erodes every modularity benefit into a 'big ball of distributed mud.'
 
@@ -75,6 +75,8 @@ Maintainability measures the ease of adding, changing, or removing features and 
 
 Testability combines ease of testing and completeness of testing. Giant monoliths force developers to run hundreds or thousands of regression tests for a tiny change and debug unrelated failures. Splitting into independent deployment units shrinks test suites and boosts completeness—EXCEPT when services communicate heavily: Figure 3-7 shows that while changing isolated Service A tests only Service A, wiring Service A -> Service B -> Service C -> Service A expands the testing scope back to all three services. Deployability likewise spans three dimensions—ease, frequency, and risk (balanced against end users' capacity to absorb change). Monoliths suffer from multi-week/monthly release ceremony (code freezes, mock deployments, bundled high-risk batches). Yet overly chatty fine-grained services destroy deployability too; quoting Matt Stine: 'If your microservices must be deployed as a complete set in a specific order, please put them back in a monolith and save yourself some pain'—the infamous 'big ball of distributed mud.'
 
+Exact Chapter 3 component-level maintainability metric definitions (printed p. 51 / PDF p. 69): (1) Component coupling — 'The degree and manner to which components know about one another'; (2) Component cohesion — 'The degree and manner to which the operations of a component interrelate'; (3) Cyclomatic complexity — 'The overall level of indirection and nesting within a component'; (4) Component size — 'The number of aggregated statements of code within a component'; and (5) Technical versus domain partitioning — components aligned by technical usage versus domain purpose. In the Wishlist expiration-date example (p. 52 / PDF p. 70), an application-level layered change coordinates at least three teams: UI team adds the new expiry field to the screen; Backend team adds expiry business rules and changes contracts; Database team alters the Wishlist table schema to add the expiry column.
+
 ### Principle: Modularity Gains Require Low Inter-Service Coupling (Avoid the Distributed Monolith)
 - **Rule:** Track change scope (application -> domain -> function), regression test scope, and independent deployability together; if services require lockstep testing or ordered joint deployment, halt splitting and re-examine coupling.
 - **Rationale:** Chattering services re-create monolithic test and deployment pain across network boundaries—producing a 'big ball of distributed mud' with higher operational overhead than the original monolith.
@@ -85,6 +87,7 @@ Testability combines ease of testing and completeness of testing. Giant monolith
 - Traces adding an expiration date to a customer's wish list across Layered (Fig. 3-4, 3 teams: UI/backend/DB), Service-Based (Fig. 3-5, domain-level), and Microservices (Fig. 3-6, function-level) (pp. 51–53).
 - Defines Testability (ease + completeness) and illustrates in Figure 3-7 how inter-service calls (A->B->C->A) expand testing scope back across all 3 services (pp. 54–55).
 - Defines Deployability (ease + frequency + risk, balanced with user absorption rate) and quotes Matt Stine warning against 'big ball of distributed mud' ordered deployments (pp. 55–56).
+- Defines the five standalone component maintainability metrics verbatim on p. 51 (PDF p. 69): Component coupling, Component cohesion, Cyclomatic complexity, Component size, and Technical vs. domain partitioning, plus the three-team Wishlist expiry breakdown on p. 52.
 
 **What we infer:**
 - The wish-list expiration example exposes Conway's Law in action: technical-layer partitioning forces 3-team handoffs for a single feature, whereas domain partitioning lets one cross-functional team ship end-to-end.

@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Pages:** pp. 1–22 (PDF 19–40)
 - **URL:** https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch01-no-best-practices
-- **Ledger Coverage:** 15 extracted, 12 merged, 0 skipped (27/27 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 15/27 extracted
 
 > **Plain-language summary:** Every consequential distributed architecture problem is a unique 'snowflake' with no silver bullets or universal best practices—architects succeed by pursuing the least worst combination of trade-offs. Because microservices pull databases inside DDD bounded contexts, operational (OLTP) and analytical (OLAP) data become first-class architectural concerns. Recording decisions in lightweight ADRs, governing structural and security invariants continuously via automated fitness functions (JDepend, ArchUnit, NetArchTest), sharing simple definitions, and grounding analysis in the brownfield Sysops Squad monolith (18 components, 24 tables) form the foundation for the entire book.
 
