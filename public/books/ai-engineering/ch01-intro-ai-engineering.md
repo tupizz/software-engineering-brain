@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, December 2024 / ©2025 · ISBN 978-1-098-16630-4)
 - **Pages:** pp. 1–48 (PDF 25–72)
 - **URL:** https://software-engineering-brain.vercel.app/books/ai-engineering/ch01-intro-ai-engineering
-- **Ledger Coverage:** 27 extracted, 21 merged, 0 skipped (48/48 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 27/48 extracted
 
 > **Plain-language summary:** Post-2020 AI is defined by scale: self-supervised next-token prediction and multimodal pre-training turned specialized, task-specific ML into general-purpose foundation models delivered as model-as-a-service APIs. This collapsed the barrier to entry and inverted the engineering workflow from Data → Model → Product to Product → Data → Model, shifting real engineering differentiation to the Application Development layer (prompting, context construction, interfaces, and rigorous open-ended evaluation) and the grueling 'last mile' between an 80% weekend demo and a 95%+ production product.
 

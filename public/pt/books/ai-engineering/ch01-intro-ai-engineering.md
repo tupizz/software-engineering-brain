@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, December 2024 / ©2025 · ISBN 978-1-098-16630-4)
 - **Páginas:** pp. 1–48 (PDF 25–72)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/ai-engineering/ch01-intro-ai-engineering
-- **Cobertura do Ledger:** 27 extracted, 21 merged, 0 skipped (48/48 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 27/48 extracted
 
 > **Resumo direto:** A IA pós-2020 é definida por escala: predição autossupervisionada do próximo token e pré-treinamento multimodal transformaram o ML especializado por tarefa em foundation models generalistas entregues via APIs de modelo como serviço. Isso derrubou a barreira de entrada e inverteu o fluxo de engenharia de Dados → Modelo → Produto para Produto → Dados → Modelo, deslocando a diferenciação real para a camada de Desenvolvimento de Aplicação (prompts, construção de contexto, interfaces e avaliação rigorosa de saídas abertas) e para a dura 'última milha' entre um demo de 80% feito em um fim de semana e um produto acima de 95% em produção.
 
