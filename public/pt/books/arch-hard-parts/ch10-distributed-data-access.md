@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Páginas:** pp. 283–298 (PDF 301–316)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch10-distributed-data-access
-- **Cobertura do Ledger:** 16 extracted, 3 merged, 0 skipped (19/19 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 16/19 extracted
 
 > **Resumo direto:** Ler dados pertencentes ao contexto delimitado de outro serviço substitui joins SQL triviais do monólito por quatro padrões arquiteturais explícitos — Comunicação Entre Serviços (simples e sem limite de volume, mas até ~1s de latência de rede/segurança/dados e acoplamento de disponibilidade), Replicação de Coluna (SQL local rápido, mas enfraquece propriedade e exige sincronização assíncrona; melhor para relatórios/agregação), Cache Replicado (réplicas em memória em nanossegundos via Hazelcast/Ignite/Coherence com escrita só pelo dono, limitado por ordem de startup, <500 MB × instâncias, baixa volatilidade e descoberta em nuvem) e Domínio de Dados (schema compartilhado com joins SQL e integridade de FKs/triggers, trocando escopo de mudança mais amplo, governança de escrita e segurança de acesso).
 

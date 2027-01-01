@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Pages:** pp. 283–298 (PDF 301–316)
 - **URL:** https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch10-distributed-data-access
-- **Ledger Coverage:** 16 extracted, 3 merged, 0 skipped (19/19 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 16/19 extracted
 
 > **Plain-language summary:** Reading data owned by another service's bounded context replaces trivial monolithic SQL joins with four explicit architectural patterns—Interservice Communication (simple, unbounded volume, but up to ~1s network/security/data latency and availability coupling), Column Schema Replication (fast local SQL, but weakens ownership and requires async sync; best for reporting/aggregation), Replicated Caching (nanosecond owner-written / consumer-read-only in-memory replicas via Hazelcast/Ignite/Coherence, bounded by startup order, <500 MB × instances, low churn, and cloud IP discovery), and Data Domain (shared schema with SQL joins and FK/trigger integrity, trading broader change scope, write governance, and access security).
 
