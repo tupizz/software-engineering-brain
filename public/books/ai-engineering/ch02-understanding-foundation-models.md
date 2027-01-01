@@ -639,3 +639,13 @@ Session 2: "Is 9677 divisible by 13?" -> "No" (TRUE — fresh context catches er
 ```text
 RealToxicity(↓): 0.233->0.199->0.196 | TruthfulQA(↑): 0.224->0.206->0.413 | Halluc(↓): 0.414->0.078(SFT)->0.172(RLHF!) | Approp(↑): 0.811->0.880->0.902
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] DeepSeek-R1 (Jan 2025, arXiv:2501.12948): Reinforcement Learning With Verifiable Rewards Induces Emergent Self-Verification & Long-CoT Distillation (2025-01-22)
+- **Primary source:** https://arxiv.org/abs/2501.12948 (DeepSeek-AI (Daya Guo, Dejian Yang, Haowei Zhang et al.) · arXiv:2501.12948)
+- **What changed:** DeepSeek-R1 demonstrated that pure Reinforcement Learning with Verifiable Rewards (RLVR via Group Relative Policy Optimization, GRPO—checking math/code correctness automatically without a learned neural reward model) incentivizes emergent long chain-of-thought reasoning, backtracking, and self-verification (DeepSeek-R1-Zero), and that distilling R1's reasoning traces into compact 7B–32B dense models dramatically outperforms applying RL directly to small base models.
+- **Relation to Ch. 5:** Updates Chapters 2, 5, 7, and 8: expands Chapter 2's SFT -> RLHF/DPO post-training taxonomy with RLVR/GRPO as a mainstream third post-training pillar, confirms Chapter 5's warning that open-ended CoT inflates latency/tokens (requiring explicit reasoning-effort budgets), and validates Chapter 8's distillation thesis at frontier reasoning scale.
+- **Engineering takeaway:** Route complex verifiable math/coding/planning tasks to reasoning models with capped thinking budgets (and skip redundant manual 'think step by step' prompts on native reasoning models), while using fast non-reasoning models for simple extraction and routing.

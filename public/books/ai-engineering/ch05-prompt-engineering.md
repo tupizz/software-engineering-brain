@@ -489,3 +489,13 @@ User(original draft fill-in-blank) -> Claude(Refuses: 'copyrighted') -> User('my
 ```text
 Privilege: 1. System (Highest) > 2. User > 3. Model > 4. Tool Output (Lowest -> ignores injected email command!)
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [CONFIRMS] OWASP Top 10 for LLM & Generative AI Applications 2025: Formalizing LLM01 Prompt Injection, LLM06 Excessive Agency, LLM07 System Prompt Leakage & LLM08 Vector Weaknesses (2025-01-15)
+- **Primary source:** https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/ (OWASP GenAI Security Project · OWASP Official Release — Top 10 for LLM Applications 2025)
+- **What changed:** The OWASP Top 10 for LLM Applications 2025 edition kept Prompt Injection at #1 (LLM01:2025), elevated Sensitive Information Disclosure (LLM02:2025) and Excessive Agency (LLM06:2025), and introduced two dedicated entries directly reflecting production RAG/agent incidents: System Prompt Leakage (LLM07:2025) and Vector and Embedding Weaknesses (LLM08:2025, covering cross-tenant RAG ACL leaks and poisoned embeddings).
+- **Relation to Ch. 5:** Confirms Chapters 5, 6, and 10: independently codifies Chip Huyen's core defensive rules—never store secrets inside system prompts (Ch. 5/10), enforce tenant ACLs in RAG retrieval (Ch. 6), isolate agent write actions under least privilege and human approval (Ch. 5/10), and pair reversible PII masking with layered model/prompt/system defenses.
+- **Engineering takeaway:** Map your production AI threat model directly against OWASP LLM 2025: treat system prompts as public, enforce document-level ACL filters BEFORE vector retrieval returns chunks, and require explicit authorization gates for every write tool.

@@ -639,3 +639,13 @@ Session 2: "Is 9677 divisible by 13?" -> "No" (TRUE — fresh context catches er
 ```text
 RealToxicity(↓): 0.233->0.199->0.196 | TruthfulQA(↑): 0.224->0.206->0.413 | Halluc(↓): 0.414->0.078(SFT)->0.172(RLHF!) | Approp(↑): 0.811->0.880->0.902
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] DeepSeek-R1 (Jan 2025, arXiv:2501.12948): Aprendizado por Reforço com Recompensas Verificáveis Induz Autoverificação Emergente e Destilação de CoT Longo (2025-01-22)
+- **Fonte primária:** https://arxiv.org/abs/2501.12948 (DeepSeek-AI (Daya Guo, Dejian Yang, Haowei Zhang et al.) · arXiv:2501.12948)
+- **O que mudou:** O DeepSeek-R1 demonstrou que Aprendizado por Reforço com Recompensas Verificáveis (RLVR via Group Relative Policy Optimization, GRPO — checando corretude matemática/de código automaticamente sem modelo neural de recompensa) induz raciocínio longo emergente, backtracking e autoverificação (DeepSeek-R1-Zero), e que destilar esses traços em modelos densos compactos de 7B–32B supera largamente aplicar RL direto em modelos pequenos.
+- **Relação com o Cap. 5:** Atualiza os Capítulos 2, 5, 7 e 8: expande a taxonomia SFT -> RLHF/DPO do Cap. 2 com RLVR/GRPO como terceiro pilar consolidado de pós-treino, confirma o alerta do Cap. 5 de que CoT longo infla latência/tokens (exigindo orçamento explícito de esforço de raciocínio) e valida a tese de destilação do Cap. 8 em escala de fronteira.
+- **Ação prática:** Roteie tarefas complexas verificáveis de matemática/código/planejamento para modelos de raciocínio com teto explícito de tokens de pensamento (dispensando prompts redundantes de 'pense passo a passo' em modelos raciocinadores), mantendo modelos rápidos para extração e roteamento.

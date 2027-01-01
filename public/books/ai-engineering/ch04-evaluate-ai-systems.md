@@ -414,3 +414,13 @@ GPT-4 Mar->Jun 2023: Sensitive 21%->5% | OpinionQA 97.6%->23.4% (GPT-3.5 94.3%->
 ```text
 GPT-3 Clean vs All: DROP -21% | Winograd -3% | SQuADv2 -2% | BoolQ/RACE/LAMBADA 0% | WSC +3% | QuAC +20% (1% clean)
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [CONFIRMS] τ²-Bench (Jun 2025, arXiv:2506.07982): Evaluating Conversational Tool-Use Agents Where Both Agent & User Mutate Shared Environment State (2025-06-09)
+- **Primary source:** https://arxiv.org/abs/2506.07982 (Victor Barres, Honghua Dong, Soham Ray, Xujie Si, Karthik Narasimhan (Sierra Research) · arXiv:2506.07982)
+- **What changed:** Building on τ-bench and SWE-bench Verified, Sierra's τ²-bench (June 2025) introduced dual-control simulated environments (e.g., telecom technical support alongside retail/airline) where both the AI agent AND the simulated user hold tools that modify shared state, verifying task completion via final database-state assertions plus policy adherence across repeated trials (`pass^k`).
+- **Relation to Ch. 5:** Confirms Chapters 3, 4, and 6: strongly validates Chip Huyen's thesis that static MCQ benchmarks saturate rapidly and cannot measure real multi-turn agent reliability, operationalizing Chapter 3's functional correctness, Chapter 4's turn-vs-task evaluation, and Chapter 6's decoupled tool/planning failure taxonomy.
+- **Engineering takeaway:** Evaluate production agents with end-to-end stateful sandbox assertions across repeated trials (`pass^k`, not just single-run `pass@1`) so compounding step errors and policy violations surface before deployment.

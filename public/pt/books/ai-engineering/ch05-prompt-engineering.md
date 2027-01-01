@@ -489,3 +489,13 @@ User(original draft fill-in-blank) -> Claude(Refuses: 'copyrighted') -> User('my
 ```text
 Privilege: 1. System (Highest) > 2. User > 3. Model > 4. Tool Output (Lowest -> ignores injected email command!)
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [CONFIRMS] OWASP Top 10 para Aplicações LLM e IA Generativa 2025: Formalizando LLM01 Prompt Injection, LLM06 Agência Excessiva, LLM07 Vazamento de System Prompt e LLM08 Fraquezas Vetoriais (2025-01-15)
+- **Fonte primária:** https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/ (OWASP GenAI Security Project · OWASP Official Release — Top 10 for LLM Applications 2025)
+- **O que mudou:** A edição 2025 do OWASP Top 10 for LLM Applications manteve Prompt Injection em #1 (LLM01:2025), elevou Vazamento de Informações Sensíveis (LLM02:2025) e Agência Excessiva (LLM06:2025) e estreou duas categorias dedicadas a incidentes reais de RAG/agentes: Vazamento de System Prompt (LLM07:2025) e Fraquezas de Vetores e Embeddings (LLM08:2025, cobrindo vazamento entre tenants e envenenamento de índices).
+- **Relação com o Cap. 5:** Confirma os Capítulos 5, 6 e 10: codifica de forma independente as regras defensivas centrais de Chip Huyen — nunca guardar segredos em system prompts (Caps. 5/10), impor ACLs por tenant na recuperação RAG (Cap. 6), isolar ações de escrita de agentes sob privilégio mínimo e aprovação humana (Caps. 5/10) e combinar mascaramento reversível de PII com defesas em camadas.
+- **Ação prática:** Mapeie o modelo de ameaças da sua aplicação diretamente contra o OWASP LLM 2025: trate system prompts como públicos, aplique filtros de ACL por documento ANTES de o recuperador vetorial retornar chunks e exija autorização explícita para toda ferramenta de escrita.

@@ -414,3 +414,13 @@ GPT-4 Mar->Jun 2023: Sensitive 21%->5% | OpinionQA 97.6%->23.4% (GPT-3.5 94.3%->
 ```text
 GPT-3 Clean vs All: DROP -21% | Winograd -3% | SQuADv2 -2% | BoolQ/RACE/LAMBADA 0% | WSC +3% | QuAC +20% (1% clean)
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [CONFIRMS] τ²-Bench (Jun 2025, arXiv:2506.07982): Avaliando Agentes Conversacionais com Ferramentas Onde Tanto o Agente Quanto o Usuário Alteram o Estado Compartilhado (2025-06-09)
+- **Fonte primária:** https://arxiv.org/abs/2506.07982 (Victor Barres, Honghua Dong, Soham Ray, Xujie Si, Karthik Narasimhan (Sierra Research) · arXiv:2506.07982)
+- **O que mudou:** Evoluindo τ-bench e SWE-bench Verified, o τ²-bench da Sierra (junho de 2025) introduziu ambientes simulados de controle duplo (como suporte técnico de telecom, varejo e companhias aéreas) onde tanto o agente quanto o usuário simulado operam ferramentas que alteram o estado compartilhado, verificando sucesso por asserções no estado final do banco e aderência a políticas em múltiplas rodadas (`pass^k`).
+- **Relação com o Cap. 5:** Confirma os Capítulos 3, 4 e 6: valida fortemente a tese de Chip Huyen de que benchmarks estáticos de múltipla escolha saturam rápido e não medem confiabilidade multi-turno de agentes, operacionalizando corretude funcional (Cap. 3), avaliação por turno vs. tarefa (Cap. 4) e taxonomia de falhas de ferramentas/planejamento (Cap. 6).
+- **Ação prática:** Avalie agentes de produção com asserções ponta a ponta sobre o estado final em sandbox ao longo de múltiplas repetições (`pass^k`, não apenas `pass@1` único) para expor erros compostos e violações de política antes do deploy.
