@@ -287,23 +287,26 @@ export function renderHomePage(brain, lang) {
         <div class="marker"><span class="marker-num">[02 / LIBRARY]</span><span class="marker-sep">·</span><span>${tr('SEVEN COMPLETE FOUNDATIONAL BOOKS · LEDGER-VERIFIED', 'SETE LIVROS FUNDAMENTAIS COMPLETOS · VERIFICADOS POR LEDGER')}</span></div>
         <h2 style="margin-bottom:6px">${tr('Seven foundational books, chapter by chapter', 'Sete livros fundamentais, capítulo por capítulo')}</h2>
         <p style="color:var(--ink-muted);max-width:68ch">${tr(
-          'Six foundational software engineering books plus the complete 19-chapter extraction of Deep Learning with Python 3e (1,012 ledger items, 190 original vector SVGs, 5 tested Agent Skills, interactive simulator, and 14 verified 2025–2026 research updates).',
-          'Seis livros fundamentais de engenharia de software mais a extração completa dos 19 capítulos de Deep Learning com Python 3ª Ed. (1.012 itens no ledger, 190 SVGs vetoriais originais, 5 Agent Skills testadas, simulador interativo e 14 atualizações primárias de 2025–2026).'
+          'Seven foundational books including two complete ledger-tracked deep extractions: Fundamentals of Software Architecture 2e (27/27 chapters blind-verified at 98.0%, 702 ledger items, 241 original SVGs, 5 tested Agent Skills, 7 primary 2025–2026 updates) and Deep Learning with Python 3e (19/19 chapters, 1,012 ledger items, 190 original SVGs, 5 tested skills, 14 updates).',
+          'Sete livros fundamentais incluindo duas extrações profundas completas com ledger: Fundamentos da Arquitetura de Software 2ª Ed. (27/27 capítulos verificados em prova cega com 98,0%, 702 itens no ledger, 241 SVGs originais, 5 Agent Skills testadas, 7 atualizações primárias 2025–2026) e Deep Learning com Python 3ª Ed. (19/19 capítulos, 1.012 itens, 190 SVGs, 5 skills testadas, 14 atualizações).'
         )}</p>
       </div>
 
       <div class="books-grid">
         ${brain.books.map(entry => {
           const b = entry.book;
-          const diagCount = entry.chapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
+          const diagCount = entry.extractedChapters?.length
+            ? entry.extractedChapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0)
+            : entry.chapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
           const secCount = entry.chapters.reduce((s, c) => s + (c.sections?.length || 0), 0);
+          const verifiedCount = (entry.extractedChapters || []).filter(c => Number.isFinite(c.verification?.testScore) && c.verification.testScore >= 9).length;
           const mdHref = isPt ? `/pt/books/${b.id}.md` : `/books/${b.id}.md`;
           return `<article class="book-cell">
             <a class="book-cover" href="${locPath(lang, `/books/${b.id}`)}">${renderBookCover(b.id)}</a>
             <div class="book-body">
               <div class="book-meta">
                 <span class="tag tag-accent">${b.code}</span>
-                <span class="tag">${esc(PILLARS[b.pillar]?.[lang] || b.pillar)}</span>
+                ${verifiedCount ? `<span class="tag tag-ok">${verifiedCount}/${entry.chapters.length} ${tr('verified', 'verificados')}</span>` : `<span class="tag">${esc(PILLARS[b.pillar]?.[lang] || b.pillar)}</span>`}
                 <span class="tag">${b.year}</span>
               </div>
               <h3><a href="${locPath(lang, `/books/${b.id}`)}">${esc(t(b.title))}</a></h3>
@@ -311,8 +314,8 @@ export function renderHomePage(brain, lang) {
               <p class="book-thesis">${esc(t(b.thesis))}</p>
               <div class="book-stats">
                 <span>${entry.chapters.length} ${tr('chapters', 'capítulos')}</span>
-                <span>${secCount} ${tr('sections', 'seções')}</span>
-                <span>${diagCount} ${tr('diagrams', 'diagramas')}</span>
+                <span>${entry.ledger ? `${(entry.ledger.items || []).length} ${tr('ledger', 'ledger')}` : `${secCount} ${tr('sections', 'seções')}`}</span>
+                <span>${diagCount} ${entry.extractedChapters?.length ? tr('SVG figs', 'SVGs') : tr('diagrams', 'diagramas')}</span>
                 <span>${entry.skills.length} skills</span>
               </div>
               <div class="book-links">
@@ -719,13 +722,16 @@ export function renderBookPage(brain, entry, lang) {
 
         <p style="font-size:16px;color:var(--ink-2)">${fmtInline(t(b.thesis))}</p>
 
-        ${(entry.extractedChapters?.length && entry.ledger) ? `
+        ${(entry.extractedChapters?.length && entry.ledger) ? (() => {
+          const verifiedChs = entry.extractedChapters.filter(c => Number.isFinite(c.verification?.testScore) && c.verification.testScore >= 9);
+          const avgPct = verifiedChs.length ? (verifiedChs.reduce((s, c) => s + c.verification.testScore, 0) / (verifiedChs.length * 10) * 100).toFixed(1) : null;
+          return `
           <div class="pilot-callout" style="margin:20px 0">
             <div>
               <div class="marker" style="margin-bottom:4px">
                 <span class="marker-num">[${tr(`LEDGER-TRACKED DEEPENING · ${entry.extractedChapters.length}/${entry.chapters.length} CH.`, `APROFUNDAMENTO COM LEDGER · ${entry.extractedChapters.length}/${entry.chapters.length} CAPS.`)}]</span>
                 <span class="marker-sep">·</span>
-                <span>${(entry.ledger.items || []).length} ${tr('LEDGER ITEMS', 'ITENS NO LEDGER')} · ${deepFigTotal} ${tr('ORIGINAL SVG FIGURES', 'FIGURAS SVG ORIGINAIS')}</span>
+                <span>${(entry.ledger.items || []).length}/${(entry.ledger.items || []).length} ${tr('LEDGER ITEMS', 'ITENS NO LEDGER')} · ${deepFigTotal} ${tr('ORIGINAL SVG FIGURES', 'FIGURAS SVG ORIGINAIS')}${verifiedChs.length ? ` · ${verifiedChs.length}/${entry.chapters.length} ${tr(`BLIND-VERIFIED (${avgPct}%)`, `VERIFICADOS (${avgPct}%)`)}` : ''}</span>
               </div>
               <h2 style="margin:0;font-size:20px">${tr('Deep Bilingual Chapter Readers Ready Now', 'Leitores Profundos Bilíngues Prontos Agora')}</h2>
               <p style="margin:6px 0 0;color:var(--ink-muted)">${tr(
@@ -734,10 +740,10 @@ export function renderBookPage(brain, entry, lang) {
               )}</p>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-              ${entry.extractedChapters.map(c => `<a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}/${c.slug}`)}">${tr('Ch.', 'Cap.')} ${c.chapter.num}: ${esc(t(c.chapter.title))} (${(c.diagramsAndVisuals || []).length} SVGs) →</a>`).join('')}
+              ${entry.extractedChapters.map(c => `<a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}/${c.slug}`)}">${tr('Ch.', 'Cap.')} ${c.chapter.num}: ${esc(t(c.chapter.title))} (${(c.diagramsAndVisuals || []).length} SVGs${c.verification?.testScore != null ? ` · ${c.verification.testScore}/10` : ''}) →</a>`).join('')}
             </div>
-          </div>
-        ` : ''}
+          </div>`;
+        })() : ''}
 
         ${(brain.episodesByBook?.[b.id]?.length) ? (() => {
           const fullVid = brain.fullVideoByBook?.[b.id];
@@ -832,6 +838,39 @@ export function renderBookPage(brain, entry, lang) {
               }).join('')}
             </div>
           </div>
+        ` : ''}
+
+        ${(entry.updates2025?.updates?.length) ? `
+          <section id="updates-2025" class="field-evidence-box" style="margin-top:24px">
+            <div class="marker" style="margin-bottom:8px">
+              <span class="marker-num">[2025–2026 PRIMARY RESEARCH UPDATES]</span>
+              <span class="marker-sep">·</span>
+              <span>${tr('STORED VISIBLY APART FROM BOOK CONTENT', 'SEPARADO DO CONTEÚDO DO LIVRO')}</span>
+            </div>
+            <h3 style="margin-bottom:8px">${tr(`What Changed Recently (${entry.updates2025.updates.length} Verified Primary Sources Across the Book)`, `O Que Mudou Recentemente (${entry.updates2025.updates.length} Fontes Primárias Ao Longo do Livro)`)}</h3>
+            <p style="font-size:13.5px;color:var(--ink-muted);margin-bottom:14px">${esc(t(entry.updates2025.separationNote))}</p>
+            <div class="tradeoff-list">
+              ${entry.updates2025.updates.map(u => {
+                const stMap = {
+                  confirms: { cls: 'tag-ok', lbl: tr('Confirms', 'Confirma') },
+                  updates: { cls: 'tag-accent', lbl: tr('Updates (2025–2026)', 'Atualiza (2025–2026)') },
+                  contradicts: { cls: 'tag-heat', lbl: tr('Contradicts', 'Contradiz') },
+                };
+                const badge = stMap[u.stance] || { cls: '', lbl: u.stance };
+                const targetCh = (entry.extractedChapters || []).find(c => c.chapter.num === u.chapterNum);
+                return `
+                  <div class="tradeoff-item" id="${escAttr(u.id)}">
+                    <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                      <span class="tag ${badge.cls}">${esc(badge.lbl)}</span>
+                      <span>${esc(t(u.title))}</span>
+                      <span class="tag">${esc(u.publishedDate)}</span>
+                    </div>
+                    <p class="tradeoff-a">${fmtInline(t(u.relationToBook))}${targetCh ? ` · <a href="${locPath(lang, `/books/${b.id}/${targetCh.slug}#${u.id}`)}">${tr(`Ch. ${u.chapterNum} reader →`, `Leitor Cap. ${u.chapterNum} →`)}</a>` : ''} · <a href="${escAttr(u.sourceUrl)}" target="_blank" rel="noopener">${tr('Primary source ↗', 'Fonte primária ↗')}</a></p>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
         ` : ''}
 
         ${chaptersHtml}
@@ -1094,6 +1133,17 @@ export function renderSkillDetailPage(brain, skill, rawSkillMd, lang) {
     const entry = brain.bookMap[skill.bookId];
     const chs = (skill.chapterIds || []).map(cid => entry?.chapters.find(c => c.id === cid)).filter(Boolean);
     sourceLinksHtml = chs.map(c => `<a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${skill.bookId}#${c.id}`)}">${skill.bookCode} ${tr('Ch.', 'Cap.')} ${c.num} · ${esc(t(c.title))} →</a>`).join('');
+    const bm = (entry?.skillBenchmarks?.results || []).find(r => r.skill === skill.name);
+    if (bm) {
+      benchmarkHtml = `
+        <div class="chapter-sub">${tr('Controlled Before-vs-After Skill Benchmark (US$ 0 Local Proof)', 'Benchmark Controlado Antes vs. Depois da Skill (Prova Local US$ 0)')}</div>
+        <div class="apply-grid">
+          <div class="apply-box"><strong>${tr('Without Skill (Baseline)', 'Sem a Skill (Baseline)')}</strong>${esc(bm.withoutSkill)}</div>
+          <div class="apply-box" style="border-color:var(--ok)"><strong>${tr('With Skill Applied', 'Com a Skill Aplicada')}</strong>${esc(bm.withSkill)}</div>
+        </div>
+        <p style="font-size:13px;color:var(--ink-muted);margin-top:8px"><strong>${tr('Task:', 'Tarefa:')}</strong> ${esc(bm.task)} · <code>${esc(entry.skillBenchmarks.command)}</code></p>
+      `;
+    }
   }
 
   const installCmd = `mkdir -p ~/.agents/skills/${skill.name}/references && curl -fsSL ${SITE_URL}/skills/${skill.name}/SKILL.md -o ~/.agents/skills/${skill.name}/SKILL.md && curl -fsSL ${SITE_URL}/skills/${skill.name}/references/${refFile} -o ~/.agents/skills/${skill.name}/references/${refFile}`;

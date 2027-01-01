@@ -362,3 +362,13 @@ static final ArchRule layersRespected = layeredArchitecture()
                  v
             ( Database )   <-- Governed by ArchUnit / NetArchTest
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] ArchUnit 1.4.0 (Fev 2025): Ganhos de Desempenho em Dependências Transitivas e Suporte a Bytecode Java 24 (2025-02-10)
+- **Fonte primária:** https://github.com/TNG/ArchUnit/releases/tag/v1.4.0 (TNG Technology Consulting / ArchUnit Maintainers · ArchUnit Official GitHub Release v1.4.0)
+- **O que mudou:** O ArchUnit 1.4.0 entregou suporte oficial ao bytecode Java 24 (versão de arquivo de classe 68) junto de acelerações relevantes na avaliação de regras de dependências transitivas e detecção de ciclos, mantendo funções de aptidão estruturais rápidas mesmo em grandes repositórios corporativos.
+- **Relação com o Cap. 5:** Confirma e atualiza o ferramental ArchUnit do Capítulo 6 ao reduzir o tempo de execução no CI de regras transitivas e ciclos nas versões atuais da JVM.
+- **Ação prática:** Atualize suítes de testes arquiteturais em Java para o ArchUnit 1.4+ para rodar checagens transitivas e de ciclos em todo pull request sem atrasar o feedback do time.

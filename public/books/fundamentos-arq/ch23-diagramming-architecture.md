@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 701–714 (PDF 701–714)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch23-diagramming-architecture
-- **Ledger Coverage:** 19 extracted, 0 merged, 0 skipped (19/19 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 19/19 extracted
 
 > **Plain-language summary:** Brilliant technical ideas never ship unless architects communicate them so managers fund them and developers build them. Richards and Ford distill architectural diagramming into four durable disciplines: preserve context across views via Representational Consistency; start with ephemeral low-fidelity sketches to avoid Irrational Artifact Attachment before moving to layered stencil/magnet tools used semantically; choose lightweight pragmatic standards (UML class/sequence, Simon Brown's C4, or Open Group's ArchiMate) without heavy CASE bloat; and follow crisp visual craft rules (solid=sync, dashed=async, accessible iconography beyond color alone, and explicit keys whenever ambiguity could arise).
 
@@ -137,4 +137,34 @@ Layer 4 (Transaction Scope - Risk Storming): Distributed saga boundaries & compe
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 3 Inspected Figures (Original Redraws)
+
+### Figure 23-1 (p. 704, PDF 704) — Using Representational Consistency to Indicate Context in a Larger Diagram
+- **What it shows:** Stacked Local plugin container (Recipes, Inventory, Promotion, Location) connected to a clustered Database, with dotted zoom callout lines expanding Recipes into four internal green code blocks.
+- **How to read:** Read left-to-right: anchor your mental model in the full Local container first, then follow the dotted lines into Recipes' internals.
+- **Key insight:** Always show how a detailed view connects to its parent architecture before switching zoom levels.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-23-1.svg
+
+```text
+[Local: Recipes | Inventory | Promotion | Location] <--> (DB)   ===zoom===>   [Recipes: code, code, code, code]
+```
+
+### Figure 23-2 (p. 711, PDF 711) — Silicon Sandwiches Component Diagram in C4
+- **What it shows:** A C4 Component view inside the Silicon Sandwiches system boundary: Web application (Angular) and Mobile app (iOS) containers feeding Purchase, Promotion, Deliver, MakeOrder, Recipes, Location, ManageInventory, and Overrides components.
+- **How to read:** Note C4's standard metadata tags ([container: ...], [component]) and short responsibility notes inside every box plus dashed dependency arrows.
+- **Key insight:** C4 gives teams a clean, modern, self-describing vocabulary (Context, Container, Component, Class) without UML's committee complexity.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-23-2.svg
+
+```text
+[Web App] & [Mobile App] -> [Purchase] -> {Promotion, MakeOrder, Overrides}; [MakeOrder] -> {Deliver->Location, Recipes, ManageInventory} -> [Overrides]
+```
+
+### Figure 23-3 (p. 714, PDF 714) — Reproduced GGG Microservices Example Showing Distinct Service Grouping & Accessibility
+- **What it shows:** Going, Going, Gone's 8 microservices (Auction Session, Auctioneer Capture, Bid Capture, Bid Streamer, Video Streamer, Video Capture, Bid Tracker, Payment) paired with API layer proxies, protocols (REST, AMQP, BLS, RTP), queues, and colorblind-safe shading + S1–S8 badges + explicit key.
+- **How to read:** Match each API proxy's shade/badge to its corresponding service, and use the bottom key to separate solid synchronous flows from dashed asynchronous queues.
+- **Key insight:** Always pair color or shading with distinct iconography/badges and a Key so every viewer—including colorblind readers—interprets boundaries unambiguously.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-23-3.svg
+
+```text
+[Auctioneer/Bidders/Camera] -> [API layer: REST|AMQP|AMQP|BLS|BLS|RTP] -> [S1..S6] --(async queues)--> [S7 Bid Tracker] -> [S8 Payment]
+```

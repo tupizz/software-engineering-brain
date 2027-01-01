@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 163–181 (PDF 163–181)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch07-scope-of-architecture-characteristics
-- **Ledger Coverage:** 13 extracted, 2 merged, 0 skipped (15/15 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 13/15 extracted
 
 > **Plain-language summary:** Legacy frameworks wrongly assumed a single system-wide set of architecture characteristics, whereas modern distributed architectures exhibit different '-ilities' per independent boundary. Richards and Ford introduce the architecture quantum—an independently deployable, highly functionally cohesive artifact with low external static coupling and synchronous communication sensitivity—showing how characteristic scope drives style selection (monolith vs. distributed), quantum boundaries, persistence topology, and communication style (demonstrated end-to-end with the 3-quantum Go Green kata and cloud hosting trade-offs).
 

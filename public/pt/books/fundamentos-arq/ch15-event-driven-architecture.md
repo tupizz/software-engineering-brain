@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 362–462 (PDF 362–462)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch15-event-driven-architecture
-- **Cobertura do Ledger:** 70 extracted, 0 merged, 0 skipped (70/70 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 70/70 extracted
 
 > **Resumo direto:** A Arquitetura Orientada a Eventos (EDA) é um estilo arquitetural distribuído e assíncrono completo (não apenas um padrão) composto por processadores de eventos desacoplados que disparam e reagem assincronamente a eventos — seja via Brokers coreografados pub/sub (máxima responsividade, escalabilidade e 5★ em evoluibilidade/tolerância a falhas) ou Mediadores orquestrados (Camel/Mule/Spring Integration, BPEL, BPM para controle de fluxo e recuperação). Dominar EDA exige equilibrar granularidade de payload (dados vs. chaves, acoplamento de carimbo, eventos anêmicos), granularidade de eventos (evitando Swarm of Gnats e eventos envenenados), reparo reativo de erros (Workflow Event), encaminhamento sem perda, pedido-resposta e topologias de dados sem reintroduzir acoplamento síncrono.
 

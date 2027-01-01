@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 268–287 (PDF 268–287)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch11-modular-monolith-architecture
-- **Ledger Coverage:** 28 extracted, 0 merged, 0 skipped (28/28 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 28/28 extracted
 
 > **Plain-language summary:** Newly added in the 2nd Edition due to widespread DDD and domain-partitioning adoption, the Modular Monolith deploys as a single monolithic unit (WAR, EAR, .NET assembly; quantum = 1) whose code is organized around business domains/modules (`com.app.<domain>`) rather than technical layers. Modules can be structured inside one repository (Monolithic structure, simple but needing strict governance against Big Ball of Mud) or as standalone JAR/DLL artifacts assembled at deploy time (Modular structure, cleaner boundaries but risking JAR/DLL Hell if chatty), communicating via Peer-to-Peer or a decoupling Mediator, enforced by automated namespace/coupling fitness functions (ArchUnit, ArchUnitNet, NetArchTest, PyTestArch, TSArch) and demonstrated end-to-end with the EasyMeals restaurant system.
 
@@ -150,7 +150,7 @@ export class CheckoutMediator {
 
 **Team Topologies (Section 11.7, pp. 279–280):** Because it is **domain-partitioned**, Modular Monolith excels with **cross-functional domain-aligned teams** working end-to-end from UI to DB, whereas **technically siloed teams** (UI team, backend team, DBA team) struggle with heavy cross-team coordination. Across Skelton & Pais's four types: *Stream-Aligned* teams fit naturally owning an autonomous domain flow; *Enabling* teams safely introduce experimental modules with minimal ripple; *Complicated-Subsystem* teams own complex modules like `PaymentProcessing` independently; and *Platform* teams leverage high modularity for shared tooling and APIs.
 
-**2nd Edition Star Ratings (Section 11.8, Figure 11-7, pp. 280–282):** Overall Cost = **`$`**; Structural: Partitioning = **`Domain`**, Quanta = **`1`**, Simplicity = **`★★★★★` (5★)**, Modularity = **`★★` (2★)**; Engineering: Maintainability = **`★★` (2★)**, Testability = **`★★` (2★)**, Deployability = **`★★` (2★)**, Evolvability = **`★★` (2★)**; Operational: Responsiveness = **`★★★` (3★)**, Scalability = **`★` (1★)**, Elasticity = **`★` (1★)**, Fault Tolerance = **`★` (1★)** (one OOM still crashes the entire app, MTTR measured in minutes). Notice the exact upgrade over Layered Architecture (Ch. 10): Modularity, Maintainability, Deployability, and Evolvability all rise from 1★ → **2★**!
+**2nd Edition Star Ratings (Section 11.8, Figure 11-7, pp. 280–282):** Overall Cost = **`$`**; Structural: Partitioning = **`Domain`**, Quanta = **`1`**, Simplicity = **`★★★★★` (5★)**, Modularity = **`★★` (2★)**; Engineering: Maintainability = **`★★` (2★)**, Testability = **`★★` (2★)**, Deployability = **`★★` (2★)**, Evolvability = **`★★` (2★)**; Operational: Responsiveness = **`★★★` (3★)**, Scalability = **`★` (1★)**, Elasticity = **`★` (1★)**, Fault Tolerance = **`★` (1★)** (one OOM still crashes the entire app, MTTR measured in minutes). Notice the exact upgrade over Layered Architecture (Ch. 10): Modularity, Maintainability, Deployability, and Evolvability all rise from 1★ → **2★**! However, Deployability and Testability remain capped at **2★** because of low deployment frequency, higher deployment risk/ceremony, and full regression-testing scope across the single monolithic deployment unit (pp. 280–281).
 
 **When to Use / Avoid (Sections 11.8.1–11.8.2, pp. 282–283):** **Use** under tight budget/time constraints, as an ideal greenfield **starting point / stepping stone** before deciding whether to migrate to Service-Based (Ch. 14) or Microservices (Ch. 18), with cross-functional domain teams / DDD, and when most changes are **domain-driven** (e.g., adding expiration dates to wishlist items). **Avoid** when high **operational '-ilities'** (scalability, elasticity, availability, fault tolerance, performance) dominate, OR when most changes are **technically driven** (e.g., repeatedly swapping the UI or database technology across all modules—where **Layered Architecture, Ch. 10**, is a far better choice!).
 
@@ -378,3 +378,13 @@ com.easymeals.payment/
                          v
                     ( Database )
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [CONFIRMS] Spring Modulith 2.0 GA (Nov 2025): Startup Module Verification, Module-Specific Flyway Migrations & Overhauled Event Publication (2025-11-24)
+- **Primary source:** https://github.com/spring-projects/spring-modulith/releases (Oliver Drotbohm & Spring Modulith Team (Broadcom / Spring) · Spring Modulith Official Releases (GitHub / spring.io))
+- **What changed:** Following FSA2's addition of a dedicated Modular Monolith chapter in March 2025, Spring Modulith 2.0 GA (built on Spring Boot 4 and Spring Framework 7) operationalized modular monolith governance out of the box—introducing startup verification of application module structures, module-specific Flyway database migrations, an overhauled transactional Event Publication Registry (JDBC/JPA/MongoDB/Neo4j), and automatic module documentation extracted from package-info Javadocs.
+- **Relation to Ch. 5:** Strongly confirms Chapter 11's thesis that Modular Monoliths have matured into a first-class greenfield stepping stone, and updates Section 11.6 by showing how modern frameworks now embed ArchUnit-backed module verification and module-scoped migrations directly into the application runtime and build.
+- **Engineering takeaway:** On JVM stacks, prefer framework-native modular-monolith support (like Spring Modulith) over hand-rolled convention docs so module boundaries, transactional outbox events, and per-module Flyway migrations stay verifiable from Sprint 1.

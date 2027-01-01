@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 749–775 (PDF 749–775)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch25-negotiation-and-leadership-skills
-- **Cobertura do Ledger:** 17 extracted, 0 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2027-01-01) · Ledger 17/17 extracted
 
 > **Resumo direto:** Cerca de 50% de ser um arquiteto de software eficaz consiste em habilidades interpessoais: negociação, facilitação e liderança. Quase toda decisão arquitetural será contestada — por stakeholders de negócio (decodifique chavões, traduza 'noves' em minutos/segundos reais de indisponibilidade, use dividir e conquistar de Sun Tzu e guarde custo/tempo como último recurso), outros arquitetos (demonstração derrota discussão; mantenha a calma) e desenvolvedores (rejeite a Torre de Marfim; dê a justificativa primeiro ou deixe o dev validar a solução sozinho). Grandes arquitetos combatem complexidade acidental pelos 4 Cs (Comunicação, Colaboração, Clareza, Concisão), equilibram visão e pragmatismo, lideram pelo exemplo (não pelo cargo) e domam agendas lotadas para proteger o Estado de Fluxo dos desenvolvedores.
 
@@ -95,7 +95,7 @@
 
 **Integração com a Equipe e Proteção ao Estado de Fluxo** (**Figuras 25-4 e 25-5**, **Quadro 1**, pp. 769–775): Agendas lotadas (**Figura 25-4**) exigem gerir os **dois tipos de reunião (Figura 25-5)**:
 1. **Impostas a você (convidado — mais difíceis)**: Peça sempre a **pauta com antecedência**; recuse reuniões 'apenas FYI' (leia a ata); participe só do seu ponto; **blinde devs/líderes técnicos** indo no lugar deles quando ambos forem convidados.
-2. **Impostas por você (convocadas)**: Mínimo absoluto, pauta rígida, prefira e-mail para informes e agende reuniões com o time nas bordas do dia (**início da manhã, logo após o almoço ou fim do dia**) para proteger o **Estado de Fluxo (Quadro 1, p. 774)** — citando **Mihaly Csikszentmihalyi**, *Flow: The Psychology of Optimal Experience* (Harper Perennial, 2008).
+2. **Impostas por você (convocadas)**: Mínimo absoluto, pauta rígida, prefira e-mail para informes e agende reuniões com o time nas bordas do dia (**início da manhã, logo após o almoço ou fim do dia**) para proteger o **Estado de Fluxo (Quadro 1, p. 774)** — definido como o estado mental em que o cérebro do desenvolvedor está **100% engajado** em um problema ou algoritmo desafiador, alcançando atenção total e criatividade máxima em que horas passam como minutos — citando **Mihaly Csikszentmihalyi**, *Flow: The Psychology of Optimal Experience* (Harper Perennial, 2008).
 - **Presença e Equipes Remotas**: Presencialmente, **sente-se com a equipe** (cubículo distante sinaliza *'sou especial, não incomode'*) ou circule visivelmente nos intervalos. Para **equipes remotas**, recomenda-se *Communication Patterns* de **Jacqui Read** (O'Reilly, 2023, Parte 4). **Frase de encerramento (Seção 25.4, p. 775)** — **Theodore Roosevelt**: *"O ingrediente mais importante da fórmula do sucesso é saber se dar bem com as pessoas."*
 
 ### Princípio: Lidere pelo Exemplo com os 4 Cs, Visão Pragmática, Linguagem Colaborativa e Agendas que Respeitam o Fluxo
@@ -152,4 +152,57 @@ Imposes-Upon Syncs:
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 5 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 25-1 (p. 761, PDF 761) — Introduzindo Complexidade Acidental em um Problema
+- **O que mostra:** Uma teia emaranhada de processamento noturno bancário ilustrando complexidade acidental ('nós dificultamos o problema') em contraste com complexidade essencial (99,9999% = 86ms/dia).
+- **Como ler:** Compare o emaranhado ilegível à esquerda com os cartões de Complexidade Essencial e Antídoto à direita.
+- **Insight:** Adicionar complexidade desnecessária destrói o respeito e a liderança — combata-a com os 4 Cs.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-1.svg
+
+```text
+[Tangled Bank Night-Cycle Web = Accidental Complexity]  vs.  [99.9999% SLA = Essential Complexity] -> Antidote: 4 Cs
+```
+
+### Figure 25-2 (p. 761, PDF 761) — Os 4 Cs da Arquitetura
+- **O que mostra:** Quatro pilares de liderança interligados: Comunicação (topo), Colaboração (base), Clareza (esquerda) e Concisão (direita).
+- **Como ler:** Observe as setas bidirecionais conectando cada pilar — e não confunda com o Modelo C4 de diagramação.
+- **Insight:** Dominar Comunicação, Colaboração, Clareza e Concisão conquista o respeito do time e elimina complexidade acidental.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-2.svg
+
+```text
+        [Communication]
+[Clear] <------+------> [Concise]
+        [Collaboration]
+```
+
+### Figure 25-3 (p. 763, PDF 763) — Bons Arquitetos Encontram o Equilíbrio Entre Pragmatismo e Visão
+- **O que mostra:** Uma balança equilibrada ponderando restrições Pragmáticas (orçamento, prazo, habilidades, trade-offs, limites técnicos) contra visão estratégica Visionária.
+- **Como ler:** Observe ambos os pratos: puro visionarismo gera teoria inviável (ex.: Data Mesh prematuro), enquanto curto prazo puro corrói a vitalidade.
+- **Insight:** Stakeholders valorizam visão dentro das restrições reais, e devs valorizam soluções práticas executáveis.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-3.svg
+
+```text
+[Pragmatic: Budget/Time/Skills/Trade-offs] ===^=== [Visionary: Long-term strategic vitality]
+```
+
+### Figure 25-4 (p. 771, PDF 771) — Um Calendário Típico de um Arquiteto de Software
+- **O que mostra:** Uma agenda de segunda a sexta (8h–17h) tomada por reuniões sobrepostas sem tempo livre para orientar a equipe.
+- **Como ler:** Observe as colunas duplamente agendadas mostrando por que aceitar convites passivamente inviabiliza o acompanhamento do time.
+- **Insight:** Reuniões são um mal necessário que consomem 100% da semana do arquiteto se não forem filtradas ativamente por pauta.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-4.svg
+
+```text
+Mon..Fri 8am-5pm: [Double-booked Arch Reviews | Syncs | Vendor Demos | Gap Analysis] -> 0h left for team
+```
+
+### Figure 25-5 (p. 772, PDF 772) — Tipos de Reunião (Impostas a Você vs. Impostas por Você)
+- **O que mostra:** Duas faixas: acima stakeholders impõem reuniões ao Arquiteto (exigir pauta, recusar FYI, blindar devs); abaixo o Arquiteto convoca a equipe (mínimo absoluto, bordas do dia para proteger o Fluxo).
+- **Como ler:** Compare a direção das setas e aplique as táticas de defesa de agenda específicas de cada faixa.
+- **Insight:** Controlar convites recebidos e agendar reuniões do time nas bordas do dia protege o Estado de Fluxo.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-5.svg
+
+```text
+[Architect] <--- Imposed upon (Stakeholders: agenda/skip FYI)
+[Architect] ---> Imposes upon (Dev Team: minimal, protect Flow)
+```

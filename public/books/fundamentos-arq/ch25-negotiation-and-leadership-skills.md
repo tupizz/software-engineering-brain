@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 749–775 (PDF 749–775)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch25-negotiation-and-leadership-skills
-- **Ledger Coverage:** 17 extracted, 0 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2027-01-01) · Ledger 17/17 extracted
 
 > **Plain-language summary:** Roughly 50% of being an effective software architect is people skills: negotiation, facilitation, and leadership. Almost every architecture decision gets challenged—by business stakeholders (negotiate by decoding buzzwords, translating 'nines' into concrete downtime minutes/seconds, dividing scope per Sun Tzu, and holding cost/time as last resort), peer architects (demonstration defeats discussion; stay calm), and developers (reject Ivory Tower orders; lead with rationale first or let devs prove/disprove alternatives themselves). Great architect-leaders fight accidental complexity via the 4 Cs (Communication, Collaboration, Clarity, Conciseness), balance Visionary strategy with Pragmatic constraints, lead by example rather than title, and tame overbooked calendars to protect Developer Flow.
 
@@ -95,7 +95,7 @@
 
 **Integrating with the Development Team & Protecting Flow** (**Figures 25-4 & 25-5**, **Sidebar 1**, pp. 769–775): Architect calendars easily overflow with overlapping meetings (**Figure 25-4**). Manage the **two meeting types (Figure 25-5)**:
 1. **Imposed upon (invited by others — hardest to control)**: Always **request an agenda upfront**; skip FYI meetings (read notes instead); attend only your agenda item and leave; **shield developers/tech leads** by attending overlapping meetings on their behalf.
-2. **Imposes upon (meetings you call)**: Keep to an absolute minimum, enforce an agenda, use email for one-way info, and schedule dev-team meetings at day boundaries (**early morning, right after lunch, or end of day**) to protect **Developer Flow State (Sidebar 1, p. 774)**—citing **Mihaly Csikszentmihalyi**, *Flow: The Psychology of Optimal Experience* (Harper Perennial, 2008).
+2. **Imposes upon (meetings you call)**: Keep to an absolute minimum, enforce an agenda, use email for one-way info, and schedule dev-team meetings at day boundaries (**early morning, right after lunch, or end of day**) to protect **Developer Flow State (Sidebar 1, p. 774)**—defined as a mental state where a developer's brain is **100% engaged** in a challenging problem or algorithm, enabling total attention and peak creativity where hours pass like minutes—citing **Mihaly Csikszentmihalyi**, *Flow: The Psychology of Optimal Experience* (Harper Perennial, 2008).
 - **Presence & Remote Teams**: On-site, **sit with the dev team** (sitting in a distant cubicle signals *'I'm special, don't bother me'*), or walk around visibly at morning/post-lunch/end-of-day windows and drop by stakeholders like the Ops head. For **remote teams**, the authors strongly recommend **Jacqui Read**'s *Communication Patterns* (O'Reilly, 2023, Part 4). **Closing quote (Section 25.4, p. 775)** — 26th US President **Theodore Roosevelt**: *"The most important single ingredient in the formula of success is knowing how to get along with people."*
 
 ### Principle: Lead by Example with the 4 Cs, Pragmatic Vision, Collaborative Language & Flow-Respecting Calendars
@@ -152,4 +152,57 @@ Imposes-Upon Syncs:
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 5 Inspected Figures (Original Redraws)
+
+### Figure 25-1 (p. 761, PDF 761) — Introducing Accidental Complexity into a Problem
+- **What it shows:** A tangled global-bank night-cycle backend web illustrating accidental complexity ('we made a problem hard') contrasted with essential complexity (e.g., 99.9999% = 86ms/day).
+- **How to read:** Compare the unreadable criss-crossing left panel with the concise Essential Complexity and Antidote cards on the right.
+- **Key insight:** Adding unnecessary complexity destroys respect and leadership credibility—fight it relentlessly with the 4 Cs.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-1.svg
+
+```text
+[Tangled Bank Night-Cycle Web = Accidental Complexity]  vs.  [99.9999% SLA = Essential Complexity] -> Antidote: 4 Cs
+```
+
+### Figure 25-2 (p. 761, PDF 761) — The 4 Cs of Architecture
+- **What it shows:** Four mutually reinforcing leadership pillars arranged in a connected cross/loop: Communication (top), Collaboration (bottom), Clear (left), Concise (right).
+- **How to read:** Note the bidirectional arrows linking every pillar—and keep distinct from Simon Brown's C4 diagramming model.
+- **Key insight:** Mastering Communication, Collaboration, Clarity, and Conciseness earns team trust and eliminates accidental complexity.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-2.svg
+
+```text
+        [Communication]
+[Clear] <------+------> [Concise]
+        [Collaboration]
+```
+
+### Figure 25-3 (p. 763, PDF 763) — Good Architects Find the Balance Between Being Pragmatic and Being Visionary
+- **What it shows:** A balanced scale weighing Pragmatic constraints (budget, time, team skills, trade-offs, technical limits) equally against Visionary long-term strategic vitality.
+- **How to read:** Check both pans: tipping purely visionary creates unbuildable theory (e.g., premature Data Mesh), while tipping purely short-term erodes system vitality.
+- **Key insight:** Stakeholders value visionary ideas that fit real constraints, and developers value practical designs they can actually ship.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-3.svg
+
+```text
+[Pragmatic: Budget/Time/Skills/Trade-offs] ===^=== [Visionary: Long-term strategic vitality]
+```
+
+### Figure 25-4 (p. 771, PDF 771) — A Typical Software Architect's Calendar
+- **What it shows:** A Mon–Fri 8 AM–5 PM schedule packed wall-to-wall with overlapping, double-booked meetings leaving zero open time for coaching the development team.
+- **How to read:** Scan the double-booked columns to see why passive calendar acceptance makes team integration impossible.
+- **Key insight:** Meetings are a necessary evil that will consume 100% of an architect's week unless actively filtered with agendas.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-4.svg
+
+```text
+Mon..Fri 8am-5pm: [Double-booked Arch Reviews | Syncs | Vendor Demos | Gap Analysis] -> 0h left for team
+```
+
+### Figure 25-5 (p. 772, PDF 772) — Types of Meetings (Imposed Upon vs. Imposes Upon)
+- **What it shows:** Two directional lanes: top shows stakeholders imposing meetings on the Architect (require agendas, skip FYIs, shield devs); bottom shows the Architect imposing meetings on the Dev Team (keep minimal, book at day edges to protect Flow).
+- **How to read:** Compare arrow directions and apply each lane's distinct calendar defense tactics.
+- **Key insight:** Controlling incoming invitations and scheduling outgoing dev syncs at morning/post-lunch/end-of-day edges protects Developer Flow.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-25-5.svg
+
+```text
+[Architect] <--- Imposed upon (Stakeholders: agenda/skip FYI)
+[Architect] ---> Imposes upon (Dev Team: minimal, protect Flow)
+```

@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 521–544 (PDF 521–544)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch17-orchestration-driven-soa
-- **Cobertura do Ledger:** 25 extracted, 0 merged, 0 skipped (25/25 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 25/25 extracted
 
 > **Resumo direto:** A SOA guiada por orquestração surgiu no fim dos anos 1990 quando licenças de sistemas operacionais e bancos comerciais eram caríssimas e fusões multiplicavam entidades duplicadas — levando arquitetos a buscar reutilização corporativa via particionamento técnico extremo (serviços de Negócio, Corporativos, de Aplicação e de Infraestrutura) mediados por um Enterprise Service Bus (motor de orquestração + hub de integração). Seu colapso histórico ensina uma lição permanente da Primeira Lei da Arquitetura de Software: reutilização é implementada por acoplamento, entidades canônicas geram efeitos cascata paralisantes e um barramento central reduz um sistema distribuído a um único quantum efetivo — embora seus blocos de integração ESB sigam estrategicamente úteis quando protegidos contra SOA Acidental por funções de aptidão.
 
@@ -210,4 +210,78 @@ function checkEsbBoundaries(erpLogs24h, salesLogs24h) {
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 6 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 17-1 (p. 523, PDF 523) — Topologia da Arquitetura Orientada a Serviços Guiada por Orquestração
+- **O que mostra:** Taxonomia técnica rigorosa em 4 camadas mediada por um Enterprise Service Bus central: Serviços de negócio (BS) no topo <-> ESB (Motor de orquestração + Hub de integração) <-> Serviços corporativos (ES) <-> Serviços de aplicação (AS) e Serviços de infraestrutura (IS) na base.
+- **Como ler:** Observe como cada camada é particionada por papel técnico e como o ESB central posiciona-se exatamente entre Serviços de Negócio e Serviços Corporativos.
+- **Insight:** Particionamento técnico extremo somado à orquestração central via ESB transforma o barramento em ponto único de acoplamento arquitetural e gargalo organizacional.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-1.svg
+
+```text
+  [ Business Services: BS | BS | BS | BS | BS ]
+                       ^
+                       v
+  [ Enterprise Service Bus: Orchestration Engine / Integration Hub ]
+                       ^
+                       v
+  [ Enterprise Services: ES | ES | ES | ES | ES ]
+               ^                       ^
+               v                       v
+  [ App Services: AS | AS ]   [ Infra Services: IS | IS ]
+```
+
+### Figure 17-2 (p. 529, PDF 529) — Fluxo de Mensagens na Arquitetura Orientada a Serviços
+- **O que mostra:** Um fluxo de cotação passando pelo Enterprise Service Bus em cada salto: CreateQuote -> ESB -> (CreateCustomer e CalcQuote) -> ESB -> (AddDriver, AddVehicle, CheckDMV) -> ESB -> WriteAudit.
+- **Como ler:** Siga de cima para baixo contando as três travessias separadas pelo ESB exigidas até para chamadas internas.
+- **Insight:** Roteamento de cada salto interno pelo ESB adiciona latência, centraliza complexidade de fluxo e acopla todo o processo ao barramento.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-2.svg
+
+```text
+  [CreateQuote] -> [ESB] -> [CreateCustomer | CalcQuote] -> [ESB] -> [AddDriver | AddVehicle | CheckDMV] -> [ESB] -> [WriteAudit]
+```
+
+### Figure 17-3 (p. 531, PDF 531) — Procurando Oportunidades de Reutilização na SOA (Seis Divisões de Seguros)
+- **O que mostra:** Seis divisões independentes de uma seguradora — Automóvel e Residencial, Vida, Comercial, Invalidez, Sinistros e Viagem — cada uma com sua noção local de Customer.
+- **Como ler:** Observe este cenário 'antes' ao lado da Figura 17-4: seis divisões desacopladas prestes a serem acopladas pela reutilização canônica.
+- **Insight:** Ver o mesmo substantivo ('Customer') em várias divisões parece duplicação desperdiçada, tentando arquitetos a uma consolidação corporativa nociva.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-3.svg
+
+```text
+  [Auto & Homeowners]   [Life Insurance]
+  [Commercial Ins.  ]   [Disability Ins.]   (Each owns its own Customer)
+  [Casualty Ins.    ]   [Travel Insurance]
+```
+
+### Figure 17-4 (p. 532, PDF 532) — Construindo Representações Canônicas na Arquitetura Orientada a Serviços
+- **O que mostra:** Todas as seis divisões de seguros da Figura 17-3 conectadas por setas convergindo para um único serviço central canônico Customer.
+- **Como ler:** Conte as seis setas de dependência convergindo para Customer — cada seta é um vetor de impacto sempre que Customer muda.
+- **Insight:** Reutilização se implementa via acoplamento: a CNH do Seguro Automóvel incha o modelo do Seguro de Invalidez e torna cada mudança incremental arriscada nas seis divisões.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-4.svg
+
+```text
+  [Auto/Home] --+             +-- [Life]
+  [Commercial] -+-> [Customer] <-+ [Disability]
+  [Casualty]  --+             +-- [Travel]   (Max reuse = Max coupling!)
+```
+
+### Figure 17-5 (p. 540, PDF 540) — Classificações das Características da SOA Guiada por Orquestração (2ª Edição)
+- **O que mostra:** Cartão da 2ª edição: Custo $$$$, particionamento Técnico, 1 a muitos quanta na tabela (prosa p. 539 explica 1 quantum efetivo por banco compartilhado + orquestrador central); 4★ Modularidade e Escalabilidade; 3★ Elasticidade e Tolerância a falhas; 2★ Responsividade; 1★ Simplicidade, Manutenibilidade, Testabilidade, Implantabilidade e Evolubilidade.
+- **Como ler:** Observe o bloco de Engenharia — quatro notas 1★ seguidas somadas a custo $$$$ e Simplicidade 1★ resumem por que empresas ágeis abandonaram SOA completa.
+- **Insight:** A SOA guiada por orquestração demonstra o limite prático do particionamento técnico extremo e da orquestração central: custo $$$$ com 1★ em todas as metas modernas de engenharia.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-5.svg
+
+```text
+  Cost: $$$$ | Part: Technical | Quanta: 1 to many (prose p.539: effectively 1)
+  4★: Modularity, Scalability | 3★: Elasticity, FaultTol | 2★: Responsiveness | 1★: Simplicity, Maint, Test, Deploy, Evolv
+```
+
+### Figure 17-6 (p. 544, PDF 544) — Camadas de Abstração Permitindo Flexibilidade de Implementação em Integração
+- **O que mostra:** Requisições de clientes e Serviços de Negócio (BS) passando por ESB -> camada de API e Serviços Corporativos (ES) -> ESB -> duas camadas de API traseiras abstraindo componentes de serviço (com Models) e um Mainframe legado.
+- **Como ler:** Observe como as camadas de API laranja desacoplam clientes de saber se a implementação está em código sob medida, pacote ou mainframe legado.
+- **Insight:** Embora a SOA completa esteja obsoleta para projetos novos, sua indireção via ESB + API segue útil como arquitetura de integração sobre sistemas legados heterogêneos.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-6.svg
+
+```text
+  [Client/BS] -> [ESB] -> [API/ES] -> [ESB] -> [API: Custom/Packaged Services] + [API: Mainframe]
+```

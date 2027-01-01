@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 545–596 (PDF 545–596)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch18-microservices-architecture
-- **Cobertura do Ledger:** 36 extracted, 0 merged, 0 skipped (36/36 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2027-01-01) · Ledger 36/36 extracted
 
 > **Resumo direto:** Popularizada cedo por Martin Fowler e James Lewis (2014) e profundamente inspirada pelo Contexto Delimitado do DDD, a Arquitetura de Microsserviços é um estilo distribuído particionado por domínio de filosofia 'não compartilhar nada' que isola fisicamente cada função ou fluxo de negócio em seu próprio processo e banco privado — preferindo duplicação ao acoplamento. Separar lógica de domínio do reuso operacional via Sidecars e Malha de Serviços (ex.: Istio), evitar transações entre serviços corrigindo granularidade (ou recorrendo a Sagas com transações compensatórias) e tratar serverless como modelo de implantação entregam sete superpoderes 5★ (Modularidade, Manutenibilidade, Testabilidade, Implantabilidade, Evolubilidade, Escalabilidade e Tolerância a falhas) ao custo de $$$$$, Simplicidade 1★ e Responsividade 2★.
 
@@ -224,7 +224,7 @@ async function registerCustomerSaga(cmd) {
 
 **Considerações sobre a Nuvem e Serverless** (pp. 585–586): Microsserviços rodam on-premises via **Kubernetes** ou **Cloud Foundry**, mas encaixam-se tão bem em nuvem que são chamados de **'nativos da nuvem'**. Ponto decisivo: Richards e Ford explicam por que **Serverless** (**AWS Lambda, Google Cloud Functions, Azure Functions**) NÃO entra como estilo separado — **Serverless é um modelo de implantação do estilo de Microsserviços**, pois uma função sob demanda de propósito único coincide com a definição de microsserviço granular (podendo ser implantado tanto como função serverless quanto como contêiner Kubernetes).
 
-**Quatro Riscos Comuns e Governança** (pp. 586–589): (1) **Antipadrão Grains of Sand (Grãos de Areia)** (cunhado por **Mark Richards em 2016**; aprofundado no Cap. 7 de *Software Architecture: The Hard Parts*) — criar serviços finos demais como grãos de areia (*micro* refere-se ao propósito único, não ao tamanho); (2) **Comunicação excessiva entre serviços** (corrigida consolidando serviços mais grossos); (3) **Compartilhamento excessivo de dados**; (4) **Reuso de código via bibliotecas customizadas (JARs/DLLs)** que rompem contextos delimitados. A **Governança** previne decadência estrutural controlando **acoplamento estático** (bibliotecas compartilhadas E contratos — via **SBOM / lista de materiais de software**, scripts de deploy e ferramentas de dependências) e **acoplamento dinâmico** (mais difícil! Governado por duas técnicas: (a) **logs consistentes de chamadas interserviços** usando biblioteca de API de logging uniforme analisada por funções de aptidão; e (b) **entradas de registro na inicialização** — cada serviço registra em JSON suas chamadas interserviços em um servidor de configuração ou **Apache ZooKeeper**, gerando um mapa vivo do ecossistema).
+**Quatro Riscos Comuns e Governança** (pp. 586–589): (1) **Antipadrão Grains of Sand (Grãos de Areia)** (cunhado por **Mark Richards em 2016**; aprofundado no Cap. 7 de *Software Architecture: The Hard Parts*) — criar serviços finos demais como grãos de areia (*micro* refere-se ao propósito único, não ao tamanho); (2) **Comunicação excessiva entre serviços** (corrigida consolidando serviços mais grossos); (3) **Compartilhamento excessivo de dados**; (4) **Reuso de código via bibliotecas customizadas (JARs/DLLs)** que rompem contextos delimitados. A **Governança** previne decadência estrutural controlando **acoplamento estático** (bibliotecas compartilhadas E contratos — destacando na p. 588 que *mesmo ao usar protocolos de comunicação assíncrona para desacoplar dinamicamente os serviços, eles continuam estaticamente acoplados pelo contrato compartilhado independentemente do tipo de protocolo* — via **SBOM / lista de materiais de software**, scripts de deploy e ferramentas de dependências) e **acoplamento dinâmico** (mais difícil! Governado por duas técnicas: (a) **logs consistentes de chamadas interserviços** usando biblioteca de API de logging uniforme analisada por funções de aptidão; e (b) **entradas de registro na inicialização** — cada serviço registra em JSON suas chamadas interserviços em um servidor de configuração ou **Apache ZooKeeper**, gerando um mapa vivo do ecossistema).
 
 **Topologias de Equipe e Avaliações da 2ª Edição** (**Figura 18-16**, pp. 589–593): Particionados por domínio, Microsserviços funcionam melhor com **equipes multifuncionais por domínio** e **mal com equipes tecnicamente particionadas** (UI, backend, DBA). Nas Topologias de Equipe: **Alinhadas a fluxos** brilham quando fluxos alinham-se a contextos delimitados (se cruzam muitos serviços, realinhe granularidade ou mude de estilo); **Capacitadoras** provêm capacidades especializadas compartilhadas e apoiam sidecars; **Subsistemas complicados** isolam subdomínios difíceis; **Plataforma** cria/mantém Sidecars, Service Mesh, APIs e automação DevOps. **Avaliações exatas da 2ª ed. (Figura 18-16, p. 592)**: **Custo geral = `$$$$$`** (único estilo 5 cifrões!), **Particionamento = `Domínio`**, **Quanta = `1 a muitos`**, **Simplicidade = `1★`**, **Modularidade = `5★`**, **Manutenibilidade = `5★`**, **Testabilidade = `5★`**, **Implantabilidade = `5★`**, **Evolubilidade = `5★`**, **Responsividade = `2★`** (saltos de rede + segurança por endpoint + latência de dados — mitigada com cache, replicação e coreografia), **Escalabilidade = `5★`**, **Elasticidade = `4★`** e **Tolerância a falhas = `5★`**.
 
@@ -290,4 +290,191 @@ async function registerCustomerSaga(cmd) {
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 17 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 18-1 (p. 549, PDF 549) — Topologia do Estilo de Arquitetura de Microsserviços
+- **O que mostra:** Requisições de clientes entrando em uma Camada de API à frente de cinco Serviços independentes de propósito único (alguns escalados em múltiplas instâncias), cada um encapsulando seus Módulos e Banco privado, com ligações síncronas/assíncronas opcionais.
+- **Como ler:** Note que cada coluna azul vertical é um contexto delimitado autônomo (processo + módulos + banco privado) capaz de escalar independentemente.
+- **Insight:** O isolamento físico de processo e banco elimina contenção multitenant e cria verdadeiros quanta arquiteturais independentes.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-1.svg
+
+```text
+  [Client Requests] -> [API Layer] -> [Svc 1 + DB1] [Svc 2 + DB2] [Svc 3 + DB3] [Svc 4 + DB4] [Svc 5 + DB5]
+```
+
+### Figure 18-2 (p. 555, PDF 555) — O Padrão Sidecar em Microsserviços
+- **O que mostra:** Dois microsserviços separando componentes de Domínio de um componente operacional Sidecar (Circuit breaker, Logging, Monitoring, ...) com seu próprio Banco.
+- **Como ler:** Compare a grade superior de domínio (única por serviço) com a caixa operacional inferior idêntica (reutilizável em todos os serviços).
+- **Insight:** Sidecars permitem reuso operacional limpo e atualizações centralizadas de infraestrutura sem introduzir acoplamento de domínio.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-2.svg
+
+```text
+  [Service 1: Domain | Sidecar(CB,Log,Mon) | DB]   [Service 2: Domain | Sidecar(CB,Log,Mon) | DB]
+```
+
+### Figure 18-3 (p. 557, PDF 557) — O Plano de Serviço Conecta Sidecars em uma Malha de Serviços
+- **O que mostra:** Dois microsserviços com Sidecars conectados horizontalmente a um Plano de serviço vertical central (ex.: Istio).
+- **Como ler:** Observe que serviços de domínio e bancos não tocam no Plano de serviço diretamente — apenas seus Sidecars uniformes.
+- **Insight:** Um Plano de Serviço (como Istio) transforma sidecars isolados em uma Malha de Serviços governada de forma consistente.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-3.svg
+
+```text
+  [Svc 1 + DB1 / Sidecar] ---> [ Service Plane (Istio) ] <--- [Sidecar / Svc 2 + DB2]
+```
+
+### Figure 18-4 (p. 559, PDF 559) — A Malha de Serviços Formando uma Visão Holística Operacional dos Microsserviços
+- **O que mostra:** Uma grade de microsserviços (cada um dividido em metade verde de domínio e metade azul de sidecar) interligados exclusivamente pelas metades azuis de sidecar por conexões vermelhas da malha.
+- **Como ler:** Observe como toda linha vermelha da malha liga-se estritamente ao lado azul do sidecar, deixando as metades verdes de domínio totalmente independentes.
+- **Insight:** A malha de serviços fornece um console global único para acoplamento operacional (monitoramento, logging, descoberta) ortogonal aos domínios.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-4.svg
+
+```text
+  [Dom|SC]===mesh===[Dom|SC]===mesh===[Dom|SC]   (Domain isolated; Sidecars globally meshed)
+```
+
+### Figure 18-5 (p. 561, PDF 561) — Arquitetura de Microsserviços com Interface de Usuário Monolítica
+- **O que mostra:** Uma única Interface de usuário monolítica (SPA web, mobile ou desktop) comunicando-se via Camada de API com cinco microsserviços isolados.
+- **Como ler:** Compare a caixa superior unificada de UI com as cinco colunas particionadas de serviços abaixo.
+- **Insight:** Um frontend monolítico é o padrão pragmático quando restrições web ou equipes pequenas de UI tornam dividir a interface desnecessário.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-5.svg
+
+```text
+  [     Monolithic User Interface     ] -> [API Layer] -> [Svc1+DB1] [Svc2+DB2] ... [Svc5+DB5]
+```
+
+### Figure 18-6 (p. 563, PDF 563) — Padrão de Microfrontend em Microsserviços
+- **O que mostra:** Um contêiner Microfrontend composto por cinco componentes independentes de UI comunicando-se pela Camada de API com microsserviços correspondentes.
+- **Como ler:** Acompanhe o alinhamento vertical de cada componente de UI independente passando pela Camada de API até seu serviço de backend.
+- **Insight:** Microfrontends estendem a granularidade de contexto delimitado e a implantação independente até a camada de interface.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-6.svg
+
+```text
+  [UI Comp 1][UI Comp 2][UI Comp 3][UI Comp 4][UI Comp 5] -> [API Layer] -> [Svc 1..5 + DB 1..5]
+```
+
+### Figure 18-7 (p. 568, PDF 568) — Usando Coreografia em Microsserviços para Gerenciar Coordenação
+- **O que mostra:** Requisição 'Get wish list for customer 123' entra via API em Customer wish list, que chama diretamente Customer demographics (get_name -> 'Mark') e devolve o resultado.
+- **Como ler:** Note a ausência de qualquer mediador central — os serviços pares comunicam-se diretamente.
+- **Insight:** A coreografia preserva o desacoplamento de contextos delimitados em colaborações diretas simples.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-7.svg
+
+```text
+  User -> [API] -> [Customer wish list] --get_name--> [Customer demographics]
+                   [Customer wish list] <--"Mark"---- [Customer demographics]
+```
+
+### Figure 18-8 (p. 570, PDF 570) — Usando Orquestração em Microsserviços
+- **O que mostra:** Requisição 'Get all data for customer 123' vai pela API a um orquestrador localizado dedicado (ReportCustomerInformation) que chama Customer wish list e Customer demographics.
+- **Como ler:** Compare com a Figura 18-7: um serviço mediador sem banco agora coordena os dois serviços de domínio.
+- **Insight:** Serviços orquestradores localizados agregam fluxos multi-serviço de forma limpa sem recriar um ESB corporativo global.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-8.svg
+
+```text
+  User -> [API] -> [ReportCustomerInformation] -> [Customer wish list] & [Customer demographics]
+```
+
+### Figure 18-9 (p. 572, PDF 572) — Usando Coreografia para um Processo de Negócio Complexo (Front Controller)
+- **O que mostra:** Requisição 'Place an order to purchase a book' chega a Order placement (Workflow owner), que coordena Payment (pay_for_order) e Inventory (update_inventory) além de sua própria lógica.
+- **Como ler:** Note Order placement acumulando dois papéis: serviço de domínio e coordenador Front Controller do fluxo.
+- **Insight:** Em fluxos coreografados complexos, o serviço de entrada vira um Front Controller cujos papéis duplos elevam complexidade e acoplamento.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-9.svg
+
+```text
+  User -> [API] -> [Order placement (Workflow owner)] ..pay_for_order..> [Payment]
+                                                      ..update_inventory.> [Inventory]
+```
+
+### Figure 18-10 (p. 574, PDF 574) — Usando Orquestração para um Processo de Negócio Complexo
+- **O que mostra:** Requisição 'Place an order to purchase a book' chega a um mediador dedicado Place order (Workflow owner) que orquestra Order placement, Inventory e Payment separadamente.
+- **Como ler:** Compare com a Figura 18-9: a coordenação sai para Place order, deixando Order placement focado em sua única responsabilidade.
+- **Insight:** Quando um fluxo de domínio é inerentemente acoplado, concentrar a orquestração em um mediador dedicado mantém os serviços participantes mais limpos.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-10.svg
+
+```text
+  User -> [API] -> [Place order (Workflow owner)] ..> [Order placement], [Inventory], [Payment]
+```
+
+### Figure 18-11 (p. 577, PDF 577) — O Padrão Saga na Arquitetura de Microsserviços
+- **O que mostra:** Requisição 'Register a new customer' passa pela API até um mediador Saga coordenando atualizações síncronas em Customer profile e Credit card wallet (cada um com seu banco) dentro de uma fronteira transacional tracejada.
+- **Como ler:** Acompanhe os pares verdes de requisição/resposta do mediador para ambos os serviços quando todos os passos têm sucesso.
+- **Insight:** Sagas coordenam atomicidade entre serviços apenas quando características conflitantes impedem fundi-los em um único serviço.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-11.svg
+
+```text
+  User -> [API] -> [Saga Mediator] <==> { [Customer profile + DB] , [Credit card wallet + DB] }
+```
+
+### Figure 18-12 (p. 579, PDF 579) — Transações Compensatórias do Padrão Saga para Condições de Erro
+- **O que mostra:** Fluxo exato de 7 passos em erro: (1) Chega requisição -> (2) Chama Credit card wallet -> (3) Wallet tem sucesso -> (4) Chama Customer profile -> (5) Profile FALHA (tracejado vermelho) -> (6) Mediador envia compensação/desfazimento para Credit card wallet -> (7) Mediador retorna erro ao usuário.
+- **Como ler:** Siga os números 1 a 7 em sequência — veja como chamadas verdes (1–4) revertem em chamadas compensatórias vermelhas (5–7).
+- **Insight:** Transações compensatórias geram tráfego pesado de rede e casos extremos com estado `pending` — reforçando por que corrigir granularidade vence transações distribuídas.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-12.svg
+
+```text
+  1:User->Med | 2:Med->Wallet | 3:Wallet OK->Med | 4:Med->Profile | 5:Profile FAIL->Med | 6:Med UNDO->Wallet | 7:Med ERR->User
+```
+
+### Figure 18-13 (p. 580, PDF 580) — Controlar Mudanças com um Banco de Dados Monolítico É Muito Difícil
+- **O que mostra:** Seis microsserviços ligados a um único Banco Monolítico; um triângulo vermelho de mudança no banco propaga impacto para quatro serviços distintos (ilustrando 60 serviços acoplados a um esquema).
+- **Como ler:** Siga do Δ vermelho no banco até cada serviço marcado em vermelho que precisa ser editado, testado e liberado junto.
+- **Insight:** Um banco monolítico quebra simultaneamente contextos delimitados, controle de mudanças, escalabilidade de conexões e isolamento de falhas.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-13.svg
+
+```text
+  [Svc1 Δ] [Svc2 Δ] [Svc3 Δ] [Svc4] [Svc5] [Svc6 Δ] ---> (Monolithic DB Δ)  [Ripple blast radius!]
+```
+
+### Figure 18-14 (p. 582, PDF 582) — Padrão Banco de Dados por Serviço (Topologia Típica de Microsserviços)
+- **O que mostra:** Oito microsserviços independentes pareados 1-para-1 com seus próprios Bancos de Dados privados ou esquemas isolados.
+- **Como ler:** Contraste direto com a Figura 18-13: nenhuma seta cruzada liga serviços a bancos de terceiros.
+- **Insight:** Banco por Serviço preserva contextos delimitados físicos, isola mudanças de esquema, libera persistência poliglota e maximiza escala e tolerância a falhas.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-14.svg
+
+```text
+  [Svc1]->(DB1)  [Svc2]->(DB2)  [Svc3]->(DB3)  ...  [Svc8]->(DB8)  (Strict 1-to-1 data ownership)
+```
+
+### Figure 18-15 (p. 584, PDF 584) — Compartilhando Dados Entre Poucos Microsserviços em um Contexto Delimitado Mais Amplo
+- **O que mostra:** Uma fronteira tracejada de contexto delimitado envolvendo três microsserviços irmãos (ex.: tipos de pagamento ou métodos de envio) compartilhando um banco.
+- **Como ler:** Observe o retângulo tracejado externo — o banco compartilhado permanece privado àqueles poucos serviços irmãos (máximo recomendado: 5–6).
+- **Insight:** Compartilhar banco entre no máximo 5–6 microsserviços afins forma um contexto delimitado mais amplo válido, aceitando coordenação de mudanças de esquema.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-15.svg
+
+```text
+  +--- Broader Bounded Context (<= 5-6 Services) ---+
+  |  [CreditCard]   [PayPal]   [GiftCard] -> (DB)   |
+  +-------------------------------------------------+
+```
+
+### Figure 18-16 (p. 592, PDF 592) — Classificações das Características dos Microsserviços (2ª Edição)
+- **O que mostra:** Cartão da 2ª edição: Custo $$$$$, particionamento por Domínio, 1 a muitos quanta; sete notas 5★ (Modularidade, Manutenibilidade, Testabilidade, Implantabilidade, Evolubilidade, Escalabilidade, Tolerância a falhas); 4★ Elasticidade; 2★ Responsividade; 1★ Simplicidade.
+- **Como ler:** Observe a polarização extrema: sete notas 5★ contra custo $$$$$, Simplicidade 1★ e Responsividade 2★.
+- **Insight:** Microsserviços maximiza velocidade de engenharia, evolubilidade, escala e tolerância a falhas — exigindo o maior orçamento ($$$$$) e mitigação ativa de latência.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-16.svg
+
+```text
+  Cost: $$$$$ | Part: Domain | Quanta: 1 to many
+  5★: Mod, Maint, Test, Deploy, Evolv, Scale, FaultTol | 4★: Elasticity | 2★: Responsiveness | 1★: Simplicity
+```
+
+### Figure 18-17 (p. 595, PDF 595) — Sistema de Monitoramento Médico de Pacientes Implementado com Microsserviços
+- **O que mostra:** Seis microsserviços independentes de sinais vitais (Heart Rate, Blood Pressure, Oxygen Level, Blood Sugar, Respiration Rate, Body Temperature), cada um com seu Banco privado e publicando assincronamente para Display vital signs e Alert Staff.
+- **Como ler:** Note como cada sinal vital forma um quantum vertical autônomo enquanto dois serviços compartilhados tratam exibição e alertas clínicos assincronamente.
+- **Insight:** Alta modularidade natural de domínio e dados libera o melhor dos microsserviços: isolamento de falhas, escopo mínimo de testes e adição sem atrito de novos monitores.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-17.svg
+
+```text
+                     +---(async)---> [Display vital signs service]
+  [HeartRate+DB] [BP+DB] [O2+DB] [Sugar+DB] [Resp+DB] [Temp+DB]
+                     +---(async)---> [Alert Staff service]
+```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [CONTRADICTS] Istio Ambient Mode GA (Istio 1.24+, Nov 2024–2025): ztunnel por Nó e Waypoint Proxies Eliminam o Overhead de Sidecars por Pod (2024-11-07)
+- **Fonte primária:** https://istio.io/latest/blog/2024/ambient-reaches-ga/ (Istio Technical Oversight Committee (CNCF Graduated Project) · Istio Official Blog — Ambient Mode Reaches General Availability)
+- **O que mudou:** O Ambient Mode sem sidecars do Istio atingiu Disponibilidade Geral (GA) no Istio 1.24 e amadureceu nas versões de 2025, separando a malha em um proxy leve de Camada 4 por nó (`ztunnel` para mTLS, identidade e telemetria L4) e proxies opcionais `waypoint` de Camada 7 por namespace — eliminando o contêiner sidecar obrigatório por pod que gerava alto consumo de memória e upgrades invasivos.
+- **Relação com o Cap. 5:** Contradiz parcialmente o Capítulo 18 (Figs. 18-2..18-4) e o Capítulo 20 (Tabela 20-1), que tratam sidecars por serviço como implementação obrigatória de Service Mesh — ao mesmo tempo que confirma o princípio maior do Capítulo 20 ('identifique o padrão ortogonal primeiro, depois escolha a implementação mais adequada').
+- **Ação prática:** Ao adotar Service Mesh em Kubernetes em 2025–2026 para mTLS e observabilidade transversal, avalie o Ambient Mode sem sidecars antes de pagar o custo de RAM e ciclo de vida de injetar um proxy em cada pod.

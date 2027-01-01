@@ -407,9 +407,13 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
     (c.mergedSources || []).some(ms =>
       ms.bookId === b.id && (
         ms.chapterId === ch.id ||
-        (ch.num === 16 && ms.chapterId === 'language-models-and-transformer') ||
-        (ch.num === 8 && ms.chapterId === 'modern-convnet-patterns') ||
-        (ch.num === 10 && ms.chapterId === 'modern-convnet-patterns')
+        (b.id === 'deep-learning-python-3e' && ch.num === 16 && ms.chapterId === 'language-models-and-transformer') ||
+        (b.id === 'deep-learning-python-3e' && (ch.num === 8 || ch.num === 10) && ms.chapterId === 'modern-convnet-patterns') ||
+        (b.id === 'fundamentos-arq' && ch.num === 8 && ms.chapterId === 'modularity') ||
+        (b.id === 'fundamentos-arq' && (ch.num === 4 || ch.num === 5 || ch.num === 7) && ms.chapterId === 'measuring-and-governing-architecture-characteristics') ||
+        (b.id === 'fundamentos-arq' && [11, 14, 15, 16, 17, 18, 27].includes(ch.num) && ms.chapterId === 'choosing-the-appropriate-architecture-style') ||
+        (b.id === 'fundamentos-arq' && [22, 23, 27].includes(ch.num) && ms.chapterId === 'architecture-decisions') ||
+        (b.id === 'fundamentos-arq' && [20, 24, 25].includes(ch.num) && ms.chapterId === 'architectural-intersections')
       )
     )
   );
@@ -718,7 +722,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
         <span class="marker-sep">·</span>
         <span>${tr('STORED VISIBLY APART FROM BOOK PROSE · PRIMARY SOURCES ONLY', 'SEPARADO DO TEXTO DO LIVRO · APENAS FONTES PRIMÁRIAS')}</span>
       </div>
-      <h2>${tr(`Recent Research Updates for Chapter ${ch.num} (${updates.length} Verified Sources)`, `Atualizações Recentes de Pesquisa para o Capítulo ${ch.num} (${updates.length} Fontes Verificadas)`)}</h2>
+      <h2>${tr(`Recent Research Updates for Chapter ${ch.num} (${updates.length} Verified ${updates.length === 1 ? 'Source' : 'Sources'})`, `Atualizações Recentes de Pesquisa para o Capítulo ${ch.num} (${updates.length} ${updates.length === 1 ? 'Fonte Verificada' : 'Fontes Verificadas'})`)}</h2>
       <p style="color:var(--ink-muted);font-size:14px;margin-bottom:16px">${esc(t(entry.updates2025?.separationNote))}</p>
       <div class="tradeoff-list">
         ${updates.map(u => `

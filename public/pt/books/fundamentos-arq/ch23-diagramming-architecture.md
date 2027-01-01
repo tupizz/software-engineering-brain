@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 701–714 (PDF 701–714)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch23-diagramming-architecture
-- **Cobertura do Ledger:** 19 extracted, 0 merged, 0 skipped (19/19 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 19/19 extracted
 
 > **Resumo direto:** Ideias técnicas brilhantes jamais saem do papel se o arquiteto não souber comunicá-las para gestores financiarem e desenvolvedores construírem. Richards e Ford resumem a diagramação arquitetural em quatro pilares: preservar contexto entre visões via Consistência de Representação; começar com artefatos efêmeros de baixa fidelidade para evitar o Apego Irracional a Artefatos antes de usar ferramentas com camadas semânticas, stencils e ímãs; escolher padrões leves (diagramas de classe/sequência UML, Modelo C4 de Simon Brown ou ArchiMate do The Open Group) sem o peso de ferramentas CASE; e seguir regras claras de leitura visual (linha sólida=síncrono, tracejada=assíncrono, iconografia acessível além da cor e legendas contra ambiguidade).
 
@@ -137,4 +137,34 @@ Layer 4 (Transaction Scope - Risk Storming): Distributed saga boundaries & compe
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 3 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 23-1 (p. 704, PDF 704) — Usando Consistência de Representação para Indicar Contexto em um Diagrama Maior
+- **O que mostra:** Contêiner empilhado Local (Recipes, Inventory, Promotion, Location) ligado a um banco em cluster, com linhas pontilhadas expandindo Recipes em quatro blocos internos de código.
+- **Como ler:** Leia da esquerda para a direita: ancore seu modelo mental no contêiner Local primeiro e siga as linhas pontilhadas até o interior de Recipes.
+- **Insight:** Mostre sempre como uma visão detalhada se conecta à arquitetura maior antes de mudar o nível de zoom.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-23-1.svg
+
+```text
+[Local: Recipes | Inventory | Promotion | Location] <--> (DB)   ===zoom===>   [Recipes: code, code, code, code]
+```
+
+### Figure 23-2 (p. 711, PDF 711) — Diagrama de Componentes do Silicon Sandwiches em C4
+- **O que mostra:** Visão de Componentes C4 dentro do Silicon Sandwiches: contêineres Web (Angular) e Mobile (iOS) alimentando Purchase, Promotion, Deliver, MakeOrder, Recipes, Location, ManageInventory e Overrides.
+- **Como ler:** Observe as tags padrão do C4 ([container: ...], [component]), descrições curtas em cada caixa e setas tracejadas de dependência.
+- **Insight:** O C4 oferece vocabulário moderno e autodescritivo (Contexto, Contêiner, Componente, Classe) sem a complexidade de comitê da UML.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-23-2.svg
+
+```text
+[Web App] & [Mobile App] -> [Purchase] -> {Promotion, MakeOrder, Overrides}; [MakeOrder] -> {Deliver->Location, Recipes, ManageInventory} -> [Overrides]
+```
+
+### Figure 23-3 (p. 714, PDF 714) — Exemplo Reproduzido de Microsserviços do GGG Mostrando Agrupamento e Acessibilidade
+- **O que mostra:** Os 8 microsserviços do GGG com proxies da camada de API, protocolos (REST, AMQP, BLS, RTP), filas e sombreamento acessível + selos S1–S8 + legenda explícita.
+- **Como ler:** Associe a tonalidade/selo de cada proxy ao serviço correspondente e use a legenda inferior para separar linhas sólidas (síncronas) de tracejadas (assíncronas).
+- **Insight:** Combine sempre cor ou sombreamento com iconografia/selos distintos e uma Legenda para que todos — incluindo daltônicos — leiam o diagrama sem erro.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-23-3.svg
+
+```text
+[Auctioneer/Bidders/Camera] -> [API layer: REST|AMQP|AMQP|BLS|BLS|RTP] -> [S1..S6] --(async queues)--> [S7 Bid Tracker] -> [S8 Payment]
+```

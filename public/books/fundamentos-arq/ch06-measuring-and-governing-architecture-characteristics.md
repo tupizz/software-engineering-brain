@@ -362,3 +362,13 @@ static final ArchRule layersRespected = layeredArchitecture()
                  v
             ( Database )   <-- Governed by ArchUnit / NetArchTest
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] ArchUnit 1.4.0 (Feb 2025): Transitive Dependency Performance Gains & Java 24 Class-File Support (2025-02-10)
+- **Primary source:** https://github.com/TNG/ArchUnit/releases/tag/v1.4.0 (TNG Technology Consulting / ArchUnit Maintainers · ArchUnit Official GitHub Release v1.4.0)
+- **What changed:** ArchUnit 1.4.0 shipped official support for Java 24 bytecode (class file major version 68) alongside substantial evaluation speedups for transitive dependency rules and cycle checks, keeping automated structural fitness functions fast even on large multi-module enterprise repositories.
+- **Relation to Ch. 5:** Confirms and updates Chapter 6's ArchUnit governance tooling by lowering CI execution overhead for transitive coupling and cycle checks on current JVM releases.
+- **Engineering takeaway:** Upgrade Java architectural fitness test suites to ArchUnit 1.4+ so transitive dependency and slice-cycle rules run quickly enough on every pull request without slowing developer feedback loops.

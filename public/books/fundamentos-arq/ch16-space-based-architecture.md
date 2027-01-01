@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 463–520 (PDF 463–520)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch16-space-based-architecture
-- **Ledger Coverage:** 49 extracted, 0 merged, 0 skipped (49/49 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 49/49 extracted
 
 > **Plain-language summary:** Named after the tuple-space shared-memory model, Space-Based Architecture eliminates the central database bottleneck that limits traditional web topologies by holding transactional state inside replicated in-memory data grids embedded in elastically scaled Processing Units and persisting changes asynchronously through Data Pumps and Data Writers. It is the only architecture style earning triple 5★ ratings in Responsiveness, Scalability, and Elasticity—designed for extreme, unpredictable concurrent spikes (>10,000 concurrent users such as concert ticketing and online auctions)—at the steep trade-off of $$$$ cost, 1★ Simplicity, 1★ Testability, eventual consistency, memory ceilings, and probabilistic data-collision management.
 
@@ -289,4 +289,227 @@ Team Topologies Assignment:
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 18 Inspected Figures (Original Redraws)
+
+### Figure 16-1 (p. 466, PDF 466) — Scalability Limits in a Traditional Web Topology
+- **What it shows:** A triangle-shaped funnel flowing left-to-right from an HTTP client to 7 Web servers (widest, easiest/cheapest to scale), narrowing to 5 Application servers, and terminating at 3 Databases (narrowest, hardest/costliest bottleneck).
+- **How to read:** Follow request fan-in from 7 web servers -> 5 app servers -> 3 databases; each tier shrinks because horizontal scaling becomes progressively harder closer to persistent transactional storage.
+- **Key insight:** Scaling web and application tiers merely shifts concurrency pressure down to the database; extreme concurrency requires removing synchronous DB I/O architecturally.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-1.svg
+
+```text
+  [HTTP Client] -> 7x [Web Server] -> 5x [App Server] -> 3x (Database)  [Triangle Bottleneck]
+```
+
+### Figure 16-2 (p. 469, PDF 469) — Basic Space-Based Architecture Topology
+- **What it shows:** Three peer Processing Units (each holding Components, an In-memory data grid cache, and a Data replication engine linked peer-to-peer) sitting above Virtualized Middleware (Messaging grid, Data grid, Processing grid, Deployment manager), with dashed async queues connecting to a Data Reader (from Database) and Data Writer (to Database).
+- **How to read:** Separate the hot transactional tier (top: PUs + Virtualized Middleware, zero DB calls) from the asynchronous persistence tier (bottom: Data Pump/Writer and Reverse Pump/Reader to Database).
+- **Key insight:** All nine artifacts collaborate to eliminate synchronous database contention while preserving eventual durability.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-2.svg
+
+```text
+  [PU 1: Comp->Cache->Repl] <-> [PU 2: Comp->Cache->Repl] <-> [PU 3: Comp->Cache->Repl]
+             ^                             ^                             ^
+  [Virtualized Middleware: Messaging Grid | Data Grid | Processing Grid | Deploy Mgr]
+  Async: PU --(Data Pump)--> [Data Writer] --> (Database) --> [Data Reader] --(Rev Pump)--> PU
+```
+
+### Figure 16-3 (p. 470, PDF 470) — Processing Unit Containing Application Functionality & In-Memory Cache
+- **What it shows:** A close-up of one Processing Unit showing web/backend application Components feeding an embedded In-memory data grid (Cache) backed by a Data replication engine (e.g., Hazelcast, Apache Ignite, Oracle Coherence).
+- **How to read:** Read top-to-bottom: request logic executes in Components, reads/writes local RAM in the In-memory data grid, and delegates peer synchronization to the Data replication engine.
+- **Key insight:** Co-locating application logic and data in the same process eliminates network/DB latency on every transaction.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-3.svg
+
+```text
+  +-------------------------------------+
+  |           Processing Unit           |
+  |  [Component]         [Component]    |
+  |       |                   |         |
+  |  [   In-Memory Data Grid (Cache)  ] |
+  |                   |                 |
+  |  [    Data Replication Engine     ] |
+  +-------------------------------------+
+```
+
+### Figure 16-4 (p. 473, PDF 473) — Messaging Grid Handling Incoming Requests and Session State
+- **What it shows:** An HTTP client sending a request into Virtualized Middleware where the active Messaging grid (e.g., HAProxy/Nginx) routes it to an available Processing Unit.
+- **How to read:** Trace the path upward from HTTP client -> highlighted Messaging grid -> selected Processing unit via round-robin or next-available load balancing.
+- **Key insight:** Because the Messaging Grid can route any user request to any active Processing Unit, every unit must hold identical replicated data.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-4.svg
+
+```text
+  [PU 1]     [PU 2] <--+    [PU 3]
+                       |
+  [VM: *Messaging Grid* | Data | Processing | Deploy]
+              ^
+        [HTTP Client]
+```
+
+### Figure 16-5 (p. 475, PDF 475) — Data Grid Synchronizing In-Memory Caches Across Processing Units
+- **What it shows:** Highlighted Data grid coordinating an update written into PU 1's named cache entry (red square), with dotted asynchronous curves propagating that same update to PU 2 and PU 3 in under 100 ms.
+- **How to read:** Follow the red cache tile starting in PU 1 and replicating across dotted arrows into the matching slot of PU 2 and PU 3.
+- **Key insight:** Asynchronous peer cache replication (<100 ms) keeps all active units synchronized without a central database bottleneck.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-5.svg
+
+```text
+  [PU 1: *RED* tile] - - (<100ms async) - -> [PU 2: *RED* tile] & [PU 3: *RED* tile]
+           ^
+  [VM: Messaging | *Data Grid* | Processing | Deploy] <-- [HTTP Client]
+```
+
+### Figure 16-6 (p. 479, PDF 479) — Replicated Cache Synchronizing In-Memory Caches Across Processing Units
+- **What it shows:** Three Processing Units each containing an embedded In-memory data grid and Client library exchanging updates peer-to-peer over dotted Asynchronous proprietary protocol channels with no central cache server.
+- **How to read:** Notice the all-pairs dotted mesh underneath the three units and the complete absence of a central server box.
+- **Key insight:** Replicated caching maximizes read speed and fault tolerance (no single point of failure), provided caches stay under ~100 MB and update rates stay manageable.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-6.svg
+
+```text
+  [PU 1: Cache + ClientLib] <..async..> [PU 2: Cache + ClientLib] <..async..> [PU 3: Cache + ClientLib]
+  (Peer-to-peer asynchronous proprietary protocol — no SPOF)
+```
+
+### Figure 16-7 (p. 481, PDF 481) — Distributed Cache Providing High Data Consistency via External Caching Server
+- **What it shows:** Three Processing Units holding only Classes and a Client library (no local in-memory cache) making solid Synchronous proprietary protocol calls down to a single central Caching server containing the In-memory data grid.
+- **How to read:** Contrast directly with Figure 16-6: cache storage moves out of the PUs into one shared Caching server, and arrows turn solid (synchronous remote I/O).
+- **Key insight:** Distributed caching eliminates peer replication lag and supports >500 MB dynamic datasets, trading off remote call latency and a single point of failure.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-7.svg
+
+```text
+  [PU 1: Classes+Lib]    [PU 2: Classes+Lib]    [PU 3: Classes+Lib]
+           \                      |                      /
+            +---(Synchronous proprietary protocol)------+
+                                  v
+                     [Caching Server: In-Memory Grid]
+```
+
+### Figure 16-8 (p. 485, PDF 485) — Near-Cache Hybrid Model (Front Cache + Full Backing Cache)
+- **What it shows:** Three Processing Units holding unequal partial MRU/MFU/Random front caches (2 tiles in PU 1 vs. 4 tiles in PU 2 and PU 3) synced only downward to a central Full backing cache—with zero peer-to-peer synchronization between front caches.
+- **How to read:** Spot the missing horizontal arrows between PUs and the differing cache tile counts across PU 1 vs. PU 2/3.
+- **Key insight:** Because unsynchronized front caches hold different subsets of data per unit, performance and responsiveness become erratic—so near-cache is not recommended in Space-Based Architecture.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-8.svg
+
+```text
+  [PU 1: 2-item front cache]  [PU 2: 4-item front cache]  [PU 3: 4-item front cache]
+             \                           |                           /
+              +----(synced to backing, NOT peer-to-peer)------------+
+                                         v
+                         [Caching Server: Full Backing Cache]
+```
+
+### Figure 16-9 (p. 488, PDF 488) — Processing Grid Managing Orchestration Across Processing Units
+- **What it shows:** An HTTP client request entering Virtualized Middleware where the highlighted Processing grid orchestrates calls across two distinct Processing Units (PU 2 and PU 3).
+- **How to read:** Compare with Figure 16-4: instead of routing to one PU, the Processing grid coordinates multiple specialized PUs for a single business workflow.
+- **Key insight:** Modern Space-Based designs prefer dedicated fine-grained orchestrator processing units per workflow (e.g., Order Placement Orchestrator) over one monolithic Processing Grid.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-9.svg
+
+```text
+  [PU 1]     [PU 2] <--+   +--> [PU 3]
+                       |   |
+  [VM: Messaging | Data | *Processing Grid* | Deploy] <-- [HTTP Client]
+```
+
+### Figure 16-10 (p. 490, PDF 490) — Data Pumps Sending Asynchronous Updates to the Database
+- **What it shows:** A Processing Unit Component writing a delta update (red triangle) into its In-memory data grid AND pushing that delta asynchronously through a persistent FIFO Data Pump queue to a Data Writer, which commits it to the Database.
+- **How to read:** Track the red triangle along both paths: immediate in-memory write inside the PU, plus decoupled asynchronous journey through queue -> Data Writer -> Database.
+- **Key insight:** Persistent FIFO queues decouple write durability from transactional latency so even a Data Writer outage never stalls Processing Units.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-10.svg
+
+```text
+  [PU Component] --> [In-Memory Cache (Δ)]
+         |
+    (Async FIFO Data Pump: Δ)
+         v
+   [Data Writer (Δ)] ---> (Database: Δ)
+```
+
+### Figure 16-11 (p. 494, PDF 494) — Domain-Based Data Writer
+- **What it shows:** Four Customer-domain Processing Units (Profile, Wish list, Wallet, Preferences) each sending deltas to its own Data Pump, all four pumps converging into a single shared Customer data writer connected to the Database.
+- **How to read:** Notice the 4-to-1 fan-in from four separate data pumps into one shared domain-scoped Data Writer.
+- **Key insight:** Domain-based writers reduce component count and centralize related SQL logic, at the trade-off of tighter write coupling across sub-domains.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-11.svg
+
+```text
+  [Profile PU]     --(Pump)--+
+  [Wish list PU]   --(Pump)--+--> [Customer Data Writer] --> (Database)
+  [Wallet PU]      --(Pump)--+
+  [Preferences PU] --(Pump)--+
+```
+
+### Figure 16-12 (p. 496, PDF 496) — Dedicated Data Writers for Each Data Pump
+- **What it shows:** Four Processing Units (Profile, Wish list, Wallet, Preferences) aligned 1-to-1 with four Data Pumps and four dedicated Data Writers (Profile, Wish list, Wallet, Preferences), each writing independently to the Database.
+- **How to read:** Compare with Figure 16-11: every horizontal swimlane now owns its own dedicated PU -> Pump -> Data Writer pipeline.
+- **Key insight:** Despite creating more writer components, 1-to-1 alignment maximizes write scalability and team agility.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-12.svg
+
+```text
+  [Profile PU]     --(Pump)--> [Profile Writer]     --+
+  [Wish list PU]   --(Pump)--> [Wish list Writer]   --+--> (Database)
+  [Wallet PU]      --(Pump)--> [Wallet Writer]      --+
+  [Preferences PU] --(Pump)--> [Preferences Writer] --+
+```
+
+### Figure 16-13 (p. 497, PDF 497) — Data Readers Loading Processing Unit Caches via Reverse Data Pump
+- **What it shows:** Temporary-cache-owner PU 1 sending a Request message to Data Reader, which queries Database (red triangle) and streams data back over a Response (reverse data pump) queue into PU 1's cache, then releasing the lock so PU 2 syncs directly from PU 1.
+- **How to read:** Follow clockwise starting at PU 1 -> Request queue -> Data reader -> Database -> Response reverse pump -> PU 1 cache -> curved sync arrow to PU 2 cache.
+- **Key insight:** Data Readers run only on total crashes, full simultaneous redeploys, or archived-history lookups—and lock coordination prevents every cold-starting node from hammering the DB at once.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-13.svg
+
+```text
+  [PU 1 (Temp Owner)] --(Request)--> [Data Reader] <-- (Database: Δ)
+         ^  \--(sync after lock)--> [PU 2 (Waiting Peer)]
+         +--------(Reverse Pump Response)---+
+```
+
+### Figure 16-14 (p. 502, PDF 502) — Hybrid Cloud and On-Premises Space-Based Topology
+- **What it shows:** Dashed Cloud Environment boundary hosting Processing Units, Virtualized Middleware, and Data Pumps connected asynchronously across the boundary to an On-Premises Environment boundary hosting Data Reader, Data Writer, and the physical Database.
+- **How to read:** Notice where the Cloud/On-Premises boundary cuts cleanly right through the asynchronous Data Pump queues—zero synchronous WAN database calls!
+- **Key insight:** Asynchronous data pumps make Space-Based Architecture uniquely capable of running elastic cloud transaction tiers while keeping physical databases, governance, and analytics safely on-premises.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-14.svg
+
+```text
+  [ CLOUD: 3x PUs + Virtualized Middleware + Pumps ] ==(Async Sync)==> [ ON-PREM: Reader/Writer + DB ]
+```
+
+### Figure 16-15 (p. 510, PDF 510) — Continuous Fitness Function Monitoring Replicated Cache Memory Consumption
+- **What it shows:** Bar chart of Memory consumption (MB) across 8 Processing units (Order placement, Payment, Inventory adjustments, Warehouse management, Notification, Order fulfillment, Order shipping, Catalog), flagging Catalog as the largest consumer followed by Order placement.
+- **How to read:** Compare each bar against the ~100 MB replicated-cache watch limit (paired with an instance-count fitness function to track total cluster RAM).
+- **Key insight:** Continuous memory observability catches growing replicated caches (like Catalog) before they cause container OOM crashes and cap elasticity.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-15.svg
+
+```text
+  MB | [OrdPlc ##] [Pay #] [Inv ##] [Whse ##] [Notif #] [Fulfill ##] [Ship #] [Catalog ####!]
+```
+
+### Figure 16-16 (p. 512, PDF 512) — Continuous Fitness Function Tracking Aggregate Cache-to-Database Sync Times
+- **What it shows:** Time-series scatter plot of Average synchronization (ms) over Time computed by matching request IDs emitted on PU cache updates against Data Writer DB commits.
+- **How to read:** Watch directional trend slopes over time—rising average ms indicates worsening eventual-consistency lag after deployments or load shifts.
+- **Key insight:** Correlating request IDs and timestamps across PU updates and Data Writer commits turns eventual consistency from guesswork into a measurable SLA.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-16.svg
+
+```text
+  Avg Sync (ms) |  . . .   . . . .  o o o O o  . . o o  (Δt = DB_commit_ts - PU_update_ts)
+                +-------------------------------------> Time
+```
+
+### Figure 16-17 (p. 513, PDF 513) — Continuous Fitness Function Detecting Data-Pump Bottlenecks
+- **What it shows:** Time-series scatter plot of Queue depth over Time for Order processing data-pump bottleneck analysis, showing queue depth climbing and staying elevated under sustained concurrency.
+- **How to read:** Spot the sustained upward step in queue depth—signaling that Data Writers cannot drain DB writes as fast as Processing Units enqueue deltas.
+- **Key insight:** Monitoring data-pump queue depth gives early warning before backpressure causes severe sync lag, data collisions, or message-store exhaustion.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-17.svg
+
+```text
+  Queue Depth |           . o O O O O O O O O (Bottleneck backpressure!)
+              | . . . o o
+              +--------------------------------> Time
+```
+
+### Figure 16-18 (p. 516, PDF 516) — Space-Based Architecture Characteristic Ratings (2nd Edition)
+- **What it shows:** 2nd Edition star-rating card: Cost $$$$, Technical partitioning, 1 to many quanta; 5★ Responsiveness, Scalability, Elasticity; 3★ Modularity, Maintainability, Deployability, Evolvability; 2★ Fault tolerance; 1★ Simplicity and Testability.
+- **How to read:** Compare the operational triple-5★ peak against the $$$$ cost and 1★ Simplicity/Testability floor—this is the clearest signature of a specialized style.
+- **Key insight:** Space-Based Architecture is the only style achieving 5★ in Responsiveness, Scalability, and Elasticity simultaneously—at the steep price of simplicity, testability, and cost.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-18.svg
+
+```text
+  Cost: $$$$ | Part: Technical | Quanta: 1 to many
+  5★: Responsiveness, Scalability, Elasticity | 3★: Mod, Maint, Deploy, Evolv | 2★: FaultTol | 1★: Simplicity, Testability
+```

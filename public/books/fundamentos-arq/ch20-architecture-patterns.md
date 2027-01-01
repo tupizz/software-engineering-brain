@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 617–639 (PDF 617–639)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch20-architecture-patterns
-- **Ledger Coverage:** 20 extracted, 0 merged, 0 skipped (20/20 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2027-01-01) · Ledger 20/20 extracted
 
 > **Plain-language summary:** While architecture styles name holistic system topologies, architecture patterns are contextualized solutions to recurring problems—never mindless 'best practices' and distinct from concrete tool implementations. Richards and Ford examine three foundational pattern families across Part II styles: Reuse (separating domain from operational coupling via orthogonal patterns like Hexagonal/Ports & Adapters and Sidecar/Service Mesh), Communication (Orchestration vs. Choreography's symmetrical trade-offs and CQRS read/write separation), and Infrastructure (Single-Broker vs. Domain-Broker ownership in EDA)—proving that every pattern choice still obeys the First and Second Laws of Software Architecture.
 
@@ -12,7 +12,7 @@
 
 > **Plain idea:** Never confuse an architecture pattern with a 'best practice' (which lets architects turn off their brains) or with a specific tool implementation—pick the pattern first, then choose its best implementation. To separate domain decoupling ('duplication over coupling') from necessary operational reuse (monitoring, logging, auth, circuit breakers), architects apply orthogonal reuse patterns—either general-purpose Hexagonal Architecture (Ports & Adapters, with a critical DDD caveat about treating the DB as a pluggable adapter) or distributed Sidecar / Service Mesh (weighing Table 20-1's three pros against three cons).
 
-Chapter 20 sharpens three conceptual distinctions before introducing concrete patterns (pp. 617–618): (1) **Styles vs. Patterns** (Ch. 9): styles name full system topologies (component/physical/deployment/communication/data), whereas patterns (inspired by *Design Patterns*) are contextualized solutions to localized recurring problems; (2) **Patterns vs. 'Best Practices'**: calling anything a *best practice* implies mindless obligation—letting architects turn off their brains instead of analyzing trade-offs; and (3) **Patterns vs. Implementations (Solutions)**: frameworks and tools implement patterns with varying fidelity and mixed concerns—always identify the right **pattern** first, then pick the fittest **implementation**.
+Chapter 20 sharpens three conceptual distinctions before introducing concrete patterns (pp. 617–618): (1) **Styles vs. Patterns** (Ch. 9): styles name full system topologies (component/physical/deployment/communication/data), whereas patterns (inspired by *Design Patterns*) are contextualized solutions to localized recurring problems; (2) **Patterns vs. 'Best Practices'**: calling anything a *best practice* implies mindless obligation—letting architects turn off their brains instead of analyzing trade-offs (whereas calling something a **'better practice'** would at least leave it open to healthy discussion, p. 617); and (3) **Patterns vs. Implementations (Solutions)**: frameworks and tools implement patterns with varying fidelity and mixed concerns—always identify the right **pattern** first, then pick the fittest **implementation**.
 
 **Separating Domain & Operational Coupling** (pp. 618–619): Microservices prefer duplication over coupling for domain entities (e.g., passing `Profile` as loose JSON name-value pairs so each service evolves its internal representation and tech stack freely). Yet operational capabilities—**monitoring, logging, authentication/authorization, circuit breakers**—*benefit* from tight consistency across every service (`Payment`, `Inventory`, etc.) so Ops can verify adoption and roll out unified upgrades.
 
@@ -140,4 +140,79 @@ Team B (25 Polyglot Microservices):
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 7 Inspected Figures (Original Redraws)
+
+### Figure 20-1 (p. 620, PDF 620) — The Hexagonal Architecture (Ports & Adapters) Pattern
+- **What it shows:** Application (core) hexagon using 4 of its 6 sides (Business events, Notification, Persistence, Administration) surrounded by an Adapters boundary holding UI, Test script, Logging, Admin CLI, SMS, Email, DB, and File adapters.
+- **How to read:** Notice the two unused top/bottom horizontal edges of the hexagon (Alistair Cockburn's famous naming story) and note the DB adapter on the lower-right edge (the pre-DDD caveat).
+- **Key insight:** Hexagonal Architecture separates domain from external I/O generally, but its literal treatment of the database as a pluggable adapter conflicts with DDD bounded contexts.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-1.svg
+
+```text
+  [UI][Test] -> (Business events)  /  Application  \  (Notification) -> [SMS][Email]
+  [Log][CLI] -> (Administration)   \    (core)     /  (Persistence)  -> [DB][File]
+```
+
+### Figure 20-2 (p. 626, PDF 626) — Orchestration and Choreography in a Microservices Architecture
+- **What it shows:** Top box (Orchestration): a central Orchestrator calling Services A, B, C, and D (each with its own schema/DB); Bottom box (Choreography): Services A -> B -> C -> D collaborating directly via dotted event arrows with no central coordinator.
+- **How to read:** Compare the hub-and-spoke topology above with the peer-to-peer chain below to visualize why their 8 trade-offs are exact mirror images.
+- **Key insight:** Orchestration buys centralized state, error handling, and recoverability; Choreography buys responsiveness, scalability, fault tolerance, and decoupling.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-2.svg
+
+```text
+  Orchestration: [Orchestrator] -> [Svc A][Svc B][Svc C][Svc D]
+  Choreography:  [Svc A] ..> [Svc B] ..> [Svc C] ..> [Svc D]
+```
+
+### Figure 20-3 (p. 630, PDF 630) — Client/Server vs. CQRS
+- **What it shows:** Left: Client/Server application reading and writing a single Read/write database; Right: CQRS application writing to a Write datastore (DB or durable queue) that syncs asynchronously to a dedicated Read database.
+- **How to read:** Follow the split arrow loop on the right: Write path down -> async sync arrow -> Read path up.
+- **Key insight:** Splitting read and write datastores lets architects tune completely different scalability, security, and data models on each side.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-3.svg
+
+```text
+  Client/Server: [App] <==> (Read/Write DB)
+  CQRS:          [App] --write--> (Write Store) --async--> (Read DB) --read--> [App]
+```
+
+### Figure 20-4 (p. 633, PDF 633) — An Order-Placement Workflow Implemented in Event-Driven Architecture
+- **What it shows:** Full book-purchase EDA flow: Purchasing Book -> [PlaceOrder] -> Order Placement -> [order-created] -> Notification ([email-sent]), Payment ([payment-denied]/[payment-applied]), Inventory ([inventory-updated] -> Warehouse -> [inventory-resupplied]); [payment-applied] -> Order Fulfillment -> [order-fulfilled] -> Shipping -> [order-shipped], with status events feeding Notification.
+- **How to read:** Trace every pill channel `[event-name]` as a broker topic or queue that must be owned and hosted somewhere in infrastructure.
+- **Key insight:** Even in decoupled event choreography, every event channel creates an infrastructure dependency that must be architected deliberately.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-4.svg
+
+```text
+  [Purchase]->[OrderPlacement]->[order-created]->[Notification | Payment->Fulfillment->Shipping | Inventory->Warehouse]
+```
+
+### Figure 20-5 (p. 633, PDF 633) — In Event-Driven Choreography, the Topic or Queue Is Typically Owned by the Sender
+- **What it shows:** Dashed ownership boundary enclosing Order placement AND its outbound topic/queue, while Payment sits outside and must know that broker/topic address to subscribe.
+- **How to read:** Notice the broker queue sits *inside* Order placement's dashed infrastructure box, not Payment's.
+- **Key insight:** Sender ownership of event channels exposes infrastructure coupling—leading directly to the Single-Broker vs. Domain-Broker choice.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-5.svg
+
+```text
+  +--- Owned by Sender ---+
+  | [Order placement] ..> (Topic/Queue) | ..> [Payment]
+  +-----------------------+
+```
+
+### Figure 20-6 (p. 636, PDF 636) — Using a Single Broker for the Entire Workflow
+- **What it shows:** One outer dashed boundary enclosing all 7 services (Order placement, Payment, Order fulfillment, Warehouse, Inventory, Notification, Shipping) publishing and subscribing exclusively through a single central Broker.
+- **How to read:** Notice every single service arrow converges onto the one central Broker—easy to discover and monitor, yet one crash halts everything.
+- **Key insight:** Single-Broker minimizes infrastructure and centralizes discovery/governance at the risk of single-point-of-failure outages and throughput ceilings.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-6.svg
+
+```text
+  [OrderPlacement][Payment][Fulfillment][Warehouse][Inventory][Notification][Shipping] <==> [1 SINGLE BROKER]
+```
+
+### Figure 20-7 (p. 638, PDF 638) — Using the Domain-Broker Pattern to Assign Infrastructure Ownership
+- **What it shows:** Four separate domain-aligned broker boundaries: Ordering/Payment Broker (Order placement + Payment), Fulfillment Broker (Order fulfillment + Shipping), Inventory Broker (Warehouse + Inventory), and Notification Broker (Notification), exchanging cross-domain events cleanly.
+- **How to read:** Compare with Figure 20-6: splitting one global broker into four domain brokers isolates failure blast radius and scales traffic per domain.
+- **Key insight:** Domain-Broker extends domain partitioning down into messaging infrastructure—trading harder topic discovery and higher cost for fault isolation and scalability.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-7.svg
+
+```text
+  [Order+Pay + B1] ..> [Fulfill+Ship + B2] ..> [Notif + B4]   |   [B1] ..> [Warehouse+Inv + B3]
+```

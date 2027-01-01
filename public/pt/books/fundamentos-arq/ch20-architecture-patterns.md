@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 617–639 (PDF 617–639)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch20-architecture-patterns
-- **Cobertura do Ledger:** 20 extracted, 0 merged, 0 skipped (20/20 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2027-01-01) · Ledger 20/20 extracted
 
 > **Resumo direto:** Enquanto estilos arquiteturais nomeiam topologias holísticas de sistema, padrões de arquitetura são soluções contextualizadas para problemas recorrentes — nunca 'melhores práticas' cegas e distintos de implementações específicas em ferramentas. Richards e Ford examinam três famílias representativas de padrões: Reutilização (separação de acoplamento de domínio e operacional por padrões ortogonais como Hexagonal/Portas e Adaptadores e Sidecar/Service Mesh), Comunicação (trade-offs simétricos de Orquestração vs. Coreografia e separação de leitura/escrita com CQRS) e Infraestrutura (propriedade Single-Broker vs. Domain-Broker na EDA) — provando que todo padrão continua sujeito à Primeira e à Segunda Leis da Arquitetura de Software.
 
@@ -12,7 +12,7 @@
 
 > **Ideia simples:** Nunca confunda padrão arquitetural com 'melhor prática' (que permite desligar o cérebro) nem com uma implementação em ferramenta — escolha primeiro o padrão e só depois a implementação adequada. Para separar desacoplamento de domínio ('duplicação acima de acoplamento') do reuso operacional necessário (monitoramento, logging, auth, circuit breakers), arquitetos aplicam padrões de reuso ortogonal — seja a Arquitetura Hexagonal (Portas e Adaptadores, com a ressalva crítica do DDD sobre tratar o banco como mero adaptador) ou Sidecar / Service Mesh em sistemas distribuídos (pesando os três prós e três contras da Tabela 20-1).
 
-O Capítulo 20 reforça três distinções conceituais (pp. 617–618): (1) **Estilos vs. Padrões** (Cap. 9): estilos nomeiam topologias completas, enquanto padrões (inspirados em *Design Patterns*) são soluções contextualizadas para problemas recorrentes; (2) **Padrões vs. 'Melhores Práticas'**: chamar algo de *melhor prática* convida arquitetos a desligarem o cérebro em vez de avaliar trade-offs; e (3) **Padrões vs. Implementações (Soluções)**: ferramentas encapsulam padrões com fidelidade variável — identifique primeiro o **padrão**, depois escolha a **implementação**.
+O Capítulo 20 reforça três distinções conceituais (pp. 617–618): (1) **Estilos vs. Padrões** (Cap. 9): estilos nomeiam topologias completas, enquanto padrões (inspirados em *Design Patterns*) são soluções contextualizadas para problemas recorrentes; (2) **Padrões vs. 'Melhores Práticas'**: chamar algo de *melhor prática* convida arquitetos a desligarem o cérebro em vez de avaliar trade-offs (enquanto chamar algo de **'prática melhor' / 'better practice'** ao menos deixaria espaço aberto para discussão saudável, p. 617); e (3) **Padrões vs. Implementações (Soluções)**: ferramentas encapsulam padrões com fidelidade variável — identifique primeiro o **padrão**, depois escolha a **implementação**.
 
 **Separação do Acoplamento de Domínio e Operacional** (pp. 618–619): Microsserviços preferem duplicação ao acoplamento em entidades de domínio (trocando `Profile` como pares chave-valor JSON para preservar autonomia de pilha). Já capacidades operacionais — **monitoramento, logging, autenticação/autorização, circuit breakers** — *precisam* de consistência transversal entre todos os serviços (`Payment`, `Inventory` etc.) para garantir conformidade e atualizações unificadas.
 
@@ -140,4 +140,79 @@ Team B (25 Polyglot Microservices):
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 7 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 20-1 (p. 620, PDF 620) — O Padrão de Arquitetura Hexagonal (Portas e Adaptadores)
+- **O que mostra:** Hexágono Application (core) usando 4 dos seus 6 lados (Business events, Notification, Persistence, Administration) cercado por adaptadores: UI, Test script, Logging, Admin CLI, SMS, Email, DB e File.
+- **Como ler:** Observe os dois lados horizontais não usados (a famosa história do nome de Alistair Cockburn) e o adaptador DB na borda inferior direita (a ressalva pré-DDD).
+- **Insight:** A Arquitetura Hexagonal separa domínio de I/O externo de forma geral, mas tratar literalmente o banco como adaptador plugável conflita com contextos delimitados de DDD.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-1.svg
+
+```text
+  [UI][Test] -> (Business events)  /  Application  \  (Notification) -> [SMS][Email]
+  [Log][CLI] -> (Administration)   \    (core)     /  (Persistence)  -> [DB][File]
+```
+
+### Figure 20-2 (p. 626, PDF 626) — Orquestração e Coreografia em uma Arquitetura de Microsserviços
+- **O que mostra:** Caixa superior (Orquestração): um Orquestrador central chamando Serviços A, B, C e D (cada um com seu esquema/banco); Caixa inferior (Coreografia): Serviços A -> B -> C -> D colaborando diretamente via setas pontilhadas sem coordenador central.
+- **Como ler:** Compare a topologia estrela acima com a cadeia ponto a ponto abaixo para visualizar por que seus 8 trade-offs são espelhos exatos.
+- **Insight:** Orquestração entrega estado centralizado, tratamento de erros e recuperabilidade; Coreografia entrega responsividade, escalabilidade, tolerância a falhas e desacoplamento.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-2.svg
+
+```text
+  Orchestration: [Orchestrator] -> [Svc A][Svc B][Svc C][Svc D]
+  Choreography:  [Svc A] ..> [Svc B] ..> [Svc C] ..> [Svc D]
+```
+
+### Figure 20-3 (p. 630, PDF 630) — Cliente/Servidor vs. CQRS
+- **O que mostra:** Esquerda: Aplicação Cliente/Servidor lendo e gravando em um único banco Read/write; Direita: Aplicação CQRS gravando em um datastore Write (banco ou fila durável) que sincroniza assincronamente para um banco Read dedicado.
+- **Como ler:** Acompanhe o laço dividido à direita: caminho de Escrita para baixo -> seta de sincronização -> caminho de Leitura para cima.
+- **Insight:** Separar bancos de leitura e escrita permite ajustar escalabilidade, segurança e modelos de dados totalmente distintos em cada lado.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-3.svg
+
+```text
+  Client/Server: [App] <==> (Read/Write DB)
+  CQRS:          [App] --write--> (Write Store) --async--> (Read DB) --read--> [App]
+```
+
+### Figure 20-4 (p. 633, PDF 633) — Um Fluxo de Trabalho de Colocação de Pedidos Implementado em EDA
+- **O que mostra:** Fluxo completo EDA de compra de livro: Purchasing Book -> [PlaceOrder] -> Order Placement -> [order-created] -> Notification ([email-sent]), Payment ([payment-denied]/[payment-applied]), Inventory ([inventory-updated] -> Warehouse -> [inventory-resupplied]); [payment-applied] -> Order Fulfillment -> [order-fulfilled] -> Shipping -> [order-shipped], com eventos alimentando Notification.
+- **Como ler:** Observe cada canal `[nome-evento]` como um tópico ou fila de broker que precisa ter dono e hospedagem na infraestrutura.
+- **Insight:** Mesmo em coreografia desacoplada por eventos, todo canal cria uma dependência de infraestrutura que exige decisão arquitetural deliberada.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-4.svg
+
+```text
+  [Purchase]->[OrderPlacement]->[order-created]->[Notification | Payment->Fulfillment->Shipping | Inventory->Warehouse]
+```
+
+### Figure 20-5 (p. 633, PDF 633) — Na Coreografia Orientada a Eventos, o Tópico ou Fila Pertence Normalmente ao Remetente
+- **O que mostra:** Fronteira tracejada envolvendo Order placement E seu tópico/fila de saída, enquanto Payment fica fora e precisa conhecer o endereço do broker/tópico para assinar.
+- **Como ler:** Note que a fila/tópico mora *dentro* da fronteira tracejada de infraestrutura de Order placement, não na de Payment.
+- **Insight:** A propriedade dos canais pelo remetente expõe acoplamento de infraestrutura — levando diretamente à escolha entre Single-Broker e Domain-Broker.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-5.svg
+
+```text
+  +--- Owned by Sender ---+
+  | [Order placement] ..> (Topic/Queue) | ..> [Payment]
+  +-----------------------+
+```
+
+### Figure 20-6 (p. 636, PDF 636) — Usando um Único Broker para Todo o Fluxo de Trabalho
+- **O que mostra:** Uma fronteira tracejada única envolvendo todos os 7 serviços (Order placement, Payment, Order fulfillment, Warehouse, Inventory, Notification, Shipping) comunicando-se exclusivamente por um único Broker central.
+- **Como ler:** Veja como todas as setas convergem no único Broker central — fácil de descobrir e monitorar, mas uma queda para tudo.
+- **Insight:** Single-Broker minimiza infraestrutura e centraliza descoberta/governança com risco de ponto único de falha e teto de vazão.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-6.svg
+
+```text
+  [OrderPlacement][Payment][Fulfillment][Warehouse][Inventory][Notification][Shipping] <==> [1 SINGLE BROKER]
+```
+
+### Figure 20-7 (p. 638, PDF 638) — Usando o Padrão Domain-Broker para Atribuir Propriedade à Infraestrutura
+- **O que mostra:** Quatro fronteiras de brokers alinhadas por domínio: Ordering/Payment Broker (Order placement + Payment), Fulfillment Broker (Order fulfillment + Shipping), Inventory Broker (Warehouse + Inventory) e Notification Broker (Notification).
+- **Como ler:** Compare com a Figura 20-6: dividir um broker global em quatro brokers de domínio isola falhas e escala tráfego por domínio.
+- **Insight:** Domain-Broker estende o particionamento por domínio até a infraestrutura de mensageria — trocando descoberta mais difícil e maior custo por isolamento de falhas e escalabilidade.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-20-7.svg
+
+```text
+  [Order+Pay + B1] ..> [Fulfill+Ship + B2] ..> [Notif + B4]   |   [B1] ..> [Warehouse+Inv + B3]
+```

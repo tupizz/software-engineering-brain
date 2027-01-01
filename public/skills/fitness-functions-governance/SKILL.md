@@ -59,6 +59,13 @@ Progress:
 2. Run verification: Intentionally adding one forbidden cross-module import or cyclic dependency fails CI automatically with a clear error message pointing to the violated ADR.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
+## Controlled Before-vs-After Benchmark
+
+- **Task:** 12-module repo with 6 structural defects (cycle, 2 closed-layer bypasses, Ex 11-4 pair, Ex 11-3 cap >5, CC=14) + p99=1,850ms tail latency
+- **Without skill:** Manual review + average-only SLA check -> 0/6 structural violations caught, avg=81.80ms (<100ms) misses 1,850ms p99 tail breach
+- **With skill:** Automated CI structural suite + p99 tail monitor -> 6/6 structural violations caught (100%) and catches 1,850ms p99 SLA breach immediately
+- **Reproduce locally (US$ 0):** `node test/skill-benchmarks-fsa2.mjs`
+
 ## Why this matters in the AI coding era
 
 Generative AI coding tools routinely brute-force complex functions (high CC) and auto-import across forbidden module boundaries; CI fitness functions are the fastest, most reliable guardrail to govern AI-generated PRs.

@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 776–800 (PDF 776–800)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch26-architectural-intersections
-- **Ledger Coverage:** 24 extracted, 0 merged, 0 skipped (24/24 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 24/24 extracted
 
 > **Plain-language summary:** Selecting a 5-star architecture style is never enough—an architecture fails whenever it drifts out of alignment with the nine surrounding realities of its technical and business ecosystem: Implementation, Infrastructure, Data Topologies, Engineering Practices, Team Topologies, System Integration, Enterprise Standards, Business Environment, and Generative AI. Chapter 26 maps every intersection, showing how local optimizations (like an in-memory replicated cache causing OOM at 80k users, colocated Kubernetes pods ruining fault tolerance, or ignoring enterprise norms) quietly sabotage architectural goals.
 
@@ -79,7 +79,7 @@ K8s Anti-Affinity   (Infra alignment, p. 787)        -> Spread pods across disti
 
 > **Plain idea:** Six broader organizational intersections make or break any system: align engineering practices (XP, CI/CD, TDD, fitness functions) with your style (never run Microservices on manual Waterfall); match team partitioning (domain vs. technical) to architecture partitioning; safeguard architectural quanta across system integrations; honor enterprise standards so your solution isn't rejected as a rogue one-off; align with business direction (domain-to-architecture isomorphism) while preparing for 'unknown unknowns' via evolutionary architecture and Barry O'Reilly's Residuality Theory; and embed GenAI behind swappable abstractions with guardrails and evals (e.g., Langfuse) while treating AI assistants (e.g., Thoughtworks Haiven) as fast aids rather than wise decision makers.
 
-**4. Architecture & Engineering Practices** (pp. 791–794): Distinguish **processes** (how teams organize/meet: Waterfall, Scrum, Lean, Crystal) from process-agnostic **engineering practices** (**XP, CI, CD, TDD**). Estimation is software's Achilles' heel because software development is exploratory. Agile shines during architectural migration via tight feedback loops, the **Strangler Pattern**, and **feature toggles**; trying to run Microservices on manual Waterfall/operations invites failure. Citing Neal Ford's ***Building Evolutionary Architectures***, continuous **fitness functions** (metrics, unit tests, monitors, chaos engineering) detect misalignment across composite **agility** (**maintainability + testability + deployability**).
+**4. Architecture & Engineering Practices** (pp. 791–794): Distinguish **processes** (how teams organize/meet: Waterfall, Scrum, Lean, Crystal) from process-agnostic **engineering practices** (**XP, CI, CD, TDD**). Estimation is software's Achilles' heel because software development is exploratory (unlike **civil engineering**, where structural changes and costs can be predicted far more accurately, p. 792). Agile shines during architectural migration via tight feedback loops, the **Strangler Pattern**, and **feature toggles**; trying to run Microservices on manual Waterfall/operations invites failure. Citing Neal Ford's ***Building Evolutionary Architectures***, continuous **fitness functions** (metrics, unit tests, monitors, chaos engineering) detect misalignment across composite **agility** (**maintainability + testability + deployability**).
 
 **5. Architecture & Team Topologies** (pp. 794–795): Align partitioning type—**domain-partitioned cross-functional teams** (end-to-end UI-to-DB ownership for a customer domain) vs. **technically partitioned teams** (UI, backend, shared services, DB teams fitting Layered; or business-function + data-sync teams fitting Space-Based).
 
@@ -148,4 +148,62 @@ K8s Anti-Affinity   (Infra alignment, p. 787)        -> Spread pods across disti
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 4 Inspected Figures (Original Redraws)
+
+### Figure 26-1 (p. 780, PDF 780) — Replicated In-Memory Cache Causing OOM Conditions When Scaling
+- **What it shows:** Inventory Management (writable in-memory cache with item_id, current_inv, max_inv, min_inv) replicating asynchronously via Ignite/Hazelcast to read-only caches inside Order Placement instances—causing OOM crashes at ~80,000 concurrent users.
+- **How to read:** Compare the local decoupling/responsiveness benefit with the bottom warning explaining why scaling instances explodes VM memory.
+- **Key insight:** Even smart local implementation decisions break production when they optimize for a different characteristic than the architecture.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-26-1.svg
+
+```text
+[Order Placement (RO replica)] <---Ignite/Hazelcast--- [Inventory Mgmt (writable cache: item_id, current_inv, max_inv, min_inv)] => OOM @ 80k users
+```
+
+### Figure 26-2 (p. 781, PDF 781) — Internal Logical Architecture Lacking Governance and Alignment
+- **What it shows:** Ungoverned Subscriber, Ticket (Workflow), Completion, and standalone Ticket state namespaces tangled with ad-hoc cross-boundary dependencies.
+- **How to read:** Trace the criss-crossing red and amber arrows crossing boundaries haphazardly.
+- **Key insight:** Without automated architectural governance, directory structures inevitably drift into unmaintainable spaghetti.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-26-2.svg
+
+```text
+[Subscriber] <-> [Ticket/Workflow] <-> [Completion] <-> [Ticket state] (tangled ungoverned arrows)
+```
+
+### Figure 26-3 (p. 782, PDF 782) — Internal Logical Architecture Based on Proper Governance and Alignment
+- **What it shows:** Three clean governed domains—Ticketing (creation, assignment, notification, expert status, completion, routing), Customer (registration, profile), and Customer survey (send, receive, templates)—linked by a single clean cross-domain dependency.
+- **How to read:** Contrast directly with Figure 26-2: every namespace matches a logical domain and automated tests (ArchUnit/NetArchTest/PyTestArch/TSArch) keep it that way.
+- **Key insight:** Automated governance plus architect-dev collaboration keeps code maintainable, testable, deployable, and evolvable.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-26-3.svg
+
+```text
+[Ticketing (6 cohesive components)] --1 clean arrow--> [Customer survey (3 components)]   |   [Customer (2 components)]
+```
+
+### Figure 26-4 (p. 790, PDF 790) — Common Types of Database Topologies
+- **What it shows:** Three physical database topologies stacked top-to-bottom under a UI and four component groups: (1) Monolithic DB, (2) Domain-Based Distributed DBs, and (3) Database-per-Service.
+- **How to read:** Compare data coupling top-to-bottom: moving downward increases bounded-context isolation and scalability while raising distributed consistency complexity.
+- **Key insight:** Database topology must align with your architecture style (e.g., DB-per-Service for Microservices; flexible for Service-Based).
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-26-4.svg
+
+```text
+1. 4 Components -> (1 Monolith DB)
+2. 1 Comp -> (Domain DB 1) & 3 Comps -> (Domain DB 2)
+3. Comp 1..4 -> (DB 1)..(DB 4)
+```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] Thoughtworks Radar Vol. 33 (Nov 2025) & MCP Specification: Standardized Tool/Context Protocols & Fitness Gates Against AI Architectural Drift (2025-11-05)
+- **Primary source:** https://www.thoughtworks.com/radar (Thoughtworks Technology Advisory Board & Model Context Protocol Maintainers · Thoughtworks Technology Radar Vol. 33 (Nov 2025) & Official MCP GitHub Repository)
+- **What changed:** By late 2025, Thoughtworks Technology Radar Volume 33 documented an architectural shift away from ad-hoc prompting ('vibe coding') toward Context Engineering, Specification-Driven Development, and standardized agent integration via the Model Context Protocol (MCP). Simultaneously, Volume 33 warned against rising 'comprehension debt', code duplication, and structural drift caused by unsupervised coding agents—reinforcing automated CI fitness functions and explicit module specs as mandatory architectural guardrails.
+- **Relation to Ch. 5:** Updates Section 26.9's early-2025 GenAI snapshot (which noted Haiven and PlantUML->ArchUnit as early prototypes) with standardized MCP tool/context boundaries while strongly confirming Richards & Ford's warning that LLMs require human-owned architectural specs and automated governance.
+- **Engineering takeaway:** Expose internal data and architecture tools to AI assistants through well-bounded MCP servers paired with explicit specification files and CI structural tests so coding agents accelerate delivery without eroding module boundaries.
+
+### [UPDATES] OpenTelemetry GenAI Semantic Conventions (2025): Standardizing Model, Token, Latency & Agent Traces Alongside Langfuse (2025-08-15)
+- **Primary source:** https://github.com/open-telemetry/semantic-conventions/tree/main/docs/gen-ai (OpenTelemetry GenAI Special Interest Group (CNCF) · OpenTelemetry Semantic Conventions — docs/gen-ai)
+- **What changed:** Throughout 2025, the OpenTelemetry GenAI SIG expanded vendor-neutral semantic conventions covering LLM request/response spans, token usage, model identifiers, tool/agent invocations, and evaluation attributes—allowing teams to instrument embedded GenAI subsystems once and export telemetry cleanly to Langfuse, Jaeger, Datadog, or Grafana without proprietary SDK lock-in.
+- **Relation to Ch. 5:** Directly updates Section 26.9.1's modular LLM abstraction and Langfuse observability guidance: combining a swappable LLM adapter with OpenTelemetry GenAI spans keeps both model providers AND observability backends cleanly decoupled.
+- **Engineering takeaway:** Emit OpenTelemetry GenAI semantic spans from your modular LLM adapter layer so switching between frontier/open models or between Langfuse and enterprise APM tools requires zero application-code rewrites.

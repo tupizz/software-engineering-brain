@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 545–596 (PDF 545–596)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch18-microservices-architecture
-- **Ledger Coverage:** 36 extracted, 0 merged, 0 skipped (36/36 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2027-01-01) · Ledger 36/36 extracted
 
 > **Plain-language summary:** Popularized early by Martin Fowler and James Lewis (2014) and deeply rooted in DDD's Bounded Context, Microservices is a domain-partitioned 'share-nothing' distributed architecture that physically isolates each cohesive business function or workflow into its own separately deployed process and private database—deliberately preferring duplication over coupling. Separating domain logic from operational reuse via Sidecars and a Service Mesh (e.g., Istio), avoiding cross-service transactions by fixing granularity (or falling back to Sagas with compensating transactions), and treating serverless as a deployment model yield seven 5★ superpowers (Modularity, Maintainability, Testability, Deployability, Evolvability, Scalability, Fault tolerance) at the steep cost of $$$$$, 1★ Simplicity, and 2★ Responsiveness.
 
@@ -224,7 +224,7 @@ async function registerCustomerSaga(cmd) {
 
 **Cloud Considerations & Serverless** (pp. 585–586): Microservices can run on-premises via **Kubernetes** or **Cloud Foundry**, yet fit cloud environments so naturally they are called **'cloud-native'** (on-demand VMs, containers, managed DBs, AWS services). Crucially, Richards and Ford explicitly explain why **Serverless** (**AWS Lambda, Google Cloud Functions, Azure Functions**) is NOT listed as a separate architecture style: **Serverless is a deployment model of the Microservices architecture style**, because an on-demand single-purpose function matches the exact definition of a fine-grained microservice (and teams deploy microservices equally smoothly as Kubernetes containers or serverless functions).
 
-**Four Common Risks & Governance** (pp. 586–589): (1) **Grains of Sand antipattern** (coined by **Mark Richards in 2016**; expanded in Ch. 7 of *Software Architecture: The Hard Parts*)—making services too fine-grained like grains of sand on a beach (remembering *micro* refers to single purpose, not small size); (2) **Excessive inter-service communication** (workflow chatter or data-fetch hops—fixed by consolidating into coarser services); (3) **Over-sharing data** (degrading change control, scale, fault tolerance, agility); (4) **Code reuse & shared custom libraries (JARs/DLLs)**—breaking bounded contexts so a shared-library edit risks breaking unrelated services even with versioning. **Governance** fights structural decay across **static coupling** (shared libraries AND communication contracts—monitored via **SBOMs / Software Bills of Materials**, deployment scripts, and dependency-management tools) and **dynamic coupling** (much harder to measure! Governed via two techniques: (a) **inter-service call logging**—emitting caller/callee/protocol logs via a consistent compile-time logging API library and analyzing them with fitness functions; and (b) **startup registry entries**—on first startup, each service registers a JSON map of its outgoing inter-service calls to a custom config server or **Apache ZooKeeper** so architects can query the live ecosystem call graph).
+**Four Common Risks & Governance** (pp. 586–589): (1) **Grains of Sand antipattern** (coined by **Mark Richards in 2016**; expanded in Ch. 7 of *Software Architecture: The Hard Parts*)—making services too fine-grained like grains of sand on a beach (remembering *micro* refers to single purpose, not small size); (2) **Excessive inter-service communication** (workflow chatter or data-fetch hops—fixed by consolidating into coarser services); (3) **Over-sharing data** (degrading change control, scale, fault tolerance, agility); (4) **Code reuse & shared custom libraries (JARs/DLLs)**—breaking bounded contexts so a shared-library edit risks breaking unrelated services even with versioning. **Governance** fights structural decay across **static coupling** (shared libraries AND communication contracts—explicitly noting on p. 588 that *even when architects use asynchronous communication protocols to dynamically decouple services, those services remain statically coupled via their shared communication contract regardless of protocol type*—monitored via **SBOMs / Software Bills of Materials**, deployment scripts, and dependency-management tools) and **dynamic coupling** (much harder to measure! Governed via two techniques: (a) **inter-service call logging**—emitting caller/callee/protocol logs via a consistent compile-time logging API library and analyzing them with fitness functions; and (b) **startup registry entries**—on first startup, each service registers a JSON map of its outgoing inter-service calls to a custom config server or **Apache ZooKeeper** so architects can query the live ecosystem call graph).
 
 **Team Topologies & 2nd Edition Style Ratings** (**Figure 18-16**, pp. 589–593): Strictly domain-partitioned, Microservices work best with **cross-functional domain-aligned teams** and **poorly with technically partitioned teams** (UI, backend, DBA silos). Across Team Topologies: **Stream-aligned teams** thrive when streams match bounded contexts (if streams cut across many services, realign granularity or pick another style); **Enabling teams** deliver specialized shared capabilities non-intrusively and partner with Platform teams on sidecars; **Complicated-subsystem teams** isolate hard sub-domains cleanly at service boundaries; **Platform teams** build and maintain shared Sidecars, Service Mesh, APIs, and DevOps automation. **Exact 2e Ratings (Figure 18-16, p. 592)**: **Overall cost = `$$$$$`** (the only 5-dollar style!), **Partitioning type = `Domain`**, **Number of quanta = `1 to many`**, **Simplicity = `1★`**, **Modularity = `5★`**, **Maintainability = `5★`**, **Testability = `5★`**, **Deployability = `5★`**, **Evolvability = `5★`**, **Responsiveness = `2★`** (network hops + per-endpoint security checks + multi-service data latency—mitigated via caching, replication, and choreography), **Scalability = `5★`**, **Elasticity = `4★`**, and **Fault tolerance = `5★`** (built on the DevOps automation revolution).
 
@@ -290,4 +290,191 @@ async function registerCustomerSaga(cmd) {
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 17 Inspected Figures (Original Redraws)
+
+### Figure 18-1 (p. 549, PDF 549) — Topology of the Microservices Architecture Style
+- **What it shows:** Client requests entering an API layer fronting five independently deployed single-purpose Services (some scaled to multiple stacked instances), each encapsulating its own Modules and private Database, with optional sync/async inter-service links.
+- **How to read:** Notice every blue vertical column is a self-contained bounded context (process + modules + private DB) capable of scaling independently.
+- **Key insight:** Physical process and database isolation eliminates multi-tenant contention and creates true independent architecture quanta.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-1.svg
+
+```text
+  [Client Requests] -> [API Layer] -> [Svc 1 + DB1] [Svc 2 + DB2] [Svc 3 + DB3] [Svc 4 + DB4] [Svc 5 + DB5]
+```
+
+### Figure 18-2 (p. 555, PDF 555) — The Sidecar Pattern in Microservices
+- **What it shows:** Two microservices each separating Domain components from an operational Sidecar component (Circuit breaker, Logging, Monitoring, ...) paired with its own Database.
+- **How to read:** Compare the top domain grid (unique per service) against the identical bottom operational box (reusable across every service).
+- **Key insight:** Sidecars enable clean operational reuse and centralized infrastructure upgrades without introducing domain coupling.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-2.svg
+
+```text
+  [Service 1: Domain | Sidecar(CB,Log,Mon) | DB]   [Service 2: Domain | Sidecar(CB,Log,Mon) | DB]
+```
+
+### Figure 18-3 (p. 557, PDF 557) — The Service Plane Connects Sidecars into a Service Mesh
+- **What it shows:** Two microservices with detached Sidecars (Circuit breaker, Logging, Monitoring) wired horizontally into a central vertical Service plane (e.g., Istio).
+- **How to read:** Notice that domain services and databases never touch the Service plane directly—only their uniform Sidecars do.
+- **Key insight:** A Service Plane (like Istio) turns isolated per-service sidecars into a consistently governed Service Mesh.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-3.svg
+
+```text
+  [Svc 1 + DB1 / Sidecar] ---> [ Service Plane (Istio) ] <--- [Sidecar / Svc 2 + DB2]
+```
+
+### Figure 18-4 (p. 559, PDF 559) — Service Mesh Forming a Holistic Operational View of Microservices
+- **What it shows:** A grid of microservices (each split into green domain half and blue sidecar half) linked exclusively across their blue sidecar halves by red mesh connections.
+- **How to read:** Observe how every red mesh line attaches strictly to the blue sidecar side, leaving the green domain halves completely independent.
+- **Key insight:** The service mesh provides a single global console for operational coupling (monitoring, logging, discovery) orthogonal to domain boundaries.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-4.svg
+
+```text
+  [Dom|SC]===mesh===[Dom|SC]===mesh===[Dom|SC]   (Domain isolated; Sidecars globally meshed)
+```
+
+### Figure 18-5 (p. 561, PDF 561) — Microservices Architecture with a Monolithic User Interface
+- **What it shows:** A single Monolithic user interface (web SPA, mobile, or rich desktop) communicating through an API layer to five isolated backend microservices.
+- **How to read:** Compare the unified top UI box against the five partitioned backend service columns below.
+- **Key insight:** A monolithic frontend is the pragmatic default when web constraints or small UI teams make splitting the UI unnecessary.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-5.svg
+
+```text
+  [     Monolithic User Interface     ] -> [API Layer] -> [Svc1+DB1] [Svc2+DB2] ... [Svc5+DB5]
+```
+
+### Figure 18-6 (p. 563, PDF 563) — Microfrontend Pattern in Microservices
+- **What it shows:** A Microfrontend container composed of five independent UI components communicating through the API layer to matching backend microservices.
+- **How to read:** Trace vertical alignment from each independent UI component down through the API layer to its corresponding backend service.
+- **Key insight:** Microfrontends extend bounded-context granularity and independent deployability into the user interface layer.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-6.svg
+
+```text
+  [UI Comp 1][UI Comp 2][UI Comp 3][UI Comp 4][UI Comp 5] -> [API Layer] -> [Svc 1..5 + DB 1..5]
+```
+
+### Figure 18-7 (p. 568, PDF 568) — Using Choreography in Microservices to Manage Coordination
+- **What it shows:** User request 'Get wish list for customer 123' enters via API layer to Customer wish list, which directly calls Customer demographics (get_name -> 'Mark') and returns the combined result.
+- **How to read:** Notice the absence of any central mediator box—peer services communicate directly.
+- **Key insight:** Choreography preserves microservices' decoupled bounded-context philosophy for straightforward peer collaborations.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-7.svg
+
+```text
+  User -> [API] -> [Customer wish list] --get_name--> [Customer demographics]
+                   [Customer wish list] <--"Mark"---- [Customer demographics]
+```
+
+### Figure 18-8 (p. 570, PDF 570) — Using Orchestration in Microservices
+- **What it shows:** User request 'Get all data for customer 123' routes through the API layer to a dedicated localized orchestrator (ReportCustomerInformation) that calls both Customer wish list and Customer demographics.
+- **How to read:** Compare with Figure 18-7: a stateless mediator service now sits between the API layer and the two domain services.
+- **Key insight:** Localized orchestrator services let teams aggregate multi-service workflows cleanly without re-creating a global enterprise ESB.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-8.svg
+
+```text
+  User -> [API] -> [ReportCustomerInformation] -> [Customer wish list] & [Customer demographics]
+```
+
+### Figure 18-9 (p. 572, PDF 572) — Using Choreography for a Complex Business Process (Front Controller)
+- **What it shows:** User request 'Place an order to purchase a book' hits Order placement (Workflow owner), which coordinates Payment (pay_for_order) and Inventory (update_inventory) alongside its own domain responsibilities.
+- **How to read:** Notice Order placement wearing two hats: core order-placement domain service AND Front Controller workflow coordinator.
+- **Key insight:** In complex choreographed flows, the entry service turns into a Front Controller whose dual responsibilities increase coupling and complexity.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-9.svg
+
+```text
+  User -> [API] -> [Order placement (Workflow owner)] ..pay_for_order..> [Payment]
+                                                      ..update_inventory.> [Inventory]
+```
+
+### Figure 18-10 (p. 574, PDF 574) — Using Orchestration for a Complex Business Process
+- **What it shows:** User request 'Place an order to purchase a book' hits a dedicated Place order mediator (Workflow owner) that orchestrates Order placement, Inventory, and Payment separately.
+- **How to read:** Compare with Figure 18-9: workflow coordination is extracted into Place order, freeing Order placement to stay focused on its single domain job.
+- **Key insight:** When a domain workflow is inherently coupled, concentrating orchestration in a dedicated mediator keeps participating services cleaner.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-10.svg
+
+```text
+  User -> [API] -> [Place order (Workflow owner)] ..> [Order placement], [Inventory], [Payment]
+```
+
+### Figure 18-11 (p. 577, PDF 577) — The Saga Pattern in Microservices Architecture
+- **What it shows:** User request 'Register a new customer' goes through the API layer to a Saga mediator coordinating synchronous updates across Customer profile and Credit card wallet (each with its own DB) inside a dashed transaction boundary.
+- **How to read:** Follow green request/response pairs from the mediator to both enclosed services when every step succeeds.
+- **Key insight:** Sagas coordinate cross-service atomicity only when conflicting architecture characteristics prevent merging two services into one.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-11.svg
+
+```text
+  User -> [API] -> [Saga Mediator] <==> { [Customer profile + DB] , [Credit card wallet + DB] }
+```
+
+### Figure 18-12 (p. 579, PDF 579) — Saga Pattern Compensating Transactions for Error Conditions
+- **What it shows:** Exact 7-step failure flow: (1) Request arrives -> (2) Call Credit card wallet -> (3) Wallet succeeds -> (4) Call Customer profile -> (5) Profile FAILS (red dashed) -> (6) Mediator sends compensating undo to Credit card wallet (red dashed) -> (7) Mediator returns error to user.
+- **How to read:** Follow numbers 1 through 7 in sequence—notice how green forward calls (1–4) reverse into red dashed compensating calls (5–7).
+- **Key insight:** Compensating transactions generate heavy network traffic and subtle `pending`-state edge cases—reinforcing why fixing granularity beats distributed transactions.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-12.svg
+
+```text
+  1:User->Med | 2:Med->Wallet | 3:Wallet OK->Med | 4:Med->Profile | 5:Profile FAIL->Med | 6:Med UNDO->Wallet | 7:Med ERR->User
+```
+
+### Figure 18-13 (p. 580, PDF 580) — Controlling Change with a Monolithic Database Is Very Difficult
+- **What it shows:** Six microservices wired into one shared Monolithic DB; a single red change triangle on the database triggers red impact triangles across four separate services (representing 60 services coupled to one schema).
+- **How to read:** Trace from the red Δ on the database upward to every red-flagged service that must be edited, tested, and released together.
+- **Key insight:** A monolithic database breaks microservices' bounded contexts, change control, connection-pool scalability, and fault isolation simultaneously.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-13.svg
+
+```text
+  [Svc1 Δ] [Svc2 Δ] [Svc3 Δ] [Svc4] [Svc5] [Svc6 Δ] ---> (Monolithic DB Δ)  [Ripple blast radius!]
+```
+
+### Figure 18-14 (p. 582, PDF 582) — Database-per-Service Pattern (Typical Microservices Topology)
+- **What it shows:** Eight independent microservices each paired 1-to-1 with its own private Database or isolated schema.
+- **How to read:** Contrast directly with Figure 18-13: zero shared arrows cross between services and databases.
+- **Key insight:** Database-per-Service preserves physical bounded contexts, isolates schema edits, enables polyglot persistence, and maximizes scale and fault tolerance.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-14.svg
+
+```text
+  [Svc1]->(DB1)  [Svc2]->(DB2)  [Svc3]->(DB3)  ...  [Svc8]->(DB8)  (Strict 1-to-1 data ownership)
+```
+
+### Figure 18-15 (p. 584, PDF 584) — Sharing Data Among a Few Microservices Inside a Broader Bounded Context
+- **What it shows:** A dashed bounded-context boundary enclosing three sibling microservices (e.g., payment types or shipping methods) sharing one common database.
+- **How to read:** Notice the outer dashed rectangle—the shared database stays strictly private to those few sibling services (recommended max: 5–6).
+- **Key insight:** Sharing a DB among at most 5–6 tightly related microservices is a valid pragmatic broader bounded context, trading off coordinated schema changes.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-15.svg
+
+```text
+  +--- Broader Bounded Context (<= 5-6 Services) ---+
+  |  [CreditCard]   [PayPal]   [GiftCard] -> (DB)   |
+  +-------------------------------------------------+
+```
+
+### Figure 18-16 (p. 592, PDF 592) — Microservices Architecture Characteristic Ratings (2nd Edition)
+- **What it shows:** 2nd Edition star-rating card: Cost $$$$$, Domain partitioning, 1 to many quanta; seven 5★ ratings (Modularity, Maintainability, Testability, Deployability, Evolvability, Scalability, Fault tolerance); 4★ Elasticity; 2★ Responsiveness; 1★ Simplicity.
+- **How to read:** Notice the extreme polarization: seven 5★ peaks versus $$$$$ cost, 1★ Simplicity, and 2★ Responsiveness.
+- **Key insight:** Microservices maximizes engineering velocity, evolvability, scale, and fault tolerance—but demands the highest budget ($$$$$) and active latency mitigation.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-16.svg
+
+```text
+  Cost: $$$$$ | Part: Domain | Quanta: 1 to many
+  5★: Mod, Maint, Test, Deploy, Evolv, Scale, FaultTol | 4★: Elasticity | 2★: Responsiveness | 1★: Simplicity
+```
+
+### Figure 18-17 (p. 595, PDF 595) — Medical Patient Monitoring System Implemented with Microservices
+- **What it shows:** Six independent vital-sign microservices (Heart Rate, Blood Pressure, Oxygen Level, Blood Sugar, Respiration Rate, Body Temperature), each owning a private Database and publishing asynchronously up to Display vital signs service and down to Alert Staff service.
+- **How to read:** Notice how each vital sign forms an autonomous vertical quantum while two shared services handle bedside display and clinical alerts asynchronously.
+- **Key insight:** High natural domain and data modularity unlocks microservices' best traits: fault isolation (1 vital sign failing spares the rest), tiny test scope, and frictionless addition of new monitors.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-18-17.svg
+
+```text
+                     +---(async)---> [Display vital signs service]
+  [HeartRate+DB] [BP+DB] [O2+DB] [Sugar+DB] [Resp+DB] [Temp+DB]
+                     +---(async)---> [Alert Staff service]
+```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [CONTRADICTS] Istio Ambient Mode GA (Istio 1.24+, Nov 2024–2025): Node-Level ztunnel & Waypoint Proxies Eliminate Per-Pod Sidecar Overhead (2024-11-07)
+- **Primary source:** https://istio.io/latest/blog/2024/ambient-reaches-ga/ (Istio Technical Oversight Committee (CNCF Graduated Project) · Istio Official Blog — Ambient Mode Reaches General Availability)
+- **What changed:** Istio's sidecar-less Ambient Mode reached General Availability with Istio 1.24 and matured throughout 2025 releases, splitting mesh functionality into a lightweight per-node Layer-4 proxy (`ztunnel` for mTLS, identity, and L4 telemetry) and optional per-namespace Layer-7 `waypoint` proxies—removing the mandatory per-pod sidecar container that previously caused heavy memory overhead, pod startup races, and invasive upgrades across large microservice fleets.
+- **Relation to Ch. 5:** Partially contradicts Chapter 18 (Figs. 18-2..18-4) and Chapter 20 (Table 20-1), which treat per-service Sidecars as the necessary implementation of a Service Mesh and cite per-platform sidecar overhead/complexity as an unavoidable trade-off—while confirming FSA2's deeper Chapter 20 principle ('identify the orthogonal operational-reuse pattern first, then pick the fittest implementation').
+- **Engineering takeaway:** When adopting a Kubernetes Service Mesh in 2025–2026 for mTLS and cross-cutting observability, evaluate sidecar-less Ambient Mode before paying the RAM and lifecycle tax of injecting a proxy container into every pod.

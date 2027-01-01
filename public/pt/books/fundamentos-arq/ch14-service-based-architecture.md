@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 332–361 (PDF 332–361)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch14-service-based-architecture
-- **Cobertura do Ledger:** 22 extracted, 0 merged, 0 skipped (22/22 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 22/22 extracted
 
 > **Resumo direto:** Variante híbrida pragmática de Microsserviços, a Arquitetura Baseada em Serviços distribui a aplicação em um conjunto enxuto de Serviços de Domínio de granularidade grossa implantados separadamente (recomendado <= 12 ao compartilhar um banco monolítico), uma ou mais UIs e um API Gateway opcional. Única entre estilos distribuídos por suportar banco monolítico e transações ACID completas em cada serviço — controlando mudanças de esquema por particionamento lógico fino e bibliotecas de entidades por domínio — entrega 4★ em Manutenibilidade, Testabilidade, Implantabilidade e Evoluibilidade a custo pragmático `$$`, servindo de trampolim ideal antes de decidir quais domínios realmente precisam virar microsserviços.
 

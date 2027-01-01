@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 801–831 (PDF 801–831)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch27-laws-of-software-architecture-revisited
-- **Cobertura do Ledger:** 16 extracted, 0 merged, 0 skipped (16/16 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 16/16 extracted
 
 > **Resumo direto:** Fechando o livro, Richards e Ford sintetizam os 26 capítulos anteriores em três leis universais — duas descobertas na 1ª edição e uma terceira adicionada na 2ª edição: (1) Tudo na arquitetura de software é um trade-off (com dois corolários: trade-offs ocultos sempre existem — como reutilização exigindo abstração e baixa volatilidade — e variáveis mutáveis impõem reanálise contínua), (2) O porquê é mais importante do que o como (ADRs preservam contexto e evitam o Antipadrão Fora de Contexto em que matrizes sem pesos escolhem o vencedor errado), e (3) A maioria das decisões arquiteturais vive em um espectro entre extremos, não em binários limpos. Como arquitetos projetam poucos sistemas completos na carreira (Brooks/Neward), a maestria exige prática deliberada com katas — sempre aprendendo, sempre praticando e fazendo arquitetura.
 
@@ -152,4 +152,37 @@ A resposta é prática deliberada com **katas de arquitetura** (no site compleme
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 3 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 27-1 (p. 803, PDF 803) — Serviço Compartilhado vs. Biblioteca Compartilhada para Funcionalidades Comuns
+- **O que mostra:** Comparação lado a lado entre chamar um Serviço Compartilhado pela rede em runtime (esquerda) e compilar uma Biblioteca Compartilhada dentro de cada serviço em tempo de build (direita).
+- **Como ler:** Leia junto à Tabela 27-1 (p. 806) e à Seção 27.2.1 (Antipadrão Fora de Contexto): sem pesos a biblioteca vence 5-2; em contexto poliglota + volátil o serviço vence.
+- **Insight:** Nem biblioteca nem serviço compartilhado é universalmente melhor — o vencedor depende dos pesos contextuais em heterogeneidade, volatilidade, versionamento, risco, desempenho, tolerância a falhas e escalabilidade.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-27-1.svg
+
+```text
+Left (Runtime):  [S1],[S2],[S3] --network--> [Shared Service]
+Right (Build):   [S1+Lib], [S2+Lib], [S3+Lib] (in-process)
+```
+
+### Figure 27-2 (p. 807, PDF 807) — Usando Filas Separadas para Enviar Informações Comerciais a Notification e Analytics
+- **O que mostra:** Topologia ponto a ponto em que Trading envia mensagens separadas para Queue 1 (Notification) e Queue 2 (Analytics).
+- **Como ler:** Compare com a Figura 27-3 e a Tabela 27-2: filas separadas permitem payloads heterogêneos, monitoramento/escala independente e maior segurança, mas acoplam Trading a cada consumidor.
+- **Insight:** Filas ponto a ponto vencem quando segurança, payloads heterogêneos e escala por consumidor importam mais que adicionar novos consumidores sem alterar o produtor.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-27-2.svg
+
+```text
+[Trading] --> (Queue 1) --> [Notification]
+          --> (Queue 2) --> [Analytics]
+```
+
+### Figure 27-3 (p. 808, PDF 808) — Usando um Tópico para Transmitir Informações Comerciais a Notification e Analytics
+- **O que mostra:** Topologia pub/sub broadcast em que Trading publica uma única mensagem em um Tópico e Notification, Analytics (e futuros consumidores como Compliance) assinam de forma independente.
+- **Como ler:** Compare com a Figura 27-2 e a Tabela 27-3: tópicos maximizam extensibilidade e baixo acoplamento, mas impõem mensagem homogênea (acoplamento de carimbo, Fig. 9-9) e reduzem segurança e escala individual.
+- **Insight:** Tópicos brilham em ecossistemas em crescimento que exigem alta extensibilidade, desde que se mitiguem acoplamento de carimbo e exposição de segurança.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-27-3.svg
+
+```text
+[Trading] --1 publish--> (Topic) --sub--> [Notification]
+                                 --sub--> [Analytics] (+ future Compliance)
+```

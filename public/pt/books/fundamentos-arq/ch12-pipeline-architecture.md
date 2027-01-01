@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 288–307 (PDF 288–307)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch12-pipeline-architecture
-- **Cobertura do Ledger:** 17 extracted, 0 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 17/17 extracted
 
 > **Resumo direto:** Também conhecido como Tubos e Filtros (Pipes and Filters) — familiar nos shells Unix (Bash, Zsh), programação funcional (`map`/`reduce`) e MapReduce —, o estilo Pipeline divide o processamento determinístico e unidirecional em Filtros autônomos, sem estado e de propósito único conectados por Tubos unidirecionais ponto a ponto (forma isomórfica: monólito único tecnicamente particionado, quantum = 1, opcionalmente distribuído em fluxos serverless como AWS Step Functions). Quatro papéis canônicos (Produtor, Transformador, Testador, Consumidor) promovem forte reuso composicional, governados estruturalmente por tags `@Filter`/`@FilterEntrypoint` em Java ou atributos em C#, destacando-se em EDI, ETL, Apache Camel e telemetria em streaming.
 

@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 332–361 (PDF 332–361)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch14-service-based-architecture
-- **Ledger Coverage:** 22 extracted, 0 merged, 0 skipped (22/22 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 22/22 extracted
 
 > **Plain-language summary:** A pragmatic hybrid variant of Microservices, Service-Based Architecture distributes an application into a small set of coarse-grained, independently deployed Domain Services (recommended <= 12 when sharing one monolithic database), one or more UIs, and an optional API Gateway. Uniquely among distributed styles, it supports a monolithic database and full ACID transactions inside each domain service—mitigating schema-change coupling through fine-grained logical database partitioning and per-domain entity libraries—delivering 4★ Maintainability, Testability, Deployability, and Evolvability at pragmatic `$$` cost while serving as an ideal stepping stone before deciding which high-churn domains truly need microservices.
 

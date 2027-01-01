@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 801–831 (PDF 801–831)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch27-laws-of-software-architecture-revisited
-- **Ledger Coverage:** 16 extracted, 0 merged, 0 skipped (16/16 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 16/16 extracted
 
 > **Plain-language summary:** Closing the book, Richards and Ford synthesize all 26 prior chapters into three universal laws—two discovered in the 1st edition and a third added in the 2nd edition: (1) Everything in software architecture is a trade-off (with two corollaries: hidden trade-offs always lurk—as in code reuse requiring both abstraction and low volatility—and shifting variables force continuous re-analysis), (2) Why is more important than how (ADRs preserve context and prevent the Out-of-Context Antipattern where unweighted matrices pick the wrong winner), and (3) Most architecture decisions lie on a messy spectrum between extremes rather than clean binaries. Because architects only get a handful of real system designs in a career (Brooks/Neward), mastery requires deliberate practice through architecture katas—always learning, always practicing, and doing architecture.
 
@@ -152,4 +152,37 @@ The answer is deliberate practice via **architecture katas** (available on the b
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 3 Inspected Figures (Original Redraws)
+
+### Figure 27-1 (p. 803, PDF 803) — Shared Service vs. Shared Library for Common Functionality
+- **What it shows:** Side-by-side comparison of calling a runtime Shared Service over the network (left: S1/S2/S3 -> Shared Service) versus compiling a Shared Library into each service at build time (right: S1/S2/S3 each embedding the library in-process).
+- **How to read:** Read alongside Table 27-1 (p. 806) and Section 27.2.1 (Out-of-Context Antipattern): unweighted factors favor the library 5-2, while polyglot + volatile contexts flip the winner to the service.
+- **Key insight:** Neither shared library nor shared service is universally superior—the winner depends on contextual weights across heterogeneity, volatility, versioning, risk, performance, fault tolerance, and scalability.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-27-1.svg
+
+```text
+Left (Runtime):  [S1],[S2],[S3] --network--> [Shared Service]
+Right (Build):   [S1+Lib], [S2+Lib], [S3+Lib] (in-process)
+```
+
+### Figure 27-2 (p. 807, PDF 807) — Using Separate Queues to Pass Trade Info to Notification and Analytics
+- **What it shows:** Point-to-point messaging topology where Trading sends separate messages to Queue 1 (consumed by Notification) and Queue 2 (consumed by Analytics).
+- **How to read:** Compare with Figure 27-3 and Table 27-2: separate queues allow tailored payloads, independent queue-depth monitoring/scaling, and stronger security, but tightly couple Trading to each consumer.
+- **Key insight:** Point-to-point queues win when security, heterogeneous payloads, and per-consumer scaling matter more than adding new consumers without modifying the producer.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-27-2.svg
+
+```text
+[Trading] --> (Queue 1) --> [Notification]
+          --> (Queue 2) --> [Analytics]
+```
+
+### Figure 27-3 (p. 808, PDF 808) — Using a Topic to Broadcast Trade Info to Notification and Analytics
+- **What it shows:** Publish/subscribe broadcast topology where Trading publishes a single message to one Topic and both Notification and Analytics (plus future consumers like Compliance) subscribe independently.
+- **How to read:** Compare with Figure 27-2 and Table 27-3: topics maximize extensibility and low producer coupling, but force a homogeneous message (risking stamp coupling, Fig. 9-9) and reduce security/per-consumer scaling.
+- **Key insight:** Topics shine in fast-growing ecosystems needing easy extensibility, provided teams mitigate stamp coupling and payload security exposure.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-27-3.svg
+
+```text
+[Trading] --1 publish--> (Topic) --sub--> [Notification]
+                                 --sub--> [Analytics] (+ future Compliance)
+```

@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 268–287 (PDF 268–287)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch11-modular-monolith-architecture
-- **Cobertura do Ledger:** 28 extracted, 0 merged, 0 skipped (28/28 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 28/28 extracted
 
 > **Resumo direto:** Adicionado na 2ª Edição diante da ampla adoção de DDD e particionamento por domínio, o Monólito Modular é implantado como unidade monolítica única (WAR, EAR, assembly .NET; quantum = 1) cujo código é organizado em torno de domínios/módulos de negócio (`com.app.<domínio>`) em vez de camadas técnicas. Os módulos seguem estrutura Monolítica em um repositório (simples, exigindo governança rígida contra Grande Bola de Lama) ou Modular em artefatos JAR/DLL reunidos na implantação (limites mais limpos, risco de JAR/DLL Hell se houver muita conversa), comunicando-se por Peer-to-Peer ou Mediador, governados por testes automatizados (ArchUnit, ArchUnitNet, NetArchTest, PyTestArch, TSArch) e ilustrados ponta a ponta no sistema EasyMeals.
 
@@ -150,7 +150,7 @@ export class CheckoutMediator {
 
 **Topologias de Equipe (Seção 11.7, pp. 279–280):** Por ser **particionado por domínio**, funciona melhor com **equipes multifuncionais alinhadas ao domínio** atuando ponta a ponta da UI ao banco; **equipes tecnicamente separadas** (UI, backend, DBA) sofrem com alta coordenação. Nos quatro tipos de Skelton e Pais: *Alinhadas ao Fluxo* encaixam-se naturalmente; *Capacitadoras* experimentam adicionando novos módulos com mínimo impacto; *Subsistemas Complicados* assumem módulos especializados como `PaymentProcessing`; e *Plataforma* aproveita a modularidade para APIs e ferramentas comuns.
 
-**Avaliações da 2ª Edição (Seção 11.8, Figura 11-7, pp. 280–282):** Custo Global = **`$`**; Estrutural: Particionamento = **`Domínio`**, Quanta = **`1`**, Simplicidade = **`★★★★★` (5★)**, Modularidade = **`★★` (2★)**; Engenharia: Manutenibilidade = **`★★` (2★)**, Testabilidade = **`★★` (2★)**, Implantabilidade = **`★★` (2★)**, Evoluibilidade = **`★★` (2★)**; Operacional: Responsividade = **`★★★` (3★)**, Escalabilidade = **`★` (1★)**, Elasticidade = **`★` (1★)**, Tolerância a Falhas = **`★` (1★)** (OOM derruba tudo, MTTR em minutos). Note o ganho exato sobre Camadas (Cap. 10): Modularidade, Manutenibilidade, Implantabilidade e Evoluibilidade sobem de 1★ para **2★**!
+**Avaliações da 2ª Edição (Seção 11.8, Figura 11-7, pp. 280–282):** Custo Global = **`$`**; Estrutural: Particionamento = **`Domínio`**, Quanta = **`1`**, Simplicidade = **`★★★★★` (5★)**, Modularidade = **`★★` (2★)**; Engenharia: Manutenibilidade = **`★★` (2★)**, Testabilidade = **`★★` (2★)**, Implantabilidade = **`★★` (2★)**, Evoluibilidade = **`★★` (2★)**; Operacional: Responsividade = **`★★★` (3★)**, Escalabilidade = **`★` (1★)**, Elasticidade = **`★` (1★)**, Tolerância a Falhas = **`★` (1★)** (OOM derruba tudo, MTTR em minutos). Note o ganho exato sobre Camadas (Cap. 10): Modularidade, Manutenibilidade, Implantabilidade e Evoluibilidade sobem de 1★ para **2★**! Contudo, Implantabilidade e Testabilidade seguem limitadas a **2★** pela baixa frequência de implantação, maior risco/cerimônia de deploy e escopo de regressão completo sobre a unidade monolítica única (pp. 280–281).
 
 **Quando Usar / Evitar (Seções 11.8.1–11.8.2, pp. 282–283):** **Use** com prazo/orçamento apertados, como **ponto de partida greenfield** antes de evoluir para Baseada em Serviços (Cap. 14) ou Microsserviços (Cap. 18), com equipes multifuncionais / DDD e mudanças orientadas ao domínio (ex.: adicionar datas de expiração a itens da lista de desejos). **Evite** quando altas **'-ilidades' operacionais** (escalabilidade, elasticidade, disponibilidade, tolerância a falhas, desempenho) forem críticas, OU quando a maioria das mudanças for **tecnicamente orientada** (trocas contínuas de tecnologia de UI ou banco em todos os módulos — onde **Arquitetura em Camadas, Cap. 10**, é muito superior!).
 
@@ -378,3 +378,13 @@ com.easymeals.payment/
                          v
                     ( Database )
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [CONFIRMS] Spring Modulith 2.0 GA (Nov 2025): Verificação de Módulos no Startup, Migrações Flyway por Módulo e Publicação de Eventos Renovada (2025-11-24)
+- **Fonte primária:** https://github.com/spring-projects/spring-modulith/releases (Oliver Drotbohm & Spring Modulith Team (Broadcom / Spring) · Spring Modulith Official Releases (GitHub / spring.io))
+- **O que mudou:** Após a inclusão do capítulo dedicado ao Monólito Modular na 2ª edição em março de 2025, o Spring Modulith 2.0 GA (sobre Spring Boot 4 e Spring Framework 7) operacionalizou a governança de monólitos modulares de fábrica — trazendo verificação estrutural de módulos no startup, migrações Flyway específicas por módulo, registro transacional de eventos renovado (JDBC/JPA/MongoDB/Neo4j) e documentação automática de módulos.
+- **Relação com o Cap. 5:** Confirma fortemente a tese do Capítulo 11 de que o Monólito Modular amadureceu como ponto de partida greenfield de primeira classe e atualiza a Seção 11.6 mostrando frameworks embutindo verificação de módulos e migrações por módulo diretamente no build e no startup.
+- **Ação prática:** Em stacks JVM, prefira suporte nativo de framework para monólito modular (como Spring Modulith) a documentos manuais de convenção para manter fronteiras, eventos transacionais e migrações Flyway por módulo verificáveis desde a Sprint 1.

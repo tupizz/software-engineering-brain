@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 641–666 (PDF 641–666)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch21-architecture-decisions
-- **Ledger Coverage:** 26 extracted, 0 merged, 0 skipped (26/26 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2027-01-01) · Ledger 26/26 extracted
 
 > **Plain-language summary:** Part III opens by framing architecture decisions as the architect's core responsibility: guiding development teams to the right technical choices through evidence, business + technical justification, concise documentation, and targeted communication. Overcoming the progressive antipattern chain (Covering Your Assets -> Groundhog Day -> Email-Driven Architecture) requires filtering scope via Michael Nygard's five architecturally significant areas, authoring 1–2 page 7-section ADRs (adding Compliance fitness functions and Notes metadata to Nygard's five core sections), centralizing ADR storage by scope outside individual app repos, applying ADRs to documentation, standards, and existing systems, and confining Generative AI/LLMs to brainstorming missed trade-offs rather than making probabilistic architectural decisions.
 
@@ -91,7 +91,7 @@
 - **Compliance (pp. 654–655, Figure 21-3)**: Manual verification vs. automated fitness functions (**ArchUnit** in Java, **NetArchTest** in C#). Book example: n-tier layered rule requiring all shared Business-layer objects to live in the open `Services` layer via `@SharedService` Java annotation + ArchUnit `@Test public void shared_services_should_reside_in_services_layer()` checking `.resideInAPackage("..services..")` (generating backlog stories to create & apply `@SharedService`).
 - **Notes (pp. 655–656)**: Seven audit metadata fields beyond Git history: *Original author, Approval date, Approved by, Superseded date, Last modified date, Modified by, Last modification*.
 
-**Complete Book Example — Going, Going, Gone ADR 76** (**Figure 21-4**, pp. 656–659): Among dozens of GGG decisions (splitting bidder/auctioneer UIs, hybrid microservices+EDA, RTP video capture, single API gateway, separate queues), **ADR 76 (`Separate Queues for Bid Streamer and Bidder Tracker Services`, Status: `Accepted`)** justifies why `Bid Capture` forwards bids over two **separate point-to-point FIFO queues** instead of one pub/sub topic or REST via Online Auction API: (1) unidirectional flow; (2) strict FIFO ordering for `Bid Streamer`; (3) duplicate bid amounts (*"Do I hear one hundred?"*) require `Bid Streamer` to take only the first bid per amount while `Bidder Tracker` records all bids—pub/sub would force shared dedupe state across `Bid Streamer` instances; (4) `Bid Streamer` uses an in-memory cache while `Bidder Tracker` persists to a slower DB, so a dedicated queue gives `Bidder Tracker` isolated backpressure. **Consequences**: queue clustering/HA, multi-queue publish in `Bid Capture`, and bypassing API-layer security checks (**`UPDATE: 14 JAN 2025`** ARB meeting accepted the security trade-off). **Notes**: Author `Subashini Nadella`, Approved `ARB Members Meeting, 14 JAN 2025`, Last updated `14 JAN 2025`. *(Editorial transparency note: in the printed edition, Figure 21-4's caption and ADR 76's Compliance line still mention `pub/sub`, whereas the diagram, prose, and ADR 76 Decision explicitly specify separate point-to-point FIFO queues.)*
+**Complete Book Example — Going, Going, Gone ADR 76** (**Figure 21-4**, pp. 656–659): Among dozens of GGG decisions (splitting bidder/auctioneer UIs, hybrid microservices+EDA, RTP video capture, single API gateway, separate queues), **ADR 76 (`Separate Queues for Bid Streamer and Bidder Tracker Services`, Status: `Accepted`)** justifies why `Bid Capture` forwards bids over two **separate point-to-point FIFO queues** instead of one pub/sub topic or REST via Online Auction API: (1) unidirectional flow; (2) strict FIFO ordering for `Bid Streamer`; (3) duplicate bid amounts (*"Do I hear one hundred?"*) require `Bid Streamer` to take only the first bid per amount while `Bidder Tracker` records all bids—pub/sub would force shared dedupe state across `Bid Streamer` instances; (4) `Bid Streamer` uses an in-memory cache while `Bidder Tracker` persists to a slower DB, so a dedicated queue gives `Bidder Tracker` isolated backpressure. **Consequences**: queue clustering/HA, multi-queue publish in `Bid Capture`, and bypassing API-layer security checks (**`UPDATE: 14 JAN 2025`** ARB meeting accepted the security trade-off). **Compliance**: enforced through **periodic manual code reviews** (p. 659). **Notes**: Author `Subashini Nadella`, Approved `ARB Members Meeting, 14 JAN 2025`, Last updated `14 JAN 2025`. *(Editorial transparency note: in the printed edition, Figure 21-4's caption and ADR 76's Compliance line still mention `pub/sub`, whereas the diagram, prose, and ADR 76 Decision explicitly specify separate point-to-point FIFO queues.)*
 
 ### Principle: One Decision per 7-Section ADR with Immutable Superseding and Automated Compliance
 - **Rule:** Write concise 1–2 page ADRs in commanding voice emphasizing WHY, enforce explicit Cost/Cross-Team/Security approval thresholds, cross-link Superseded records bidirectionally, and back Compliance with automated ArchUnit/NetArchTest checks whenever feasible.
@@ -225,4 +225,67 @@ GOOD Prompt: "We translated our #1 business goal (time to market) into Maintaina
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 5 Inspected Figures (Original Redraws)
+
+### Figure 21-1 (p. 642, PDF 642) — The Last Responsible Moment
+- **What it shows:** A two-curve chart plotting magnitude (Low to High) against Time: a falling dotted Risk curve intersects a rising solid Cost curve at the annotated crossover point 'Time to make a decision'.
+- **How to read:** Read left-to-right across Time: deciding too early incurs high uncertainty risk; waiting too long spikes delay cost and triggers Analysis Paralysis. Commit right where rising Cost crosses falling Risk.
+- **Key insight:** Overcoming Covering Your Assets is neither reckless speed nor endless deferral—it is committing at the Cost/Risk intersection while collaborating closely with development teams.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-1.svg
+
+```text
+High | Risk (dotted) \        / Cost (solid)
+     |                \  (*) /
+Low  |________________/___\_____ Time ->  [(*) = Time to make a decision]
+```
+
+### Figure 21-2 (p. 649, PDF 649) — Basic Structure of an ADR
+- **What it shows:** The 7-section ADR template combining Michael Nygard's five core sections (TITLE, STATUS, CONTEXT, DECISION, CONSEQUENCES) with Richards and Ford's two recommended extensions (COMPLIANCE, NOTES).
+- **How to read:** Scan top-to-bottom from identity/lifecycle (Title, Status), through forces and commanding rationale (Context, Decision), to impact trade-offs (Consequences), enforcement (Compliance), and metadata (Notes).
+- **Key insight:** A crisp 1–2 page 7-section structure keeps rationale, trade-offs, and automated compliance bound together in one readable contract.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-2.svg
+
+```text
+[TITLE] -> [STATUS] -> [CONTEXT] -> [DECISION] -> [CONSEQUENCES] -> [COMPLIANCE] -> [NOTES]
+```
+
+### Figure 21-3 (p. 655, PDF 655) — Example Architecture Decision Governed by ArchUnit
+- **What it shows:** A 5-layer stack (Presentation [Closed], Business [Closed], Services [Open], Persistence [Closed], Database [Closed]) where two Business components call a shared @SharedService component inside the open Services layer, paired with its Java ArchUnit test.
+- **How to read:** Trace the two Business-layer components pointing down to the circled Services-layer shared component, then inspect the ArchUnit rule enforcing '..services..' placement in CI.
+- **Key insight:** Defining automated Compliance inside an ADR surfaces concrete engineering work (creating @SharedService) that turns architectural intent into continuous verification.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-3.svg
+
+```text
+[Presentation:Closed] -> [Business:Closed (Comp A, Comp B)] -> [Services:Open (@SharedService)] -> [Persistence:Closed] -> [DB:Closed]
+```
+
+### Figure 21-4 (p. 657, PDF 657) — GGG ADR 76: Separate Point-to-Point FIFO Queues Between Bid Services
+- **What it shows:** Bids flow into Bid Capture, which publishes to two separate FIFO queues feeding Bid Streamer (-> Winner) and Bidder Tracker (-> Bids DB). Note: the printed caption says 'pub/sub', while the diagram, text, and ADR 76 Decision explicitly mandate separate point-to-point FIFO queues.
+- **How to read:** Follow Bids left-to-right through Bid Capture into the two independent queues—matching Bid Streamer's in-memory first-bid-per-amount semantics and Bidder Tracker's DB backpressure needs.
+- **Key insight:** Separate queues avoid shared deduplication state across Bid Streamer instances and isolate DB backpressure for Bidder Tracker, while ADR 76 records the ARB's explicit 14 JAN 2025 security trade-off approval.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-4.svg
+
+```text
+[Bids] -> [Bid Capture] --+--> [FIFO Queue 1] -> [Bid Streamer] -> [Winner]
+                          +--> [FIFO Queue 2] -> [Bidder Tracker] -> (Bids DB)
+```
+
+### Figure 21-5 (p. 661, PDF 661) — Example Directory Structure for Storing ADRs
+- **What it shows:** A dedicated ADR repository/wiki folder hierarchy rooted at `architecture decisions/` with branches `application/` (`common/`, `app1/`, `app2/`), `integration/`, and `enterprise/`.
+- **How to read:** Map each ADR to its scope folder—cross-app framework rules under `application/common`, app-specific choices under `application/app1|app2`, cross-system comms under `integration`, and global rules under `enterprise`.
+- **Key insight:** Storing ADRs outside individual app repos guarantees cross-team visibility and gives integration and enterprise decisions a permanent authoritative home.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-5.svg
+
+```text
+architecture decisions/ -> { application/{common, app1, app2}, integration, enterprise }
+```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] Thoughtworks Technology Radar Vol. 32 (April 2025): Architecture Advice Process (Trial) Replaces Bottleneck ARBs (2025-04-09)
+- **Primary source:** https://www.thoughtworks.com/en-us/radar/techniques/architecture-advice-process (Thoughtworks Technology Advisory Board (incl. Neal Ford & Rebecca Parsons) · Thoughtworks Technology Radar Volume 32 — Techniques (Trial))
+- **What changed:** In April 2025 (Volume 32, Trial ring), Thoughtworks highlighted the Architecture Advice Process as a practical replacement for centralized Architecture Review Boards (ARBs). Rather than routing every decision above a threshold through a central approval committee, any engineer or team closest to the problem may make an architectural decision provided they seek structured advice from affected peers and domain experts and record the rationale in lightweight ADRs.
+- **Relation to Ch. 5:** Updates Chapter 21.3.1's Status/Approval workflow (which models `Proposed` -> central ARB sign-off above thresholds like $5,000) by showing how high-performing organizations pair FSA2's RFC + lightweight ADR discipline with decentralized advice rather than centralized ARB gating.
+- **Engineering takeaway:** Keep FSA2's 7-section ADRs and timed RFC windows, but shift senior architects and ARBs from approval gatekeepers to mandatory advisors so stream-aligned teams retain delivery flow without losing architectural coherence.

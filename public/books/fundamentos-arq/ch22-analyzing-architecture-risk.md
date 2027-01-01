@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 667–700 (PDF 667–700)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch22-analyzing-architecture-risk
-- **Ledger Coverage:** 24 extracted, 0 merged, 0 skipped (24/24 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2027-01-01) · Ledger 24/24 extracted
 
 > **Plain-language summary:** Every architecture carries operational risks (availability, scalability, data integrity) and structural risks (static coupling). Rather than relying on subjective gut feel, Richards and Ford replace opinion with a 3×3 Impact × Likelihood Risk Matrix (1–9), domain-level Risk Assessments enhanced with high-risk filtering and continuous fitness-function trend direction, and collaborative three-phase Risk Storming (unbiased individual Identification -> group Consensus -> stakeholder-funded Mitigation)—demonstrated end-to-end by transforming a Nurse Hotline architecture across Availability, Elasticity, and HIPAA Security.
 
@@ -152,7 +152,7 @@ S4: New KYC vendor webhook (unknown) |   3    |     3*     |  9   | Timeboxed Da
 
 **Pass 3 — Security Risk Storming (HIPAA)** (**Figure 22-12**, pp. 698–700): Logan initially scored the single `Diagnostics system API Gateway` as **2 (low)**, trusting per-call auth checks. Every other participant scored it **6 (high)** (impact 3 if Admin or Self-service reaches HIPAA records × medium likelihood 2 because ALL traffic shares one gateway!) and convinced Logan. **Mitigation (Figure 22-12)**: Split into **three separate clustered API Gateways**—`Admin API Gateway`, `Nurse API Gateway`, and `Diagnostics API Gateway` (all backed by `Authentication system`)—so ONLY `Nurse API Gateway` has a network/routing path to `Medical Records Management`.
 
-**Continuous Lifecycle Cadence** (Section 22.6 Summary, p. 700): Risk storming is **never a one-time event**. Repeat targeted risk-storming sessions throughout the system lifecycle—after adding major features, during architectural refactoring, or at the end of iterations—to keep the architecture aligned with evolving business risk.
+**Continuous Lifecycle Cadence** (Section 22.6 Summary, p. 700): Risk storming is **never a one-time event**. Repeat targeted risk-storming sessions throughout the system lifecycle—after adding major features, during architectural refactoring, or at the end of iterations—with cadence governed by three explicit factors: **(1) frequency of changes**, **(2) architectural refactoring efforts**, and **(3) incremental architectural development**.
 
 ### Principle: Run Iterative Single-Characteristic Risk Storming Passes Until Topology Matches Critical -ilities
 - **Rule:** Subject 'ready-to-build' architectures to separate Risk Storming passes for each top architecture characteristic (e.g., Availability -> Elasticity -> Security), verifying third-party SLAs, applying targeted patterns (DB split, Ambulance priority queues, Outbreak Cache, role-isolated gateways), and repeating across the system's lifecycle.
@@ -212,4 +212,127 @@ Pass 3 (Security / HIPAA, Fig 22-12):
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 12 Inspected Figures (Original Redraws)
+
+### Figure 22-1 (p. 669, PDF 669) — Matrix for Determining Architecture Risk
+- **What it shows:** A 3×3 matrix multiplying Overall Impact (1–3) by Likelihood (1–3) yielding Low (1–2, green), Medium (3–4, yellow), and High (6–9, red).
+- **How to read:** Select Impact row first, then Likelihood column (defaulting unknown to 3), and read the product at the intersection.
+- **Key insight:** Turning subjective risk opinions into Impact × Likelihood numbers creates a shared baseline for architectural triage.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-1.svg
+
+```text
+Impact\Likelihood | Low(1) | Med(2) | High(3)
+Low(1)            |   1    |   2    |    3
+Med(2)            |   2    |   4    |    6
+High(3)           |   3    |   6    |    9
+```
+
+### Figure 22-2 (p. 672, PDF 672) — Example of a Standard Risk Assessment
+- **What it shows:** A 5×4 e-commerce Risk Assessment grid scoring Scalability, Availability, Performance, Security, and Data Integrity across Customer registration, Catalog checkout, Order fulfillment, and Order shipment with row and column totals.
+- **How to read:** Compare row totals (Data integrity=17 highest, Availability=10 lowest) and column totals (Customer registration=24 highest, Order fulfillment=8 lowest).
+- **Key insight:** Aggregating quantified risk across domain contexts immediately identifies both the riskiest characteristic and the riskiest business domain.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-2.svg
+
+```text
+Criteria: Scalability(11) Availability(10) Performance(15) Security(11) DataIntegrity(17) | Domains: CustReg(24) CatChk(21) Fulfill(8) Ship(11)
+```
+
+### Figure 22-3 (p. 674, PDF 674) — Filtering the Risk Assessment to Show Only High Risks
+- **What it shows:** The same 5×4 e-commerce grid stripped of low (1–2) and medium (3–4) scores so only 6–9 cells remain visible (totals: Data integrity 15, Customer registration 15, Catalog checkout 12, Order shipment 6).
+- **How to read:** Contrast blank cells against the five highlighted 6–9 hotspots to grasp executive remediation priorities in seconds.
+- **Key insight:** Improving signal-to-noise ratio by filtering low/medium cells makes stakeholder briefings dramatically clearer.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-3.svg
+
+```text
+High-only (>=6): Scalability[Chk=6], Performance[Ship=6], Security[Reg=6], DataIntegrity[Reg=9,Chk=6]
+```
+
+### Figure 22-4 (p. 676, PDF 676) — Showing Risk Direction Using Triangles
+- **What it shows:** The 5×4 Risk Assessment augmented with directional shapes driven by fitness functions: up-triangle = worsening, down-triangle = improving, circle = unchanged, plus a clear legend.
+- **How to read:** Check both color/number and triangle direction: Data integrity is worsening across 3 domains while Security and Availability improve in Registration and Checkout.
+- **Key insight:** Adding trajectory turns a static risk snapshot into an actionable early-warning dashboard—always include a symbol legend.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-4.svg
+
+```text
+Legend: ^ worsening | v improving | o unchanged -> DataIntegrity: 9(o) 6(^) 1(^) 1(^); Security: 6(v) 3(v) 1(o) 1(o)
+```
+
+### Figure 22-5 (p. 680, PDF 680) — Example Architecture Diagram for a Risk Storming Session
+- **What it shows:** Baseline architecture showing Elastic Load Balancer -> EC2 instances (Nginx web servers + 3 Application services) -> MySQL DB, Redis cache, MongoDB logging, and Push Expansion / iOS / Android push servers.
+- **How to read:** Follow request flow top-down from ELB through EC2 app services to data stores and sideways to push servers.
+- **Key insight:** Every Risk Storming session starts by distributing one shared, up-to-date architecture diagram so participants inspect the same topology.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-5.svg
+
+```text
+ELB -> EC2[Nginx -> 3x App Services] -> {MySQL, Redis, MongoDB} & [Push Expansion / iOS / Android]
+```
+
+### Figure 22-6 (p. 684, PDF 684) — Initial Identification of Risk Areas
+- **What it shows:** All participants' solo Phase 1 sticky notes placed on Figure 22-5: ELB [3,3,6], Push Expansion Servers [9], MySQL [3,3,3], Redis [9], MongoDB [2,2,2].
+- **How to read:** Spot unanimous nodes (MySQL=3, MongoDB=2) versus divergent or single-voice nodes (ELB 3/3/6, Push Expansion 9, Redis 9) that require Phase 2 debate.
+- **Key insight:** Posting solo scores simultaneously preserves minority warnings (like crash history or unfamiliar tech) that groupthink would otherwise erase.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-6.svg
+
+```text
+Stickies: ELB[3,3,6] | PushExpansion[9] | MySQL[3,3,3] | Redis[9] | MongoDB[2,2,2]
+```
+
+### Figure 22-7 (p. 687, PDF 687) — Consensus on Risk Areas
+- **What it shows:** Consolidated Phase 2 sticky notes after group debate: ELB [3], Push Expansion Servers [9], MySQL [3], Redis [9], MongoDB [2].
+- **How to read:** Compare with Figure 22-6: ELB converged to 3 (clustered), while both single-person 9s (Push Expansion crash history and Devon's unfamiliar Redis) stood at 9.
+- **Key insight:** Consensus prioritizes mitigation onto genuine 9-level risks—including team unfamiliarity with a chosen technology.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-7.svg
+
+```text
+Consensus: ELB[3] | PushExpansion[9] | MySQL[3] | Redis[9] | MongoDB[2]
+```
+
+### Figure 22-8 (p. 690, PDF 690) — High-Level Architecture for a Nurse Hotline Diagnostic System
+- **What it shows:** Logan's initial design: Call Accepter/Router, 3 web UIs (Nurse, Admin, Self-service), one clustered Diagnostics API Gateway + Auth, 4 backend services over REST, one Central DB, and 2 external systems.
+- **How to read:** Trace how all three user personas pass through one shared API Gateway and how Call Router, Nurse Profile, and Case Management share one Central DB.
+- **Key insight:** Even a clean, well-reviewed initial diagram can harbor critical Availability, Elasticity, and HIPAA risks until tested by Risk Storming.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-8.svg
+
+```text
+[Nurse/Admin/Self-svc UIs] -> [Single API Gateway] -> {NurseProfile, CaseMgmt, MedRecords, DiagEngine} -> (Central DB) + [Ext MedRec / Ext Diag]
+```
+
+### Figure 22-9 (p. 692, PDF 692) — Availability Risk Areas Identified by the Risk Storming Team
+- **What it shows:** Pass 1 availability stickies overlaid on Figure 22-8: Central database [6], External medical records exchange [2], External third-party diagnostics engine [9].
+- **How to read:** Focus on the three bottom dependencies: clustered services/gateways are resilient, while the single Central DB (6) and unverified external engine (9) threaten uptime.
+- **Key insight:** Unknown third-party availability automatically receives a 9 until contractual SLAs are verified.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-9.svg
+
+```text
+Availability stickies: Central DB [6] | External Medical Records [2] | External Diagnostics Engine [9]
+```
+
+### Figure 22-10 (p. 694, PDF 694) — Mitigating Availability Risks with Separate Databases and SLAs
+- **What it shows:** Central DB split into clustered Nurse Profile DB + single-instance Case DB, plus verified SLA annotations (99.9% = 8.77 h/yr and 99.99% = 52.60 min/yr) under the two external systems.
+- **How to read:** Check the circled database split (keeping Call Router running even if Case DB fails) and the contractual SLA callouts.
+- **Key insight:** Targeted DB splitting + contractual SLA verification mitigates availability without over-engineering non-critical case-note persistence.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-10.svg
+
+```text
+Split DB: [Clustered Nurse Profile DB] + [Case DB] | External SLAs: MedRec 99.9% (8.77h/yr) | DiagEngine 99.99% (52.60m/yr)
+```
+
+### Figure 22-11 (p. 697, PDF 697) — Architecture Modifications to Address Elasticity Risk
+- **What it shows:** API Gateway now communicates with Diagnostics Engine Interface through two async priority channels (Nurse queue & Self-service queue — Ambulance pattern) and offloads surge FAQs to a new Diagnostics Outbreak Cache service.
+- **How to read:** Inspect the highlighted right section: outbreak traffic hits cache via REST, while non-outbreak calls queue with nurse priority ahead of the 500 req/s bottleneck.
+- **Key insight:** Combining backpressure queues, Ambulance priority separation, and outbreak caching solves elasticity without upgrading the third-party 500 req/s cap.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-11.svg
+
+```text
+API Gateway --[Nurse Q | Self-svc Q]--> Diagnostics Engine Interface | API Gateway --{REST}--> Diagnostics Outbreak Cache
+```
+
+### Figure 22-12 (p. 700, PDF 700) — Architecture Modifications to Address Security Risk (HIPAA)
+- **What it shows:** Final Nurse Hotline architecture replacing the single API Gateway with three clustered gateways—Admin API Gateway, Nurse API Gateway, and Diagnostics API Gateway—so only Nurse UI traffic can ever reach Medical Records Management.
+- **How to read:** Trace each UI downward: Admin -> Admin Gateway -> Nurse Profile; Self-service -> Diagnostics Gateway -> Queues/Cache; Nurse -> Nurse Gateway (Case + Medical Records) & Diagnostics Gateway.
+- **Key insight:** Isolating API Gateways by user role turns HIPAA compliance into an enforceable structural boundary rather than a single-gateway auth hope.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-22-12.svg
+
+```text
+Admin UI -> Admin GW -> NurseProfile | Nurse UI -> Nurse GW -> {CaseMgmt, MedRecords} & Diag GW | Self-svc -> Diag GW -> {Queues, Outbreak Cache}
+```

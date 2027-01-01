@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 776–800 (PDF 776–800)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch26-architectural-intersections
-- **Cobertura do Ledger:** 24 extracted, 0 merged, 0 skipped (24/24 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 24/24 extracted
 
 > **Resumo direto:** Selecionar um estilo arquitetural 5 estrelas nunca basta — a arquitetura falha sempre que se desalinha das nove realidades técnicas e empresariais ao redor: Implementação, Infraestrutura, Topologias de Dados, Práticas de Engenharia, Topologias de Equipe, Integração de Sistemas, Normas Corporativas, Ambiente Empresarial e IA Generativa. O Capítulo 26 mapeia cada intersecção mostrando como otimizações locais (como cache replicado causando OOM em 80 mil usuários, Pods colocados minando tolerância a falhas ou ignorar normas corporativas) sabotam silenciosamente os objetivos arquiteturais.
 
@@ -79,7 +79,7 @@ K8s Anti-Affinity   (Infra alignment, p. 787)        -> Spread pods across disti
 
 > **Ideia simples:** Seis intersecções organizacionais mais amplas definem o sucesso de qualquer sistema: alinhe práticas de engenharia (XP, CI/CD, TDD, funções de aptidão) ao estilo (nunca faça Microsserviços com Waterfall manual); alinhe particionamento de equipes (domínio vs. técnico) ao da arquitetura; proteja o quantum arquitetural em integrações; respeite normas corporativas para não ter uma solução 'única' descartada; alinhe-se ao ambiente de negócio (isomorfismo domínio-arquitetura) lidando com 'incógnitas desconhecidas' via arquitetura evolutiva e Teoria da Residualidade de Barry O'Reilly; e incorpore IA Generativa atrás de abstrações substituíveis com guardrails e evals (ex.: Langfuse), usando assistentes (ex.: Thoughtworks Haiven) como apoio rápido e não como substitutos da sabedoria arquitetural.
 
-**4. Arquitetura e Práticas de Engenharia** (pp. 791–794): Separe **processos** (como equipes se organizam: Waterfall, Scrum, Lean, Crystal) de **práticas de engenharia** agnósticas de processo (**XP, CI, CD, TDD**). A estimativa é o calcanhar de Aquiles do software por sua natureza exploratória. O Ágil brilha na migração arquitetural via ciclos curtos, **Strangler Pattern** e **feature toggles**; rodar Microsserviços em operações manuais/Waterfall leva ao fracasso. Citando ***Building Evolutionary Architectures*** de Neal Ford, **funções de aptidão** contínuas (métricas, testes, monitores, engenharia do caos) detectam desalinhamento na **agilidade** composta (**manutenibilidade + testabilidade + implantabilidade**).
+**4. Arquitetura e Práticas de Engenharia** (pp. 791–794): Separe **processos** (como equipes se organizam: Waterfall, Scrum, Lean, Crystal) de **práticas de engenharia** agnósticas de processo (**XP, CI, CD, TDD**). A estimativa é o calcanhar de Aquiles do software por sua natureza exploratória (ao contrário da **engenharia civil**, em que mudanças estruturais e custos são previstos com precisão muito maior, p. 792). O Ágil brilha na migração arquitetural via ciclos curtos, **Strangler Pattern** e **feature toggles**; rodar Microsserviços em operações manuais/Waterfall leva ao fracasso. Citando ***Building Evolutionary Architectures*** de Neal Ford, **funções de aptidão** contínuas (métricas, testes, monitores, engenharia do caos) detectam desalinhamento na **agilidade** composta (**manutenibilidade + testabilidade + implantabilidade**).
 
 **5. Arquitetura e Topologias de Equipe** (pp. 794–795): Alinhe o tipo de particionamento — **equipes particionadas por domínio** multifuncionais (ponta a ponta da UI ao banco) vs. **equipes particionadas tecnicamente** (UI, backend, serviços compartilhados, BD alinhados a Camadas; ou funções de negócio + sincronização de dados alinhados a Baseada em Espaço).
 
@@ -148,4 +148,62 @@ K8s Anti-Affinity   (Infra alignment, p. 787)        -> Spread pods across disti
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 4 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 26-1 (p. 780, PDF 780) — Cache Replicado em Memória Causando Condições de Falta de Memória ao Escalar
+- **O que mostra:** Inventory Management replicando cache gravável em memória via Ignite/Hazelcast para réplicas somente leitura em Order Placement — causando falta de memória (OOM) em ~80.000 clientes simultâneos.
+- **Como ler:** Compare o ganho local de desacoplamento/responsividade com o alerta inferior mostrando por que escalar instâncias estoura a RAM das VMs.
+- **Insight:** Mesmo decisões inteligentes de implementação quebram a produção quando otimizam uma característica diferente da arquitetura.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-26-1.svg
+
+```text
+[Order Placement (RO replica)] <---Ignite/Hazelcast--- [Inventory Mgmt (writable cache: item_id, current_inv, max_inv, min_inv)] => OOM @ 80k users
+```
+
+### Figure 26-2 (p. 781, PDF 781) — Arquitetura Lógica Interna sem Governança e Alinhamento
+- **O que mostra:** Namespaces sem governança (Subscriber, Ticket/Workflow, Completion e Ticket state) emaranhados com dependências ad-hoc.
+- **Como ler:** Observe as setas vermelhas e amarelas cruzando fronteiras de forma desordenada.
+- **Insight:** Sem governança arquitetural automatizada, estruturas de diretórios inevitavelmente degradam em espaguete.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-26-2.svg
+
+```text
+[Subscriber] <-> [Ticket/Workflow] <-> [Completion] <-> [Ticket state] (tangled ungoverned arrows)
+```
+
+### Figure 26-3 (p. 782, PDF 782) — Arquitetura Lógica Interna com Governança e Alinhamento Adequados
+- **O que mostra:** Três domínios governados limpos — Ticketing, Customer e Customer survey — conectados por uma única dependência interdomínio limpa.
+- **Como ler:** Contraste diretamente com a Figura 26-2: cada namespace espelha um domínio lógico mantido por testes automatizados.
+- **Insight:** Governança automatizada somada à colaboração mantém o código sustentável, testável, implantável e evolutivo.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-26-3.svg
+
+```text
+[Ticketing (6 cohesive components)] --1 clean arrow--> [Customer survey (3 components)]   |   [Customer (2 components)]
+```
+
+### Figure 26-4 (p. 790, PDF 790) — Tipos Comuns de Topologias de Banco de Dados
+- **O que mostra:** Três topologias físicas de banco empilhadas: (1) Banco Monólito, (2) Bancos Distribuídos por Domínio e (3) Banco por Serviço.
+- **Como ler:** Compare acoplamento de dados de cima para baixo: descer aumenta isolamento e escalabilidade enquanto eleva complexidade de consistência distribuída.
+- **Insight:** A topologia de banco deve alinhar-se ao estilo arquitetural (ex.: BD por Serviço em Microsserviços; flexível em Baseada em Serviços).
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-26-4.svg
+
+```text
+1. 4 Components -> (1 Monolith DB)
+2. 1 Comp -> (Domain DB 1) & 3 Comps -> (Domain DB 2)
+3. Comp 1..4 -> (DB 1)..(DB 4)
+```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] Thoughtworks Radar Vol. 33 (Nov 2025) e Especificação MCP: Protocolos Padronizados de Contexto e Portões Contra Erosão Arquitetural por IA (2025-11-05)
+- **Fonte primária:** https://www.thoughtworks.com/radar (Thoughtworks Technology Advisory Board & Model Context Protocol Maintainers · Thoughtworks Technology Radar Vol. 33 (Nov 2025) & Official MCP GitHub Repository)
+- **O que mudou:** No fim de 2025, o Thoughtworks Technology Radar Volume 33 registrou a virada de prompts improvisados ('vibe coding') para Engenharia de Contexto, Desenvolvimento Orientado a Especificações e integração padronizada de agentes via Model Context Protocol (MCP). Ao mesmo tempo, alertou sobre 'dívida de compreensão', duplicação e erosão estrutural causada por agentes sem supervisão — reforçando funções de aptidão no CI e especificações explícitas como guardrails obrigatórios.
+- **Relação com o Cap. 5:** Atualiza o retrato de início de 2025 da Seção 26.9 (que citava Haiven e PlantUML->ArchUnit como protótipos iniciais) com fronteiras padronizadas via MCP, confirmando fortemente o alerta de Richards e Ford de que LLMs exigem especificações humanas e governança automatizada.
+- **Ação prática:** Exponha dados e ferramentas internas a assistentes de IA por servidores MCP bem delimitados, combinados com especificações explícitas e testes estruturais no CI para acelerar entregas sem corroer a modularidade.
+
+### [UPDATES] OpenTelemetry GenAI Semantic Conventions (2025): Padronizando Traces de Modelos, Tokens, Latência e Agentes ao Lado do Langfuse (2025-08-15)
+- **Fonte primária:** https://github.com/open-telemetry/semantic-conventions/tree/main/docs/gen-ai (OpenTelemetry GenAI Special Interest Group (CNCF) · OpenTelemetry Semantic Conventions — docs/gen-ai)
+- **O que mudou:** Ao longo de 2025, o SIG de GenAI do OpenTelemetry expandiu convenções semânticas neutras de fornecedor cobrindo spans de requisição/resposta de LLM, consumo de tokens, identificadores de modelo, chamadas de ferramentas/agentes e atributos de avaliação — permitindo instrumentar subsistemas de IA uma única vez e exportar para Langfuse, Jaeger, Datadog ou Grafana sem aprisionamento a SDK proprietário.
+- **Relação com o Cap. 5:** Atualiza diretamente a orientação de abstração modular de LLMs e observabilidade com Langfuse da Seção 26.9.1: combinar adaptador substituível de LLM com spans OpenTelemetry GenAI mantém tanto provedores de modelo quanto backends de observabilidade desacoplados.
+- **Ação prática:** Emita spans semânticos OpenTelemetry GenAI a partir da sua camada adaptadora modular de LLM para que trocar entre modelos ou entre Langfuse e ferramentas corporativas de APM não exija reescrever código de aplicação.

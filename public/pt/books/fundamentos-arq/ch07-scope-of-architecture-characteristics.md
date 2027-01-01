@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 163–181 (PDF 163–181)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch07-scope-of-architecture-characteristics
-- **Cobertura do Ledger:** 13 extracted, 2 merged, 0 skipped (15/15 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 13/15 extracted
 
 > **Resumo direto:** Frameworks antigos assumiam erroneamente um único conjunto de características arquiteturais para todo o sistema, enquanto arquiteturas distribuídas modernas exibem '-ilidades' distintas por fronteira independente. Richards e Ford introduzem o quantum arquitetural — artefato implantável de forma independente, com alta coesão funcional, baixo acoplamento estático externo e sensibilidade à comunicação síncrona — mostrando como o escopo das características orienta a escolha de estilo (monólito vs. distribuído), limites quânticos, persistência e comunicação (demonstrado ponta a ponta no kata Go Green de 3 quanta e nos trade-offs de nuvem).
 

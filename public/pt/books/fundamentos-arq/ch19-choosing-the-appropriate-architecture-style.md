@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 597–616 (PDF 597–616)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch19-choosing-the-appropriate-architecture-style
-- **Cobertura do Ledger:** 12 extracted, 0 merged, 0 skipped (12/12 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 12/12 extracted
 
 > **Resumo direto:** Não existe estilo arquitetural 'melhor' universal — tudo depende do contexto, dos trade-offs e das forças em mutação da indústria. Richards e Ford sintetizam a Parte II em um método prático combinando sete vetores de mudança de 'moda', seis critérios de decisão (domínio, características arquiteturais, arquitetura de dados, implantação na nuvem, fatores organizacionais e maturidade de processos/equipes), isomorfismo domínio/arquitetura ('forma igual') e três decisões estruturais (monólito vs. distribuído por quanta, residência de dados e 'síncrono por padrão, assíncrono quando necessário') — demonstrado ponta a ponta em Silicon Sandwiches (Monólito Modular vs. Microkernel + BFF) e Going, Going, Gone (8 microsserviços em 5 quanta distintos).
 
@@ -201,4 +201,64 @@ Q5 Payment       [Payment (Async Queue in + DB, 500ms/tx)]           -> Durable 
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 6 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 19-1 (p. 603, PDF 603) — Comparação Entre Representações Isomórficas de Monólitos em Camadas e Modulares
+- **O que mostra:** Formas isomórficas lado a lado: Arquitetura em camadas (um monólito dividido em 3 camadas técnicas horizontais) vs. Monólito modular (um monólito dividido em grade 2×3 de 6 módulos de domínio).
+- **Como ler:** Leia apenas a geometria — faixas horizontais indicam particionamento técnico, enquanto blocos em grade indicam particionamento por domínio.
+- **Insight:** O isomorfismo arquitetural permite avaliar instantaneamente se a forma estrutural de um estilo casa com o domínio do problema.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-1.svg
+
+```text
+  Layered: [ ==== / ==== / ==== ]    Modular Monolith: [ [][][] / [][][] ]
+```
+
+### Figure 19-2 (p. 603, PDF 603) — Representações Isomórficas dos Estilos Monolítico vs. Distribuído
+- **O que mostra:** Esquerda: Arquiteturas monolíticas (dois módulos dentro de uma fronteira implantável); Direita: Arquiteturas distribuídas (quatro nós independentes conectados externamente em anel pela rede).
+- **Como ler:** Contraste o envelope único de implantação à esquerda com as quatro fronteiras independentes à direita.
+- **Insight:** Formas isomórficas macro tornam inconfundível a fronteira entre implantação única e falácias de rede distribuída.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-2.svg
+
+```text
+  Monolithic: [ [Mod A] [Mod B] ]     Distributed: [S1]--[S2] / |  | / [S3]--[S4]
+```
+
+### Figure 19-3 (p. 608, PDF 608) — Implementação Monólito Modular de Silicon Sandwiches
+- **O que mostra:** Interface de usuário única (6 componentes) sobre um monólito de quantum único contendo os componentes de domínio (Purchase, Promotion, MakeOrder, Deliver, ManageInventory, Recipes, Location) consultando um componente explícito Overrides sobre um único Banco de Dados.
+- **Como ler:** Siga as setas de fluxo de domínio para baixo observando como cada módulo Local personalizável aponta para Overrides.
+- **Insight:** Quando um estilo não oferece personalização nativa, modele-a como gancho explícito de domínio (`Overrides`) protegido por função de aptidão.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-3.svg
+
+```text
+  [Web UI (6 comps)] <-> [Monolith: Overrides <-- Purchase/Promotion/MakeOrder/Deliver/Inv/Recipes/Loc] <-> (DB)
+```
+
+### Figure 19-4 (p. 610, PDF 610) — Implementação Microkernel de Silicon Sandwiches com Adaptadores API BFF
+- **O que mostra:** Quatro clientes (iOS, Android, JSON, Web) acessando via adaptadores Backends for Frontends (BFF) um Núcleo Microkernel (Purchase + Deliver + Banco central) ligado a um plug-in Common e plug-ins Local empilhados (cada um com seu Banco).
+- **Como ler:** Note o duplo isomorfismo microkernel: isolamento por plug-ins para lojas embaixo E adaptadores finos BFF por dispositivo em cima.
+- **Insight:** Microkernel + BFF isola com limpeza os dados de personalização por loja e otimiza cada dispositivo sem sobrecarga distribuída.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-4.svg
+
+```text
+  [iOS][Android][JSON][Web] <-> [API Layer: BFF Adapters] <-> [Common Plug-in] <- [Core: Purchase/Deliver+DB] -> [Local Plug-ins + DBs]
+```
+
+### Figure 19-5 (p. 613, PDF 613) — Implementação de Microsserviços do Going, Going, Gone (GGG)
+- **O que mostra:** Três fontes de atores (Leiloeiro, Licitantes Online, Câmera ao Vivo) acessando uma Camada de API via REST, AMQP, BLS e RTP para 8 microsserviços (Auction Session, Auctioneer Capture, Bid Capture, Bid Streamer+DB, Video Streamer, Video Capture, Bid Tracker+DB, Payment+DB) interligados por filas assíncronas.
+- **Como ler:** Diferencie setas contínuas em tempo real (REST, BLS, RTP) das ligações tracejadas AMQP/filas absorvendo taxas desiguais.
+- **Insight:** Filas assíncronas seletivas protegem serviços frágeis com limite de taxa (Payment de 500 ms) e unificam ritmos distintos de lances no Bid Tracker.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-5.svg
+
+```text
+  [Auctioneer/Bidders/Cam] -> [API: REST/AMQP/BLS/RTP] -> [AuctionSession, AuctioneerCap, BidCap, BidStream+DB, VidStream, VidCap] --(queues)--> [BidTracker+DB] --(queue)--> [Payment+DB]
+```
+
+### Figure 19-6 (p. 616, PDF 616) — Os Cinco Limites Quânticos para Going, Going, Gone
+- **O que mostra:** A topologia GGG da Figura 19-5 agrupada em 5 Quanta Arquiteturais distintos: Q1 Auctioneer (Auction Session + Auctioneer Capture), Q2 Bidder (Bid Capture), Q3 Bidder Streams (Bid Streamer + Video Streamer + Video Capture), Q4 Bid Tracker e Q5 Payment.
+- **Como ler:** Acompanhe cada cor entre endpoints da API, serviços e bancos — veja como toda fronteira entre quanta atravessa uma fila assíncrona!
+- **Insight:** A análise quântica transforma '-ilidades' abstratas em fronteiras físicas nítidas de implantação, escala, dados e comunicação assíncrona.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-6.svg
+
+```text
+  5 Quanta: [Q1: Auctioneer] | [Q2: Bidder] | [Q3: Bidder Streams] | [Q4: Bid Tracker] | [Q5: Payment]
+```

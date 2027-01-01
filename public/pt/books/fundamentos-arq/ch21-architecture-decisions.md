@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 641–666 (PDF 641–666)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch21-architecture-decisions
-- **Cobertura do Ledger:** 26 extracted, 0 merged, 0 skipped (26/26 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2027-01-01) · Ledger 26/26 extracted
 
 > **Resumo direto:** A Parte III abre definindo decisões de arquitetura como responsabilidade central do arquiteto: orientar equipes de desenvolvimento às escolhas técnicas corretas com evidências, justificativa técnica e de negócio, documentação concisa e comunicação direcionada. Superar a cadeia progressiva de antipadrões (Cobrindo Seus Ativos -> Dia da Marmota -> Arquitetura Orientada a E-mail) exige filtrar o escopo pelas cinco áreas arquitetonicamente significativas de Michael Nygard, redigir ADRs concisos de 1–2 páginas e 7 seções (adicionando Conformidade com funções de aptidão e Notas às cinco seções de Nygard), centralizar o armazenamento por escopo fora dos repositórios individuais de apps, aplicar ADRs em documentação, normas e sistemas existentes e restringir IA Generativa/LLMs a listar trade-offs esquecidos em vez de tomar decisões probabilísticas.
 
@@ -91,7 +91,7 @@
 - **Conformidade (pp. 654–655, Figura 21-3)**: Verificação manual vs. funções de aptidão automatizadas (**ArchUnit** em Java, **NetArchTest** em C#). Exemplo n-camadas: todo objeto compartilhado da camada de Negócio deve ficar na camada aberta de Serviços via anotação `@SharedService` + `@Test public void shared_services_should_reside_in_services_layer()` validando `.resideInAPackage("..services..")` (gerando histórias para criar e aplicar `@SharedService`).
 - **Notas (pp. 655–656)**: Sete metadados úteis mesmo com Git: *Autor original, Data de aprovação, Aprovado por, Data de substituição, Data da última modificação, Modificado por, Última modificação*.
 
-**Exemplo Completo — ADR 76 do Going, Going, Gone** (**Figura 21-4**, pp. 656–659): Entre dezenas de decisões do GGG (separar UIs de licitante/leiloeiro, híbrido microsserviços+EDA, RTP para vídeo, API Gateway único, filas separadas), o **ADR 76 (`Filas separadas para os serviços Bid Streamer e Bidder Tracker`, Status: `Aceito`)** justifica duas **filas FIFO ponto a ponto** em vez de um tópico pub/sub ou REST via API: (1) unidirecional; (2) ordem FIFO estrita para o `Bid Streamer`; (3) lances repetidos de mesmo valor (*"Alguém dá cem?"*) exigem que `Bid Streamer` pegue só o primeiro enquanto `Bidder Tracker` salva todos — pub/sub exigiria estado compartilhado entre instâncias do `Bid Streamer`; (4) `Bid Streamer` usa cache em memória e `Bidder Tracker` grava em banco mais lento, exigindo contrapressão isolada. **Consequências**: clusterização/HA de filas, envio múltiplo no `Bid Capture` e bypass de checagens de segurança da API (**`ATUALIZAÇÃO: 14 JAN 2025`** o ARB aprovou o trade-off). **Notas**: Autora `Subashini Nadella`, Aprovado `Reunião dos Membros do ARB, 14 JAN 2025`. *(Nota editorial: na edição impressa, a legenda da Figura 21-4 e o texto de Conformidade citam `pub/sub`, enquanto o diagrama, o texto e a Decisão do ADR 76 determinam explicitamente filas FIFO ponto a ponto separadas.)*
+**Exemplo Completo — ADR 76 do Going, Going, Gone** (**Figura 21-4**, pp. 656–659): Entre dezenas de decisões do GGG (separar UIs de licitante/leiloeiro, híbrido microsserviços+EDA, RTP para vídeo, API Gateway único, filas separadas), o **ADR 76 (`Filas separadas para os serviços Bid Streamer e Bidder Tracker`, Status: `Aceito`)** justifica duas **filas FIFO ponto a ponto** em vez de um tópico pub/sub ou REST via API: (1) unidirecional; (2) ordem FIFO estrita para o `Bid Streamer`; (3) lances repetidos de mesmo valor (*"Alguém dá cem?"*) exigem que `Bid Streamer` pegue só o primeiro enquanto `Bidder Tracker` salva todos — pub/sub exigiria estado compartilhado entre instâncias do `Bid Streamer`; (4) `Bid Streamer` usa cache em memória e `Bidder Tracker` grava em banco mais lento, exigindo contrapressão isolada. **Consequências**: clusterização/HA de filas, envio múltiplo no `Bid Capture` e bypass de checagens de segurança da API (**`ATUALIZAÇÃO: 14 JAN 2025`** o ARB aprovou o trade-off). **Conformidade**: verificada por **revisões manuais periódicas de código** (p. 659). **Notas**: Autora `Subashini Nadella`, Aprovado `Reunião dos Membros do ARB, 14 JAN 2025`. *(Nota editorial: na edição impressa, a legenda da Figura 21-4 e o texto de Conformidade citam `pub/sub`, enquanto o diagrama, o texto e a Decisão do ADR 76 determinam explicitamente filas FIFO ponto a ponto separadas.)*
 
 ### Princípio: Uma Decisão por ADR de 7 Seções com Substituição Imutável e Conformidade Automatizada
 - **Regra:** Redija ADRs enxutos de 1–2 páginas em voz afirmativa destacando o PORQUÊ, aplique limites claros de aprovação (Custo/Impacto entre equipes/Segurança), faça links bidirecionais de substituição e sustente a Conformidade com testes automatizados ArchUnit/NetArchTest sempre que viável.
@@ -225,4 +225,67 @@ GOOD Prompt: "We translated our #1 business goal (time to market) into Maintaina
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 5 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 21-1 (p. 642, PDF 642) — O Último Momento Responsável
+- **O que mostra:** Um gráfico de duas curvas traçando magnitude (Baixo a Alto) contra Tempo: uma curva pontilhada descendente de Risco cruza uma curva sólida ascendente de Custo no ponto anotado 'Hora de tomar uma decisão'.
+- **Como ler:** Leia da esquerda para a direita no Tempo: decidir cedo demais traz alto risco de incerteza; esperar demais dispara o custo do atraso e leva à Paralisia da Análise. Decida exatamente onde Custo cruza Risco.
+- **Insight:** Superar Cobrindo Seus Ativos não é pressa nem adiamento infinito — é decidir no cruzamento Custo/Risco colaborando de perto com as equipes de desenvolvimento.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-1.svg
+
+```text
+High | Risk (dotted) \        / Cost (solid)
+     |                \  (*) /
+Low  |________________/___\_____ Time ->  [(*) = Time to make a decision]
+```
+
+### Figure 21-2 (p. 649, PDF 649) — Estrutura Básica do ADR
+- **O que mostra:** O modelo de ADR em 7 seções combinando as cinco seções centrais de Michael Nygard (TÍTULO, STATUS, CONTEXTO, DECISÃO, CONSEQUÊNCIAS) com as duas extensões recomendadas por Richards e Ford (CONFORMIDADE, NOTAS).
+- **Como ler:** Leia de cima para baixo desde identidade/ciclo de vida (Título, Status), forças e racional afirmativo (Contexto, Decisão), trade-offs (Consequências), fiscalização (Conformidade) e metadados (Notas).
+- **Insight:** Uma estrutura enxuta de 1–2 páginas e 7 seções mantém justificativa, trade-offs e conformidade automatizada unidos em um único contrato legível.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-2.svg
+
+```text
+[TITLE] -> [STATUS] -> [CONTEXT] -> [DECISION] -> [CONSEQUENCES] -> [COMPLIANCE] -> [NOTES]
+```
+
+### Figure 21-3 (p. 655, PDF 655) — Exemplo de Decisão de Arquitetura Governada com ArchUnit
+- **O que mostra:** Uma pilha de 5 camadas (Apresentação [Fechada], Negócio [Fechada], Serviços [Aberta], Persistência [Fechada], Banco [Fechada]) onde dois componentes de Negócio chamam um @SharedService na camada aberta de Serviços, acompanhada do teste ArchUnit em Java.
+- **Como ler:** Siga os dois componentes da camada de Negócio apontando para o componente compartilhado na camada de Serviços e leia a regra ArchUnit validando o pacote '..services..' no CI.
+- **Insight:** Definir Conformidade automatizada no ADR revela trabalho concreto de engenharia (criar @SharedService) que transforma intenção arquitetural em verificação contínua.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-3.svg
+
+```text
+[Presentation:Closed] -> [Business:Closed (Comp A, Comp B)] -> [Services:Open (@SharedService)] -> [Persistence:Closed] -> [DB:Closed]
+```
+
+### Figure 21-4 (p. 657, PDF 657) — ADR 76 do GGG: Filas FIFO Ponto a Ponto Separadas Entre Serviços de Lances
+- **O que mostra:** Lances entram no Bid Capture, que publica em duas filas FIFO separadas alimentando Bid Streamer (-> Winner) e Bidder Tracker (-> Bids DB). Nota: a legenda impressa cita 'pub/sub', enquanto o diagrama, o texto e a Decisão do ADR 76 determinam filas FIFO ponto a ponto separadas.
+- **Como ler:** Siga os Lances da esquerda para a direita pelo Bid Capture até as duas filas independentes — atendendo a semântica em memória do Bid Streamer e a contrapressão de banco do Bidder Tracker.
+- **Insight:** Filas separadas evitam estado compartilhado de deduplicação no Bid Streamer e isolam contrapressão de banco no Bidder Tracker, enquanto o ADR 76 registra a aprovação do trade-off de segurança pelo ARB em 14 JAN 2025.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-4.svg
+
+```text
+[Bids] -> [Bid Capture] --+--> [FIFO Queue 1] -> [Bid Streamer] -> [Winner]
+                          +--> [FIFO Queue 2] -> [Bidder Tracker] -> (Bids DB)
+```
+
+### Figure 21-5 (p. 661, PDF 661) — Exemplo de Estrutura de Diretórios para Armazenar ADRs
+- **O que mostra:** Uma hierarquia dedicada de pastas/wiki com raiz em `architecture decisions/` e ramos `application/` (`common/`, `app1/`, `app2/`), `integration/` e `enterprise/`.
+- **Como ler:** Mapeie cada ADR à pasta de seu escopo — regras comuns em `application/common`, específicas em `application/app1|app2`, comunicação entre sistemas em `integration` e regras globais em `enterprise`.
+- **Insight:** Armazenar ADRs fora dos repositórios individuais de apps garante visibilidade entre times e dá casa definitiva para decisões de integração e corporativas.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-21-5.svg
+
+```text
+architecture decisions/ -> { application/{common, app1, app2}, integration, enterprise }
+```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] Thoughtworks Technology Radar Vol. 32 (Abr 2025): Architecture Advice Process (Trial) Substitui ARBs Gargalo (2025-04-09)
+- **Fonte primária:** https://www.thoughtworks.com/en-us/radar/techniques/architecture-advice-process (Thoughtworks Technology Advisory Board (incl. Neal Ford & Rebecca Parsons) · Thoughtworks Technology Radar Volume 32 — Techniques (Trial))
+- **O que mudou:** Em abril de 2025 (Volume 32, anel Trial), a Thoughtworks destacou o Architecture Advice Process como substituto prático para Comitês de Revisão de Arquitetura (ARBs) centralizados. Em vez de rotear decisões por um comitê aprovador que trava o fluxo, qualquer equipe próxima ao problema decide desde que consulte formalmente pares afetados e especialistas e registre o porquê em ADRs leves.
+- **Relação com o Cap. 5:** Atualiza o fluxo de Status/Aprovação da Seção 21.3.1 (que modela `Proposto` -> aprovação central pelo ARB acima de limites como US$ 5.000), mostrando como organizações de alto desempenho combinam RFC + ADRs leves com aconselhamento descentralizado em vez de bloqueio central.
+- **Ação prática:** Mantenha os ADRs de 7 seções e janelas de RFC com prazo do FSA2, mas transforme arquitetos seniores e ARBs de aprovadores bloqueantes em conselheiros obrigatórios para preservar o fluxo dos times.

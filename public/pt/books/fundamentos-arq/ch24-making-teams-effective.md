@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 715–748 (PDF 715–748)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch24-making-teams-effective
-- **Cobertura do Ledger:** 31 extracted, 0 merged, 0 skipped (31/31 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 31/31 extracted
 
 > **Resumo direto:** Grandes arquitetos de software não jogam diagramas por cima do muro — integram-se à equipe em um único time virtual colaborativo, calibram restrições para formar a 'sala' de tamanho adequado, ajustam continuamente seu envolvimento pelos cinco fatores de Liderança Elástica (-100 a +100), monitoram equipes grandes para Perda de Processo, Ignorância Pluralista e Difusão da Responsabilidade, aplicam checklists curtos sem ordem rígida apoiados pelo Efeito Hawthorne e comunicam fronteiras claras de decisão (como a pirâmide Especial/Geral/Framework) ancoradas em justificativa de negócio.
 
@@ -152,4 +152,127 @@ Release Checklist (v1 -> v2 -> v3):
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 11 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 24-1 (p. 716, PDF 716) — Papéis Tradicionais dos Arquitetos e dos Desenvolvedores
+- **O que mostra:** Arquiteto separado do Desenvolvedor por uma barreira física/virtual com uma única seta unidirecional.
+- **Como ler:** Observe a seta unidirecional através do muro — decisões não chegam com fidelidade e mudanças no código nunca retornam ao arquiteto.
+- **Insight:** Entregas unidirecionais em silos garantem erosão arquitetural na entrega iterativa moderna.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-1.svg
+
+```text
+[Architect -> Characteristics/Style/Components] ===one-way==>|WALL|===> [Developer -> Class/UI/Code]
+```
+
+### Figure 24-2 (p. 718, PDF 718) — Fazendo a Arquitetura Funcionar Através da Colaboração
+- **O que mostra:** Arquiteto e Desenvolvedor unidos em um único time virtual com setas bidirecionais, laços de Liderança e Mentoria e arcos bidirecionais ligando arquitetura e código.
+- **Como ler:** Contraste com a Figura 24-1: o muro desapareceu e o feedback bidirecional contínuo conecta ambos os lados.
+- **Insight:** A arquitetura funciona quando arquitetos e desenvolvedores operam como um único time virtual com liderança, mentoria e feedback contínuo.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-2.svg
+
+```text
+[Arch Artifacts] <==> [Virtual Team: Architect <--> Developer (Leadership / Mentoring)] <==> [Dev Artifacts]
+```
+
+### Figure 24-3 (p. 720, PDF 720) — Os Limites do Arquiteto Afetam a Capacidade da Equipe de Implementar
+- **O que mostra:** Três 'salas': Limites apertados (! -> frustração), Limites frouxos (? -> confusão) e Limites adequados (coração -> equipes eficazes).
+- **Como ler:** Compare o tamanho das 'salas' com o resultado emocional/operacional da equipe abaixo de cada caixa.
+- **Insight:** Restrições na medida certa dão liberdade para criar bom código sem obrigar devs a reinventar a arquitetura.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-3.svg
+
+```text
+[Tight: ! Frustration]   [Loose: ? Confusion]   [Appropriate: <3 Effective Teams]
+```
+
+### Figure 24-4 (p. 727, PDF 727) — Escala para Medir o Grau de Envolvimento dos Arquitetos com Equipes
+- **O que mostra:** Medidor semicircular de +100 (Controlador) a -100 (Poltrona) guiado por cinco fatores de ±20 pontos.
+- **Como ler:** Atribua +20 ou -20 a cada fator e some para posicionar a agulha de envolvimento ideal.
+- **Insight:** A Liderança Elástica transforma 'quanto devo intervir?' em uma calibração explícita de cinco fatores.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-4.svg
+
+```text
+Control-freak (+100) <---- +60 -- +20 -- [0] -- -20 -- -60 ----> Armchair (-100)
+```
+
+### Figure 24-5 (p. 729, PDF 729) — Grau de Envolvimento para o Cenário 1 (Pontuação = -60)
+- **O que mostra:** Agulha apontando para -60 (Novos +20, Pequena 4 -20, Experientes -20, Simples -20, 2 meses -20).
+- **Como ler:** Observe como quatro fatores -20 superam um +20, indicando postura leve de facilitação sem atrapalhar.
+- **Insight:** Times pequenos e seniores em projetos curtos prosperam quando o arquiteto facilita sem microgerenciar.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-5.svg
+
+```text
+Scenario 1: +20 - 20 - 20 - 20 - 20 = -60 (Hands-off facilitator)
+```
+
+### Figure 24-6 (p. 731, PDF 731) — Grau de Envolvimento para o Cenário 2 (Pontuação = +20)
+- **O que mostra:** Agulha apontando para +20 (Conhecem-se bem -20, Grande 12 +20, Maioria júnior +20, Alta complexidade +20, 6 meses -20).
+- **Como ler:** Note a agulha levemente voltada ao lado controlador (+20), pedindo mentoria e coaching ativos sem sufocar o time.
+- **Insight:** Equipes grandes e majoritariamente juniores em projetos complexos precisam de mentoria diária ativa.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-6.svg
+
+```text
+Scenario 2: -20 + 20 + 20 + 20 - 20 = +20 (Active mentor & coach)
+```
+
+### Figure 24-7 (p. 733, PDF 733) — Lei de Brooks: Tamanho da Equipe Afeta Produtividade Real via Perda de Processo
+- **O que mostra:** Esforços coletivos formam o Potencial do Grupo, dividido em Produtividade Real menor e perda para Perda de Processo.
+- **Como ler:** Observe o vão pontilhado entre Potencial do Grupo e Produtividade Real — essa diferença é a Perda de Processo.
+- **Insight:** Antes de adicionar pessoas a um time com conflitos de merge, crie fluxos de trabalho realmente paralelos.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-7.svg
+
+```text
+[Team] -> [Group Potential] --+--> [Actual Productivity]
+                              +--> (Process Loss: coordination & merge conflicts)
+```
+
+### Figure 24-8 (p. 736, PDF 736) — Difusão da Responsabilidade: Estrada Rural vs. Rodovia Movimentada
+- **O que mostra:** Analogia comparando carro quebrado em estrada rural (time pequeno: todos param) vs. rodovia movimentada (time grande: todos acham que outro já ajudou).
+- **Como ler:** Compare a esquerda (propriedade clara) com a direita (responsabilidade diluída e tarefas esquecidas).
+- **Insight:** Quando tarefas caem no esquecimento e ninguém sabe quem é o dono, a equipe cresceu demais.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-8.svg
+
+```text
+[Small Team / Rural Road -> Everyone helps]   vs.   [Oversized Team / Busy Highway -> Everyone assumes someone else helped]
+```
+
+### Figure 24-9 (p. 738, PDF 738) — Exemplo de uma Má Lista de Verificação (Passos Sequenciais Dependentes)
+- **O que mostra:** Um fluxo sequencial de 5 passos para criar tabela de banco embalado indevidamente como checklist.
+- **Como ler:** Note que o passo 5 depende do passo 4 — provando ser procedimento sequencial, não checklist.
+- **Insight:** Reserve checklists para itens não sequenciais propensos a esquecimento — nunca procedimentos dependentes.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-9.svg
+
+```text
+BAD Checklist (dependent steps): [ ] Columns -> [ ] Form -> [ ] Permission -> [ ] Submit -> [ ] Verify
+```
+
+### Figure 24-10 (p. 742, PDF 742) — Exemplo de Lista de Verificação de Conclusão de Código para Desenvolvedores
+- **O que mostra:** Todos os 7 itens independentes de ordem de 'Definição de Pronto' do livro, anotando o que automatizar/remover (setFailure()) vs. manter (@ServiceEntrypoint).
+- **Como ler:** Leia cada item e seu selo de automação/sinal à direita.
+- **Insight:** Mantenha checklists curtos e de alto sinal: inclua passos óbvios pulados na pressa e automatize + remova tudo que o CI conseguir checar.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-10.svg
+
+```text
+[ ] Cleanup/format | [ ] Custom validator | [ ] Audit log | [ ] No absorbed exceptions | [ ] Constants | [ ] setFailure() [automate!] | [ ] @ServiceEntrypoint
+```
+
+### Figure 24-11 (p. 747, PDF 747) — Fornecendo Orientação para a Pilha em Camadas
+- **O que mostra:** Pirâmide em três níveis mapeando autonomia de bibliotecas: Finalidade especial (topo -> Decisão do dev), Objetivo geral (meio -> Aprovação do arquiteto), Framework (base -> Decisão do arquiteto).
+- **Como ler:** Leia de cima para baixo da menos invasiva (PDF/código de barras) à mais invasiva (Spring/Hibernate de responsabilidade do arquiteto).
+- **Insight:** Uma única pirâmide visual de decisão elimina atritos constantes sobre bibliotecas preservando autonomia dos devs onde o risco é baixo.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-11.svg
+
+```text
+        /\  Special purpose  <- Developer decision
+       /  \ General purpose  <- Architect approval
+      /____\   Framework     <- Architect decision
+```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [CONFIRMS] DORA 2025 State of AI-Assisted Software Development (Set 2025): IA é Amplificador — 90% de Adoção com 30% de Baixa Confiança Exige Plataformas e Verificação (2025-09-23)
+- **Fonte primária:** https://dora.dev/research/2025/dora-report/ (DORA Research Team (Google Cloud · ~5,000 technology professionals surveyed) · DORA 2025 Annual Report — dora.dev)
+- **O que mudou:** Pesquisando quase 5.000 profissionais globalmente, o relatório DORA 2025 encontrou 90% de adoção diária de IA e >80% de ganho individual percebido, mas 30% com pouca ou nenhuma confiança no código gerado. Sua conclusão central — de que a IA atua estritamente como amplificador do sistema organizacional existente (acelerando plataformas sólidas e arquiteturas modulares limpas enquanto amplifica gargalos e instabilidade em sistemas acoplados) — levou ao DORA AI Capabilities Model focado em plataformas internas e verificação disciplinada.
+- **Relação com o Cap. 5:** Confirma fortemente os Capítulos 24 e 26 (§26.4 e §26.5): eficácia de equipe, checklists, engenharia de plataforma e práticas automatizadas são um problema sistêmico — plugar assistentes de IA em arquiteturas sem governança amplifica o atrito em vez de curá-lo.
+- **Ação prática:** Antes de esperar ROI organizacional de ferramentas de código com IA, invista em fronteiras modulares, funções de aptidão no CI, testes rápidos e plataformas internas bem pavimentadas para que a IA amplifique estabilidade e não retrabalho.

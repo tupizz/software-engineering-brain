@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 288–307 (PDF 288–307)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch12-pipeline-architecture
-- **Ledger Coverage:** 17 extracted, 0 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 17/17 extracted
 
 > **Plain-language summary:** Also known as Pipes and Filters—and familiar from Unix shells (Bash, Zsh), functional programming (`map`/`reduce`), and MapReduce—the Pipeline architecture splits deterministic, one-way processing into self-contained, stateless, single-purpose Filters connected by unidirectional point-to-point Pipes (isomorphic shape: single technically partitioned monolith, quantum = 1, optionally distributed via serverless workflows like AWS Step Functions). Four canonical filter roles (Producer, Transformer, Tester, Consumer) encourage extraordinary compositional reuse, governed structurally via `@Filter`/`@FilterEntrypoint` tags in Java or C# custom attributes, excelling in EDI, ETL, Apache Camel, and streaming telemetry processing.
 

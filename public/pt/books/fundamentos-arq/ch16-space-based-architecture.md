@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 463–520 (PDF 463–520)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch16-space-based-architecture
-- **Cobertura do Ledger:** 49 extracted, 0 merged, 0 skipped (49/49 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 49/49 extracted
 
 > **Resumo direto:** Batizada em referência ao conceito de espaço de tuplas (memória compartilhada entre processadores paralelos), a Arquitetura Baseada em Espaço elimina o gargalo do banco de dados central que limita topologias web tradicionais mantendo o estado transacional em grades de dados replicadas em memória dentro de Unidades de Processamento elásticas e persistindo mudanças assincronamente via Bombas e Escritores de Dados. É o único estilo arquitetural com triplo 5★ em Responsividade, Escalabilidade e Elasticidade — ideal para picos extremos e imprevisíveis (>10.000 usuários simultâneos, como venda de ingressos de shows e leilões online) — ao custo de $$$$, Simplicidade 1★, Testabilidade 1★, consistência eventual, limites de memória e gestão probabilística de colisões de dados.
 
@@ -289,4 +289,227 @@ Team Topologies Assignment:
 
 ---
 
-## Todas as 0 Figuras Inspecionadas (Redesenhos Originais)
+## Todas as 18 Figuras Inspecionadas (Redesenhos Originais)
+
+### Figure 16-1 (p. 466, PDF 466) — Limites de Escalabilidade em uma Topologia Tradicional Baseada na Web
+- **O que mostra:** Um funil triangular da esquerda para a direita indo de um cliente HTTP para 7 servidores Web (mais fáceis/baratos de escalar), estreitando para 5 servidores de Aplicação e terminando em 3 Bancos de Dados (gargalo final mais difícil/caro).
+- **Como ler:** Acompanhe o afunilamento de 7 servidores web -> 5 de aplicação -> 3 bancos; cada camada encolhe porque escalar horizontalmente fica mais difícil ao se aproximar do armazenamento transacional.
+- **Insight:** Escalar camadas web e de aplicação apenas empurra a pressão concorrente para o banco; concorrência extrema exige remover o I/O síncrono de banco arquiteturalmente.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-1.svg
+
+```text
+  [HTTP Client] -> 7x [Web Server] -> 5x [App Server] -> 3x (Database)  [Triangle Bottleneck]
+```
+
+### Figure 16-2 (p. 469, PDF 469) — Topologia Básica da Arquitetura Baseada em Espaço
+- **O que mostra:** Três Unidades de Processamento (cada uma com Componentes, Grade de dados em memória e Motor de replicação ligados entre si) acima do Middleware Virtualizado (Grade de mensagens, Grade de dados, Grade de processamento, Gerenciador de implantação), com filas assíncronas ligando Leitor de Dados e Escritor de Dados ao Banco.
+- **Como ler:** Separe a camada transacional quente (topo: Unidades + Middleware, zero chamadas ao banco) da camada assíncrona de persistência (base: Bombas/Escritor/Leitor com o Banco).
+- **Insight:** Todos os nove artefatos colaboram para eliminar a contenção síncrona do banco preservando a durabilidade eventual.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-2.svg
+
+```text
+  [PU 1: Comp->Cache->Repl] <-> [PU 2: Comp->Cache->Repl] <-> [PU 3: Comp->Cache->Repl]
+             ^                             ^                             ^
+  [Virtualized Middleware: Messaging Grid | Data Grid | Processing Grid | Deploy Mgr]
+  Async: PU --(Data Pump)--> [Data Writer] --> (Database) --> [Data Reader] --(Rev Pump)--> PU
+```
+
+### Figure 16-3 (p. 470, PDF 470) — Unidade de Processamento Contendo Funcionalidade da Aplicação e Cache em Memória
+- **O que mostra:** Detalhe de uma Unidade de Processamento mostrando Componentes web/back-end alimentando uma Grade de dados em memória (Cache) ligada a um Motor de replicação de dados (Hazelcast, Apache Ignite, Oracle Coherence).
+- **Como ler:** Leia de cima para baixo: a lógica roda nos Componentes, lê/grava na RAM local da Grade em memória e delega a sincronização entre pares ao Motor de replicação.
+- **Insight:** Colocar lógica de aplicação e dados no mesmo processo elimina latência de rede e banco em cada transação.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-3.svg
+
+```text
+  +-------------------------------------+
+  |           Processing Unit           |
+  |  [Component]         [Component]    |
+  |       |                   |         |
+  |  [   In-Memory Data Grid (Cache)  ] |
+  |                   |                 |
+  |  [    Data Replication Engine     ] |
+  +-------------------------------------+
+```
+
+### Figure 16-4 (p. 473, PDF 473) — Grade de Mensagens Gerenciando Requisições de Entrada e Estado de Sessão
+- **O que mostra:** Um cliente HTTP enviando uma requisição ao Middleware Virtualizado onde a Grade de mensagens ativa (HAProxy/Nginx) a roteia para uma Unidade de Processamento disponível.
+- **Como ler:** Siga o caminho de baixo para cima: cliente HTTP -> Grade de mensagens destacada -> Unidade de Processamento escolhida por round-robin ou next-available.
+- **Insight:** Como a Grade de Mensagens pode enviar qualquer requisição para qualquer unidade ativa, todas devem manter exatamente os mesmos dados replicados.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-4.svg
+
+```text
+  [PU 1]     [PU 2] <--+    [PU 3]
+                       |
+  [VM: *Messaging Grid* | Data | Processing | Deploy]
+              ^
+        [HTTP Client]
+```
+
+### Figure 16-5 (p. 475, PDF 475) — Grade de Dados Sincronizando Caches em Memória Entre Unidades de Processamento
+- **O que mostra:** Grade de dados destacada coordenando uma atualização gravada na entrada de cache nomeado da PU 1 (quadrado vermelho), com curvas pontilhadas assíncronas propagando a atualização para PU 2 e PU 3 em menos de 100 ms.
+- **Como ler:** Siga o bloco vermelho iniciando na PU 1 e replicando pelas setas pontilhadas até o mesmo espaço na PU 2 e na PU 3.
+- **Insight:** A replicação assíncrona entre pares (<100 ms) mantém todas as unidades sincronizadas sem gargalo de banco central.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-5.svg
+
+```text
+  [PU 1: *RED* tile] - - (<100ms async) - -> [PU 2: *RED* tile] & [PU 3: *RED* tile]
+           ^
+  [VM: Messaging | *Data Grid* | Processing | Deploy] <-- [HTTP Client]
+```
+
+### Figure 16-6 (p. 479, PDF 479) — Cache Replicado Sincronizando Caches em Memória Entre Unidades de Processamento
+- **O que mostra:** Três Unidades de Processamento contendo cada uma sua própria Grade em memória e Biblioteca cliente trocando atualizações ponto a ponto por um Protocolo proprietário assíncrono sem servidor central.
+- **Como ler:** Note a malha pontilhada todos-para-todos sob as três unidades e a ausência completa de um servidor central.
+- **Insight:** Cache replicado maximiza velocidade de leitura e tolerância a falhas (sem ponto único de falha), desde que o cache fique abaixo de ~100 MB e com taxa de escrita gerenciável.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-6.svg
+
+```text
+  [PU 1: Cache + ClientLib] <..async..> [PU 2: Cache + ClientLib] <..async..> [PU 3: Cache + ClientLib]
+  (Peer-to-peer asynchronous proprietary protocol — no SPOF)
+```
+
+### Figure 16-7 (p. 481, PDF 481) — Cache Distribuído Criando Alta Consistência via Servidor de Cache Externo
+- **O que mostra:** Três Unidades de Processamento contendo apenas Classes e Biblioteca cliente (sem cache em memória local) fazendo chamadas síncronas por Protocolo proprietário síncrono a um único Servidor de cache central.
+- **Como ler:** Contraste direto com a Figura 16-6: o cache sai das unidades para um Servidor central e as setas ficam contínuas (I/O remoto síncrono).
+- **Insight:** Cache distribuído elimina atraso de replicação entre pares e suporta conjuntos dinâmicos >500 MB, trocando por latência remota e ponto único de falha.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-7.svg
+
+```text
+  [PU 1: Classes+Lib]    [PU 2: Classes+Lib]    [PU 3: Classes+Lib]
+           \                      |                      /
+            +---(Synchronous proprietary protocol)------+
+                                  v
+                     [Caching Server: In-Memory Grid]
+```
+
+### Figure 16-8 (p. 485, PDF 485) — Modelo Híbrido Near-Cache (Cache Frontal + Cache de Apoio Completo)
+- **O que mostra:** Três Unidades de Processamento com caches frontais parciais desiguais (MRU/MFU/Aleatório: 2 blocos na PU 1 vs. 4 na PU 2 e PU 3) sincronizados apenas com o Cache de apoio completo central — sem sincronização entre caches frontais.
+- **Como ler:** Note a ausência de setas horizontais entre as unidades e a contagem desigual de blocos entre PU 1 e PU 2/3.
+- **Insight:** Como caches frontais dessincronizados guardam subconjuntos diferentes por unidade, o desempenho fica errático — por isso o near-cache não é recomendado na Arquitetura Baseada em Espaço.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-8.svg
+
+```text
+  [PU 1: 2-item front cache]  [PU 2: 4-item front cache]  [PU 3: 4-item front cache]
+             \                           |                           /
+              +----(synced to backing, NOT peer-to-peer)------------+
+                                         v
+                         [Caching Server: Full Backing Cache]
+```
+
+### Figure 16-9 (p. 488, PDF 488) — Grade de Processamento Gerenciando Orquestração Entre Unidades de Processamento
+- **O que mostra:** Uma requisição HTTP entrando no Middleware Virtualizado onde a Grade de processamento destacada orquestra chamadas entre duas Unidades de Processamento distintas (PU 2 e PU 3).
+- **Como ler:** Compare com a Figura 16-4: em vez de rotear para uma unidade, a Grade de processamento coordena múltiplas unidades especializadas para um único fluxo de negócio.
+- **Insight:** Designs modernos preferem unidades orquestradoras finas dedicadas por fluxo (ex.: Order Placement Orchestrator) em vez de uma Grade de Processamento monolítica.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-9.svg
+
+```text
+  [PU 1]     [PU 2] <--+   +--> [PU 3]
+                       |   |
+  [VM: Messaging | Data | *Processing Grid* | Deploy] <-- [HTTP Client]
+```
+
+### Figure 16-10 (p. 490, PDF 490) — Bombas de Dados Enviando Atualizações Assíncronas para o Banco de Dados
+- **O que mostra:** Um Componente da Unidade de Processamento gravando uma atualização delta (triângulo vermelho) na Grade em memória E enviando o delta assincronamente por uma fila FIFO persistente (Bomba de Dados) até um Escritor de Dados que grava no Banco.
+- **Como ler:** Acompanhe o triângulo vermelho nos dois caminhos: escrita imediata em memória na unidade e jornada assíncrona desacoplada por fila -> Escritor -> Banco.
+- **Insight:** Filas FIFO persistentes desacoplam durabilidade da latência transacional para que nem uma queda do Escritor pare as Unidades de Processamento.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-10.svg
+
+```text
+  [PU Component] --> [In-Memory Cache (Δ)]
+         |
+    (Async FIFO Data Pump: Δ)
+         v
+   [Data Writer (Δ)] ---> (Database: Δ)
+```
+
+### Figure 16-11 (p. 494, PDF 494) — Escritor de Dados Baseado em Domínio
+- **O que mostra:** Quatro Unidades de Processamento do domínio Cliente (Profile, Wish list, Wallet, Preferences) enviando deltas cada uma à sua Bomba de Dados, todas convergindo para um único Customer data writer ligado ao Banco.
+- **Como ler:** Observe o afunilamento 4-para-1 de quatro bombas separadas em um único Escritor de Dados do domínio.
+- **Insight:** Escritores baseados em domínio reduzem o número de componentes e centralizam o SQL relacionado, ao custo de maior acoplamento de escrita entre subdomínios.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-11.svg
+
+```text
+  [Profile PU]     --(Pump)--+
+  [Wish list PU]   --(Pump)--+--> [Customer Data Writer] --> (Database)
+  [Wallet PU]      --(Pump)--+
+  [Preferences PU] --(Pump)--+
+```
+
+### Figure 16-12 (p. 496, PDF 496) — Escritores de Dados Dedicados para Cada Bomba de Dados
+- **O que mostra:** Quatro Unidades de Processamento (Profile, Wish list, Wallet, Preferences) alinhadas 1-para-1 com quatro Bombas e quatro Escritores dedicados escrevendo independentemente no Banco.
+- **Como ler:** Compare com a Figura 16-11: cada raia horizontal agora possui seu próprio pipeline dedicado Unidade -> Bomba -> Escritor.
+- **Insight:** Apesar de criar mais componentes de escrita, o alinhamento 1-para-1 maximiza escalabilidade de escrita e agilidade.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-12.svg
+
+```text
+  [Profile PU]     --(Pump)--> [Profile Writer]     --+
+  [Wish list PU]   --(Pump)--> [Wish list Writer]   --+--> (Database)
+  [Wallet PU]      --(Pump)--> [Wallet Writer]      --+
+  [Preferences PU] --(Pump)--> [Preferences Writer] --+
+```
+
+### Figure 16-13 (p. 497, PDF 497) — Leitores de Dados Enviando Dados às Unidades de Processamento via Bomba Reversa
+- **O que mostra:** A unidade proprietária temporária (PU 1) envia uma mensagem Request ao Leitor de Dados, que consulta o Banco (triângulo vermelho) e devolve pela fila Response (bomba reversa) ao cache da PU 1, liberando o lock para a PU 2 sincronizar.
+- **Como ler:** Siga o fluxo: PU 1 -> fila Request -> Leitor -> Banco -> bomba reversa Response -> cache da PU 1 -> seta curva de replicação para a PU 2.
+- **Insight:** Leitores rodam apenas em quedas totais, reimplantações totais simultâneas ou buscas de dados arquivados — e o lock impede que todos os nós martelarem o banco ao mesmo tempo.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-13.svg
+
+```text
+  [PU 1 (Temp Owner)] --(Request)--> [Data Reader] <-- (Database: Δ)
+         ^  \--(sync after lock)--> [PU 2 (Waiting Peer)]
+         +--------(Reverse Pump Response)---+
+```
+
+### Figure 16-14 (p. 502, PDF 502) — Topologia Híbrida Baseada em Nuvem e On-Premises
+- **O que mostra:** Fronteira tracejada de Ambiente em Nuvem hospedando Unidades de Processamento, Middleware Virtualizado e Bombas de Dados conectadas assincronamente a um Ambiente On-Premises contendo Leitor, Escritor e o Banco físico.
+- **Como ler:** Veja onde a fronteira Nuvem/On-Premises corta exatamente nas filas assíncronas das Bombas de Dados — zero chamadas síncronas de banco pela WAN!
+- **Insight:** Bombas assíncronas tornam a Arquitetura Baseada em Espaço singularmente capaz de rodar transações elásticas na nuvem mantendo bancos físicos, governança e analytics seguros on-premises.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-14.svg
+
+```text
+  [ CLOUD: 3x PUs + Virtualized Middleware + Pumps ] ==(Async Sync)==> [ ON-PREM: Reader/Writer + DB ]
+```
+
+### Figure 16-15 (p. 510, PDF 510) — Função de Aptidão Contínua Monitorando o Consumo de Memória do Cache Replicado
+- **O que mostra:** Gráfico de barras de Consumo de memória (MB) entre 8 Unidades de Processamento (Order placement, Payment, Inventory adjustments, Warehouse management, Notification, Order fulfillment, Order shipping, Catalog), destacando Catalog como o maior consumidor seguido de Order placement.
+- **Como ler:** Compare cada barra ao limite de atenção de ~100 MB do cache replicado (combinado a outra função contando instâncias para a RAM total do cluster).
+- **Insight:** Observabilidade contínua de memória flagra caches replicados crescendo (como Catalog) antes de causarem quedas por OOM e travarem a elasticidade.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-15.svg
+
+```text
+  MB | [OrdPlc ##] [Pay #] [Inv ##] [Whse ##] [Notif #] [Fulfill ##] [Ship #] [Catalog ####!]
+```
+
+### Figure 16-16 (p. 512, PDF 512) — Função de Aptidão Contínua Acompanhando Tempos Médios Agregados de Sincronização
+- **O que mostra:** Gráfico de série temporal de Sincronização média (ms) ao longo do Tempo, calculado pareando IDs de requisição emitidos na atualização do cache e no commit do Escritor de Dados.
+- **Como ler:** Observe a inclinação da tendência ao longo do tempo — médias crescentes em ms indicam degradação da consistência eventual após deploys ou mudanças de carga.
+- **Insight:** Correlacionar IDs de requisição e timestamps entre atualizações da unidade e commits do escritor transforma consistência eventual de suposição em SLA mensurável.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-16.svg
+
+```text
+  Avg Sync (ms) |  . . .   . . . .  o o o O o  . . o o  (Δt = DB_commit_ts - PU_update_ts)
+                +-------------------------------------> Time
+```
+
+### Figure 16-17 (p. 513, PDF 513) — Função de Aptidão Contínua Detectando Gargalos na Bomba de Dados
+- **O que mostra:** Gráfico temporal de Profundidade da fila ao longo do Tempo para análise de gargalo na bomba de processamento de pedidos, mostrando a fila subindo e permanecendo alta sob concorrência sustentada.
+- **Como ler:** Identifique o patamar elevado sustentado na profundidade da fila — sinal de que os Escritores não acompanham o ritmo de enfileiramento das Unidades.
+- **Insight:** Monitorar a profundidade da fila das bombas avisa cedo antes que contrapressão cause alto atraso de sincronização, colisões ou esgotamento da fila.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-17.svg
+
+```text
+  Queue Depth |           . o O O O O O O O O (Bottleneck backpressure!)
+              | . . . o o
+              +--------------------------------> Time
+```
+
+### Figure 16-18 (p. 516, PDF 516) — Classificações das Características da Arquitetura Baseada em Espaço (2ª Edição)
+- **O que mostra:** Cartão de avaliações da 2ª edição: Custo $$$$, particionamento Técnico, 1 a muitos quanta; 5★ Responsividade, Escalabilidade e Elasticidade; 3★ Modularidade, Manutenibilidade, Implantabilidade e Evolubilidade; 2★ Tolerância a falhas; 1★ Simplicidade e Testabilidade.
+- **Como ler:** Compare o triplo 5★ operacional ao custo $$$$ e ao piso de 1★ em Simplicidade/Testabilidade — assinatura inequívoca de um estilo especializado.
+- **Insight:** A Arquitetura Baseada em Espaço é o único estilo com 5★ simultâneos em Responsividade, Escalabilidade e Elasticidade — pagando caro em simplicidade, testabilidade e custo.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-16-18.svg
+
+```text
+  Cost: $$$$ | Part: Technical | Quanta: 1 to many
+  5★: Responsiveness, Scalability, Elasticity | 3★: Mod, Maint, Deploy, Evolv | 2★: FaultTol | 1★: Simplicity, Testability
+```

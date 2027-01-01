@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 521–544 (PDF 521–544)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch17-orchestration-driven-soa
-- **Ledger Coverage:** 25 extracted, 0 merged, 0 skipped (25/25 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 25/25 extracted
 
 > **Plain-language summary:** Orchestration-Driven SOA emerged in the late 1990s when commercial OS/database licenses were expensive and mergers created entity duplication—driving architects to chase enterprise-wide reuse through extreme technical partitioning (Business, Enterprise, Application, and Infrastructure services) mediated by a central Enterprise Service Bus (orchestration engine + integration hub). Its historical collapse teaches a permanent lesson in the First Law of Software Architecture: reuse is implemented via coupling, canonical enterprise entities create crippling ripple effects, and a central orchestration bus collapses a distributed system into a single effective quantum—yet its ESB integration-hub building blocks remain strategically valuable when guarded against Accidental SOA with automated fitness functions.
 
@@ -210,4 +210,78 @@ function checkEsbBoundaries(erpLogs24h, salesLogs24h) {
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 6 Inspected Figures (Original Redraws)
+
+### Figure 17-1 (p. 523, PDF 523) — Orchestration-Driven Service-Oriented Architecture Topology
+- **What it shows:** Strict 4-tier technical service taxonomy mediated by a central Enterprise Service Bus: Business services (BS) at top <-> ESB (Orchestration engine + Integration hub) <-> Enterprise services (ES) <-> Application services (AS) and Infrastructure services (IS) at bottom.
+- **How to read:** Notice how every layer is strictly partitioned by technical role and how the central ESB sits directly between Business Services and Enterprise Services.
+- **Key insight:** Extreme technical partitioning plus centralized ESB orchestration turns the bus into both a single architectural coupling point and an organizational bottleneck.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-1.svg
+
+```text
+  [ Business Services: BS | BS | BS | BS | BS ]
+                       ^
+                       v
+  [ Enterprise Service Bus: Orchestration Engine / Integration Hub ]
+                       ^
+                       v
+  [ Enterprise Services: ES | ES | ES | ES | ES ]
+               ^                       ^
+               v                       v
+  [ App Services: AS | AS ]   [ Infra Services: IS | IS ]
+```
+
+### Figure 17-2 (p. 529, PDF 529) — Message Flow with Orchestration-Driven SOA
+- **What it shows:** A single quote workflow bouncing through the Enterprise Service Bus on every hop: CreateQuote -> ESB -> (CreateCustomer & CalcQuote) -> ESB -> (AddDriver, AddVehicle, CheckDMV) -> ESB -> WriteAudit.
+- **How to read:** Follow top-to-bottom and count the three separate ESB crossings required even for internal workflow calls.
+- **Key insight:** Routing every internal hop through the ESB adds latency, centralizes workflow complexity, and couples the entire workflow to the bus.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-2.svg
+
+```text
+  [CreateQuote] -> [ESB] -> [CreateCustomer | CalcQuote] -> [ESB] -> [AddDriver | AddVehicle | CheckDMV] -> [ESB] -> [WriteAudit]
+```
+
+### Figure 17-3 (p. 531, PDF 531) — Looking for Reuse Opportunities in SOA (Six Insurance Divisions)
+- **What it shows:** Six independent divisions of an insurance enterprise—Auto and Homeowners, Life, Commercial, Disability, Casualty, and Travel Insurance Divisions—each holding its own local notion of Customer.
+- **How to read:** View this 'before' snapshot alongside Figure 17-4: six decoupled divisions about to be coupled by aggressive canonical reuse.
+- **Key insight:** Spotting identical noun names ('Customer') across divisions looks like wasted duplication, tempting architects into harmful enterprise-wide consolidation.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-3.svg
+
+```text
+  [Auto & Homeowners]   [Life Insurance]
+  [Commercial Ins.  ]   [Disability Ins.]   (Each owns its own Customer)
+  [Casualty Ins.    ]   [Travel Insurance]
+```
+
+### Figure 17-4 (p. 532, PDF 532) — Building Canonical Representations in SOA
+- **What it shows:** All six insurance divisions from Figure 17-3 wired with inbound arrows pointing into one single central canonical Customer service.
+- **How to read:** Count the six incoming dependency arrows converging on Customer—every arrow is a blast-radius vector whenever Customer changes.
+- **Key insight:** Reuse is implemented via coupling: Auto's driver's-license requirement bloats Disability's Customer model and makes every incremental change risky across all six divisions.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-4.svg
+
+```text
+  [Auto/Home] --+             +-- [Life]
+  [Commercial] -+-> [Customer] <-+ [Disability]
+  [Casualty]  --+             +-- [Travel]   (Max reuse = Max coupling!)
+```
+
+### Figure 17-5 (p. 540, PDF 540) — Orchestration-Driven SOA Characteristic Ratings (2nd Edition)
+- **What it shows:** 2nd Edition star-rating card: Cost $$$$, Technical partitioning, 1 to many quanta printed in table (prose p. 539 explains effective 1 quantum via shared DB + central orchestration engine); 4★ Modularity & Scalability; 3★ Elasticity & Fault tolerance; 2★ Responsiveness; 1★ Simplicity, Maintainability, Testability, Deployability, and Evolvability.
+- **How to read:** Scan the Engineering block—four straight 1★ ratings paired with $$$$ cost and 1★ Simplicity summarize why modern Agile organizations moved away from full SOA.
+- **Key insight:** Orchestration-Driven SOA teaches the practical ceiling of extreme technical partitioning and centralized orchestration: $$$$ cost with 1★ across every modern engineering goal.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-5.svg
+
+```text
+  Cost: $$$$ | Part: Technical | Quanta: 1 to many (prose p.539: effectively 1)
+  4★: Modularity, Scalability | 3★: Elasticity, FaultTol | 2★: Responsiveness | 1★: Simplicity, Maint, Test, Deploy, Evolv
+```
+
+### Figure 17-6 (p. 544, PDF 544) — Indirection Layers Allowing Implementation Flexibility in Integration Scenarios
+- **What it shows:** Client requests and Business Services (BS) flowing through ESB -> API layer & Enterprise Services (ES) -> ESB -> two backend API layers abstracting a grid of custom/packaged Service components (with Models) alongside a legacy Mainframe.
+- **How to read:** Trace how the orange backend API layers decouple upstream clients from whether functionality lives in custom code, packaged software, or a legacy mainframe.
+- **Key insight:** While full Orchestration-Driven SOA is obsolete for greenfield apps, its ESB + API indirection remains useful as a targeted integration architecture over heterogeneous legacy systems.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-17-6.svg
+
+```text
+  [Client/BS] -> [ESB] -> [API/ES] -> [ESB] -> [API: Custom/Packaged Services] + [API: Mainframe]
+```

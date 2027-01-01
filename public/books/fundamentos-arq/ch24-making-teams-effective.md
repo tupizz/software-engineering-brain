@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 715–748 (PDF 715–748)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch24-making-teams-effective
-- **Ledger Coverage:** 31 extracted, 0 merged, 0 skipped (31/31 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 31/31 extracted
 
 > **Plain-language summary:** Great software architects do not throw diagrams over a wall—they join the development team as one collaborative virtual team, calibrate constraints to build the right-sized 'room', flex their involvement continuously via five Elastic Leadership factors (-100 to +100), watch oversized teams for Process Loss, Pluralistic Ignorance, and Diffusion of Responsibility, deploy short order-independent checklists backed by the Hawthorne Effect, and communicate crisp decision boundaries (such as the Special/General/Framework library pyramid) grounded in business justification.
 
@@ -152,4 +152,127 @@ Release Checklist (v1 -> v2 -> v3):
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 11 Inspected Figures (Original Redraws)
+
+### Figure 24-1 (p. 716, PDF 716) — Traditional Roles of Architects and Developers
+- **What it shows:** Architect (characteristics, style, component structure) separated from Developer (class design, UI, source code) by a physical/virtual wall with a single one-way arrow.
+- **How to read:** Notice the one-way arrow through the wall—decisions fail to flow reliably forward and implementation feedback never flows back.
+- **Key insight:** Siloed one-way architecture handoffs guarantee architectural drift in modern iterative delivery.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-1.svg
+
+```text
+[Architect -> Characteristics/Style/Components] ===one-way==>|WALL|===> [Developer -> Class/UI/Code]
+```
+
+### Figure 24-2 (p. 718, PDF 718) — Making Architecture Work Through Collaboration
+- **What it shows:** Architect and Developer united inside one virtual team with bidirectional arrows, Leadership and Mentoring loops, and outer bidirectional evolution arcs linking architecture and implementation artifacts.
+- **How to read:** Contrast with Figure 24-1: the wall is gone and continuous bidirectional feedback connects both sets of artifacts.
+- **Key insight:** Architecture succeeds when architects and developers operate as one virtual team through leadership, mentoring, and continuous feedback.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-2.svg
+
+```text
+[Arch Artifacts] <==> [Virtual Team: Architect <--> Developer (Leadership / Mentoring)] <==> [Dev Artifacts]
+```
+
+### Figure 24-3 (p. 720, PDF 720) — Architect Boundaries Affect Team Ability to Implement Architecture
+- **What it shows:** Three 'rooms': Tight boundaries (! -> frustration, Control-Freak), Loose boundaries (? -> confusion, Armchair), and Appropriate boundaries (heart -> effective teams, Effective).
+- **How to read:** Compare the room sizes against the team's emotional/operational outcomes beneath each box.
+- **Key insight:** Right-sized constraints give developers freedom to craft code without forcing them to reinvent architecture.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-3.svg
+
+```text
+[Tight: ! Frustration]   [Loose: ? Confusion]   [Appropriate: <3 Effective Teams]
+```
+
+### Figure 24-4 (p. 727, PDF 727) — Scale for Measuring Architect Involvement with Development Teams
+- **What it shows:** Semicircular gauge spanning +100 (Control-freak: more control) to -100 (Armchair: less control) driven by five ±20 factors (familiarity, size, experience, complexity, duration).
+- **How to read:** Assign +20 or -20 to each factor and sum them to locate your target involvement needle position.
+- **Key insight:** Elastic Leadership turns 'how hands-on should I be?' into an explicit, repeatable five-factor calibration.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-4.svg
+
+```text
+Control-freak (+100) <---- +60 -- +20 -- [0] -- -20 -- -60 ----> Armchair (-100)
+```
+
+### Figure 24-5 (p. 729, PDF 729) — Amount of Involvement for Scenario 1 (Score = -60)
+- **What it shows:** Gauge needle pointing to -60 (New team +20, Small 4 -20, All experienced -20, Simple -20, 2 months -20).
+- **How to read:** Verify how four -20 factors outweigh one +20 factor, directing the architect to facilitate lightly and stay out of the way.
+- **Key insight:** Small senior teams on short urgent projects thrive when the architect answers questions and stays out of their way.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-5.svg
+
+```text
+Scenario 1: +20 - 20 - 20 - 20 - 20 = -60 (Hands-off facilitator)
+```
+
+### Figure 24-6 (p. 731, PDF 731) — Amount of Involvement for Scenario 2 (Score = +20)
+- **What it shows:** Gauge needle pointing to +20 (Know well -20, Large 12 +20, Mostly junior +20, High complexity +20, 6 months -20).
+- **How to read:** Observe the needle tilted slightly to the control side (+20), calling for active mentoring and coaching without heavy disruption.
+- **Key insight:** Large, mostly-junior teams on complex initiatives need active daily coaching rather than hands-off detachment.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-6.svg
+
+```text
+Scenario 2: -20 + 20 + 20 + 20 - 20 = +20 (Active mentor & coach)
+```
+
+### Figure 24-7 (p. 733, PDF 733) — Brooks's Law: Team Size Affects Actual Productivity via Process Loss
+- **What it shows:** Collective inputs form Group Potential, which splits into smaller Actual Productivity plus a downward drain into Process Loss.
+- **How to read:** Notice the dotted gap between Group Potential and Actual Productivity—that missing output is Process Loss.
+- **Key insight:** Before adding headcount to a team experiencing merge conflicts, carve out genuinely parallel workstreams.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-7.svg
+
+```text
+[Team] -> [Group Potential] --+--> [Actual Productivity]
+                              +--> (Process Loss: coordination & merge conflicts)
+```
+
+### Figure 24-8 (p. 736, PDF 736) — Diffusion of Responsibility: Rural Road vs. Busy Highway
+- **What it shows:** Side-by-side analogy contrasting a broken-down car on a rural road (small team: passing drivers stop to help) vs. a busy multi-lane city highway (oversized team: thousands pass assuming someone else helped).
+- **How to read:** Compare left (clear personal ownership) against right (ambiguous responsibility and dropped tasks).
+- **Key insight:** When tasks regularly fall through the cracks and ownership feels blurry, your team has grown too large.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-8.svg
+
+```text
+[Small Team / Rural Road -> Everyone helps]   vs.   [Oversized Team / Busy Highway -> Everyone assumes someone else helped]
+```
+
+### Figure 24-9 (p. 738, PDF 738) — Example of a Bad Checklist (Dependent Sequential Steps)
+- **What it shows:** A 5-row DB table creation workflow (Determine columns -> Fill request form -> Obtain permission -> Submit form -> Verify table) improperly packaged as checkboxes.
+- **How to read:** Notice step 5 cannot happen before step 4—proving this is a dependent procedure, not a checklist.
+- **Key insight:** Reserve checklists for non-sequential, error-prone verification items—never dependent runbooks.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-9.svg
+
+```text
+BAD Checklist (dependent steps): [ ] Columns -> [ ] Form -> [ ] Permission -> [ ] Submit -> [ ] Verify
+```
+
+### Figure 24-10 (p. 742, PDF 742) — Example Developer Code Completion Checklist
+- **What it shows:** All 7 order-independent 'Definition of Done' items from the book, annotating which items to automate and remove (setFailure()) vs. retain (@ServiceEntrypoint).
+- **How to read:** Scan each checkbox and its right-hand automation/signal tag.
+- **Key insight:** Keep checklists brief and high-signal: state obvious steps people skip in a hurry, and automate + remove everything a linter/CI check can verify.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-10.svg
+
+```text
+[ ] Cleanup/format | [ ] Custom validator | [ ] Audit log | [ ] No absorbed exceptions | [ ] Constants | [ ] setFailure() [automate!] | [ ] @ServiceEntrypoint
+```
+
+### Figure 24-11 (p. 747, PDF 747) — Providing Guidance for the Layered Stack
+- **What it shows:** Three-tier pyramid mapping third-party library autonomy: Special purpose (top -> Developer decision), General purpose (middle -> Architect approval), Framework (bottom -> Architect decision).
+- **How to read:** Read top-down from least invasive (PDF/barcode tools devs pick freely) to most invasive (Spring/Hibernate frameworks owned by architects).
+- **Key insight:** A single visual decision pyramid eliminates endless friction over third-party libraries while preserving developer autonomy where risk is low.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-24-11.svg
+
+```text
+        /\  Special purpose  <- Developer decision
+       /  \ General purpose  <- Architect approval
+      /____\   Framework     <- Architect decision
+```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [CONFIRMS] DORA 2025 State of AI-Assisted Software Development (Sept 2025): AI Is an Amplifier—90% Adoption, Yet 30% Low Trust Demands Strong Platforms & Verification (2025-09-23)
+- **Primary source:** https://dora.dev/research/2025/dora-report/ (DORA Research Team (Google Cloud · ~5,000 technology professionals surveyed) · DORA 2025 Annual Report — dora.dev)
+- **What changed:** Surveying nearly 5,000 technology professionals globally, DORA's 2025 report found 90% daily AI adoption and >80% reported individual productivity gains, yet 30% of engineers express little or no trust in AI-generated code. Its central finding—that AI acts strictly as an amplifier of existing organizational systems (accelerating strong platforms and clean modular architectures while exposing bottlenecks and instability in messy legacy teams)—led DORA to introduce the DORA AI Capabilities Model emphasizing internal platforms, clear workflows, and disciplined verification.
+- **Relation to Ch. 5:** Strongly confirms Chapters 24 and 26 (§26.4 & §26.5): team effectiveness, checklists, platform engineering, and automated engineering practices are a systems problem—bolting AI coding assistants onto poor team topologies or ungoverned architectures amplifies friction rather than curing it.
+- **Engineering takeaway:** Before expecting organizational ROI from AI coding tools, invest in modular boundaries, CI fitness functions, fast test suites, and paved-road internal developer platforms so AI amplifies stability rather than rework.

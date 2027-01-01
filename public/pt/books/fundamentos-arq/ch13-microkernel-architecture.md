@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 308–331 (PDF 308–331)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch13-microkernel-architecture
-- **Cobertura do Ledger:** 25 extracted, 0 merged, 0 skipped (25/25 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 25/25 extracted
 
 > **Resumo direto:** Também conhecido como Arquitetura de Plug-ins, o Microkernel é um estilo monolítico (quantum = 1) formado por um Sistema Central mínimo e estável (ou caminho feliz) mais Componentes Plug-in autônomos que isolam lógica volátil, especializada e personalizável. Único estilo arquitetural capaz de suportar particionamento de DOMÍNIO e TÉCNICO simultaneamente, combina Custo `$`, Simplicidade 4★ e sólidas notas 3★ em Modularidade/Manutenibilidade/Testabilidade/Implantabilidade/Evoluibilidade/Responsividade — impulsionando produtos (Eclipse, PMD, Jira, Jenkins, Chrome, WildFly) e sistemas corporativos personalizáveis (imposto de renda IRS Form 1040, sinistros de seguros por jurisdição, avaliação Go Green).
 

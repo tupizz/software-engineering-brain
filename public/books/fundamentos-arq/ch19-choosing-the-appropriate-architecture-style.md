@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 597–616 (PDF 597–616)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch19-choosing-the-appropriate-architecture-style
-- **Ledger Coverage:** 12 extracted, 0 merged, 0 skipped (12/12 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 12/12 extracted
 
 > **Plain-language summary:** There is no universal 'best' architecture style—it depends on context, trade-offs, and shifting industry forces. Richards and Ford synthesize Part II into an actionable selection method combining seven fashion drivers, six core decision criteria (domain, architecture characteristics, data architecture, cloud deployment, organizational factors, process/team maturity), domain/architecture isomorphism ('equal shape'), and three structural choices (monolith vs. distributed via quanta, data ownership, and 'sync by default, async when needed')—demonstrated end-to-end on Silicon Sandwiches (Modular Monolith vs. Microkernel + BFF) and Going, Going, Gone (8 microservices across 5 distinct quanta).
 
@@ -201,4 +201,64 @@ Q5 Payment       [Payment (Async Queue in + DB, 500ms/tx)]           -> Durable 
 
 ---
 
-## All 0 Inspected Figures (Original Redraws)
+## All 6 Inspected Figures (Original Redraws)
+
+### Figure 19-1 (p. 603, PDF 603) — Comparison of Isomorphic Representations of Layered and Modular Monoliths
+- **What it shows:** Side-by-side isomorphic shapes: Layered architecture (one outer monolith divided into 3 horizontal technical layers) vs. Modular monolith (one outer monolith divided into a 2×3 grid of 6 domain modules).
+- **How to read:** Read geometry alone—horizontal stripes signal technical partitioning, while grid blocks signal domain partitioning.
+- **Key insight:** Architecture isomorphism lets architects instantly evaluate whether a style's structural shape fits the problem domain.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-1.svg
+
+```text
+  Layered: [ ==== / ==== / ==== ]    Modular Monolith: [ [][][] / [][][] ]
+```
+
+### Figure 19-2 (p. 603, PDF 603) — Isomorphic Representations of Monolithic vs. Distributed Architecture Styles
+- **What it shows:** Left: Monolithic architectures (two modules enclosed inside one deployable boundary); Right: Distributed architectures (four separate service nodes linked externally in a ring over network connections).
+- **How to read:** Contrast the single shared deployment envelope on the left against the four independent deployment boundaries on the right.
+- **Key insight:** Macro-level isomorphic shapes make the single-vs-distributed deployment and network-fallacy boundary unmistakable.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-2.svg
+
+```text
+  Monolithic: [ [Mod A] [Mod B] ]     Distributed: [S1]--[S2] / |  | / [S3]--[S4]
+```
+
+### Figure 19-3 (p. 608, PDF 608) — Modular Monolith Implementation of Silicon Sandwiches
+- **What it shows:** Single mobile-friendly User interface (6 UI components) above a single-quantum monolith containing domain components (Purchase, Promotion, MakeOrder, Deliver, ManageInventory, Recipes, Location) referencing an explicit Overrides component (Recipes, Inventory, Promotion, Location) over one Database.
+- **How to read:** Follow domain workflow arrows downward while tracking how every customizable Local module calls left into Overrides.
+- **Key insight:** When a style does not natively provide customization, design it as an explicit domain hook (`Overrides`) and enforce usage with a fitness function.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-3.svg
+
+```text
+  [Web UI (6 comps)] <-> [Monolith: Overrides <-- Purchase/Promotion/MakeOrder/Deliver/Inv/Recipes/Loc] <-> (DB)
+```
+
+### Figure 19-4 (p. 610, PDF 610) — Microkernel Implementation of Silicon Sandwiches with BFF API Adapters
+- **What it shows:** Four client types (iOS, Android, JSON, Web) talking through Backends for Frontends (BFF) API adapters to a Microkernel Core (Purchase + Deliver + Core DB) wired outward to a Common plug-in and stacked independent Local plug-ins (each with its own Database).
+- **How to read:** Notice the double microkernel isomorphism: plug-in isolation for shop customizations below AND thin BFF device adapters above.
+- **Key insight:** Microkernel + BFF cleanly isolates per-franchise customization data and optimizes each device UI without distributed overhead.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-4.svg
+
+```text
+  [iOS][Android][JSON][Web] <-> [API Layer: BFF Adapters] <-> [Common Plug-in] <- [Core: Purchase/Deliver+DB] -> [Local Plug-ins + DBs]
+```
+
+### Figure 19-5 (p. 613, PDF 613) — Microservices Implementation of Going, Going, Gone (GGG)
+- **What it shows:** Three actor sources (Auctioneer, Online Bidders, Live Camera) accessing an API layer across REST, AMQP, BLS, and RTP to 8 microservices (Auction Session, Auctioneer Capture, Bid Capture, Bid Streamer+DB, Video Streamer, Video Capture, Bid Tracker+DB, Payment+DB) bridged by asynchronous FIFO queues.
+- **How to read:** Distinguish solid real-time arrows (REST, BLS, RTP) from dashed AMQP/queue links buffering mismatched operational rates.
+- **Key insight:** Selective asynchronous queues protect fragile rate-limited services (500 ms Payment) and unify disparate bid rates inside Bid Tracker.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-5.svg
+
+```text
+  [Auctioneer/Bidders/Cam] -> [API: REST/AMQP/BLS/RTP] -> [AuctionSession, AuctioneerCap, BidCap, BidStream+DB, VidStream, VidCap] --(queues)--> [BidTracker+DB] --(queue)--> [Payment+DB]
+```
+
+### Figure 19-6 (p. 616, PDF 616) — The Five Architecture Quantum Boundaries for Going, Going, Gone
+- **What it shows:** The Figure 19-5 GGG topology grouped into 5 distinct Architecture Quanta: Q1 Auctioneer (Auction Session + Auctioneer Capture), Q2 Bidder (Bid Capture), Q3 Bidder Streams (Bid Streamer + Video Streamer + Video Capture), Q4 Bid Tracker, and Q5 Payment.
+- **How to read:** Match each color across API endpoints, services, and databases—notice how every cross-quantum boundary crosses an asynchronous queue!
+- **Key insight:** Quantum analysis turns abstract '-ilities' into crisp physical deployment, scaling, data, and async-communication boundaries.
+- **SVG:** https://software-engineering-brain.vercel.app/media/figures/fundamentos-arq/fig-19-6.svg
+
+```text
+  5 Quanta: [Q1: Auctioneer] | [Q2: Bidder] | [Q3: Bidder Streams] | [Q4: Bid Tracker] | [Q5: Payment]
+```

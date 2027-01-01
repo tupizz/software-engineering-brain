@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 362–462 (PDF 362–462)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch15-event-driven-architecture
-- **Ledger Coverage:** 70 extracted, 0 merged, 0 skipped (70/70 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 70/70 extracted
 
 > **Plain-language summary:** Event-Driven Architecture (EDA) is a full-fledged distributed, asynchronous architectural style (not merely a pattern) built from decoupled event processors that asynchronously fire and react to events—either via choreographed pub/sub Brokers (maximum responsiveness, scalability, and 5★ evolvability/fault tolerance) or orchestrated Mediators (Camel/Mule/Spring Integration, BPEL, BPM for workflow control and recovery). Mastering EDA requires navigating payload granularity (data-based vs. key-based, stamp coupling, anemic events), event granularity (avoiding Swarm of Gnats and poison-event loops), reactive error repair (Workflow Event pattern), zero-loss Event Forwarding, request-reply messaging, and data topologies without reintroducing synchronous coupling.
 
