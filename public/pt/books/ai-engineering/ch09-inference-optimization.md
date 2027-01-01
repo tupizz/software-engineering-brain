@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, December 2024 / ©2025 · ISBN 978-1-098-16630-4)
 - **Páginas:** pp. 405–448 (PDF 429–472)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/ai-engineering/ch09-inference-optimization
-- **Cobertura do Ledger:** 26 extracted, 6 merged, 0 skipped (32/32 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 26/32 extracted
 
 > **Resumo direto:** A inferência responde por até 90% dos custos de ML em produção — tornando a otimização nos níveis de Modelo, Hardware e Serviço essencial para ROI e experiência do usuário. A inferência autorregressiva de LLMs divide-se em dois gargalos opostos: Prefill (processa tokens de entrada em paralelo — compute-bound, dita o TTFT) e Decode (gera 1 token/passo carregando todos os pesos da HBM — memory-bandwidth-bound, dita TPOT/ITL, onde 1 token de saída ≈ 100 de entrada em latência). Equipes devem otimizar Goodput (requisições que cumprem SLOs de TTFT + TPOT) junto de MFU e MBU em vez do enganoso uso de GPU do nvidia-smi. Otimizações no modelo (quantização de pesos, decodificação especulativa, inferência com referência, Medusa/Lookahead, cache KV `2×B×S×L×H×M`, MQA/GQA/Cross-Layer/PagedAttention, fusão FlashAttention, torch.compile → 9,6x no Llama-7B) atacam memória e passos sequenciais, enquanto otimizações no serviço (batching contínuo, desagregação prefill-decode, prompt caching reduzindo TTFT -79% e custo -90%, e paralelismo de réplicas/tensor/pipeline/contexto/sequência) preservam qualidade e derrubam latência e custo.
 
