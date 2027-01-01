@@ -4,7 +4,7 @@
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 621–662 (PDF 626–667)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch17-image-generation
-- **Cobertura do Ledger:** 36 extracted, 4 merged, 0 skipped (40/40 accounted; pending Step 4 blind exam)
+- **Verificação:** 9/10 (2026-12-31) · Ledger 36/40 extracted
 
 > **Resumo direto:** A geração de imagens aprende um espaço vetorial latente contínuo onde qualquer ponto decodifica numa imagem plausível e inédita — interpolando entre imagens de treino sem possuir um modelo físico real do mundo. Enquanto GANs caíram em desuso, **Autoencoders Variacionais (VAEs)** impõem espaços contínuos e editáveis por vetores de conceito via amostragem estocástica Normal + divergência KL, e **Modelos de Difusão** (autoencoders U-Net de remoção de ruído em laço a partir de ruído branco puro sob agenda cosseno preservadora de variância, estabilizados com `AdamW` + Polyak EMA) dominam o fotorrealismo. No Keras 3, sobrescrever `compute_loss()` mantém o treino autossupervisionado de VAEs e difusão 100% agnóstico de backend, enquanto `keras_hub.models.TextToImage.from_preset('stable_diffusion_3_medium')` entrega difusão texto-para-imagem e caminhadas suaves via `slerp` entre prompts.
 
@@ -102,6 +102,8 @@ Sec. 17.2.3 — Tempo de Difusão e Agenda Cosseno (pp. 639–640, Listing 17.7,
 
 Sec. 17.3–17.6 — Treino (`compute_loss`), Geração Reversa e Polyak EMA (pp. 640–646, Fig. 17.9): Adapta `Normalization()` no dataset (`mean=0, var=1` igual ao ruído `N(0,1)`!). No treino, sorteia `noise_masks` e `t ~ U(0,1)`, mistura `noisy = signal*img + noise*eps`, prevê `pred_noise_masks` e minimiza **MAE** via `compute_loss()`. Na geração (`20` passos), parte de ruído puro e recombina `next_signal * pred_img + next_noise * pred_eps` passo a passo, desnormalizando para `[0, 255]`. Treino com **`AdamW`**, **`InverseTimeDecay(1e-3, 1000, 0.1)`** e **Polyak EMA (`use_ema=True, ema_overwrite_frequency=100`)** por `100` épocas (~90 min numa T4 gratuita; dica Colab: 5 chamadas de 20 épocas para não estourar o buffer de saída!).
 
+Tamanho Fixo de Lote via `.rebatch(batch_size, drop_remainder=True)` (p. 636, nota #3): Descartar o último lote irregular garante que **todos os lotes tenham exatamente o mesmo tamanho (`32`)**, simplificando a amostragem de ruído e a compilação do grafo.
+
 ### Princípio: Preveja Máscaras de Ruído Sob Agenda Cosseno Preservadora de Variância e Estabilize Difusão com Polyak EMA
 - **Regra:** Normalize imagens para média 0 / variância 1 igual ao ruído `N(0,1)`, preserve `signal² + noise² == 1`, inicialize a conv final da U-Net com zeros, treine com MAE nas máscaras de ruído e ative `AdamW(..., use_ema=True)` + callbacks visuais.
 - **Por que vale:** Escalas casadas e mistura de variância unitária mantêm ativações estáveis em todo `t in [0, 1]`, enquanto Polyak EMA suaviza oscilações de peso em lotes de tempo aleatório.
@@ -175,6 +177,8 @@ def generate(self, num_images, diffusion_steps=20):
 Sec. 17.7 e 17.7.1 — Condicionamento por Texto e `TextToImage` no KerasHub (pp. 646–650, Figs. 17.10–17.11): Carrega-se **`keras_hub.models.TextToImage.from_preset('stable_diffusion_3_medium', image_shape=(512,512,3), dtype='float16')`**. Cinco recursos: (1) pipeline ponta a ponta; (2) compilação automática na 1ª chamada `.generate()` (mais rápida nas seguintes); (3) suporte a lista de prompts em lote (Figs. 17.10–17.11); (4) **`dtype='float16'`** reduzindo bastante VRAM e latência; (5) controles **`num_steps`** (`25–28`, velocidade vs. nitidez) e **`guidance_scale`** (`7,0–7,5`, criatividade vs. fidelidade ao prompt).
 
 Sec. 17.7.2 — Caminhada Latente, JAX `StatelessScope`, `slerp` e Grade 8×8 de 4 Pontas (pp. 651–662, Fig. 17.12): Acessa-se `Backbone` (`encode_text_step`, `denoise_step`, `decode_step`) e o preprocessador. Para compilar em JAX com `@jax.jit`, envolve-se a chamada com **`with keras.StatelessScope(state_mapping=mapping):`** e `ops.fori_loop(0, num_steps, ...)`. **Por que `slerp` (Interpolação Linear Esférica, p. 655) vence interpolação linear:** embeddings em alta dimensão moram próximos à superfície de uma hiperesfera; `slerp` percorre o arco esférico em `float32` (caindo para `lerp` se `|dot| > 0,9995`), evitando artefatos. **Segredo para morphing coerente:** fixar o ruído latente inicial **`(1, H//8, W//8, 16)` com `seed=42`** em todos os quadros trava a câmera e composição enquanto o estilo muda (borboleta mecânica -> bioluminescente em 64 quadros)! Estendendo para **4 prompts** (concha, xícara, orquídea, origami), interpola-se `1↔2`, `3↔4` e entre ambos gerando a **grade 8×8** (Fig. 17.12)!
+
+Condicionamento por Texto no Treino vs. Geração (p. 646) e `preprocessor.generate_preprocess` (p. 653): Para dotar um modelo de difusão de compreensão textual, acopla-se um encoder de texto como **BERT ou CLIP**. No **tempo de treino**, o modelo recebe pares `(imagem, descrição textual)`; o encoder gera embeddings contextualizados **combinados com as representações visuais em vários estágios do processo de difusão**, ensinando o denoiser a usar features de texto e imagem em conjunto. No **tempo de geração**, parte-se de ruído puro + prompt textual e o denoising iterativo alucina características visuais associadas ao prompt. No código de caminhada latente do SD3 (p. 653), o prompt é tokenizado com `token_ids = preprocessor.generate_preprocess([prompt])` junto ao prompt negativo vazio `negative_token_ids = preprocessor.generate_preprocess([''])` antes de `backbone.encode_text_step(token_ids, negative_token_ids)`.
 
 ### Princípio: Rode Difusão Pré-treinada em `float16`, Fixe a Semente de Ruído para Coerência e Caminhe em Latentes com `slerp`
 - **Regra:** Use `TextToImage.from_preset(..., dtype='float16')`, ajuste `num_steps` e `guidance_scale` explicitamente e, ao interpolar embeddings de alta dimensão, calcule `slerp` em `float32` mantendo fixo o tensor latente de ruído inicial.
@@ -372,3 +376,13 @@ num_steps: [10 fast/blurry] -- [25-28 sweet spot] -- [50+ slow] | guidance_scale
      /    (seed=42)    \
 [Orchid]   <--slerp--> [Origami Crane]
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] CFG-Zero⋆ (Mar 2025) e Rectified-CFG++ (Out 2025): Transformers de Fluxo Retificado Substituem U-Net DDIM e Corrigem Deriva do CFG (2025-10-09)
+- **Fonte primária:** https://arxiv.org/abs/2503.18886 (Weichen Fan, Amber Yijia Zheng, Raymond A. Yeh, Ziwei Liu (CFG-Zero⋆); Shreshth Saini, Shashank Gupta, Alan C. Bovik (Rectified-CFG++) · arXiv:2503.18886 (Mar 2025) & NeurIPS / arXiv:2510.07631 (Oct 2025))
+- **O que mudou:** O Capítulo 17 ensina difusão do zero com U-Net convolucional prevendo ruído sob agenda cosseno (Secs. 17.2–17.6) e usa CFG padrão (`guidance_scale=7.5`) no Stable Diffusion 3 (Sec. 17.7). Em 2025, geradores visuais de fronteira (SD3/3.5, FLUX) consolidaram **Rectified Flow / Flow Matching** com **Diffusion Transformers (DiT/MMDiT)** aprendendo campos de velocidade em linha reta — e artigos de 2025 (`CFG-Zero⋆` e `Rectified-CFG++`) mostraram que o CFG clássico causa deriva fora do manifold e supersaturação em modelos de fluxo, corrigindo isso com escala inicial zero-init e guia preditor-corretor.
+- **Relação com o Cap. 5:** Atualiza a formulação U-Net + agenda cosseno e o ajuste clássico de `guidance_scale` do Capítulo 17 com o paradigma moderno de Rectified Flow Transformers e guia sensível à geometria.
+- **Ação prática:** Use a U-Net com agenda cosseno de Chollet para dominar os fundamentos, mas adote arquiteturas Flow Matching / DiT e esquemas de guia retificado ao treinar ou ajustar geradores visuais de produção.

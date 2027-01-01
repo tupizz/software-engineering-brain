@@ -4,7 +4,7 @@
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 387–414 (PDF 392–419)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch11-image-segmentation
-- **Ledger Coverage:** 21 extracted, 3 merged, 0 skipped (24/24 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2026-12-31) · Ledger 21/24 extracted
 
 > **Plain-language summary:** Image segmentation assigns a class to every single pixel (producing a segmentation mask), coming in semantic, instance, and panoptic flavors. You can either train a compact encoder-decoder from scratch—using strided Conv2D instead of MaxPooling2D to preserve spatial coordinates, Conv2DTranspose to upsample back to full resolution, and IoU to evaluate overlap—or prompt a pretrained foundation model like Meta's Segment Anything (SAM) via KerasHub with foreground/background points or approximate boxes to segment arbitrary objects zero-shot and bootstrap training datasets.
 
@@ -77,6 +77,8 @@ Dataset & Trimap Mask Encoding — Oxford-IIIT Pets (pp. 390–394, Figs. 11.3�
 Symmetric Encoder-Decoder Architecture: Why Strided `Conv2D` Replaces `MaxPooling2D` + How `Conv2DTranspose` Upsamples (pp. 395–397): `get_model(img_size=(200, 200), num_classes=3)` starts with `layers.Rescaling(1./255)` and uses `padding='same'` everywhere to prevent border shrinkage from distorting spatial dimensions. **Encoder (first half):** 6 `Conv2D` layers (3 pairs of 64, 128, 256 filters with 3×3 kernels) downsampling 3 times by a factor of 2 via `strides=2` on every other layer (`200×200×3 -> 100×100×64 -> 50×50×128 -> 25×25×256`), compressing each spatial cell so it summarizes a wide patch of the image. **Why strides instead of `MaxPooling2D`?** In classification we only care *whether* a feature exists; in segmentation we care deeply *where* it sits. A `2×2` max pool outputs one scalar per 4-pixel window with zero record of which of the 4 positions produced it, destroying spatial precision. Strided convolutions preserve far more location information (Chollet notes this rule applies to EVERY location-sensitive model, including generative image models later in the book). **Decoder (second half):** 6 `Conv2DTranspose` layers (`256, 256[s=2], 128, 128[s=2], 64, 64[s=2]`) act as learnable inverse/upsampling convolutions (`(50,50,128) -> (100,100,64)`), expanding `(25, 25, 256)` back to `(200, 200, 64)`, followed by `layers.Conv2D(3, 3, activation='softmax', padding='same')` producing `(None, 200, 200, 3)` per-pixel probabilities. Exact total: **`2,880,643` trainable parameters (`10.99 MB`, 0 non-trainable, p. 396)**.
 
 Evaluating Masks with Intersection over Union (`IoU`) & Training Curves (pp. 397–400, Figs. 11.5–11.6): Plain pixel accuracy misleads when background dominates; instead Chollet introduces **Intersection over Union (IoU)** = `(Area of Overlap between predicted & ground-truth masks) / (Area of Union of both masks)` in `[0, 1]` (`1` = perfect match, `0` = complete miss). In Keras 3, instantiate `foreground_iou = keras.metrics.IoU(num_classes=3, target_class_ids=(0,), name='foreground_iou', sparse_y_true=True, sparse_y_pred=False)` — crucial flags because targets are sparse integer IDs (`0, 1, 2`) while predictions are dense 3-way softmax vectors! Compile with `optimizer='adam'` (3rd Edition update!) and `loss='sparse_categorical_crossentropy'`, save best weights via `ModelCheckpoint('oxford_segmentation.keras', save_best_only=True)`, and fit `epochs=50`, `batch_size=64`. Fig. 11.5 shows training loss dropping smoothly (`~0.94 -> ~0.07`) while validation loss bottoms out (`~0.355` around epochs 18–21) and starts clearly overfitting around epoch 25 (climbing to `~0.85` by epoch 50). Reloading `oxford_segmentation.keras` and running `np.argmax(pred, axis=-1) * 127` on `val_input_imgs[4]` (Fig. 11.6) produces a crisp foreground/contour dog mask with only minor geometric background artifacts.
+
+Figure 11.6 Predicted Mask Artifacts (p. 400): Inspecting the test pet mask produced by `display_mask(mask)` (`np.argmax(pred, axis=-1) * 127`), Chollet explicitly notes that **the couple of small artifacts in the predicted mask are caused by geometric shapes in the foreground and background** of the photo, though the overall segmentation works nicely.
 
 ### Principle: Replace MaxPooling with Strided Convolutions Whenever Pixel Location Matters
 - **Rule:** In dense-prediction architectures (segmentation, generative decoding), downsample with strided `Conv2D(..., strides=2, padding='same')`, upsample with matching `Conv2DTranspose(..., strides=2, padding='same')`, and measure per-class mask overlap with `keras.metrics.IoU`.
@@ -383,3 +385,13 @@ input_box = [[520, 180], [770, 420]] (w=250, h=240) around mango
 ```text
 boxes (1,1,2,2) -> SAM.predict -> index=0 -> Crisp mango mask (peaches excluded)
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] SAM 2 (ICLR 2025 Outstanding Paper Honorable Mention): Streaming Memory Unifies Promptable Image & Real-Time Video Segmentation (2025-04-24)
+- **Primary source:** https://arxiv.org/abs/2408.00714 (Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang Hu, Christoph Feichtenhofer et al. (Meta FAIR) · ICLR 2025 (Outstanding Paper Honorable Mention) · arXiv:2408.00714)
+- **What changed:** While Chapter 11.2.2 covers the original April 2023 Segment Anything Model (`sam_huge_sa1b`, image-only), Meta FAIR's SAM 2 (accepted at ICLR 2025 with an Outstanding Paper Honorable Mention) introduced a streaming memory architecture trained on the SA-V video dataset that segments arbitrary objects across both images and real-time video with fewer interactive prompts and faster inference than SAM 1.
+- **Relation to Ch. 5:** Updates Chapter 11.2.2's promptable segmentation workflow from static single-frame SAM 1 to unified image-and-video promptable tracking while confirming Chollet's practical advice on using SAM-family models for rapid dataset labeling.
+- **Engineering takeaway:** For new zero-shot segmentation or dataset-annotation pipelines involving video frames or multi-view imagery, default to SAM 2 over SAM 1 for faster frame latency and temporal consistency.

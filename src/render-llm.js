@@ -637,7 +637,7 @@ export function generateAllLLMFiles(publicDir, brain) {
   const modBooksSummary = (brain.modularBooks || []).map(e => {
     const verified = e.extractedChapters.filter(c => Number.isFinite(c.verification?.testScore)).length;
     const figs = e.extractedChapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
-    return `${e.book.code}: ${e.extractedChapters.length}/${(e.ledger?.chapters || []).length} chapters extracted, ${verified} blind-verified 10/10, ${figs} SVGs, ${(e.updates2025?.updates || []).length} 2025–2026 updates`;
+    return `${e.book.code}: ${e.extractedChapters.length}/${(e.ledger?.chapters || []).length} chapters extracted, ${verified}/${e.extractedChapters.length} blind-verified (>=9/10), ${figs} SVGs, ${e.skills.length} tested skills, ${(e.updates2025?.updates || []).length} 2025–2026 updates`;
   }).join('; ');
   const llmsTxt = [
     '# Software Engineering Brain',
@@ -680,7 +680,7 @@ export function generateAllLLMFiles(publicDir, brain) {
   const llmsFull = [
     '# Software Engineering Brain — Complete Corpus',
     '',
-    `Generated from ${brain.stats.books} complete foundational books (${brain.stats.chapters} chapters), ${(brain.modularBooks || []).length} ledger-tracked deep-extraction book (DLWP3 Ch. 5 + 2025–2026 primary-source updates), ${brain.stats.articles} verified 2026 engineering articles, and ${brain.stats.skills} Agent Skills.`,
+    `Generated from ${brain.stats.books} complete foundational books (${brain.stats.chapters} chapters), ${(brain.modularBooks || []).length} ledger-tracked deep-extraction book (DLWP3 all 19 chapters + 14 primary-source 2025–2026 updates + 5 tested Agent Skills), ${brain.stats.articles} verified 2026 engineering articles, and ${brain.stats.skills} Agent Skills.`,
     '',
     ...brain.books.map(e => bookMdEn[e.book.id]),
     ...(brain.modularBooks || []).map(e => modularBookMdEn[e.book.id]),

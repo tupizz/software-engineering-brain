@@ -4,7 +4,7 @@
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 692–738 (PDF 697–743)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch19-conclusions
-- **Ledger Coverage:** 55 extracted, 5 merged, 0 skipped (60/60 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2026-12-31) · Ledger 55/60 extracted
 
 > **Plain-language summary:** Chapter 19 closes Deep Learning with Python (3rd Ed.) by synthesizing the entire field and charting its fundamental limits and future. Section 19.1 recaps the hierarchy of AI -> ML -> Deep Learning -> Generative AI, the 'uncrumpling a paper ball' geometric view (and why 'neural network' is a historical misnomer), the four enabling factors, the 7-step universal ML workflow, canonical Keras templates for Dense/Convnet/RNN/Transformer architectures, and a cross-modal map of possibilities. Section 19.2 exposes deep learning's structural failure modes: models are backward-looking interpolative databases that cannot adapt to novelty (visual puzzles, '10 kg steel vs 1 kg feathers', Monty Hall BMW twist, ~20,000 annotators playing whack-a-mole), suffer extreme phrasing and adversarial fragility (panda+gibbon gradient, Alice in Wonderland riddle, prompt engineering as latent-space lookup), fail to learn exact discrete algorithms (~70% digit addition), and invite dangerous theory-of-mind anthropomorphism ('dim image in a mirror'). Sections 19.3–19.6 dismantle 'scale is all you need', contrasting behavioral automatons (C. elegans connectome, trained DNNs) with intelligent agents (Descartes 1637), defining local vs. broad vs. extreme generalization ('Artificial Cognition' = Cognitive Automation vs. AI), diagnosing the Shortcut Rule (2009 Netflix Prize, 1997 DeepBlue), and introducing ARC-AGI (Core Knowledge priors, efficiency ratio, >$1M ARC Prize). Sections 19.7–19.8 formulate intelligence as sensitivity to abstract analogies (Kaleidoscope hypothesis), divide cognition into two complementary poles—value-centric vs. program-centric abstraction (p. 727 table)—and outline the future: program synthesis (p. 730 table), hybrid geometric+algorithmic systems (AlphaGo, self-driving cars), DL-guided program search to tame combinatorial explosion, and perpetual meta-learning over a global library of reusable subroutines. Sections 19.9–19.10 close with lifelong learning resources (Kaggle, arXiv + Google Scholar, Keras ecosystem).
 
@@ -427,3 +427,13 @@ Graph 1 + Graph 2 -> Shared Pentagon Subgraph | Snippet 1 + Snippet 2 -> def com
 ```text
 [Global Subroutine Library] <--Push/Fetch--> [Perpetual Meta-Learner] <-> [Task Program] <-> [Task Stream]
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [CONFIRMS] Akyürek et al. (ICML 2025): Test-Time Training Boosts an 8B LM 6× on ARC-AGI (53%), Reaching 61.9% When Blended with Program Synthesis (2025-07-13)
+- **Primary source:** https://arxiv.org/abs/2411.07279 (Ekin Akyürek, Mehul Damani, Adam Zweiger, Linlu Qiu, Han Guo, Jyothish Pari, Yoon Kim, Jacob Andreas (MIT) · ICML 2025 · arXiv:2411.07279)
+- **What changed:** Directly testing Chollet's Chapter 19 thesis on ARC-AGI, MIT researchers showed that static in-context prompting fails on structurally novel ARC tasks, whereas **Test-Time Training (TTT)**—temporarily updating an 8B LM's weights at inference time on augmented views of each task's few-shot examples—multiplied accuracy 6× to **53.0%** on the ARC-AGI public validation set. Crucially, ensembling neural TTT with discrete **program synthesis** jumped accuracy further to **61.9%**, matching average human performance and proving the two paradigms are strongly complementary.
+- **Relation to Ch. 5:** Strongly confirms Chapter 19.3 & 19.8 ('Scale isn't all you need' + blending deep learning with program synthesis) while updating Chapter 19 with test-time gradient adaptation (TTT) as a concrete third bridge alongside discrete program search.
+- **Engineering takeaway:** For novel low-shot reasoning tasks where static prompting fails, combine test-time adaptation/verification loops with discrete code synthesis rather than only scaling static pretrained weights.

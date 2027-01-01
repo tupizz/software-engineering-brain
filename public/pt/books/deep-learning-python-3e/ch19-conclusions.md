@@ -4,7 +4,7 @@
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 692–738 (PDF 697–743)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch19-conclusions
-- **Cobertura do Ledger:** 55 extracted, 5 merged, 0 skipped (60/60 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2026-12-31) · Ledger 55/60 extracted
 
 > **Resumo direto:** O Capítulo 19 encerra Deep Learning com Python (3ª ed.) sintetizando todo o campo e mapeando seus limites estruturais e futuro. A Seção 19.1 revisa a hierarquia IA -> ML -> Deep Learning -> IA Generativa, a visão geométrica de 'desamassar uma bola de papel' (e por que 'rede neural' é um nome enganoso), os quatro fatores habilitadores, o fluxo universal de ML em 7 passos, templates canônicos em Keras para Dense/Convnet/RNN/Transformer e um mapa de possibilidades multimodais. A Seção 19.2 expõe os limites estruturais do deep learning: modelos são bancos de dados interpolativos voltados ao passado que não se adaptam à novidade (quebra-cabeças visuais, '10 kg de aço vs. 1 kg de penas', variação de Monty Hall com BMW, ~20.000 anotadores num jogo de whack-a-mole), sofrem fragilidade extrema a formulação e ataques adversariais (panda+gibão, charada de Alice no País das Maravilhas, engenharia de prompt como busca no espaço latente), falham em algoritmos discretos exatos (~70% em soma de dígitos) e induzem antropomorfismo via teoria da mente ('imagem turva num espelho'). As Seções 19.3–19.6 desmontam 'escala é tudo o que você precisa', contrastando autômatos comportamentais (conectoma de C. elegans, redes neurais treinadas) com agentes inteligentes (Descartes 1637), definindo generalização local vs. ampla vs. extrema ('Cognição Artificial' = Automação Cognitiva vs. IA), diagnosticando a Regra do Atalho (Netflix Prize 2009, DeepBlue 1997) e apresentando o ARC-AGI (Core Knowledge priors, razão de eficiência, ARC Prize >US$1M). As Seções 19.7–19.8 formulam inteligência como sensibilidade a analogias abstratas (hipótese do caleidoscópio), dividem a cognição em dois polos complementares — abstração centrada em valores vs. centrada em programas (tabela p. 727) — e delineiam o futuro: síntese de programas (tabela p. 730), sistemas híbridos geométricos+algorítmicos (AlphaGo, carros autônomos), busca guiada por DL contra explosão combinatória e meta-aprendizado perpétuo sobre uma biblioteca global de sub-rotinas reutilizáveis. As Seções 19.9–19.10 fecham com recursos contínuos (Kaggle, arXiv + Google Scholar, ecossistema Keras).
 
@@ -427,3 +427,13 @@ Graph 1 + Graph 2 -> Shared Pentagon Subgraph | Snippet 1 + Snippet 2 -> def com
 ```text
 [Global Subroutine Library] <--Push/Fetch--> [Perpetual Meta-Learner] <-> [Task Program] <-> [Task Stream]
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [CONFIRMS] Akyürek et al. (ICML 2025): Test-Time Training Eleva um LM de 8B em 6× no ARC-AGI (53%), Atingindo 61,9% Combinado à Síntese de Programas (2025-07-13)
+- **Fonte primária:** https://arxiv.org/abs/2411.07279 (Ekin Akyürek, Mehul Damani, Adam Zweiger, Linlu Qiu, Han Guo, Jyothish Pari, Yoon Kim, Jacob Andreas (MIT) · ICML 2025 · arXiv:2411.07279)
+- **O que mudou:** Testando diretamente a tese do Capítulo 19 no ARC-AGI, pesquisadores do MIT mostraram que prompting estático em contexto falha em tarefas estruturais inéditas, enquanto **Test-Time Training (TTT)** — atualizar temporariamente os pesos de um LM de 8B durante a inferência sobre exemplos few-shot da própria tarefa — multiplicou a acurácia em 6× para **53,0%** no ARC-AGI público. Crucialmente, combinar TTT neural com **síntese discreta de programas** elevou a acurácia para **61,9%**, alcançando a média humana e provando a complementaridade dos dois polos.
+- **Relação com o Cap. 5:** Confirma fortemente as Seções 19.3 e 19.8 ('Escala não é tudo' + fusão de deep learning e síntese de programas), atualizando o Capítulo 19 com adaptação por gradiente em tempo de teste (TTT) como terceira ponte concreta junto à busca de programas.
+- **Ação prática:** Em tarefas inéditas de raciocínio com poucos exemplos onde prompting estático falha, combine loops de adaptação/verificação em tempo de teste com síntese discreta de código em vez de apenas escalar pesos estáticos.

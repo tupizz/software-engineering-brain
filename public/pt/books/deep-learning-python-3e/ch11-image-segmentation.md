@@ -4,7 +4,7 @@
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 387–414 (PDF 392–419)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch11-image-segmentation
-- **Cobertura do Ledger:** 21 extracted, 3 merged, 0 skipped (24/24 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2026-12-31) · Ledger 21/24 extracted
 
 > **Resumo direto:** A segmentação de imagens atribui uma classe a cada pixel (gerando uma máscara de segmentação), nos sabores semântico, de instância e panóptico. Você pode treinar um encoder-decoder compacto do zero — usando Conv2D com strides no lugar de MaxPooling2D para preservar coordenadas espaciais, Conv2DTranspose para reconstruir a resolução original e IoU para avaliar sobreposição — ou usar prompts em um modelo fundacional pré-treinado como o Segment Anything (SAM) da Meta via KerasHub, com pontos de frente/fundo ou caixas aproximadas, para segmentar objetos arbitrários zero-shot e acelerar a criação de datasets anotados.
 
@@ -77,6 +77,8 @@ Dataset e Codificação de Máscaras Trimap — Oxford-IIIT Pets (pp. 390–394,
 Arquitetura Encoder-Decoder Simétrica: Por que `Conv2D` com Stride Substitui `MaxPooling2D` + Como `Conv2DTranspose` Faz Upsampling (pp. 395–397): `get_model(img_size=(200, 200), num_classes=3)` inicia com `layers.Rescaling(1./255)` e aplica `padding='same'` em todas as camadas para evitar que cortes nas bordas distorçam dimensões espaciais. **Encoder (primeira metade):** 6 camadas `Conv2D` (pares de 64, 128 e 256 filtros 3×3) reduzindo a resolução 3 vezes por fator 2 usando `strides=2` a cada duas camadas (`200×200×3 -> 100×100×64 -> 50×50×128 -> 25×25×256`), comprimindo cada posição espacial para concentrar contexto amplo. **Por que strides em vez de `MaxPooling2D`?** Na classificação só importa *se* um padrão aparece; na segmentação importa exatamente *onde* ele está. Um max pool `2×2` devolve um único escalar por janela de 4 pixels sem registrar de qual das 4 posições veio, destruindo precisão espacial. Convoluções com stride preservam muito melhor a localização (regra geral que Chollet estende a modelos generativos de imagem). **Decoder (segunda metade):** 6 camadas `Conv2DTranspose` (`256, 256[s=2], 128, 128[s=2], 64, 64[s=2]`) funcionam como convoluções aprendíveis de upsampling, restaurando `(25, 25, 256)` para `(200, 200, 64)`, seguidas de `layers.Conv2D(3, 3, activation='softmax', padding='same')` gerando probabilidades por pixel `(None, 200, 200, 3)`. Total exato: **`2.880.643` parâmetros treináveis (`10,99 MB`, 0 não treináveis, p. 396)**.
 
 Avaliando Máscaras com Intersection over Union (`IoU`) e Curvas de Treino (pp. 397–400, Figs. 11.5–11.6): Acurácia simples por pixel engana quando o fundo domina; por isso Chollet introduz **Intersection over Union (IoU)** = `(Área de Interseção entre máscara prevista e real) / (Área da União de ambas)` em `[0, 1]` (`1` = encaixe perfeito, `0` = erro total). No Keras 3, instancie `foreground_iou = keras.metrics.IoU(num_classes=3, target_class_ids=(0,), name='foreground_iou', sparse_y_true=True, sparse_y_pred=False)` — flags essenciais porque os alvos são inteiros esparsos (`0, 1, 2`) enquanto as saídas são vetores softmax densos! Compile com `optimizer='adam'` (atualização da 3ª edição!) e `loss='sparse_categorical_crossentropy'`, salve o melhor peso com `ModelCheckpoint('oxford_segmentation.keras', save_best_only=True)` e treine `epochs=50`, `batch_size=64`. A Fig. 11.5 mostra a perda de treino caindo suavemente (`~0,94 -> ~0,07`) enquanto a perda de validação atinge o mínimo (`~0,355` por volta das épocas 18–21) e passa a dar overfitting visível perto da época 25 (subindo a `~0,85` na época 50). Recarregar `oxford_segmentation.keras` e rodar `np.argmax(pred, axis=-1) * 127` em `val_input_imgs[4]` (Fig. 11.6) produz uma máscara limpa do cão com apenas pequenos artefatos geométricos no fundo.
+
+Artefatos da Máscara Predita na Figura 11.6 (p. 400): Ao inspecionar a máscara gerada por `display_mask(mask)` (`np.argmax(pred, axis=-1) * 127`), Chollet atribui explicitamente **os pequenos artefatos na máscara predita a formas geométricas presentes no primeiro plano e no fundo** da foto, embora o modelo funcione bem no geral.
 
 ### Princípio: Substitua MaxPooling por Convoluções com Stride Sempre que a Localização Espacial Importar
 - **Regra:** Em arquiteturas de predição densa (segmentação, decodificação generativa), faça downsampling com `Conv2D(..., strides=2, padding='same')`, upsampling com `Conv2DTranspose(..., strides=2, padding='same')` correspondente e meça sobreposição por classe com `keras.metrics.IoU`.
@@ -383,3 +385,13 @@ input_box = [[520, 180], [770, 420]] (w=250, h=240) around mango
 ```text
 boxes (1,1,2,2) -> SAM.predict -> index=0 -> Crisp mango mask (peaches excluded)
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] SAM 2 (ICLR 2025 Menção Honrosa): Memória em Streaming Unifica Segmentação em Imagens e Vídeos em Tempo Real (2025-04-24)
+- **Fonte primária:** https://arxiv.org/abs/2408.00714 (Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang Hu, Christoph Feichtenhofer et al. (Meta FAIR) · ICLR 2025 (Outstanding Paper Honorable Mention) · arXiv:2408.00714)
+- **O que mudou:** Enquanto a Seção 11.2.2 cobre o Segment Anything original de abril de 2023 (`sam_huge_sa1b`, apenas imagens), o SAM 2 da Meta FAIR (aceito na ICLR 2025 com Menção Honrosa de Outstanding Paper) introduziu uma arquitetura com memória em streaming treinada no dataset SA-V que segmenta objetos arbitrários em imagens e vídeos em tempo real com menos prompts e inferência mais rápida que o SAM 1.
+- **Relação com o Cap. 5:** Atualiza o fluxo de segmentação via prompts da Seção 11.2.2 do SAM 1 estático para rastreamento unificado de imagem e vídeo, confirmando o conselho prático de Chollet de usar modelos da família SAM para anotação rápida de datasets.
+- **Ação prática:** Em novos pipelines de segmentação zero-shot ou anotação envolvendo vídeo ou múltiplas vistas, prefira o SAM 2 ao SAM 1 pela menor latência por quadro e consistência temporal.

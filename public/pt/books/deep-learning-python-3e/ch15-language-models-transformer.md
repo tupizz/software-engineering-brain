@@ -4,7 +4,7 @@
 - **Edição:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Páginas:** pp. 518–572 (PDF 523–577)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch15-language-models-transformer
-- **Cobertura do Ledger:** 49 extracted, 4 merged, 0 skipped (53/53 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2026-12-31) · Ledger 49/53 extracted
 
 > **Resumo direto:** Classificar diretamente todas as frases possíveis de saída é combinatoriamente impossível (`20.000^4 = 160 quatrilhões` de sequências de 4 palavras), então modelos de linguagem fatoram a geração na previsão do próximo token `p(token|tokens passados)` rodada de forma autoregressiva na inferência. RNNs encoder-decoder falham em sequências longas porque espremem toda a frase de origem num único vetor de estado fixo e iteram passo a passo no tempo. O Transformer de Vaswani et al. substitui totalmente a recorrência por Atenção Multi-Cabeças de Produto Escalar Escalado (`sum(softmax(Q·K^T / sqrt(d)) * V)`), redes feed-forward ReLU de duas camadas, `LayerNormalization`, conexões residuais, máscara causal e `PositionalEmbedding` aprendido — treinando 3× mais rápido em paralelo com metade dos parâmetros enquanto vence a GRU na tradução (67% vs. 65%) e escala para o RoBERTa pré-treinado de 124M parâmetros (`93,66%` no IMDb em apenas 1 época). Conceitualmente, o Transformer é um banco de dados contínuo e interpolativo de programas vetoriais não lineares — o que explica tanto sua generalização impressionante quanto sua tendência a alucinar.
 

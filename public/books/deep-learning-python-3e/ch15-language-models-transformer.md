@@ -4,7 +4,7 @@
 - **Edition:** 3rd Edition MEAP V03 (Manning Publications, 2025)
 - **Pages:** pp. 518–572 (PDF 523–577)
 - **URL:** https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch15-language-models-transformer
-- **Ledger Coverage:** 49 extracted, 4 merged, 0 skipped (53/53 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2026-12-31) · Ledger 49/53 extracted
 
 > **Plain-language summary:** Direct classification over all possible output sentences is combinatorially impossible (`20,000^4 = 160 quadrillion` 4-word sequences), so language models factor generation into next-token prediction `p(token|past tokens)` executed autoregressively at inference. Encoder-decoder RNNs break down on long sequences because they force the entire source sentence through one fixed state vector and loop sequentially across timesteps. Vaswani et al.'s Transformer replaces recurrence entirely with Multi-Head Scaled Dot-Product Attention (`sum(softmax(Q·K^T / sqrt(d)) * V)`), two-layer ReLU feed-forward networks, `LayerNormalization`, residual connections, causal masking, and learned `PositionalEmbedding`—training 3× faster in parallel with half the parameters while beating the GRU on translation (67% vs. 65%) and scaling to pretrained 124M-parameter RoBERTa (`93.66%` on IMDb in a single epoch). Conceptually, a Transformer is a deep, continuous, interpolative database of nonlinear vector programs—explaining both its remarkable generalization and its tendency to hallucinate.
 

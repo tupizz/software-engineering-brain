@@ -723,3 +723,13 @@ ENCODER: Input -> MHA (+res) -> LN -> Dense->Dense (+res) -> LN ---+
                                                                    | (K,V)
 DECODER: Input -> MHA (+res) -> LN -> Cross-MHA (+res) -> LN -> Dense->Dense (+res) -> LN -> Out
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] Keras 3.8+ (2025–2026): Official OpenVINO Inference Backend & Built-In Int4, GPTQ, and AWQ Quantization (2025-02-01)
+- **Primary source:** https://github.com/keras-team/keras/releases (Keras Team & Intel OpenVINO Engineering · Keras 3 Official Releases & Developer Guides (keras.io / github.com/keras-team/keras))
+- **What changed:** Beyond the three training backends covered in Chapters 3, 7, and 18 (TensorFlow, PyTorch, JAX) and MEAP V03's `int8`/`float8` quantization, Keras 3.8+ added an official OpenVINO inference backend (`KERAS_BACKEND='openvino'` and `model.export(..., format='openvino')`, later modularized into a pluggable `keras-openvino` package) plus an expanded native `keras.quantizers` framework covering `int4`, `GPTQ`, and `AWQ` alongside `int8` and `float8`.
+- **Relation to Ch. 5:** Updates Chapters 3, 7, and 18 by extending Keras 3's multi-backend promise into hardware-accelerated CPU/NPU inference via OpenVINO and sub-8-bit (`int4`/GPTQ/AWQ) weight compression.
+- **Engineering takeaway:** When deploying Keras 3 models to Intel CPUs/NPUs or serving LLMs under tight VRAM budgets, use Keras 3's native `int4`/GPTQ/AWQ quantizers and OpenVINO export instead of hand-writing custom quantization kernels.

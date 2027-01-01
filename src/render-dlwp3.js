@@ -1,5 +1,5 @@
 // Bilingual HTML & Markdown renderers for modular ledger-tracked books (Schema v1.1),
-// starting with Deep Learning with Python, 3rd Edition (MEAP V03) + Pilot Chapter 5.
+// powering Deep Learning with Python, 3rd Edition (MEAP V03) across all 19 chapters.
 import { ICONS } from './icons.js';
 import { PILLARS, SITE_URL } from './synthesis.js';
 
@@ -193,8 +193,8 @@ export function renderModularBookPage(brain, entry, lang, layout) {
           const verifiedChs = entry.extractedChapters.filter(c => Number.isFinite(c.verification?.testScore) && c.verification.testScore >= 9);
           const chListEn = chNums.length > 1 ? `Chapters ${chNums.slice(0, -1).join(', ')}, and ${chNums[chNums.length - 1]}` : `Chapter ${chNums[0]}`;
           const chListPt = chNums.length > 1 ? `Os Capítulos ${chNums.slice(0, -1).join(', ')} e ${chNums[chNums.length - 1]}` : `O Capítulo ${chNums[0]}`;
-          const verifiedTagEn = verifiedChs.length ? `${verifiedChs.length} BLIND-VERIFIED 10.0/10` : 'STEP 3 COMPLETE';
-          const verifiedTagPt = verifiedChs.length ? `${verifiedChs.length} VERIFICADOS ÀS CEGAS 10.0/10` : 'ETAPA 3 COMPLETA';
+          const verifiedTagEn = verifiedChs.length ? `${verifiedChs.length}/${entry.extractedChapters.length} BLIND-VERIFIED (>=9/10)` : 'STEP 3 COMPLETE';
+          const verifiedTagPt = verifiedChs.length ? `${verifiedChs.length}/${entry.extractedChapters.length} VERIFICADOS ÀS CEGAS (>=9/10)` : 'ETAPA 3 COMPLETA';
           return `
           <div class="pilot-callout">
             <div>
@@ -341,7 +341,7 @@ export function renderModularBookPage(brain, entry, lang, layout) {
               <span class="marker-sep">·</span>
               <span>${tr('STORED VISIBLY APART FROM BOOK CONTENT', 'SEPARADO DO CONTEÚDO DO LIVRO')}</span>
             </div>
-            <h3 style="margin-bottom:8px">${tr(`What Changed Recently (${entry.updates2025.updates.length} Verified Primary Sources for Ch. 5)`, `O Que Mudou Recentemente (${entry.updates2025.updates.length} Fontes Primárias para o Cap. 5)`)}</h3>
+            <h3 style="margin-bottom:8px">${tr(`What Changed Recently (${entry.updates2025.updates.length} Verified Primary Sources Across the Book)`, `O Que Mudou Recentemente (${entry.updates2025.updates.length} Fontes Primárias Ao Longo do Livro)`)}</h3>
             <p style="font-size:13.5px;color:var(--ink-muted);margin-bottom:14px">${esc(t(entry.updates2025.separationNote))}</p>
             <div class="tradeoff-list">
               ${entry.updates2025.updates.map(u => `
@@ -371,8 +371,8 @@ export function renderModularBookPage(brain, entry, lang, layout) {
         </div>
         <div class="rail-box">
           <div class="rail-title">${tr('LLM & Raw Exports', 'Exportação para LLMs')}</div>
-          <a class="rail-link" href="${mdUrl}"><strong>${b.id}.md</strong><small>${tr('Book overview + Ch. 5 Markdown', 'Visão geral + Cap. 5 Markdown')}</small></a>
-          ${pilotCh ? `<a class="rail-link" href="${isPt ? `/pt/books/${b.id}/${pilotCh.slug}.md` : `/books/${b.id}/${pilotCh.slug}.md`}"><strong>${pilotCh.slug}.md</strong><small>${tr('Full Chapter 5 Markdown', 'Capítulo 5 completo em Markdown')}</small></a>` : ''}
+          <a class="rail-link" href="${mdUrl}"><strong>${b.id}.md</strong><small>${tr(`Book overview + all ${entry.extractedChapters.length} chapters Markdown`, `Visão geral + todos os ${entry.extractedChapters.length} caps. em Markdown`)}</small></a>
+          ${pilotCh ? `<a class="rail-link" href="${isPt ? `/pt/books/${b.id}/${pilotCh.slug}.md` : `/books/${b.id}/${pilotCh.slug}.md`}"><strong>${pilotCh.slug}.md</strong><small>${tr('Core Ch. 5 Fundamentals Markdown', 'Cap. 5 Fundamentos em Markdown')}</small></a>` : ''}
           <a class="rail-link" href="/llms.txt"><strong>/llms.txt</strong><small>${tr('Full brain index', 'Índice geral para LLMs')}</small></a>
           <a class="rail-link" href="${locPath(lang, '/concepts')}"><strong>${tr('Cross-Book Map', 'Mapa Entre Livros')}</strong><small>${tr('Agreements & disagreements', 'Consensos e divergências')}</small></a>
         </div>
@@ -403,9 +403,16 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
   const ver = chEntry.verification;
   const mdUrl = isPt ? `/pt/books/${b.id}/${chEntry.slug}.md` : `/books/${b.id}/${chEntry.slug}.md`;
   const updates = (entry.updates2025?.updates || []).filter(u => u.chapterNum === ch.num);
-  const crossClusters = ch.num === 5
-    ? (brain.crossBookMap?.clusters || []).filter(c => (c.mergedSources || []).some(ms => ms.bookId === b.id))
-    : [];
+  const crossClusters = (brain.crossBookMap?.clusters || []).filter(c =>
+    (c.mergedSources || []).some(ms =>
+      ms.bookId === b.id && (
+        ms.chapterId === ch.id ||
+        (ch.num === 16 && ms.chapterId === 'language-models-and-transformer') ||
+        (ch.num === 8 && ms.chapterId === 'modern-convnet-patterns') ||
+        (ch.num === 10 && ms.chapterId === 'modern-convnet-patterns')
+      )
+    )
+  );
   const figCount = (chEntry.diagramsAndVisuals || []).length;
   const firstFigRef = chEntry.diagramsAndVisuals?.[0]?.figRef || '';
   const lastFigRef = chEntry.diagramsAndVisuals?.[figCount - 1]?.figRef || '';
@@ -427,11 +434,18 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
   const prevCh = chIdx > 0 ? entry.extractedChapters[chIdx - 1] : null;
   const nextCh = chIdx >= 0 && chIdx < (entry.extractedChapters || []).length - 1 ? entry.extractedChapters[chIdx + 1] : null;
 
+  const stripLeadingNum = (num, title) => {
+    const raw = String(title || '');
+    if (!num) return raw;
+    const pat = String(num).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, '[–-]');
+    return raw.replace(new RegExp(`^${pat}\\s+`), '');
+  };
+
   const tocHtml = [
     `<div class="toc-part-lbl">${esc(b.code)} · ${tr('Ch.', 'Cap.')} ${ch.num}</div>`,
     ...(ch.num === 5 ? [`<a class="toc-link" href="#simulator"><span class="toc-num">SIM</span><span>${tr('Trade-Off Simulator', 'Simulador Interativo')}</span></a>`] : []),
     ...(ch.num === 5 && entry.explainer ? [`<a class="toc-link" href="#explainer"><span class="toc-num">HF</span><span>${tr('HyperFrames Explainer', 'Explainer HyperFrames')}</span></a>`] : []),
-    ...chEntry.sections.map(s => `<a class="toc-link" href="#${s.id}"><span class="toc-num">${esc(s.num)}</span><span>${esc(t(s.title))}</span></a>`),
+    ...chEntry.sections.map(s => `<a class="toc-link" href="#${s.id}"><span class="toc-num">${esc(s.num)}</span><span>${fmtInline(stripLeadingNum(s.num, t(s.title)))}</span></a>`),
     ...(figCount ? [`<a class="toc-link" href="#figures"><span class="toc-num">${String(figCount).padStart(2, '0')}</span><span>${tr(`All ${figCount} Original Figures`, `Todas as ${figCount} Figuras`)}</span></a>`] : []),
     ...((chEntry.comparisonTables?.length || listings.length) ? [`<a class="toc-link" href="#tables"><span class="toc-num">TB</span><span>${tr('Tables & Listings', 'Tabelas e Listings')}</span></a>`] : []),
     ...(crossClusters.length ? [`<a class="toc-link" href="#cross-book"><span class="toc-num">XB</span><span>${tr('Cross-Book Synthesis', 'Conexões Entre Livros')}</span></a>`] : []),
@@ -450,7 +464,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <span class="marker-sep">·</span>
           <span>MEAP V03</span>
         </div>
-        <h2>${esc(t(sec.title))}</h2>
+        <h2>${fmtInline(stripLeadingNum(sec.num, t(sec.title)))}</h2>
 
         <!-- Progressive Depth 1: Short Plain-Language Answer -->
         <div class="chapter-core"><strong>${tr('In plain language:', 'Em linguagem direta:')}</strong> ${fmtInline(t(sec.plainIdea))}</div>
@@ -655,7 +669,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
   const crossBookHtml = crossClusters.length ? `
     <section id="cross-book" class="chapter">
       <div class="marker"><span class="marker-num">[STEP 5 · CROSS-BOOK SYNTHESIS]</span><span class="marker-sep">·</span><span>${tr('AGREEMENTS, DISAGREEMENTS & CONTEXTS', 'CONSENSOS, DIVERGÊNCIAS E CONTEXTOS')}</span></div>
-      <h2>${tr('How Chapter 5 Connects Across the Brain', 'Como o Capítulo 5 se Conecta aos Outros Livros')}</h2>
+      <h2>${tr(`How Chapter ${ch.num} Connects Across the Brain`, `Como o Capítulo ${ch.num} se Conecta aos Outros Livros`)}</h2>
       ${crossClusters.map(cl => `
         <div class="crossbook-card">
           <h3>${esc(t(cl.title))}</h3>
@@ -691,7 +705,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
         <span class="marker-sep">·</span>
         <span>${tr('STORED VISIBLY APART FROM BOOK PROSE · PRIMARY SOURCES ONLY', 'SEPARADO DO TEXTO DO LIVRO · APENAS FONTES PRIMÁRIAS')}</span>
       </div>
-      <h2>${tr(`Recent Research Updates for Chapter 5 (${updates.length} Verified Sources)`, `Atualizações Recentes de Pesquisa para o Capítulo 5 (${updates.length} Fontes Verificadas)`)}</h2>
+      <h2>${tr(`Recent Research Updates for Chapter ${ch.num} (${updates.length} Verified Sources)`, `Atualizações Recentes de Pesquisa para o Capítulo ${ch.num} (${updates.length} Fontes Verificadas)`)}</h2>
       <p style="color:var(--ink-muted);font-size:14px;margin-bottom:16px">${esc(t(entry.updates2025?.separationNote))}</p>
       <div class="tradeoff-list">
         ${updates.map(u => `
@@ -703,7 +717,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
             </div>
             <p style="font-size:13px;color:var(--ink-faint);margin:0 0 6px">${esc(u.authors)} · ${esc(u.venue)}</p>
             <p class="tradeoff-a" style="margin-bottom:6px">${fmtInline(t(u.whatChanged))}</p>
-            <p class="tradeoff-a" style="margin-bottom:6px"><strong>${tr('Relation to Ch. 5:', 'Relação com o Cap. 5:')}</strong> ${fmtInline(t(u.relationToBook))}</p>
+            <p class="tradeoff-a" style="margin-bottom:6px"><strong>${tr(`Relation to Ch. ${ch.num}:`, `Relação com o Cap. ${ch.num}:`)}</strong> ${fmtInline(t(u.relationToBook))}</p>
             <p class="tradeoff-a"><strong>${tr('Engineering action:', 'Ação prática:')}</strong> ${fmtInline(t(u.engineeringTakeaway))} · <a href="${escAttr(u.sourceUrl)}" target="_blank" rel="noopener">${tr('Primary source ↗', 'Fonte primária ↗')}</a>${u.secondaryPrimaryUrl ? ` · <a href="${escAttr(u.secondaryPrimaryUrl)}" target="_blank" rel="noopener">${tr('Follow-up paper ↗', 'Paper complementar ↗')}</a>` : ''}</p>
           </article>
         `).join('')}
@@ -739,7 +753,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <span>${esc(b.code)} · ${tr('Ch.', 'Cap.')} ${ch.num}</span>
           <span data-chapter-count>${chEntry.sections.length} / ${chEntry.sections.length}</span>
         </div>
-        <input class="toc-filter" type="search" data-toc-filter placeholder="${tr('Filter sections…', 'Filtrar seções…')}" aria-label="${tr('Filter sections in Chapter 5', 'Filtrar seções do Capítulo 5')}">
+        <input class="toc-filter" type="search" data-toc-filter placeholder="${tr('Filter sections…', 'Filtrar seções…')}" aria-label="${tr(`Filter sections in Chapter ${ch.num}`, `Filtrar seções do Capítulo ${ch.num}`)}">
         <nav>${tocHtml}</nav>
       </aside>
 
