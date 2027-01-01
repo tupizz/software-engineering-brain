@@ -21,7 +21,7 @@ Every modern deep learning framework combines three essential capabilities: (1) 
 - **Rationale:** Deep learning stacks naturally split into two strata: (a) a differentiable array runtime managing device memory, kernel fusion, and reverse-mode autodiff, and (b) a neural architecture abstraction managing stateful layers, parameter tracking, optimization schedules, and metrics. Coupling your domain model directly to one engine's quirks locks you out of faster compilers (e.g., JAX/XLA on TPUs) or mature serving stacks (e.g., TFLite/TF-Serving).
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Every modern deep learning framework combines three essential capabilities: (1) automatic differentiation (gradients for arbitrary differentiable functions, first published by Wengert in 1964, CACM Vol. 7 No. 8), (2) tensor execution on CPUs, GPUs, and specialized accelerators, and (3) distributed execution across multiple GPUs or machines.
 - Until the late 2000s, engineers coded gradients by hand in C++ and GPU programming was impractical; Python's scientific rise and NVIDIA's 2006 CUDA release changed that.
 - Theano (~2009) became the conceptual ancestor combining autodiff and GPU execution, gaining traction in 2013–2014 alongside Torch 7 (Lua) and Caffe (C++) after ImageNet 2012.
@@ -81,7 +81,7 @@ TensorFlow (Google; initial release Nov 2015, v1 Feb 2017, v2 Oct 2019) is a ful
 - **Rationale:** Separating immutable `tf.Tensor` values from mutable `tf.Variable` handles enables TensorFlow's compiler to treat dataflow edges as pure SSA values while isolating side effects to explicit variable-assignment ops. Recording operations onto a scoped `GradientTape` avoids global memory retention, and XLA lowers the traced graph into fused GPU/TPU kernels that minimize high-bandwidth memory (HBM) round-trips.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - TensorFlow (Google; initial release Nov 2015, v1 Feb 2017, v2 Oct 2019) is a full production platform—including TFX (workflows), TF-Serving (deployment), TF Optimization Toolkit (quantization/pruning), and TFLite/MediaPipe (mobile).
 - Constant tensors are created with `tf.ones(shape=(2,1))`, `tf.zeros(shape=(2,1))`, and `tf.constant([1,2,3], dtype='float32')` (Listing 3.1), and random tensors via `tf.random.normal(shape=(3,1), mean=0., stddev=1.)` and `tf.random.uniform(shape=(3,1), minval=0., maxval=1.)` (Listing 3.2).
 - Unlike NumPy arrays (Listing 3.3), TF tensors are NOT assignable: `x[0, 0] = 0.` raises `'EagerTensor object does not support item assignment'` (Listing 3.4).
@@ -149,7 +149,7 @@ In Sec. 3.3.2 (a classic ML job interview filter), Chollet generates 1,000 sampl
 - **Rationale:** Solving `min_{W,b} (1/N) sum_i (y_i - (x_i W + b))^2` is a convex quadratic objective in `(W, b)`. With full-batch gradient descent, every step moves along the exact empirical gradient rather than a noisy mini-batch estimate, giving smooth monotonic convergence to the global minimum around loss `0.025` (the residual loss comes from overlapping Gaussian tails).
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - In Sec. 3.3.2 (a classic ML job interview filter), Chollet generates 1,000 samples per class from 2D multivariate normal distributions with shared oval covariance `cov=[[1, 0.5], [0.5, 1]]` and means `[0, 3]` (class 0) vs. `[3, 0]` (class 1) (Listing 3.13), stacks them into `inputs` of shape `(2000, 2)` `float32` (Listing 3.14), creates `targets` of shape `(2000, 1)` (Listing 3.15), and plots them (Listing 3.16, Fig. 3.1).
 - The classifier initializes `W` uniformly with shape `(2, 1)` and `b` to zeros `(1,)` (Listing 3.17), computes `tf.matmul(inputs, W) + b` (Listing 3.18), and minimizes `tf.reduce_mean(tf.square(targets - predictions))` (Listing 3.19).
 - Wrapped in `@tf.function(jit_compile=True)`, `training_step` computes `tape.gradient(loss, [W, b])` and applies `assign_sub(grad * learning_rate)` with `learning_rate = 0.1` (Listing 3.20).
@@ -217,7 +217,7 @@ PyTorch (Meta/formerly Facebook; initial release Sept 2016, v1.0 2018, v2.0 2023
 - **Rationale:** PyTorch implements define-by-run reverse-mode autodiff: every tensor op whose inputs have `requires_grad=True` attaches a `grad_fn` pointer to the output tensor, forming an ephemeral DAG freed after `.backward()`. Summing into `.grad` (`+=`) avoids allocating a fresh buffer when multiple downstream loss branches or micro-batches contribute to the same parameter.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - PyTorch (Meta/formerly Facebook; initial release Sept 2016, v1.0 2018, v2.0 2023) inherits its imperative style from Chainer and NumPy-Autograd and sits at the center of a vast research ecosystem (`torchvision`, `torchaudio`, Hugging Face).
 - It is slightly higher-level than TF/JAX because it ships its own layers and optimizers (compatible with Keras when PyTorch is the Keras backend).
 - First gotcha: the install and import name is `torch`, not `pytorch`.
@@ -279,7 +279,7 @@ In Sec. 3.4.2, the raw pure-PyTorch linear classifier creates `W` and `b` with `
 - **Rationale:** PyTorch's object-oriented training step relies on shared mutable references: `optimizer` holds pointers to the exact `Parameter` objects inside `model`, `loss.backward()` mutates each `Parameter.grad` in place, `optimizer.step()` reads `.grad` to update `.data` under `no_grad`, and `zero_grad()` resets `.grad` before the next pass.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - In Sec. 3.4.2, the raw pure-PyTorch linear classifier creates `W` and `b` with `requires_grad=True`, runs `loss.backward()`, reads `W.grad, b.grad`, updates weights inside `with torch.no_grad():` (so the update is excluded from backpropagation), and clears `W.grad = None; b.grad = None`.
 - To package state and computation cleanly, PyTorch provides `torch.nn.Module` (Listing 3.27): subclass `Module`, define `torch.nn.Parameter` attributes in `__init__()` (after `super().__init__()`), and implement `forward(self, inputs)`.
 - Always invoke instances via `__call__` (`model(torch_inputs)`) rather than `.forward()` directly so framework hooks execute.
@@ -346,7 +346,7 @@ JAX (Google, 2018) powers many frontier generative AI labs (DeepMind, Apple, Mid
 - **Rationale:** In functional automatic differentiation, a pure function `f(state, x) -> scalar` has a mathematically well-defined reverse-mode Jacobian-vector product with respect to its first PyTree argument (`argnums=0` by default). Because there are no hidden side effects, XLA can trace the function once on abstract shapes/dtypes into a Jaxpr/HLO graph, fuse operators across entire training steps, and replicate or shard execution cleanly across thousands of TPU/GPU cores.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - JAX (Google, 2018) powers many frontier generative AI labs (DeepMind, Apple, Midjourney, Anthropic, Cohere) because its stateless functional design enables automatic parallelization, distributed TPU scaling, and XLA compilation without synchronization hazards.
 - Unlike TF and PyTorch, JAX does not invent a divergent numerical API: `from jax import numpy as jnp` implements NumPy as-is (Listing 3.28: `jnp.ones`, `jnp.zeros`, `jnp.array`; Listing 3.32: `jnp.square`, `jnp.sqrt`, `jnp.matmul`, `jax.nn.relu`).
 - Exactly two things differ from NumPy because of statelessness: (1) PRNG (Sec. 3.5.3): NumPy relies on hidden global state (`np.random.get_state()` / `seed()`, Listing 3.29).
@@ -411,7 +411,7 @@ In Sec. 3.5.4, the pure JAX linear classifier differs from TensorFlow and PyTorc
 - **Rationale:** Because `training_step` is a pure function `(inputs, targets, W, b) -> (loss, W_new, b_new)`, XLA compiles the forward pass, reverse-mode autodiff, and SGD weight update into a single fused executable graph with zero Python interpreter overhead between ops.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - In Sec. 3.5.4, the pure JAX linear classifier differs from TensorFlow and PyTorch in two decisive ways: (1) every function is stateless—`W` and `b` enter as arguments and their updated values are explicitly returned—and (2) gradients come from `grad_fn = jax.value_and_grad(compute_loss)` where `compute_loss(state, inputs, targets)` unpacks `W, b = state`, runs `model(inputs, W, b)`, and returns scalar `mean_squared_error`.
 - The `@jax.jit`-decorated `training_step(inputs, targets, W, b)` calls `loss, grads = grad_fn((W, b), inputs, targets)`, unpacks `grad_wrt_W, grad_wrt_b = grads`, computes new `W = W - grad_wrt_W * learning_rate` and `b = b - grad_wrt_b * learning_rate`, and returns `loss, W, b`.
 - The 40-step loop rebinds `loss, W, b = training_step(inputs, targets, W, b)`.
@@ -477,7 +477,7 @@ Keras launched in March 2015, reached V2 in 2017, and V3 in 2023. It is used acr
 - **Rationale:** Keras 3 achieves backend independence by routing all layer math through a unified `keras.ops` dispatch table that maps onto native `tf.*`, `torch.*`, or `jax.numpy.*` primitives at import time—zero wrapper overhead during compiled execution.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Keras launched in March 2015, reached V2 in 2017, and V3 in 2023.
 - It is used across academia, startups, Kaggle, and large organizations including Google, Netflix, Uber, YouTube (recommendations), CERN, NASA, Yelp, Instacart, Square, and Waymo (self-driving sensor processing).
 - Rather than enforcing a single rigid workflow, Keras offers a spectrum from very high-level to low-level control (progressive disclosure, detailed in Ch. 7).
@@ -537,7 +537,7 @@ In Sec. 3.7.1, a layer is a data-processing module mapping one or more input ten
 - **Rationale:** Lazy initialization inside `Layer.__call__` decouples layer instantiation from input dimensionality, eliminating `O(L)` manual shape-propagation boilerplate across `L`-layer DAGs. Statistically, restricting the parameter manifold via topology (e.g., convolutions for translation equivariance, residual connections for gradient flow, attention for token routing) narrows the hypothesis space so finite training data generalizes instead of memorizing.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - In Sec. 3.7.1, a layer is a data-processing module mapping one or more input tensors to output tensors, usually holding learnable weight state updated by SGD.
 - Different tensor ranks pair with specialized layer families: 2D vector data `(samples, features)` → `Dense`; 3D sequence data `(samples, timesteps, features)` → `LSTM` or `Conv1D`; 4D image data → `Conv2D`.
 - Everything in Keras centers on `keras.Layer` (Listing 3.33: `SimpleDense(keras.Layer)`).
@@ -606,7 +606,7 @@ In Sec. 3.7.3, after defining architecture, `model.compile(optimizer, loss, metr
 - **Rationale:** Gradient descent can minimize only differentiable surrogate losses (e.g., cross-entropy), whereas business/product quality is often measured by discontinuous threshold metrics (accuracy, precision/recall, AUC). Keeping validation data strictly outside the gradient update loop makes `val_loss` an unbiased estimator of out-of-sample generalization (until repeated hyperparameter tuning leaks validation info, covered in Ch. 5).
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - In Sec. 3.7.3, after defining architecture, `model.compile(optimizer, loss, metrics)` configures three things: (1) loss/objective function (minimized directly during training), (2) optimizer (SGD variant determining weight updates), and (3) metrics (monitored during training/validation, NOT optimized directly, so metrics need NOT be differentiable).
 - Arguments can be passed as case-insensitive string shortcuts (`'rmsprop'`, `'mean_squared_error'`, `['accuracy']`) or explicit class instances (`keras.optimizers.RMSprop(learning_rate=1e-4)`, `keras.losses.MeanSquaredError()`, `keras.metrics.BinaryAccuracy()`) when configuring hyperparameters or passing custom functions.
 - Built-in catalogs include optimizers (`SGD`, `RMSprop`, `Adam`), losses (`CategoricalCrossentropy`, `SparseCategoricalCrossentropy`, `BinaryCrossentropy`, `MeanSquaredError`, `KLDivergence`, `CosineSimilarity`), and metrics (`CategoricalAccuracy`, `SparseCategoricalAccuracy`, `BinaryAccuracy`, `AUC`, `Precision`, `Recall`).

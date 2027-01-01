@@ -421,11 +421,15 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
   const lastLstRef = listings[listings.length - 1]?.ref || '';
   const isVerified = ver && ver.testScore != null;
 
-  // Map every section ID and chapter slug across all extracted chapters for leak-free internal links
+  const isDlwp = b.id === 'deep-learning-python-3e';
+  const edTag = isDlwp ? 'MEAP V03' : (b.code === 'FSA2' ? '2nd Ed. (2025)' : esc(b.code));
+  // Map every section ID, chapter ID, and chapter slug across all extracted chapters for leak-free internal links
   const secToChapterSlug = {};
+  const chIdToSlug = {};
   const slugSet = new Set();
   for (const c of entry.extractedChapters || []) {
     slugSet.add(c.slug);
+    if (c.chapter?.id) chIdToSlug[c.chapter.id] = c.slug;
     for (const s of c.sections || []) {
       secToChapterSlug[s.id] = c.slug;
     }
@@ -443,8 +447,8 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
 
   const tocHtml = [
     `<div class="toc-part-lbl">${esc(b.code)} · ${tr('Ch.', 'Cap.')} ${ch.num}</div>`,
-    ...(ch.num === 5 ? [`<a class="toc-link" href="#simulator"><span class="toc-num">SIM</span><span>${tr('Trade-Off Simulator', 'Simulador Interativo')}</span></a>`] : []),
-    ...(ch.num === 5 && entry.explainer ? [`<a class="toc-link" href="#explainer"><span class="toc-num">HF</span><span>${tr('HyperFrames Explainer', 'Explainer HyperFrames')}</span></a>`] : []),
+    ...(isDlwp && ch.num === 5 ? [`<a class="toc-link" href="#simulator"><span class="toc-num">SIM</span><span>${tr('Trade-Off Simulator', 'Simulador Interativo')}</span></a>`] : []),
+    ...(isDlwp && ch.num === 5 && entry.explainer ? [`<a class="toc-link" href="#explainer"><span class="toc-num">HF</span><span>${tr('HyperFrames Explainer', 'Explainer HyperFrames')}</span></a>`] : []),
     ...chEntry.sections.map(s => `<a class="toc-link" href="#${s.id}"><span class="toc-num">${esc(s.num)}</span><span>${fmtInline(stripLeadingNum(s.num, t(s.title)))}</span></a>`),
     ...(figCount ? [`<a class="toc-link" href="#figures"><span class="toc-num">${String(figCount).padStart(2, '0')}</span><span>${tr(`All ${figCount} Original Figures`, `Todas as ${figCount} Figuras`)}</span></a>`] : []),
     ...((chEntry.comparisonTables?.length || listings.length) ? [`<a class="toc-link" href="#tables"><span class="toc-num">TB</span><span>${tr('Tables & Listings', 'Tabelas e Listings')}</span></a>`] : []),
@@ -462,7 +466,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <span class="marker-sep">·</span>
           <span>${esc(sec.source?.printedPages || '')} (${tr('PDF', 'PDF')} ${esc(sec.source?.pdfPages || '')})</span>
           <span class="marker-sep">·</span>
-          <span>MEAP V03</span>
+          <span>${edTag}</span>
         </div>
         <h2>${fmtInline(stripLeadingNum(sec.num, t(sec.title)))}</h2>
 
@@ -489,7 +493,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <div class="chapter-sub">${tr('Provenance Separation (Author Says vs. Inferred vs. Created Example)', 'Separação de Proveniência (O Autor Diz vs. Inferência vs. Exemplo Criado)')}</div>
           <div class="provenance-grid">
             <div class="prov-col">
-              <div class="prov-head"><span class="tag tag-ok">${tr('Author Says (MEAP V03)', 'O Autor Afirma (MEAP V03)')}</span></div>
+              <div class="prov-head"><span class="tag tag-ok">${tr(`Author Says (${edTag})`, `O Autor Afirma (${edTag})`)}</span></div>
               <ul>${tArr(sec.provenance.authorSays).map(x => `<li>${fmtInline(x)}</li>`).join('')}</ul>
             </div>
             <div class="prov-col">
@@ -565,11 +569,20 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
                     ? `#${lk.targetSection}`
                     : locPath(lang, `/books/${b.id}/${targetSlug}#${lk.targetSection}`);
                   label = `${b.code} · ${lk.targetSection}`;
+                } else if (lk.targetSection && chIdToSlug[lk.targetSection]) {
+                  const targetSlug = chIdToSlug[lk.targetSection];
+                  href = targetSlug === chEntry.slug
+                    ? '#'
+                    : locPath(lang, `/books/${b.id}/${targetSlug}`);
+                  label = `${b.code} · ${lk.targetSection}`;
                 } else if (lk.targetSection && slugSet.has(lk.targetSection)) {
                   href = locPath(lang, `/books/${b.id}/${lk.targetSection}`);
                   label = `${b.code} · ${lk.targetSection}`;
+                } else if (lk.targetSection && (entry.chapters || []).some(c => c.id === lk.targetSection)) {
+                  href = locPath(lang, `/books/${b.id}#${lk.targetSection}`);
+                  label = `${b.code} · ${lk.targetSection}`;
                 } else {
-                  href = locPath(lang, `/books/${b.id}#chapter-ledger`);
+                  href = locPath(lang, isDlwp ? `/books/${b.id}#chapter-ledger` : `/books/${b.id}`);
                   label = `${b.code} · ${lk.targetSection}`;
                 }
               } else if (brain.bookMap[lk.targetId]) {
@@ -599,8 +612,8 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
       <div class="marker"><span class="marker-num">[ALL ${figCount} FIGURES]</span><span class="marker-sep">·</span><span>${tr('ORIGINAL VECTOR REDRAWS + COPYABLE ASCII · VISUALLY INSPECTED', 'REDESENHOS VETORIAIS ORIGINAIS + ASCII COPIÁVEL · INSPECIONADOS VISUALMENTE')}</span></div>
       <h2>${tr(`Chapter ${ch.num} Figures (${firstFigRef} – ${lastFigRef})`, `Figuras do Capítulo ${ch.num} (${firstFigRef} – ${lastFigRef})`)}</h2>
       <p style="color:var(--ink-muted)">${tr(
-        'Every figure below was visually inspected on the original MEAP V03 PDF pages and redrawn from scratch as an original dark-blueprint vector SVG plus copyable ASCII schematic (zero original raster images copied).',
-        'Cada figura abaixo foi inspecionada visualmente nas páginas originais do PDF MEAP V03 e redesenhada do zero como vetor SVG original em estilo blueprint escuro mais esquema ASCII copiável (nenhuma imagem original copiada).'
+        `Every figure below was visually inspected on the original ${edTag} PDF pages and redrawn from scratch as an original dark-blueprint vector SVG plus copyable ASCII schematic (zero original raster images copied).`,
+        `Cada figura abaixo foi inspecionada visualmente nas páginas originais do PDF (${edTag}) e redesenhada do zero como vetor SVG original em estilo blueprint escuro mais esquema ASCII copiável (nenhuma imagem original copiada).`
       )}</p>
       ${chEntry.diagramsAndVisuals.map((d, di) => {
         const svgPublicUrl = `/media/figures/${b.id}/${d.id}.svg`;
@@ -768,7 +781,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <div>
             <div class="book-meta" style="margin-bottom:10px">
               <span class="tag tag-accent">${esc(b.code)} · ${tr('CH', 'CAP')} ${String(ch.num).padStart(2, '0')}</span>
-              <span class="tag">pp. ${esc(ch.printedPages)} (MEAP V03)</span>
+              <span class="tag">pp. ${esc(ch.printedPages)} (${edTag})</span>
               ${isVerified ? `<span class="tag tag-ok">${tr('Verified', 'Verificado')} ${ver.testScore}/${ver.testTotal}</span>` : `<span class="tag tag-accent">${tr('Extracted · Pending Step 4', 'Extraído · Aguardando Etapa 4')}</span>`}
               <span class="tag">${figCount} SVGs</span>
             </div>
@@ -786,10 +799,10 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <strong>${tr('Short plain-language answer:', 'Resumo direto em linguagem simples:')}</strong> ${fmtInline(t(ch.coreIdea))}
         </div>
 
-        ${ch.num === 5 ? `<!-- Interactive Trade-Off Control -->\n        <div id="simulator">${renderGeneralizationSimulator(lang, 'ch5sim')}</div>` : ''}
+        ${isDlwp && ch.num === 5 ? `<!-- Interactive Trade-Off Control -->\n        <div id="simulator">${renderGeneralizationSimulator(lang, 'ch5sim')}</div>` : ''}
 
-        <!-- HyperFrames Big-Idea Explainer (Ch. 5) -->
-        ${ch.num === 5 && entry.explainer ? `
+        <!-- HyperFrames Big-Idea Explainer (DLWP3 Ch. 5) -->
+        ${isDlwp && ch.num === 5 && entry.explainer ? `
           <div id="explainer" class="diagram-stage" style="margin:24px 0">
             <div class="stage-bar">
               <span class="stage-bar-title">${tr('HyperFrames Big-Idea Explainer', 'Explainer HyperFrames da Grande Ideia')} · ${esc(t(entry.explainer.title))}</span>
@@ -816,16 +829,18 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
         <nav style="display:flex;justify-content:space-between;gap:16px;padding-top:28px;border-top:1px solid var(--rule);margin-top:24px;font-weight:600">
           ${prevCh
             ? `<a href="${locPath(lang, `/books/${b.id}/${prevCh.slug}`)}">← ${tr('Ch.', 'Cap.')} ${prevCh.chapter.num}: ${esc(t(prevCh.chapter.title))}</a>`
-            : `<a href="${locPath(lang, `/books/${b.id}`)}">← ${tr('Back to DLWP3 Overview & 19-Chapter Ledger', 'Voltar à Visão Geral e Ledger de 19 Capítulos')}</a>`}
+            : `<a href="${locPath(lang, `/books/${b.id}`)}">← ${tr(`Back to ${b.code} Overview`, `Voltar à Visão Geral (${b.code})`)}</a>`}
           ${nextCh
             ? `<a href="${locPath(lang, `/books/${b.id}/${nextCh.slug}`)}" style="text-align:right">${tr('Ch.', 'Cap.')} ${nextCh.chapter.num}: ${esc(t(nextCh.chapter.title))} →</a>`
-            : `<a href="${locPath(lang, '/books/ai-engineering')}" style="text-align:right">${tr('Continue to AI Engineering (AIE) →', 'Seguir para Engenharia de IA (AIE) →')}</a>`}
+            : (isDlwp
+              ? `<a href="${locPath(lang, '/books/ai-engineering')}" style="text-align:right">${tr('Continue to AI Engineering (AIE) →', 'Seguir para Engenharia de IA (AIE) →')}</a>`
+              : `<a href="${locPath(lang, `/books/${b.id}`)}" style="text-align:right">${tr(`All ${b.code} Chapters →`, `Todos os Capítulos (${b.code}) →`)}</a>`)}
         </nav>
       </div>
 
       <aside class="reader-right" aria-label="${tr('Chapter tools and skills', 'Ferramentas e skills do capítulo')}">
         <div class="rail-box">
-          <div class="rail-title">${tr('DLWP3 Extracted Chapters', 'Capítulos Extraídos (DLWP3)')}</div>
+          <div class="rail-title">${tr(`${b.code} Deep Extracted Chapters`, `Capítulos Aprofundados (${b.code})`)}</div>
           ${(entry.extractedChapters || []).map(c => `
             <a class="rail-link" href="${locPath(lang, `/books/${b.id}/${c.slug}`)}"${c.slug === chEntry.slug ? ' aria-current="page"' : ''}>
               <strong>${tr('Ch.', 'Cap.')} ${c.chapter.num} · ${esc(t(c.chapter.title))}</strong>
@@ -834,8 +849,8 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           `).join('')}
         </div>
         <div class="rail-box">
-          <div class="rail-title">${tr('DLWP3 Agent Skills', 'Agent Skills (DLWP3)')}</div>
-          ${entry.skills.map(sk => `
+          <div class="rail-title">${tr(`${b.code} Agent Skills`, `Agent Skills (${b.code})`)}</div>
+          ${(entry.skills || []).map(sk => `
             <a class="rail-link" href="${locPath(lang, `/skills/${sk.name}`)}">
               <strong>${esc(t(sk.title))}</strong>
               <small>${sk.name}</small>
@@ -847,7 +862,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <a class="rail-link" href="${mdUrl}"><strong>${chEntry.slug}.md</strong><small>${tr('Full clean Markdown twin', 'Espelho Markdown completo')}</small></a>
           ${updates.length ? `<a class="rail-link" href="#updates-2025-2026"><strong>${updates.length} ${tr('2025–2026 Updates', 'Atualizações 2025–2026')}</strong><small>${tr('Confirms / Updates / Contradicts', 'Confirma / Atualiza / Contradiz')}</small></a>` : ''}
           ${figCount ? `<a class="rail-link" href="#figures"><strong>${figCount} ${tr('SVG Figures', 'Figuras SVG')}</strong><small>${tr('Original dark-blueprint redraws', 'Redesenhos originais blueprint')}</small></a>` : ''}
-          <a class="rail-link" href="${locPath(lang, `/books/${b.id}#learning-path`)}"><strong>${tr('Learning Path', 'Trilha de Estudo')}</strong><small>${tr('6 stages → AI Engineering', '6 etapas → Engenharia de IA')}</small></a>
+          <a class="rail-link" href="${locPath(lang, isDlwp ? `/books/${b.id}#learning-path` : `/books/${b.id}`)}"><strong>${tr(isDlwp ? 'Learning Path' : `${b.code} Full Book`, isDlwp ? 'Trilha de Estudo' : `Livro Completo (${b.code})`)}</strong><small>${tr(isDlwp ? '6 stages → AI Engineering' : 'All chapters & ledger', isDlwp ? '6 etapas → Engenharia de IA' : 'Todos os capítulos e ledger')}</small></a>
         </div>
       </aside>
     </div>
@@ -901,7 +916,7 @@ export function renderModularChapterMd(entry, chEntry, lang = 'en') {
       `- **${isPt ? 'Por que vale' : 'Rationale'}:** ${t(sec.principle?.rationale)}`,
       '',
       `### ${isPt ? 'Proveniência (Autor vs. Inferência vs. Exemplo Criado)' : 'Provenance (Author Says vs. Inferred vs. Created Example)'}`,
-      `**${isPt ? 'O autor afirma (MEAP V03):' : 'Author says (MEAP V03):'}**`,
+      `**${isPt ? `O autor afirma (${ch.edition}):` : `Author says (${ch.edition}):`}**`,
       ...tArr(sec.provenance?.authorSays).map(x => `- ${x}`),
       '',
       `**${isPt ? 'Inferência:' : 'What we infer:'}**`,

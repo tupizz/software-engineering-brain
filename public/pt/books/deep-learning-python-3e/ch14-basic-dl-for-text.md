@@ -29,7 +29,7 @@ Analogia de Compressão Sem Perdas do BPE e Fusão Ordenada por Rank na Listagem
 - **Por que vale:** A tokenização define diretamente tanto o comprimento da sequência que o modelo precisa processar quanto quais distinções (maiúsculas, morfologia, termos raros) sobrevivem até o tensor de entrada.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet traça a história da PLN (demo Georgetown-IBM de 1954 com 6 regras/200 palavras/60 frases, citação de Frederick Jelinek, LSTMs nos anos 2010, Transformers e alerta de reconhecimento de padrões no ChatGPT); define Padronização -> Quebra -> Indexação (Fig. 14.1); explica por que LLMs modernos evitam stemming/lematização pesados; implementa `CharTokenizer`, `WordTokenizer` e o BPE `SubWordTokenizer` de Phillip Gage (1994) do zero em *Moby Dick* (`64` vocab / `63` tokens / `0 UNK` vs. `2.000` vocab / `13` tokens / `UNK` raro vs. `2.000` vocab / `16` tokens / `0 UNK`); e enuncia a regra de escolha para modelos pré-treinados vs. do zero (pp. 471–487, Listings 14.1–14.8).
 - Nas pp. 475, 481 e 484–486, Chollet e Watson destacam explicitamente que o Unicode tem mais de um milhão de caracteres (inviabilizando `ord()`), datasets de trilhões de palavras explodem vocabulários por palavra para centenas de milhões de termos, o BPE é um algoritmo de compressão sem perdas dos anos 1990 equilibrando comprimento de sequência e tamanho do vocabulário, e a Listagem 14.8 (`SubWordTokenizer.bpe_merge`) aplica fusões em ordem estrita de rank (`min(pairs, key=lambda pair: self.merges.get(pair, 1e9))`).
 
@@ -120,7 +120,7 @@ Taxonomia Tripla de Ordem de Palavras (Sec. 14.3, p. 488) e Competição por Fre
 - **Por que vale:** Para classificação de tópico/sentimento em datasets moderados (~20 mil exemplos), a presença lexical local carrega quase todo o sinal; um modelo linear bigrama de 30 mil parâmetros treina em segundos, resiste a overfitting e frequentemente vence RNNs complexas feitas do zero.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet contrasta modelagem por conjunto vs. sequência; carrega o `aclImdb` bruto (`20 mil` treino / `5 mil` val / `25 mil` teste após remover `train/unsup`); treina unigrama `TextVectorization(max_tokens=20_000, split='whitespace', output_mode='multi_hot')` + `Dense(1, sigmoid)` (`20.001` parâmetros, `78,13 KB`, `88,39%` teste, Fig. 14.2); explica tokenização presa à CPU e `tf.data` multi-backend (citando saídas geradas em JAX); e evolui para `max_tokens=30_000, ngrams=2` (`30.001` parâmetros, `90,12%` teste), explicando a explosão combinatória de 4-gramas (pp. 487–499, Listings 14.9–14.19).
 - Na p. 497, Chollet e Watson explicam que `TextVectorization(max_tokens=30_000, ngrams=2)` faz unigramas e bigramas competirem por frequência pelas mesmas vagas do vocabulário (ilustrando `'United States'` superando `'ventriloquism'`).
 
@@ -208,7 +208,7 @@ Quadro — *Aumentação de Dados em Texto* (pp. 509–510): Em visão computaci
 - **Por que vale:** Embeddings comprimem indicadores ortogonais de 30.000-D em coordenadas densas aprendíveis (~10× menos parâmetros) enquanto `mask_zero=True` impede que o padding apague o estado da RNN — mas aprender semântica do zero exige muito mais texto do que 20 mil exemplos rotulados.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet define `output_sequence_length=600` (citando média de `233` palavras no IMDb, só `5%` > `600`, `[PAD]` no índice `0`); constrói `OneHotEncoding(30_000)` + `Bidirectional(LSTM(64))` + `Dropout(0.5)` (`15.393.409` parâmetros, `58,72 MB`, `18M` floats/review, `84,81%` teste); contrasta vetores one-hot esparsos fixos vs. embeddings densos aprendidos (Fig. 14.3) e aritmética semântica 2D (`Dog/Wolf/Cat/Tiger`, `king->queen`, Fig. 14.4); explica `Embedding` como tabela de busca (Fig. 14.5) e `mask_zero=True` (propagação de máscara `NotEqual(0)`, `1.986.177` parâmetros, `7,58 MB`, `84,44%` teste, overfitting >99% treino); e explica por que aumentação ingênua de texto quebra o sentido enquanto dados sintéticos com LLMs emergem (pp. 499–510, Listings 14.20–14.26).
 - Verificado nas pp. 499, 501, 508 e 510: o paralelismo em lote na GPU exige tensores retangulares (comprimento uniforme); a Listagem 14.21 constrói `OneHotEncoding` com `ops.reshape` -> `ops.eye(self.depth)` -> `ops.take(..., axis=0)` -> `ops.reshape` (não `ops.one_hot`); `LSTM` aceita argumento opcional `mask` na chamada para mascaramento explícito/customizado (p. 508); e o quadro de aumentação de texto aconselha explicitamente buscar mais exemplos de texto em vez de gastar tempo com aumentação (p. 510).
 
@@ -283,7 +283,7 @@ Sec. 14.9 — Limitações de Embeddings Estáticos e Ponte para o Capítulo 15 
 - **Por que vale:** Tarefas pretexto autossupervisionadas transformam texto bruto sem rótulo em milhões de alvos gratuitos, ensinando geometria semântica que impede modelos sequenciais de decorar datasets pequenos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta o CBOW Word2Vec de Mikolov et al. (2013, Fig. 14.6); mantém `train/unsup/` (`50.000` reviews conforme descrito na p. 510), remove padding (`output_sequence_length=None`), cria janelas deslizantes (`context_size=4`, `window_size=9`, `batch(1024).cache()` acelerando >3× após a época 1); treina `Embedding(30_000, 64) -> GlobalAveragePooling1D -> Dense(30_000)` (`3.870.000` parâmetros, `14,76 MB`, 4 épocas, ~`12%` acurácia); transfere com `lstm_embedding.embeddings.assign(cbow_embedding.embeddings)` elevando a Bi-LSTM de `84,44%` para `89,14%`; e resume a progressão do Cap. 14 (pp. 510–517, Listings 14.27–14.34).
 
 **Inferência:**

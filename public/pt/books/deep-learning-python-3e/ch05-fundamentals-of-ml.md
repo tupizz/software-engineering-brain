@@ -21,7 +21,7 @@ Chollet define isso como o problema fundamental do machine learning: a tensão e
 - **Por que vale:** Como a descida do gradiente minimiza diretamente a perda de treino sem enxergar entradas futuras, empurrar a otimização longe demais inevitavelmente ajusta ruído específico do dataset e piora o desempenho em dados novos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Retoma os três exemplos do Capítulo 4 (sentimento em resenhas de filmes, classificação de tópicos de notícias e regressão de preços de imóveis), nos quais o treino sempre melhorava enquanto os dados inéditos divergiam após poucas épocas (p. 166).
 - Afirma que overfitting acontece em todo problema de machine learning (p. 166).
 - Define otimização como ajustar o modelo para obter o melhor desempenho possível nos dados de treino, e generalização como o desempenho do modelo treinado em dados nunca vistos (p. 166).
@@ -89,7 +89,7 @@ Chollet aponta três condições de dados que aceleram fortemente o overfitting:
 - **Por que vale:** Ao contrário de humanos que ignoram estática aleatória, a descida do gradiente aproveita ávida qualquer flutuação aleatória em centenas de canais de ruído (como divisões 54%/46%) para baixar a perda de treino, prejudicando diretamente a validação.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O padrão canônico underfit -> ajuste robusto -> overfit é universal para todo tipo de modelo e dataset (Fig. 5.1, pp. 166–167).
 - Exibe 12 amostras irreconhecíveis do MNIST (Fig. 5.2, p. 167) e 5 amostras mal rotuladas (Fig. 5.3, p. 168: índices 14582 [4->9], 212 [1->7], 59915 [7->4], 10994 [9->3], 40144 [3->5]), ilustrando a distorção por outliers na Fig. 5.4 (p. 168).
 - Explica features ambíguas com maturação de bananas (verde/madura/podre) e pressão atmosférica prevendo chuva, contrastando fronteira robusta vs. overfitting em uma 'Área de incerteza' (Fig. 5.5, pp. 168–169).
@@ -163,7 +163,7 @@ POR QUE DEEP LEARNING FUNCIONA E POR QUE OS DADOS SÃO SOBERANOS: Retomando a bo
 - **Por que vale:** Como redes conseguem ajustar mapeamentos puramente aleatórios, previsões confiáveis só surgem quando entradas de teste caem dentro de uma vizinhança suave e densamente amostrada do manifold latente aprendido.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O Listing 5.4 (p. 173) embaralha os rótulos do MNIST (`random_train_labels = train_labels[:]; np.random.shuffle(...)`) e treina `Dense(512, relu) -> Dense(10, softmax)` por 100 épocas, provando que redes memorizam mapeamentos arbitrários como um `dict` em Python.
 - Aponta que o espaço de entrada do MNIST tem 256^784 estados (> átomos no universo), enquanto dígitos válidos ocupam um manifold contínuo e suave de baixa dimensão (Fig. 5.7, p. 174).
 - Define manifold como subespaço de menor dimensão localmente semelhante ao espaço euclidiano e formula a hipótese do manifold para dígitos, rostos, morfologia de árvores, voz humana e linguagem natural (pp. 174–175).
@@ -235,7 +235,7 @@ Em vez de tratar avaliação como etapa secundária no fim de um notebook, Choll
 - **Por que vale:** Toda escolha de arquitetura e hiperparâmetro usa as métricas de validação como sinal de feedback; uma métrica ruidosa ou vazada guia o ajuste humano direto para o fracasso.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Abre com o princípio 'você só controla o que consegue observar' e posiciona a medição confiável da generalização como pré-requisito antes de ajustar qualquer modelo (p. 179).
 - Conecta os métodos formais de avaliação diretamente às divisões práticas vistas no Capítulo 4 (p. 179).
 
@@ -301,7 +301,7 @@ Chollet apresenta três receitas clássicas conforme o tamanho do dataset e o or
 - **Por que vale:** O ajuste iterativo de hiperparâmetros vaza bits da validação para a arquitetura; apenas um conjunto de teste intocado oferece uma medição sem viés do desempenho em dados inéditos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Distingue parâmetros do modelo (pesos) de hiperparâmetros (configuração como número/tamanho de camadas) e explica que ajustar hiperparâmetros pela validação é, em si, uma forma de aprendizado (p. 179).
 - Define 'vazamentos de informação' (information leaks): ciclos repetidos de experimentar-avaliar-modificar vazam bits crescentes da validação para o modelo, causando overfitting na validação (p. 180).
 - Exige um conjunto de teste totalmente intocado; qualquer ajuste baseado no teste invalida a medição de generalização (p. 180).
@@ -383,7 +383,7 @@ Defina sempre um baseline trivial de senso comum (aleatório ou heurística simp
 - **Por que vale:** Desbalanceamento de classes e estrutura do problema fazem números aparentemente altos (como 90% de acurácia) representarem aprendizado zero; o baseline ancora a realidade.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Compara treinar deep learning a lançar um foguete em um mundo paralelo onde as métricas de validação são o único altímetro (p. 184).
 - Fornece âncoras exatas de baseline: MNIST > 0,1 (aleatório), IMDB > 0,5 (aleatório), Reuters ~0,18–0,19 (por desbalanceamento de classes) e classificação binária 90%/10% > 0,9 (sempre prever a classe A) (p. 184).
 - Afirma que, se não for possível bater uma solução trivial, o modelo não tem valor — ou o modelo escolhido está errado ou o problema não é resolvível com ML a partir daquelas entradas (p. 184).
@@ -449,7 +449,7 @@ Chollet alerta para três erros surpreendentemente comuns no mundo real que corr
 - **Por que vale:** Qualquer violação quebra o contrato matemático de que a validação imita entradas inéditas de produção, transformando a perda de validação em uma ilusão perigosa.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Representatividade dos dados: alerta contra dividir arrays ordenados por classe (ex.: primeiros 80% classes 0–7 vs. últimos 20% classes 8–9) e recomenda embaralhar aleatoriamente antes de dividir (p. 184).
 - A seta do tempo: proíbe embaralhamento aleatório ao prever o futuro a partir do passado (ex.: clima de amanhã, bolsa), definindo 'vazamento temporal' e exigindo que todos os dados de teste sejam posteriores aos de treino (p. 184).
 - Redundância nos dados: alerta que amostras duplicadas embaralhadas entre treino e validação fazem você testar sobre parte dos dados de treino ('a pior coisa que você pode fazer') e exige conjuntos estritamente disjuntos (p. 185).
@@ -515,7 +515,7 @@ Nessa etapa de ajuste surgem exatamente três modos diagnósticos de falha: (1) 
 - **Por que vale:** Regularizar um modelo em underfitting piora ativamente o desempenho ao restringir a capacidade antes mesmo de saber se a rede consegue representar o sinal.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Enuncia a regra central: 'para alcançar o ajuste perfeito, você precisa primeiro fazer overfitting. Como não sabe de antemão onde está a fronteira, precisa cruzá-la para encontrá-la' (p. 185).
 - Lista os três modos exatos de falha na etapa de ajuste: (1) perda de treino não cai, (2) treina bem mas não bate o baseline, (3) bate o baseline mas não consegue fazer overfitting (p. 185).
 
@@ -579,7 +579,7 @@ Chollet demonstra isso no MNIST nos Listings 5.7–5.8: compilar `Dense(512, rel
 - **Por que vale:** Estourar o vale (LR alto demais), rastejar (LR baixo demais) ou gradientes muito ruidosos (batch pequeno demais) travam a descida do gradiente mesmo em dados simples ou aleatórios.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Lembra que treino travado é sempre solucionável porque redes neurais conseguem ajustar até dados aleatórios (p. 185).
 - Cita os quatro parâmetros interdependentes da descida do gradiente: otimizador, distribuição inicial de pesos, learning rate e batch size — observando que ajustar LR e batch size mantendo o resto fixo geralmente basta (p. 185).
 - Listing 5.7 (p. 186): MNIST com `RMSprop(learning_rate=1.)` trava em 30%–40% de acurácia; Listing 5.8 (p. 186): reduzir para `learning_rate=1e-2` faz o modelo treinar normalmente.
@@ -640,7 +640,7 @@ Exatamente duas causas-raiz geram esse sintoma: (1) Problema insolúvel / entrad
 - **Por que vale:** Sem priors estruturais alinhados às simetrias dos dados (invariância à translação em imagens, ordem sequencial em tempo/texto), uma rede genérica desperdiça capacidade decorando coordenadas brutas em vez de aprender o manifold latente.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chama 'modelo treina, mas validação fica presa no acaso' de talvez a pior situação em ML, pois indica erro fundamental na abordagem (p. 187).
 - Apresenta a Causa 1: os dados de entrada não contêm informação suficiente para prever os alvos (relembrando MNIST embaralhado preso em 10% na validação, p. 187).
 - Apresenta a Causa 2: tipo de modelo / priors arquiteturais inadequados (citando previsão de série temporal onde uma rede densa não bate o baseline trivial, enquanto uma arquitetura recorrente generaliza bem, p. 187).
@@ -712,7 +712,7 @@ Assim que o modelo treina suavemente e supera o baseline de senso comum, é prec
 - **Por que vale:** Capacidade baixa demais deixa sinal sem modelar (alto viés/underfitting); capacidade absurdamente excessiva decora lotes de treino instantaneamente antes de aproximar o manifold suave.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Listing 5.9 e Fig. 5.14 (pp. 188–189): regressão logística `Dense(10, softmax)` no MNIST estagna em ~0,26 de perda de validação sem fazer overfitting claro.
 - Afirma que deve sempre ser possível fazer overfitting; caso contrário, aumente o poder representacional com (1) mais camadas, (2) camadas maiores (mais parâmetros) ou (3) tipos de camadas mais adequados / melhores priors (p. 189).
 - Fig. 5.15 (pp. 190–191): duas `Dense(128, relu)` + `Dense(10, softmax)` ajustam rápido e começam a fazer overfitting limpo após 8 épocas (mínimo ~0,091).
@@ -773,7 +773,7 @@ Observe a hierarquia intencional que Chollet constrói nas subseções 5.4.1–5
 - **Por que vale:** Melhorar o manifold subjacente dos dados expande o que é fundamentalmente aprendível, enquanto regularizar apenas suaviza a interpolação sobre os dados limitados que você já tem.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Afirma que, assim que o modelo demonstra poder de generalização e consegue fazer overfitting, é hora de mudar o foco para maximizar a generalização (p. 192).
 - Ordena deliberadamente as quatro alavancas de generalização: 5.4.1 Curadoria de dados, 5.4.2 Engenharia de features, 5.4.3 Early stopping e 5.4.4 Regularização do modelo (pp. 192–206).
 
@@ -830,7 +830,7 @@ Quando o problema É estruturado em manifold, Chollet afirma categoricamente que
 - **Por que vale:** Um modelo profundo só extrai o que existe nos seus dados de treino e priors arquiteturais; dados mais densos e limpos melhoram diretamente a aproximação do manifold.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Alerta que deep learning falha em problemas ruidosos demais ou fundamentalmente discretos como ordenação de listas: 'Deep learning é ajuste de curvas, não magia' (p. 192).
 - Afirma que gastar mais esforço e dinheiro em coleta de dados quase sempre gera ROI muito maior do que gastar o mesmo desenvolvendo um modelo melhor (p. 193).
 - Lista quatro regras exatas de curadoria: (1) dados suficientes para amostragem densa entrada×saída, (2) minimizar erros de rótulo visualizando anomalias e revisando rótulos, (3) limpar dados e tratar valores ausentes, (4) fazer seleção de features quando houver dúvida sobre utilidade (p. 193).
@@ -890,7 +890,7 @@ Antes do deep learning, algoritmos rasos clássicos não tinham espaço de hipó
 - **Por que vale:** Cada transformação de domínio conhecida aplicada antes remove dobras do manifold que a rede precisaria de milhares de amostras e parâmetros extras para redescobrir empiricamente.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Define engenharia de features como aplicar transformações fixas (não aprendidas) usando conhecimento do domínio e do algoritmo para tornar o manifold latente mais suave, simples e organizado (pp. 193, 195).
 - Apresenta a progressão de leitura de relógio (Fig. 5.17, p. 194): pixels brutos (exige CNN) -> coordenadas `(x, y)` das pontas dos ponteiros -> ângulos polares `theta` (`45°, 0°` e `90°, 140°`, resolvíveis com arredondamento + dicionário sem ML).
 - Relembra features manuais pré-deep-learning no MNIST: número de loops no dígito, altura do dígito e histograma de valores de pixel (p. 195).
@@ -955,7 +955,7 @@ Encontrar exatamente a época na fronteira entre underfitting e overfitting é u
 - **Por que vale:** Como o SGD atravessa suavemente da inicialização aleatória por uma aproximação robusta do manifold até o overfitting (Fig. 5.10), o momento da parada controla diretamente a complexidade efetiva do modelo.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explica que modelos de deep learning são sempre amplamente superparametrizados, o que não é problema porque nunca os ajustamos por completo — interrompemos o treino bem antes da perda mínima de treino (p. 195).
 - Aponta encontrar o ponto exato na fronteira underfit/overfit como uma das formas mais eficazes de melhorar a generalização (p. 195).
 - Contrasta o fluxo de duas passagens (treinar muito -> achar a melhor época -> retreinar do zero por N épocas, redundante e caro) com salvar checkpoints por época ou usar o callback `EarlyStopping` do Keras para parar automaticamente preservando o melhor estado (referenciando o Capítulo 7, p. 195).
@@ -1027,7 +1027,7 @@ Técnicas de regularização impedem ativamente o modelo de se ajustar com perfe
 - **Por que vale:** Restringir a entropia dos parâmetros (tamanho/L2) ou injetar ruído aleatório nas ativações (dropout) elimina co-adaptações frágeis específicas do treino, deixando sobreviver apenas padrões robustos do manifold.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Define regularização como dificultar o ajuste perfeito ao treino para manter a curva mais suave/regular, sempre guiada por avaliação na validação (p. 196).
 - Configuração do benchmark IMDB (Listing 5.10, p. 197): multi-hot de 10.000 palavras, `16-16-1`, `rmsprop`, `binary_crossentropy`, 20 épocas, `batch_size=512`, `validation_split=0.4`.
 - Redução de tamanho (Listings 5.11–5.12, Figs. 5.18–5.19, pp. 196–200): `4-4-1` adia overfitting da ep 4 para ep 6 e degrada mais devagar; `512-512-1` faz overfitting logo após ep 1 com perda ruidosa/serrilhada (notando que curva serrilhada também pode indicar split de validação pequeno).
@@ -1111,7 +1111,7 @@ Terceiro, siga o ciclo de execução em duas fases: Fase 1 (Ajuste) — alcance 
 - **Por que vale:** Pular ou inverter qualquer etapa cega o diagnóstico — regularizar antes do overfitting esconde falta de capacidade, e iterar sem conjunto de teste intocado esconde vazamentos da validação.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Recapitula os sete pilares do Capítulo 5 (pp. 206–207): (1) generalização é o único objetivo, (2) redes neurais generalizam por interpolação local no manifold latente aprendido, (3) toda prática de deep learning gerencia otimização vs. generalização, (4) avaliação precisa (hold-out, K-fold, K-fold iterado) + teste intocado impede vazamento de informação, (5) meta da Fase 1 é bater baseline + fazer overfitting (LR/batch, priors, capacidade, épocas), (6) meta da Fase 2 é regularização (redução de capacidade, dropout, regularização de pesos, early stopping) e (7) um dataset maior ou melhor é sempre a forma nº 1 de melhorar generalização.
 
 **Inferência:**

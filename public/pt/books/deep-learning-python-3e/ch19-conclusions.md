@@ -31,7 +31,7 @@ Chollet destila o livro inteiro em sete pilares de síntese (pp. 693–704): (1)
 - **Por que vale:** A arquitetura define o espaço de hipóteses percorrido pela descida do gradiente; alinhar-se à geometria dos dados (localidade espacial, assimetria temporal ou relações arbitrárias entre tokens) reduz drasticamente a necessidade de dados e viabiliza o desamassamento suave do manifold.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet revisa a hierarquia IA/ML/DL/GenAI, o terceiro verão da IA, a bola de papel amassada e a citação de Feynman (1972), por que 'rede neural' engana, as quatro tecnologias habilitadoras, o fluxo em 7 passos, templates de Dense/Convnet/RNN/Transformer e o espaço multimodal de possibilidades (pp. 693–704).
 
 **Inferência:**
@@ -106,7 +106,7 @@ Chollet cataloga quatro modos estruturais de falha inerentes ao ajuste paramétr
 - **Por que vale:** A descida do gradiente em camadas diferenciáveis encontra a curva suave de menor esforço que ajusta os pares de treino; sem modelo corporificado de mundo, sempre prefere atalhos estatísticos a algoritmos discretos exatos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet caracteriza redes profundas/LLMs como bancos de dados interpolativos de funções vetoriais memorizadas, ilustra falhas de novidade com a Fig. 19.1, '10 kg de aço vs. 1 kg de penas' e a variação de Monty Hall do BMW preto (Fig. 19.2) além de ~20.000 anotadores remendando prompts, demonstra exemplos adversariais (panda->gibão, Fig. 19.3) e fragilidade de formulação (charada de Alice, arXiv:2406.02061, engenharia de prompt como busca latente), aponta ~70% de acurácia em soma de dígitos sem Python e alerta contra antropomorfismo pela teoria da mente com a Fig. 19.4 (pp. 704–711).
 
 **Inferência:**
@@ -173,7 +173,7 @@ Chollet desmonta sistematicamente a tese 'escala é tudo' em quatro argumentos e
 - **Por que vale:** É sempre mais fácil construir ou memorizar um atalho não inteligente para um benchmark fixo do que criar adaptabilidade genuína; logo, métricas de habilidade em tarefa fixa garantem atalhos em 100% dos casos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet argumenta que leis de escala refletem benchmarks de memorização sem resolver os dois limites estruturais do DL, contrapõe autômatos comportamentais (C. elegans, Fig. 19.5) a agentes inteligentes (Descartes 1637), define o espectro de generalização (Fig. 19.6: rígido -> local -> amplo/teste de Woz -> extremo) e Cognição Artificial (Automação Cognitiva vs. IA), formula a Regra do Atalho (Netflix Prize 2009, Allen Newell / DeepBlue 1997, Fig. 19.7) e apresenta o ARC-AGI (Core Knowledge priors, razão de eficiência, Fig. 19.8, ~50% SOTA vs. desempenho humano fácil, ARC Prize >US$1M) (pp. 712–722).
 
 **Inferência:**
@@ -234,7 +234,7 @@ Chollet constrói sua teoria construtiva da inteligência e seu roteiro de longo
 - **Por que vale:** Geometria contínua brilha em percepção ruidosa de alta dimensão enquanto topologia discreta brilha em lógica exata reutilizável; entrelaçá-las supera tanto a fragilidade neural quanto a explosão combinatória simbólica.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet formula a hipótese do caleidoscópio (Fig. 19.9) e inteligência como sensibilidade a analogias abstratas, contrapõe abstração centrada em valores (Fig. 19.10) vs. centrada em programas (Fig. 19.11, `compute_mean`) na tabela de 6 linhas da p. 727, explica por que falta a metade programática ao DL (exemplos de ordenação vs. MNIST), apresenta síntese de programas (Fig. 19.12 + tabela de 3 linhas p. 730), propõe modelos híbridos geométricos+algorítmicos (AlphaGo, carros autônomos, RNNs, Fig. 19.13) e busca guiada por DL contra explosão combinatória, cita `arXiv:2305.18654` sobre falha de LLMs em composição de funções, projeta meta-aprendizes perpétuos com biblioteca global de sub-rotinas (Fig. 19.14) e recomenda Kaggle, arXiv + Google Scholar e Keras (`keras.io`, >2,5M usuários em meados de 2024) (pp. 722–738).
 
 **Inferência:**

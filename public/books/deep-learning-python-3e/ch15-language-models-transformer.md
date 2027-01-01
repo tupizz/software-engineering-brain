@@ -23,7 +23,7 @@ Sec. 15.1.2 — Autoregressive Inference Surgery & Why Bidirectionality Cheats (
 - **Rationale:** Any backward information flow leaks the exact label `x[t+1]` into step `t`, yielding fake >99% training accuracy and total collapse during open-ended generation.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet shows sequence classification intractability (`20,000^4 = 160 quadrillion` 4-word sequences; fewer atoms in the universe than 20-word sequences); defines `p(token|past tokens)`; trains a 67-char `Embedding(67,256) -> GRU(1024) -> Dropout(0.1) -> Dense(67, softmax)` (`4,024,131` params, 6,400 labels/batch, ~70% acc in 20 epochs); performs inference surgery (`return_state=True`, `set_weights()`); primes on `'KING RICHARD III:'` and decodes 250 chars autoregressively; and explains why `Bidirectional(GRU)` cheats (>99% train acc, broken generation) (pp. 518–527, Listings 15.1–15.8).
 
 **What we infer:**
@@ -97,7 +97,7 @@ Evaluation Caveat & Fundamental RNN Limits (pp. 535–537): Why is teacher-force
 - **Rationale:** Word-order divergences require full-source visibility, while unmasked padding inflates accuracy artificially by rewarding easy zero predictions.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet presents the encoder-decoder seq2seq template (Fig. 15.1); builds the `spa-eng` `70/15/15` split (`vocab_size=15_000`, `sequence_length=20`, custom standardization preserving `[`/`]` and stripping `¿`, `sample_weights = labels != 0`); uses `'I will bring the bag to you'` -> `'Te traeré la bolsa'` to explain why 1-to-1 RNNs fail; implements Bidirectional GRU(1024, `merge_mode='sum'`) + causal GRU(1024) decoder (`34,869,912` params, 65% val acc, Fig. 15.2); warns that next-token accuracy assumes teacher forcing vs. BLEU; notes Google Translate circa 2017 used 7 stacked LSTMs; and diagnoses the single-vector bottleneck and ~100-token forgetting wall (pp. 527–537, Listings 15.9–15.13).
 
 **What we infer:**
@@ -175,7 +175,7 @@ Sec. 15.7 & 15.8 — The 58% -> 67% Set-vs-Sequence Reveal & Learned `Positional
 - **Rationale:** Without positional embeddings, attention is blind to order (58% vs. 67%); without FFN, stacked attention is linear; without `use_causal_mask`, decoding cheats; and without removing RNN loops, GPUs cannot parallelize across sequence length.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains Vaswani et al. (2017) attention via the open-book vs. closed-book analogy (Fig. 15.3) and Einsum notation (`keras.ops.einsum`, `EinsumDense`); derives dot-product attention (`btd,bsd->bts`, Figs. 15.4–15.5), Query/Key/Value retrieval analogy (Fig. 15.6), `1/sqrt(head_dim)` scaling, and Multi-Head Attention (Fig. 15.7); builds `TransformerEncoder` & `TransformerDecoder` (Listings 15.14–15.15, Fig. 15.8) contrasting `LayerNormalization` (`axis=-1`) vs. `BatchNormalization` (`axis=(0,1,2)`) and explaining lower-triangular causal masking (`use_causal_mask=True`); demonstrates the order-blind 58% drop (`14,428,824` params, Listing 15.16); implements learned `PositionalEmbedding` (`ops.cumsum(ops.ones_like(inputs), axis=-1) - 1`, Listing 15.17); and reaches 67% in 30 epochs at 1/3 the epoch time of the GRU (Listings 15.18–15.19, pp. 538–559).
 
 **What we infer:**
@@ -264,7 +264,7 @@ Sec. 15.11 — *What Makes the Transformer Effective?* (pp. 568–571, Chollet's
 - **Rationale:** Matching pretraining tokenization and small LRs preserves 124M+ pretrained parameters (unlocking 93.66% in 1 epoch!), while recognizing Transformers as continuous interpolative vector-program databases clarifies why hallucination cannot be wished away.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains BERT MLM (`~15%` `[MASK]`, `p(token|surrounding tokens)`, 16 GB Wikipedia + 7k books) vs. RoBERTa (`160 GB` web text, ~1 day on 1,024 GPUs); loads `roberta_base_en` via `keras_hub` (`124,052,736` params, 12 encoder layers, 50k subword vocab); uses `StartEndPacker(sequence_length=512, return_padding_mask=True)` (`batch_size=16`); traces pretraining corpora from 4M pairs to Llama's 15 trillion tokens; pools via `x[:, 0, :]` and fine-tunes with `Adam(5e-5)` for 1 epoch -> **`93.66%`** (`0.93664`, >95% with 300M Large); and presents his Section 15.11 theory linking Word2Vec, Hebbian learning, semantic continuity/interpolation, nonlinear vector programs, hallucinations, and the limits of interpolative generalization (pp. 559–572, Listings 15.20–15.23).
 
 **What we infer:**

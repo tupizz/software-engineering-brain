@@ -489,10 +489,14 @@ export function renderBookPage(brain, entry, lang) {
       chs.map(c => `<a class="toc-link" href="#${c.id}"><span class="toc-num">${String(c.num).padStart(2, '0')}</span><span>${esc(t(c.title))}</span></a>`).join('');
   }).join('');
 
+  const deepChByNum = Object.fromEntries((entry.extractedChapters || []).map(c => [c.chapter.num, c]));
+  const deepFigTotal = (entry.extractedChapters || []).reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
+
   const chaptersHtml = entry.chapters.map(ch => {
     const part = b.parts.find(p => p.id === ch.partId);
     const chSkills = brain.skillsByChapter[`${b.id}:${ch.id}`] || [];
     const chEpisode = brain.episodesByChapter?.[`${b.id}:${ch.id}`];
+    const deepCh = deepChByNum[ch.num];
     const searchBlob = [
       ch.num, ch.title.en, ch.title.pt, ch.coreIdea.en, ch.coreIdea.pt,
       ch.focus.en, ch.focus.pt, ch.searchTerms,
@@ -511,6 +515,14 @@ export function renderBookPage(brain, entry, lang) {
       </div>
       <h2>${esc(t(ch.title))}</h2>
       <div class="chapter-core">${fmtInline(t(ch.coreIdea))}</div>
+      ${deepCh ? `
+        <div class="skill-strip" style="margin:12px 0 18px">
+          <span class="tag tag-accent">${tr('DEEP EXTRACTION', 'EXTRAÇÃO PROFUNDA')}</span>
+          <span>${deepCh.sections.length} ${tr('sections', 'seções')} · ${(deepCh.diagramsAndVisuals || []).length} ${tr('original SVGs', 'SVGs originais')} · ${tr('Author vs. Inferred provenance', 'Proveniência Autor vs. Inferência')}</span>
+          <a href="${locPath(lang, `/books/${b.id}/${deepCh.slug}`)}"><strong>${tr('Open Deep Chapter Reader →', 'Abrir Leitor Profundo do Capítulo →')}</strong></a>
+          <a href="${isPt ? `/pt/books/${b.id}/${deepCh.slug}.md` : `/books/${b.id}/${deepCh.slug}.md`}">.md</a>
+        </div>
+      ` : ''}
 
       ${chEpisode ? `
         <div class="diagram-stage episode-stage" style="margin:18px 0 22px">
@@ -706,6 +718,26 @@ export function renderBookPage(brain, entry, lang) {
         </div>
 
         <p style="font-size:16px;color:var(--ink-2)">${fmtInline(t(b.thesis))}</p>
+
+        ${(entry.extractedChapters?.length && entry.ledger) ? `
+          <div class="pilot-callout" style="margin:20px 0">
+            <div>
+              <div class="marker" style="margin-bottom:4px">
+                <span class="marker-num">[${tr(`LEDGER-TRACKED DEEPENING · ${entry.extractedChapters.length}/${entry.chapters.length} CH.`, `APROFUNDAMENTO COM LEDGER · ${entry.extractedChapters.length}/${entry.chapters.length} CAPS.`)}]</span>
+                <span class="marker-sep">·</span>
+                <span>${(entry.ledger.items || []).length} ${tr('LEDGER ITEMS', 'ITENS NO LEDGER')} · ${deepFigTotal} ${tr('ORIGINAL SVG FIGURES', 'FIGURAS SVG ORIGINAIS')}</span>
+              </div>
+              <h2 style="margin:0;font-size:20px">${tr('Deep Bilingual Chapter Readers Ready Now', 'Leitores Profundos Bilíngues Prontos Agora')}</h2>
+              <p style="margin:6px 0 0;color:var(--ink-muted)">${tr(
+                `Every page with figures, tables, formulas, or code was visually inspected on the source PDF and redrawn as original dark-blueprint SVGs with explicit Author vs. Inferred provenance.`,
+                `Cada página com figuras, tabelas, fórmulas ou código foi inspecionada visualmente no PDF original e redesenhada em SVGs originais blueprint com separação explícita Autor vs. Inferência.`
+              )}</p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+              ${entry.extractedChapters.map(c => `<a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}/${c.slug}`)}">${tr('Ch.', 'Cap.')} ${c.chapter.num}: ${esc(t(c.chapter.title))} (${(c.diagramsAndVisuals || []).length} SVGs) →</a>`).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         ${(brain.episodesByBook?.[b.id]?.length) ? (() => {
           const fullVid = brain.fullVideoByBook?.[b.id];

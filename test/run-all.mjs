@@ -18,6 +18,16 @@ for (const slug of BOOK_ORDER) {
   ok(fs.existsSync(path.join(PUB, 'pt', 'books', slug, 'index.html')), `PT HTML missing for ${slug}`);
   ok(fs.existsSync(path.join(PUB, 'books', `${slug}.md`)), `EN Markdown missing for ${slug}`);
   ok(fs.existsSync(path.join(PUB, 'pt', 'books', `${slug}.md`)), `PT Markdown missing for ${slug}`);
+  for (const chEntry of brain.bookMap[slug].extractedChapters || []) {
+    ok(fs.existsSync(path.join(PUB, 'books', slug, chEntry.slug, 'index.html')), `EN HTML missing for deepened ${slug}/${chEntry.slug}`);
+    ok(fs.existsSync(path.join(PUB, 'pt', 'books', slug, chEntry.slug, 'index.html')), `PT HTML missing for deepened ${slug}/${chEntry.slug}`);
+    ok(fs.existsSync(path.join(PUB, 'books', slug, `${chEntry.slug}.md`)), `EN MD missing for deepened ${slug}/${chEntry.slug}`);
+    ok(fs.existsSync(path.join(PUB, 'pt', 'books', slug, `${chEntry.slug}.md`)), `PT MD missing for deepened ${slug}/${chEntry.slug}`);
+    for (const d of chEntry.diagramsAndVisuals || []) {
+      const svgOut = path.join(PUB, 'media', 'figures', slug, `${d.id}.svg`);
+      ok(fs.existsSync(svgOut) && fs.statSync(svgOut).size > 200, `Deepened figure SVG missing/tiny: ${svgOut}`);
+    }
+  }
 }
 
 // 1b. Verify modular ledger-tracked books (e.g. DLWP3 + Pilot Chapter 5 + 22 SVGs + Cross-Book Map)

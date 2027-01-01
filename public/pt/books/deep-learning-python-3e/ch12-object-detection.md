@@ -23,7 +23,7 @@ Sec. 12.1.2 — Detectores de Estágio Único (RetinaNet, SSD, YOLO, p. 417): Pr
 - **Por que vale:** R-CNNs de dois estágios ficam espremidas dos dois lados: detectores de estágio único dominam borda e tempo real com baixa latência, enquanto modelos fundacionais como o SAM entregam máscaras estritamente mais ricas quando há GPUs potentes em servidor.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica contagem/rastreamento/recorte (OCR), prova por que detecção economiza cômputo e rotulagem frente à segmentação, contrasta R-CNN em dois estágios (heurística Selective Search vs. RPN do Faster R-CNN + classificador) com estágio único RetinaNet/SSD/YOLO, apresenta sua visão prática contra R-CNN na maioria dos apps e cita o tutorial de ~450 linhas da RetinaNet no Keras.io (pp. 415–417).
 
 **Inferência:**
@@ -86,7 +86,7 @@ Restaurando Formatos Estáticos Após `tf.py_function` (`get_dataset`, p. 421) e
 - **Por que vale:** Trocas silenciosas de ordem de coordenadas (`xyxy` vs. `yxyx`), confusão entre relativo e absoluto ou augmentation da imagem sem atualizar as caixas destroem a supervisão sem lançar exceção em tempo de execução.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet constrói o loader XML do Pascal VOC 2007 (20 classes, ~10k imagens trainval, >23k objetos, pulando `difficult`), define os 6 formatos de bounding box (`yxyx`, `xyxy`, `xywh`, `rel_yxyx`, `rel_xyxy`, `rel_xywh`), encadeia `convert_format` + `Resizing(640,640, pad_to_aspect_ratio=True)` + `RandomFlip('horizontal')` + `MaxNumBoundingBoxes(100)`, carrega `retinanet_resnet50_fpn_coco` (adaptação de 80 saídas vs. nova cabeça de 20 classes), treina 10 épocas com `bbox_regression_loss + cls_logits_loss`, define o mAP em 5 passos e plota a Fig. 12.3 (pp. 417–433, Figs. 12.1–12.3).
 
 **Inferência:**

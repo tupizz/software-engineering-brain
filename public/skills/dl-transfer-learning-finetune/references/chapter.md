@@ -25,7 +25,7 @@ Sec. 8.1.2 — Why Max-Pooling Beats No-Pooling, Strides, and Average-Pooling (p
 - **Rationale:** Progressive downsampling expands each deeper filter's receptive field to cover the whole image while converting spatially distributed pixels into compact semantic channel vectors before global pooling.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet traces convnets' 2011–2016 rise (Ciresan 2011, Hinton ImageNet 2012, mainstream 2016), builds the 99.1%-accurate MNIST convnet (`372,234` params, Listings 8.1–8.4), explains local patterns, translation invariance, spatial hierarchies, feature/response maps, border effects (`valid` vs. `same`), strides, and max-pooling vs. no-pooling (Listing 8.5, `7×7` receptive field & `22×22` pooling loss, pp. 282–295).
 
 **What we infer:**
@@ -103,7 +103,7 @@ Sec. 8.3 — Scaling the Convnet to 180×180 RGB Images (pp. 299–302, Listings
 - **Rationale:** Embedding `Rescaling(1./255)` eliminates training/serving preprocessing skew; matching downsampling stages to image resolution ensures the top convolutional layer has a full-image receptive field.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet outlines the 3 small-data strategies (scratch, feature extraction, fine-tuning), walks through `kagglehub` + `shutil.copyfile` directory splitting (Listing 8.6, Fig. 8.8), and defines the 5-stage `180×180×3` binary convnet (`1,569,089` params, `5.99 MB`, Listings 8.7–8.8, pp. 295–302).
 
 **What we infer:**
@@ -173,7 +173,7 @@ Fitting the Baseline & Diagnosing Overfitting (pp. 305–308, Listings 8.15–8.
 - **Rationale:** Streaming decodes images on CPU cores while the GPU computes gradients, preventing I/O bottlenecks, and `save_best_only=True` captures the optimal stopping epoch automatically even when you deliberately train past overfitting to inspect the curves.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet details the 5 JPEG-to-tensor preprocessing steps, `image_dataset_from_directory` (Listing 8.9), backend-agnostic `tf.data.Dataset` methods (`from_tensor_slices`, `.batch`, `.shuffle`, `.prefetch`, `.map(..., num_parallel_calls=8)`, Listings 8.10–8.14), 50-epoch training with `ModelCheckpoint(save_best_only=True)` (Listings 8.15–8.16, Fig. 8.9), and best-checkpoint test evaluation (`78.6%`, Listing 8.17, pp. 302–308).
 
 **What we infer:**
@@ -246,7 +246,7 @@ Intercorrelation Ceiling + `Dropout(0.25)` + Longer Training (pp. 311–314, Lis
 - **Rationale:** CPU-side parallel augmentation keeps the GPU saturated; visual inspection catches label-destroying distortions before wasting compute; combining input-space remixing (augmentation) with representation-space noise (Dropout) delays memorization by 3×–6×.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet compares GPU-inside-model vs. CPU-`tf.data.map()` augmentation (Listing 8.18), explains `RandomFlip('horizontal')`, `RandomRotation(0.1)` (`±36°`), and `RandomZoom(0.2)` (`±20%`), visualizes 9 variations (Listing 8.19, Fig. 8.10), explains the intercorrelation limit, adds `Dropout(0.25)` and trains 100 epochs (Listings 8.20–8.22, Fig. 8.11) lifting test accuracy from `78.6%` to `83.9%` (pp. 309–314).
 
 **What we infer:**
@@ -326,7 +326,7 @@ Method 2 — End-to-End Frozen Feature Extraction WITH Data Augmentation (pp. 32
 - **Rationale:** Training an unfrozen pretrained base underneath randomly initialized Dense weights injects huge destructive gradient updates; mismatched input scaling (e.g., `[0,1]` instead of Xception's `[-1,1]`) silently degrades pretrained filters.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains ImageNet transfer learning, why to keep only the convolutional base (`include_top=False`, Fig. 8.12), `keras.applications` model zoo (`Xception`, `ResNet`, `ConvNeXt`, `MobileNet`, `EfficientNet`), mandatory `preprocess_input`, fast one-pass feature extraction (`98.1%`, Listings 8.23–8.26, Fig. 8.13), and GPU end-to-end frozen feature extraction with augmentation (`conv_base.trainable = False`, recompile rule, `98.4%`, Listings 8.27–8.29, Fig. 8.14, pp. 315–326).
 
 **What we infer:**
@@ -402,7 +402,7 @@ Fine-Tuning Result & Ch. 8 Summary (pp. 328–331, Listing 8.30, Fig. 8.15, Sec.
 - **Rationale:** A trained head produces small, well-directed gradients; keeping `lr=1e-5` and freezing `BatchNormalization` ensures pretrained abstract filters adapt gently to the target domain instead of catastrophically forgetting ImageNet features.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet specifies the 5-step fine-tuning sequence, warns explicitly not to unfreeze `BatchNormalization` layers, explains partial fine-tuning of top 3–4 layers (`conv_base.layers[:-4]`), trains 30 epochs with `Adam(learning_rate=1e-5)` reaching `98.6%` test accuracy (Listing 8.30, Fig. 8.15), and summarizes Chapter 8 in Sec. 8.9 (pp. 326–331).
 
 **What we infer:**
@@ -651,7 +651,7 @@ Sec. 15.1.2 — Autoregressive Inference Surgery & Why Bidirectionality Cheats (
 - **Rationale:** Any backward information flow leaks the exact label `x[t+1]` into step `t`, yielding fake >99% training accuracy and total collapse during open-ended generation.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet shows sequence classification intractability (`20,000^4 = 160 quadrillion` 4-word sequences; fewer atoms in the universe than 20-word sequences); defines `p(token|past tokens)`; trains a 67-char `Embedding(67,256) -> GRU(1024) -> Dropout(0.1) -> Dense(67, softmax)` (`4,024,131` params, 6,400 labels/batch, ~70% acc in 20 epochs); performs inference surgery (`return_state=True`, `set_weights()`); primes on `'KING RICHARD III:'` and decodes 250 chars autoregressively; and explains why `Bidirectional(GRU)` cheats (>99% train acc, broken generation) (pp. 518–527, Listings 15.1–15.8).
 
 **What we infer:**
@@ -725,7 +725,7 @@ Evaluation Caveat & Fundamental RNN Limits (pp. 535–537): Why is teacher-force
 - **Rationale:** Word-order divergences require full-source visibility, while unmasked padding inflates accuracy artificially by rewarding easy zero predictions.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet presents the encoder-decoder seq2seq template (Fig. 15.1); builds the `spa-eng` `70/15/15` split (`vocab_size=15_000`, `sequence_length=20`, custom standardization preserving `[`/`]` and stripping `¿`, `sample_weights = labels != 0`); uses `'I will bring the bag to you'` -> `'Te traeré la bolsa'` to explain why 1-to-1 RNNs fail; implements Bidirectional GRU(1024, `merge_mode='sum'`) + causal GRU(1024) decoder (`34,869,912` params, 65% val acc, Fig. 15.2); warns that next-token accuracy assumes teacher forcing vs. BLEU; notes Google Translate circa 2017 used 7 stacked LSTMs; and diagnoses the single-vector bottleneck and ~100-token forgetting wall (pp. 527–537, Listings 15.9–15.13).
 
 **What we infer:**
@@ -803,7 +803,7 @@ Sec. 15.7 & 15.8 — The 58% -> 67% Set-vs-Sequence Reveal & Learned `Positional
 - **Rationale:** Without positional embeddings, attention is blind to order (58% vs. 67%); without FFN, stacked attention is linear; without `use_causal_mask`, decoding cheats; and without removing RNN loops, GPUs cannot parallelize across sequence length.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains Vaswani et al. (2017) attention via the open-book vs. closed-book analogy (Fig. 15.3) and Einsum notation (`keras.ops.einsum`, `EinsumDense`); derives dot-product attention (`btd,bsd->bts`, Figs. 15.4–15.5), Query/Key/Value retrieval analogy (Fig. 15.6), `1/sqrt(head_dim)` scaling, and Multi-Head Attention (Fig. 15.7); builds `TransformerEncoder` & `TransformerDecoder` (Listings 15.14–15.15, Fig. 15.8) contrasting `LayerNormalization` (`axis=-1`) vs. `BatchNormalization` (`axis=(0,1,2)`) and explaining lower-triangular causal masking (`use_causal_mask=True`); demonstrates the order-blind 58% drop (`14,428,824` params, Listing 15.16); implements learned `PositionalEmbedding` (`ops.cumsum(ops.ones_like(inputs), axis=-1) - 1`, Listing 15.17); and reaches 67% in 30 epochs at 1/3 the epoch time of the GRU (Listings 15.18–15.19, pp. 538–559).
 
 **What we infer:**
@@ -892,7 +892,7 @@ Sec. 15.11 — *What Makes the Transformer Effective?* (pp. 568–571, Chollet's
 - **Rationale:** Matching pretraining tokenization and small LRs preserves 124M+ pretrained parameters (unlocking 93.66% in 1 epoch!), while recognizing Transformers as continuous interpolative vector-program databases clarifies why hallucination cannot be wished away.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains BERT MLM (`~15%` `[MASK]`, `p(token|surrounding tokens)`, 16 GB Wikipedia + 7k books) vs. RoBERTa (`160 GB` web text, ~1 day on 1,024 GPUs); loads `roberta_base_en` via `keras_hub` (`124,052,736` params, 12 encoder layers, 50k subword vocab); uses `StartEndPacker(sequence_length=512, return_padding_mask=True)` (`batch_size=16`); traces pretraining corpora from 4M pairs to Llama's 15 trillion tokens; pools via `x[:, 0, :]` and fine-tunes with `Adam(5e-5)` for 1 epoch -> **`93.66%`** (`0.93664`, >95% with 300M Large); and presents his Section 15.11 theory linking Word2Vec, Hebbian learning, semantic continuity/interpolation, nonlinear vector programs, hallucinations, and the limits of interpolative generalization (pp. 559–572, Listings 15.20–15.23).
 
 **What we infer:**
@@ -1078,7 +1078,7 @@ GPT-1 Supervised Evaluation Mode (p. 577): Unlike GPT-2 (few-shot prompting) and
 - **Rationale:** Decoder-only pretraining scales seamlessly to arbitrary web text, weight tying cuts vocabulary VRAM in half, and warmup prevents early gradient explosions from derailing stacked residual attention blocks.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet frames generative AI as augmented intelligence (Midjourney/Jason Allen 2022, Rie Kudan 2024, Xenakis 1963, Fig. 16.1); traces sequence generation from 1997 LSTM -> Douglas Eck 2002/Magenta -> Alex Graves 2013 -> GPT-1 (117M/1B) -> GPT-2 (1.5B/10B+, few-shot) -> GPT-3 (175B/300B, zero-shot -> ChatGPT 2022); pretrains a 41M-param 8-layer decoder-only mini-GPT on `mini-c4` (`29,373` batches ≈ 1B tokens, `32k` SentencePiece, `<|endoftext|>`) with weight-tied `PositionalEmbedding(reverse=True)`, `WarmupSchedule` (`0 -> 1e-4` over `1,000` steps, Fig. 16.2), and `SparseCategoricalCrossentropy(from_logits=True)` (~2 hours on A100, ~35% val next-token acc, pp. 573–586, Listings 16.1–16.8).
 
 **What we infer:**
@@ -1156,7 +1156,7 @@ Sec. 16.5 — Decoding / Sampling Strategies & Temperature Math (pp. 589–593, 
 - **Rationale:** Causal masking makes past K/V tensors immutable across steps (giving 1,000× speedups via caching), while hard tail truncation (Top-K) removes low-probability hallucinations that temperature alone never zeroes out.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet diagnoses uncompiled eager generation (`minutes` vs. `200,000 tok/s` training); shows static-shape padded `compiled_generate()` via `predict()` (`0.487 s` for 64 tokens, Listings 16.9–16.10); explains KV caching as the Transformer equivalent of RNN state (up to `1,000×` speedup on long sequences, pp. 588–589); compares Greedy (`argmax`), Random (`categorical`), Temperature (`0.2 / 0.8 / 2.0`), Top-K (`ops.top_k`, `k=5 / 20`, combined `k=5, T=0.5`, Fig. 16.3), and Beam Search; and clarifies that scale—not recipe—separates mini-GPT from ChatGPT (`100×` params, `1,000×` steps, pp. 587–593).
 
 **What we infer:**
@@ -1226,7 +1226,7 @@ Gemma Preprocessor `padding_mask` & `sample_weight` (p. 601) + Outer Multi-Round
 - **Rationale:** Adam stores 3 extra float32 tensors per trainable weight (3× weight VRAM), making full fine-tuning impossible on single GPUs, whereas downstream behavioral adaptation lives in a low-rank subspace.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet cites Llama 2's 1.3M kWh energy footprint (~45k US homes/day); loads `gemma_2b_en` (`2,506,172,416` params, `9.34 GB`, `256k` vocab, `3T` tokens); details Gemma's 4 updates over Vaswani 2017 (Pre-Norm, single-head K/V MQA, gated FFN, RoPE); demonstrates base autocomplete vs. hallucinating Barack Obama as 61st president; loads `databricks-dolly-15k`; calculates full-fine-tuning OOM (`10 GB` weights + `30 GB` Adam grads/momentum/velocity = `40 GB` on A100); derives LoRA (`2048×2048 = 4,194,304` vs. `rank=8 = 32,768` params, Figs. 16.4–16.5) and enables `gemma_lm.backbone.enable_lora(rank=8)` (`542,720` trainable params / `2.07 MB`, ~60% next-token acc in 1 epoch, still hallucinating Donald Trump as 61st president); and explains OpenAI's 3-step RLHF (SFT -> Reward Model -> PPO, Fig. 16.6, pp. 594–609, Listings 16.11–16.14).
 
 **What we infer:**
@@ -1300,7 +1300,7 @@ Sec. 16.11 & 16.12 — Compute-Optimal Scaling, Deployment Economics & The Data 
 - **Rationale:** Unified sequence interfaces unlock multimodal generality without bespoke heads, RAG eliminates the cutoff/private-data barrier at a fraction of retraining cost, and inference cost often dominates real-world ROI.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet presents PaliGemma (`pali_gemma_3b_mix_448`, `2,923,335,408` params, `400M` vision encoder -> `256` `(2048-D)` image tokens, response-only loss, caption/VQA/detection `<loc0280><loc0371><loc0380><loc0685> glasses`, `scale = image.shape[0] / 1024.`, Figs. 16.7–16.8, Listing 16.15); defines RAG via vector databases (connecting Q/K/V to attention) solving cutoff date, private data, and hallucination grounding; cites Stanford HAI's (Bommasani et al. 2021) Foundation Model definition; and analyzes 2018–2025 scaling (GPT-3 undertrained, flat/varied params vs. surging tokens in Fig. 16.9, deployment cost trade-off, sample-efficiency gap, exhaustion of human text, and models 'eating their own tail', pp. 609–620).
 
 **What we infer:**

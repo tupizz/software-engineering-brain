@@ -21,7 +21,7 @@ Sec. 11.2 — Three Flavors of Image Segmentation (pp. 389–390, Fig. 11.2): (1
 - **Rationale:** Labeling cost and inference compute scale steeply from image tags -> boxes -> semantic masks -> instance/panoptic masks; choosing the lightest representation that answers the business question maximizes data ROI and deployment speed.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet defines the 3 main CV tasks (classification single-label/multi-label with Google Photos >20,000 classes, segmentation with Zoom/Meet virtual backgrounds, object detection with self-driving cars; Fig. 11.1, pp. 387–389) and distinguishes semantic, instance, and panoptic segmentation (Fig. 11.2, pp. 389–390).
 
 **What we infer:**
@@ -85,7 +85,7 @@ Figure 11.6 Predicted Mask Artifacts (p. 400): Inspecting the test pet mask prod
 - **Rationale:** `MaxPooling2D` discards within-window coordinates to gain translation invariance for classification—the exact opposite of segmentation's need to reconstruct sharp pixel boundaries.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet builds the full Oxford-IIIT Pets semantic segmentation pipeline (7,390 images, 1,000 val, 200×200 RGB + 3-class trimap shifted 1,2,3 -> 0,1,2, seed 1337 paired shuffle), designs the 2,880,643-parameter strided-Conv2D + Conv2DTranspose encoder-decoder, explains why strided convolutions beat MaxPooling2D for location sensitivity, introduces IoU (`keras.metrics.IoU` with `sparse_y_true=True, sparse_y_pred=False`), trains 50 epochs with Adam + `ModelCheckpoint`, and visualizes overfitting ~epoch 25 and test prediction artifacts (pp. 390–400, Figs. 11.3–11.6).
 
 **What we infer:**
@@ -173,7 +173,7 @@ Box Prompts, Bootstrapping Datasets & Sec. 11.3 Summary (pp. 411–414, Figs. 11
 - **Rationale:** SAM's 1B+ mask pretraining amortizes general object-boundary perception across virtually any visual domain, collapsing weeks of manual polygon annotation into interactive clicks or detector-box pipelines.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet introduces Meta AI's SAM (April 2023, 11M images, >1B masks), explains `pad_to_aspect_ratio=True` for `1024×1024` inputs, loads `keras_hub.models.SAMImageSegmenter.from_preset('sam_huge_sa1b')`, provides visualization helpers, demonstrates point prompts (`(580, 450)` peach, `(300, 550)` banana + all 4 `(1, 4, 256, 256)` candidate masks & `iou_pred`) and box prompts (`[[520, 180], [770, 420]]` mango with `axis=(0, 1)`), and recommends SAM for rapidly creating large mask-annotated datasets (pp. 401–414, Figs. 11.7–11.13).
 
 **What we infer:**

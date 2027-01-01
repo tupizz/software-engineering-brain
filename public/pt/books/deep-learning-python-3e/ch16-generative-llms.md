@@ -27,7 +27,7 @@ Modo de Avaliação Supervisionada do GPT-1 (p. 577): Diferente do GPT-2 (few-sh
 - **Por que vale:** Pré-treino decoder-only escala para qualquer texto da web, weight tying corta pela metade a VRAM do vocabulário e warmup impede que explosões iniciais de gradiente descarrilhem blocos profundos de atenção.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet enquadra IA generativa como inteligência aumentada (Midjourney/Jason Allen 2022, Rie Kudan 2024, Xenakis 1963, Fig. 16.1); traça geração sequencial de LSTM 1997 -> Douglas Eck 2002/Magenta -> Alex Graves 2013 -> GPT-1 (117M/1B) -> GPT-2 (1,5B/10B+, few-shot) -> GPT-3 (175B/300B, zero-shot -> ChatGPT 2022); pré-treina mini-GPT decoder-only de 41M e 8 camadas no `mini-c4` (`29.373` lotes ≈ 1B tokens, SentencePiece `32k`, `<|endoftext|>`) com `PositionalEmbedding(reverse=True)`, `WarmupSchedule` (`0 -> 1e-4` em `1.000` passos, Fig. 16.2) e `SparseCategoricalCrossentropy(from_logits=True)` (~2h em A100, ~35% val, pp. 573–586, Listings 16.1–16.8).
 
 **Inferência:**
@@ -105,7 +105,7 @@ Sec. 16.5 — Estratégias de Amostragem e Matemática da Temperatura (pp. 589�
 - **Por que vale:** A máscara causal torna os tensores K/V passados imutáveis (acelerando 1.000× via cache), enquanto o truncamento rígido (Top-K) corta alucinações de cauda que a temperatura sozinha nunca zera.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet diagnostica lentidão da geração não compilada (`minutos` vs. `200.000 tok/s` no treino); mostra `compiled_generate()` com padding fixo via `predict()` (`0,487 s`, Listings 16.9–16.10); explica KV-cache como equivalente do estado da RNN (até `1.000×` mais rápido, pp. 588–589); compara Busca Gulosa, Aleatória, Temperatura (`0,2 / 0,8 / 2,0`), Top-K (`ops.top_k`, combinado `k=5, T=0,5`, Fig. 16.3) e Beam Search; e destaca que a escala (`100×` parâmetros, `1.000×` passos) — não a receita — separa o mini-GPT do ChatGPT (pp. 587–593).
 
 **Inferência:**
@@ -175,7 +175,7 @@ Sec. 16.9 — RLHF em Três Etapas (pp. 608–609, Fig. 16.6): SFT manual é car
 - **Por que vale:** O Adam armazena 3 tensores float32 extras por peso treinável (3× a VRAM dos pesos), inviabilizando o treino completo em 1 GPU, enquanto a adaptação de comportamento vive num subespaço de posto baixo.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet cita o consumo de 1,3M kWh do Llama 2 (~45 mil casas/dia); carrega `gemma_2b_en` (`2.506.172.416` parâmetros, `9,34 GB`, vocabulário `256k`, `3T` tokens); detalha as 4 atualizações do Gemma sobre Vaswani 2017 (Pre-Norm, K/V de 1 cabeça MQA, FFN com porta, RoPE); mostra autocompletar cru vs. alucinação de Barack Obama como 61º presidente; carrega `databricks-dolly-15k`; calcula o OOM na A100 (`10 GB` pesos + `30 GB` Adam = `40 GB`); deriva o LoRA (`4.194.304` vs. `32.768` em `rank=8`, Figs. 16.4–16.5) e ativa `gemma_lm.backbone.enable_lora(rank=8)` (`542.720` parâmetros treináveis / `2,07 MB`, ~60% em 1 época, ainda alucinando Donald Trump como 61º presidente); e explica o RLHF em 3 etapas da OpenAI (SFT -> Reward Model -> PPO, Fig. 16.6, pp. 594–609, Listings 16.11–16.14).
 
 **Inferência:**
@@ -249,7 +249,7 @@ Sec. 16.11 e 16.12 — Escala Ótima em Computação, Custo de Deploy e o Muro d
 - **Por que vale:** Interfaces sequenciais unificadas destravam generalidade multimodal sem cabeças sob medida, RAG vence a data de corte e dados privados sem retreinar e o custo de inferência domina o ROI real.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta o PaliGemma (`pali_gemma_3b_mix_448`, `2.923.335.408` parâmetros, encoder visual de `400M` -> `256` tokens `(2048-D)`, loss só na resposta, legenda/VQA/detecção `<loc0280><loc0371><loc0380><loc0685> glasses`, `scale = image.shape[0] / 1024.`, Figs. 16.7–16.8, Listing 16.15); define RAG via bancos vetoriais (conectando Q/K/V à atenção) resolvendo data de corte, dados privados e ancoragem; cita a definição de Foundation Model de Stanford HAI (Bommasani et al. 2021); e analisa escala 2018–2025 (GPT-3 subtreinado, parâmetros variados vs. tokens em disparo na Fig. 16.9, custo de deploy, eficiência amostral, esgotamento de texto humano e modelos 'mordendo a própria cauda', pp. 609–620).
 
 **Inferência:**

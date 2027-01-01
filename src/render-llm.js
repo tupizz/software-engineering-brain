@@ -470,14 +470,22 @@ export function renderSkillMd(skill, sourceEntry) {
 export function generateAllLLMFiles(publicDir, brain) {
   const rawSkillsMap = {};
 
-  // 1. Per-book Markdown mirrors (EN + PT-BR)
+  // 1. Per-book Markdown mirrors (EN + PT-BR) + deepened chapter twins when present
   const bookMdEn = {};
+  const deepenedChapterMdEn = [];
   for (const entry of brain.books) {
     const enMd = renderBookMd(entry, 'en');
     const ptMd = renderBookMd(entry, 'pt');
     bookMdEn[entry.book.id] = enMd;
     writeOut(publicDir, `books/${entry.book.id}.md`, enMd);
     writeOut(publicDir, `pt/books/${entry.book.id}.md`, ptMd);
+    for (const chEntry of entry.extractedChapters || []) {
+      const chEnMd = renderModularChapterMd(entry, chEntry, 'en');
+      const chPtMd = renderModularChapterMd(entry, chEntry, 'pt');
+      deepenedChapterMdEn.push(chEnMd);
+      writeOut(publicDir, `books/${entry.book.id}/${chEntry.slug}.md`, chEnMd);
+      writeOut(publicDir, `pt/books/${entry.book.id}/${chEntry.slug}.md`, chPtMd);
+    }
   }
 
   // 1a. Modular ledger-tracked book & chapter Markdown mirrors (EN + PT-BR)
@@ -645,7 +653,15 @@ export function generateAllLLMFiles(publicDir, brain) {
     `> Bilingual (EN / PT-BR) software engineering knowledge brain distilled from ${brain.stats.books} complete foundational books (${brain.stats.pages} pages, ${brain.stats.chapters} chapters, ${brain.stats.diagrams} inspected diagrams) + ${(brain.modularBooks || []).length} ledger-tracked deep-extraction book (${modBooksSummary}) + ${brain.stats.articles}/${brain.stats.articlesPlanned} verified 2026 primary-source engineering articles and ${brain.stats.skills} agentskills.io Agent Skills.`,
     '',
     '## Books (Markdown Mirrors)',
-    ...brain.books.map(e => `- [${e.book.title.en} (${e.book.code})](${SITE_URL}/books/${e.book.id}.md): ${e.chapters.length} chapters · ${e.book.subtitle.en} ([PT-BR](${SITE_URL}/pt/books/${e.book.id}.md))`),
+    ...brain.books.flatMap(e => [
+      `- [${e.book.title.en} (${e.book.code})](${SITE_URL}/books/${e.book.id}.md): ${e.chapters.length} chapters${e.ledger ? ` · ${(e.ledger.items || []).length}-item ledger · ${(e.extractedChapters || []).length} deeply extracted chapters` : ''} · ${e.book.subtitle.en} ([PT-BR](${SITE_URL}/pt/books/${e.book.id}.md))`,
+      ...(e.extractedChapters || []).map(ch => {
+        const verStr = Number.isFinite(ch.verification?.testScore)
+          ? `verified ${ch.verification.testScore}/${ch.verification.testTotal || 10}`
+          : 'extracted, pending blind exam';
+        return `  - [${e.book.code} Ch.${ch.chapter.num}: ${ch.chapter.title.en}](${SITE_URL}/books/${e.book.id}/${ch.slug}.md) (${ch.sections.length} sections, ${(ch.diagramsAndVisuals || []).length} SVGs, ${verStr} · [PT-BR](${SITE_URL}/pt/books/${e.book.id}/${ch.slug}.md))`;
+      }),
+    ]),
     ...(brain.modularBooks || []).flatMap(e => [
       `- [${e.book.title.en} (${e.book.code})](${SITE_URL}/books/${e.book.id}.md): ${(e.ledger?.chapters || []).length}-chapter ledger (${(e.ledger?.items || []).length} items) · ${e.extractedChapters.length} extracted chapters · ${e.book.subtitle.en} ([PT-BR](${SITE_URL}/pt/books/${e.book.id}.md))`,
       ...e.extractedChapters.map(ch => {
@@ -683,6 +699,7 @@ export function generateAllLLMFiles(publicDir, brain) {
     `Generated from ${brain.stats.books} complete foundational books (${brain.stats.chapters} chapters), ${(brain.modularBooks || []).length} ledger-tracked deep-extraction book (DLWP3 all 19 chapters + 14 primary-source 2025–2026 updates + 5 tested Agent Skills), ${brain.stats.articles} verified 2026 engineering articles, and ${brain.stats.skills} Agent Skills.`,
     '',
     ...brain.books.map(e => bookMdEn[e.book.id]),
+    ...deepenedChapterMdEn,
     ...(brain.modularBooks || []).map(e => modularBookMdEn[e.book.id]),
     '# 2026 Engineering Field Reports',
     '',
@@ -722,6 +739,23 @@ export function generateAllLLMFiles(publicDir, brain) {
         ptUrl: `/pt/books/${b.id}#${ch.id}`,
         hay: `${b.code} ch ${ch.num} cap ${ch.num} ${ch.title.en} ${ch.title.pt} ${ch.coreIdea.en} ${ch.coreIdea.pt} ${ch.focus.en} ${ch.focus.pt} ${secText} ${ch.searchTerms || ''}`,
       });
+    }
+
+    for (const chEntry of e.extractedChapters || []) {
+      const ch = chEntry.chapter;
+      for (const sec of chEntry.sections || []) {
+        searchEntries.push({
+          type: 'section',
+          badge: `${b.code} §${sec.num}`,
+          en: sec.title.en,
+          pt: sec.title.pt,
+          subEn: sec.plainIdea.en,
+          subPt: sec.plainIdea.pt,
+          url: `/books/${b.id}/${chEntry.slug}#${sec.id}`,
+          ptUrl: `/pt/books/${b.id}/${chEntry.slug}#${sec.id}`,
+          hay: `${b.code} ch ${ch.num} ${sec.num} ${sec.title.en} ${sec.title.pt} ${sec.plainIdea.en} ${sec.plainIdea.pt} ${sec.searchTerms || ''}`,
+        });
+      }
     }
   }
 
@@ -874,6 +908,19 @@ export function generateAllLLMFiles(publicDir, brain) {
       totalPages: e.book.totalPages,
       chaptersCount: e.chapters.length,
       skillsCount: e.skills.length,
+      ...(e.ledger ? {
+        ledgerItems: (e.ledger.items || []).length,
+        deepenedChapters: (e.extractedChapters || []).map(c => ({
+          num: c.chapter.num,
+          slug: c.slug,
+          title: c.chapter.title,
+          sectionsCount: c.sections.length,
+          figuresCount: (c.diagramsAndVisuals || []).length,
+          testScore: c.verification?.testScore || null,
+          markdownEn: `/books/${e.book.id}/${c.slug}.md`,
+          markdownPt: `/pt/books/${e.book.id}/${c.slug}.md`,
+        })),
+      } : {}),
       markdownEn: `/books/${e.book.id}.md`,
       markdownPt: `/pt/books/${e.book.id}.md`,
     })),

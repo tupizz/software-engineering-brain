@@ -23,7 +23,7 @@ Importância dos Estudos de Ablação (p. 336): Arquiteturas de deep learning co
 - **Por que vale:** MHR concentra a capacidade do modelo em abstrações hierárquicas reutilizáveis, enquanto estudos de ablação evitam inchaço arquitetural supersticioso.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet define arquitetura como o espaço de hipóteses do modelo (pp. 332–333), formula a receita universal MHR (Fig. 9.1), ilustra a pirâmide do entry flow da Xception `299×299×3 -> 19×19×728` (Fig. 9.2), afirma que profundo-e-estreito vence raso-e-largo e defende estudos de ablação contra inchaço acadêmico (p. 336).
 
 **Inferência:**
@@ -88,7 +88,7 @@ Arquitetura Completa com `residual_block` Reutilizável (pp. 340–342): Chollet
 - **Por que vale:** Somar a identidade (ou projeção linear) garante `d(block(x) + x)/dx = d(block(x))/dx + 1`, impedindo que gradientes decaiam exponencialmente a zero em redes profundas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica gradientes evanescentes pela metáfora do telefone sem fio, apresenta as conexões residuais da ResNet (He et al., 2015, Fig. 9.3, Listing 9.1), demonstra projeção linear `1×1 Conv2D` de canais (Listing 9.2) e `strides=2` com `MaxPooling2D(2, padding='same')` (Listing 9.3) e constrói a convnet `residual_block` de `297.697` parâmetros (pp. 336–342).
 
 **Inferência:**
@@ -167,7 +167,7 @@ Cuidado Crítico no Fine-Tuning (p. 344): Ao fazer fine-tuning de uma convnet pr
 - **Por que vale:** Remover o bias redundante economiza parâmetros, centralizar antes do pivô zero da ReLU maximiza canais ativos e congelar BN no fine-tuning impede que a deriva das médias móveis desestabilize atualizações minúsculas de `1e-5`.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica normalização por batch no treino vs. média móvel na inferência (Ioffe & Szegedy, 2015), questiona honestamente a narrativa de 'internal covariate shift', recomenda `use_bias=False` e `Conv2D -> BatchNormalization -> Activation('relu')` (Listings 9.4–9.5) e explica por que manter BN congelada no fine-tuning (pp. 342–344).
 
 **Inferência:**
@@ -237,7 +237,7 @@ Co-Evolução de Hardware, Software e Algoritmos (pp. 346–347): Por que `Separ
 - **Por que vale:** Separar filtragem espacial da mistura de canais casa com a estrutura estatística de feature maps intermediários, entregando mais acurácia por parâmetro em CPU, edge/mobile e GPU com poucos dados.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica a fatoração depthwise + pointwise (`SeparableConv2D`, Fig. 9.4), o prior de correlação espacial vs. independência de canais, cita o paper Xception (2017), calcula `36.864` vs. `4.672` parâmetros para `3×3, 64->64` e analisa a co-evolução hardware-software-algoritmos / micro-otimização cuDNN (pp. 344–347).
 
 **Inferência:**
@@ -302,7 +302,7 @@ Sec. 9.7 — Resumo do Capítulo (p. 353): Arquitetura codifica priors indutivos
 - **Por que vale:** Combinar MHR, rodovias residuais, BN e convoluções separáveis injeta fortes priors espaciais 2D que destravam `+7` pontos com metade dos parâmetros, enquanto ViTs trocam priors espaciais por flexibilidade global que só compensa em escala massiva.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet revisa os 6 princípios de convnets, apresenta a mini-Xception completa de `721.857` parâmetros atingindo `90,8%` no teste de Dogs vs. Cats do zero (pp. 347–352, Fig. 9.5) e compara Vision Transformers (ViTs) vs. convnets em priors espaciais e escala de dados (Sec. 9.6, pp. 352–353), encerrando com o resumo da Sec. 9.7.
 
 **Inferência:**
