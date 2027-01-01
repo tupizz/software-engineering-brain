@@ -900,7 +900,7 @@ export function renderModularChapterMd(entry, chEntry, lang = 'en') {
     `- **${isPt ? 'Edição' : 'Edition'}:** ${ch.edition}`,
     `- **${isPt ? 'Páginas' : 'Pages'}:** pp. ${ch.printedPages} (PDF ${ch.pdfPages})`,
     `- **URL:** ${SITE_URL}${isPt ? '/pt' : ''}/books/${b.id}/${chEntry.slug}`,
-    ...(chEntry.verification ? [chEntry.verification.testScore != null
+    ...(chEntry.verification?.ledgerStats ? [chEntry.verification.testScore != null
       ? `- **${isPt ? 'Verificação' : 'Verification'}:** ${chEntry.verification.testScore}/${chEntry.verification.testTotal} (${chEntry.verification.testDate}) · Ledger ${chEntry.verification.ledgerStats.extracted}/${chEntry.verification.ledgerStats.total} extracted`
       : `- **${isPt ? 'Cobertura do Ledger' : 'Ledger Coverage'}:** ${chEntry.verification.ledgerStats.extracted} extracted, ${chEntry.verification.ledgerStats.merged} merged, ${chEntry.verification.ledgerStats.skipped} skipped (${chEntry.verification.ledgerStats.total}/${chEntry.verification.ledgerStats.total} accounted; pending Step 4 blind exam)`] : []),
     '',

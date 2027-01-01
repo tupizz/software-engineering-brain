@@ -725,13 +725,15 @@ export function renderBookPage(brain, entry, lang) {
         ${(entry.extractedChapters?.length && entry.ledger) ? (() => {
           const verifiedChs = entry.extractedChapters.filter(c => Number.isFinite(c.verification?.testScore) && c.verification.testScore >= 9);
           const avgPct = verifiedChs.length ? (verifiedChs.reduce((s, c) => s + c.verification.testScore, 0) / (verifiedChs.length * 10) * 100).toFixed(1) : null;
+          const allItems = entry.ledger.items || [];
+          const accountedItems = allItems.filter(it => ['extracted', 'merged', 'skipped'].includes(it.status)).length;
           return `
           <div class="pilot-callout" style="margin:20px 0">
             <div>
               <div class="marker" style="margin-bottom:4px">
                 <span class="marker-num">[${tr(`LEDGER-TRACKED DEEPENING · ${entry.extractedChapters.length}/${entry.chapters.length} CH.`, `APROFUNDAMENTO COM LEDGER · ${entry.extractedChapters.length}/${entry.chapters.length} CAPS.`)}]</span>
                 <span class="marker-sep">·</span>
-                <span>${(entry.ledger.items || []).length}/${(entry.ledger.items || []).length} ${tr('LEDGER ITEMS', 'ITENS NO LEDGER')} · ${deepFigTotal} ${tr('ORIGINAL SVG FIGURES', 'FIGURAS SVG ORIGINAIS')}${verifiedChs.length ? ` · ${verifiedChs.length}/${entry.chapters.length} ${tr(`BLIND-VERIFIED (${avgPct}%)`, `VERIFICADOS (${avgPct}%)`)}` : ''}</span>
+                <span>${accountedItems}/${allItems.length} ${tr('LEDGER ITEMS', 'ITENS NO LEDGER')} · ${deepFigTotal} ${tr('ORIGINAL SVG FIGURES', 'FIGURAS SVG ORIGINAIS')}${verifiedChs.length ? ` · ${verifiedChs.length}/${entry.chapters.length} ${tr(`BLIND-VERIFIED (${avgPct}%)`, `VERIFICADOS (${avgPct}%)`)}` : ''}</span>
               </div>
               <h2 style="margin:0;font-size:20px">${tr('Deep Bilingual Chapter Readers Ready Now', 'Leitores Profundos Bilíngues Prontos Agora')}</h2>
               <p style="margin:6px 0 0;color:var(--ink-muted)">${tr(
