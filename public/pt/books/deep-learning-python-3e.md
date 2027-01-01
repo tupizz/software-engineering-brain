@@ -54,7 +54,7 @@ A Figura 1.1 estabelece a hierarquia estrita de inclusão: Inteligência Artific
 - **Por que vale:** Misturar os três termos leva times a implantar arquiteturas neurais pesadas para problemas lógicos bem definidos ou a avaliar pipelines simbólicos e clássicos com expectativas erradas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Aponta que IA, ML e deep learning têm sido alvo de intenso hype na mídia oscilando entre futuros sombrios e utópicos, cabendo ao praticante distinguir sinal de ruído (p. 1).
 - Apresenta a Figura 1.1 mostrando Inteligência Artificial contendo Machine Learning, que por sua vez contém Deep Learning (pp. 1–2).
 
@@ -113,7 +113,7 @@ Dos anos 1950 ao final dos anos 1980 — atingindo o auge no boom dos sistemas e
 - **Por que vale:** Especialistas humanos não conseguem enumerar regras explícitas no nível de pixels ou ondas sonoras para percepção natural, tornando sistemas especialistas artesanais insustentáveis conforme a variabilidade do mundo real cresce.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Situa a cristalização da IA no workshop de verão de 1956 organizado por John McCarthy no Dartmouth College e cita sua proposta fundadora (p. 2).
 - Define IA de forma concisa como 'o esforço de automatizar tarefas intelectuais normalmente realizadas por humanos' e observa que até os anos 1980 a maioria dos livros-texto de IA não mencionava aprendizado (p. 3).
 - Descreve a IA simbólica (dominante dos anos 1950 ao fim dos anos 1980, com auge nos sistemas especialistas dos anos 1980) como regras explícitas escritas à mão sobre bases de conhecimento explícitas: boa para xadrez, intratável para classificação de imagens, fala e tradução (p. 3).
@@ -173,7 +173,7 @@ Em ascensão desde os anos 1990 graças a hardware mais rápido e datasets maior
 - **Por que vale:** Em alta dimensionalidade e grande escala de dados, a teoria estatística de forma fechada falha; a iteração empírica sobre benchmarks limpos é a única bússola confiável.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Relembra a observação de Ada Lovelace em 1843 sobre a Máquina Analítica de Charles Babbage, cita a Pascaline de 1642 (criada por Pascal aos 19 anos) e a calculadora de Leibniz, e menciona o artigo de 1950 de Alan Turing citando a 'objeção de Lady Lovelace' e o teste de Turing (pp. 3–4, notas 1–2 pp. 18–19).
 - Contrasta Programação clássica (Regras + Dados → Respostas) com Machine learning (Dados + Respostas → Regras) na Figura 1.2 (p. 4).
 - Compara a relação entre ML e estatística matemática à relação entre medicina e química, explicando que datasets grandes e complexos tornam análises bayesianas clássicas impraticáveis, fazendo de ML/DL uma disciplina empírica de engenharia dependente de hardware e software (p. 4).
@@ -237,7 +237,7 @@ Embora um humano consiga inventar uma mudança de coordenadas para pontos 2D, cr
 - **Por que vale:** Algoritmos de ML não inventam matemática arbitrária de forma criativa; eles só pesquisam dentro do espaço de hipóteses que você define, portanto escolher o espaço e o sinal de feedback certos determina se existe uma representação limpa.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Lista os três requisitos para ML: dados de entrada, exemplos de saída esperada e uma medida de distância entre saída atual e esperada servindo de sinal de feedback (p. 5).
 - Define representação como uma forma diferente de codificar/enxergar os dados, dando o exemplo de espaços de cor RGB vs. HSV (p. 5).
 - Mostra pontos 2D pretos e brancos (Figura 1.3, p. 6) transformados via mudança de coordenadas (Figura 1.4, p. 7) em 'pontos pretos têm x > 0' e contrasta com regras manuais frágeis para dígitos como contagem de laços e histogramas de pixels (pp. 6–7).
@@ -307,7 +307,7 @@ As Figuras 1.5 e 1.6 mostram um classificador de dígitos de 4 camadas agindo co
 - **Por que vale:** Enxergar camadas como filtros geométricos de informação leva diretamente a boas intuições de engenharia sobre profundidade, gargalos, reúso de features e depuração — enquanto metáforas de cérebro induzem antropomorfismo e expectativas erradas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Esclarece que 'deep' significa camadas sucessivas de representações (profundidade = número de camadas), sugerindo 'aprendizado de representações em camadas' ou 'hierárquico' como nomes mais precisos, em contraste com 'shallow learning' de 1–2 camadas (p. 8).
 - Afirma com firmeza que modelos de deep learning não são modelos do cérebro, não há evidência de que o cérebro use os mecanismos atuais de DL e iniciantes devem abandonar a mística neurobiológica, tratando DL como arcabouço matemático de representações (p. 8).
 - Ilustra um classificador de dígitos de 4 camadas (Figura 1.5) e suas representações intermediárias progressivamente abstratas (Figura 1.6), chamando uma rede profunda de 'processo de destilação de informação em múltiplos estágios' (pp. 9–10).
@@ -368,7 +368,7 @@ A Figura 1.9 fecha o ciclo de feedback por meio do otimizador, que implementa o 
 - **Por que vale:** Sem um sinal de perda preciso e diferenciável conectado de volta a cada parâmetro, milhões de pesos acoplados não podem ser coordenados sistematicamente.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explica que as transformações das camadas são parametrizadas por pesos numéricos (parâmetros) e que uma rede profunda pode conter dezenas de milhões de parâmetros acoplados (Figura 1.7, p. 10).
 - Afirma 'Para controlar algo, primeiro você precisa observá-lo' e define a função de perda (função objetivo/custo) como o cálculo de uma distância entre previsões Y' e alvo verdadeiro Y (Figura 1.8, p. 11).
 - Define o otimizador como quem implementa o algoritmo de Backpropagation — algoritmo central do deep learning — para ajustar os pesos levemente a partir da inicialização aleatória ao longo de dezenas de passadas por milhares de exemplos (Figura 1.9, pp. 11–12).
@@ -436,7 +436,7 @@ Segundo, Escalabilidade: operações tensoriais de redes neurais paralelizam de 
 - **Por que vale:** Substituir pipelines intermediários ajustados à mão por um backbone único otimizado em conjunto reduz a manutenção de engenharia e acumula ganhos conforme a computação e os modelos pré-treinados evoluem.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Argumenta que o deep learning veio para ficar e agrupa suas vantagens definidoras em três categorias: Simplicidade (automatizar engenharia de features em modelos ponta a ponta), Escalabilidade (paralelização em GPU/aceleradores + treino em mini-lotes para datasets de tamanho arbitrário) e Versatilidade e Reusabilidade (atualizações incrementais/online sem recomeçar do zero + 'foundation models' reaproveitáveis) (pp. 12–13).
 
 **Inferência:**
@@ -493,7 +493,7 @@ Chollet acrescenta perspectiva histórica: embora a IA generativa tenha ganhado 
 - **Por que vale:** Objetivos autossupervisionados de próximo token ou remoção de ruído comprimem regularidades estatísticas de petabytes de dados, gerando grande fluência via prompt, mas mantendo natureza intrinsecamente difusa em vez de consulta exata.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Cita ChatGPT, Gemini, Claude e Midjourney como exemplos marcantes de IA generativa movidos por enormes foundation models (pp. 13–14).
 - Define aprendizado autossupervisionado como extrair os alvos da Figura 1.8 da própria entrada (limpar ruído de imagem, prever a próxima palavra), eliminando anotações manuais e viabilizando modelos com centenas de bilhões de parâmetros treinados em >1 petabyte de dados a custos de dezenas de milhões de dólares (p. 14).
 - Caracteriza foundation models como 'uma espécie de banco de dados difuso de conhecimento humano' consultado via prompting, lembrando a história da geração de texto desde os anos 1990 e o capítulo de 'Generative AI' da 1ª edição de 2017 (p. 14).
@@ -554,7 +554,7 @@ Além da tecnologia de consumo, o deep learning vem se espalhando por quase toda
 - **Por que vale:** Todo marco comprovado de 2013–2024 compartilha dados densos de padrões e manifolds sensoriais ou linguísticos claros onde o aprendizado em camadas brilha.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Divide a década em três ondas: tarefas perceptuais (2013–2017), NLP (2017–2022) e IA generativa (2022–presente) (p. 14).
 - Lista 11 áreas de avanço, incluindo ChatGPT/Gemini, GitHub Copilot, imagens fotorrealistas, visão/fala/OCR em nível humano, tradução/TTS, direção autônoma pública em Los Angeles, Phoenix e São Francisco (em 2024), recomendação (YouTube, Netflix, Spotify) e Go, Xadrez e Pôquer sobre-humanos (p. 14).
 - Cita fronteiras aplicadas: transcrição de manuscritos do Arquivo Secreto do Vaticano, detecção de doenças em plantas por celular, apoio em imagem médica para oncologia/radiologia e previsão de desastres naturais (enchentes, furacões, terremotos) (p. 15).
@@ -611,7 +611,7 @@ A distinção conceitual central de Chollet é automação cognitiva versus auto
 - **Por que vale:** Como um desenho animado feito para cenas específicas, um modelo automatizado lida bem com cenários cobertos, mas falha de forma imprevisível ao encontrar situações genuinamente novas fora da cobertura do treino.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Observa que previsões do início de 2023 pós-GPT-4 sobre desemprego em massa e produtividade 10×–100× não se concretizaram dois anos depois (desemprego nos EUA menor, produtividade estável), reconhecendo que a IA generativa atingiu alguns bilhões de dólares/ano em receita de forma impressionante (p. 15).
 - Explica a causalidade histórica invertida: temores em 2013 de que a DeepMind atingisse AGI motivaram a fundação da OpenAI em 2015 (prometendo AGI até 2020 em 2016), o que impulsionou a IA generativa (p. 16).
 - Distingue 'automação cognitiva' (codificar habilidades e conhecimento humano) de 'autonomia cognitiva' (adaptabilidade ao desconhecido), usando a analogia do desenho animado vs. ser vivo e a do relógio melhor vs. máquina do tempo (p. 16).
@@ -671,7 +671,7 @@ Segundo inverno da IA (início dos anos 1990): empresas investiram pesado em sis
 - **Por que vale:** Ciclos de hype inevitavelmente desinflam quando o CapEx supera a receita em 10×; apenas sistemas que entregam valor econômico mensurável sobrevivem às correções pós-hype.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Atribui o primeiro inverno da IA (anos 1970) às promessas exageradas da IA simbólica, citando as previsões de Marvin Minsky de 1967 e 1970 ('três a oito anos') e explicando a origem da expressão em 'inverno nuclear' (p. 17).
 - Atribui o segundo inverno da IA (início dos anos 1990) aos sistemas especialistas corporativos dos anos 1980 (>US$ 1 bilhão/ano por volta de 1985) que se mostraram caros de manter, pouco escaláveis e estreitos (p. 17).
 - Destaca a lacuna de 2023–2024 de >US$ 100 bi/ano em investimento de IA (data centers e GPUs) vs. ~US$ 10 bi/ano de receita, prevendo no máximo um inverno brando em vez de recuo total como nos anos 1990 porque a IA já demonstra valor real transformador (p. 17).
@@ -728,7 +728,7 @@ Comparando uma eventual correção à bolha pontocom de 1998–1999 e à retraç
 - **Por que vale:** Assim como fundamentos de redes e engenharia de software sobreviveram ao estouro de 2000 e sustentaram décadas de impacto da internet, a fluência real em ML/DL sobrevive a ciclos de hype.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Revisa sua previsão de 2017 comparando IA à internet de 1995 e confere o progresso em 2024: dezenas de milhões em chatbots (perguntas e dever de casa como principais usos), Character.ai, direção autônoma em escala em São Francisco e Phoenix, AlphaFold da DeepMind na biologia e a visão de Terence Tao sobre IA como coautora matemática por volta de 2026 (pp. 17–18).
 - Compara eventuais reveses da IA à bolha da internet de 1998–1999 e à queda do início dos anos 2000, concluindo: 'Não acredite no hype de curto prazo, mas acredite na visão de longo prazo' (p. 18).
 
@@ -923,7 +923,7 @@ O pré-processamento (Listing 2.4) muda o formato de `(60000, 28, 28)` uint8 `[0
 - **Por que vale:** Um modelo funcional de 15 linhas ancora cada conceito abstrato (tensores, produtos matriciais, gradientes, overfitting) em formatos concretos, perdas reais e acurácia verificável.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Afirma que código executável é mais preciso e acessível do que notação matemática (p. 20) e remete a configuração do ambiente ao Apêndice A / Capítulo 3 (p. 21).
 - Define o MNIST (60.000 treino + 10.000 teste, 28×28 tons de cinza, 10 classes, NIST anos 1980; Figura 2.1), o quadro de classes/amostras/rótulos e o papel do NumPy como formato de troca numérica sem GPU/autodiff (pp. 21–22).
 - Traz os Listings 2.1–2.7: `Dense(512, relu)` + `Dense(10, softmax)`, `compile(optimizer='adam', loss='sparse_categorical_crossentropy', metrics=['accuracy'])`, normalização float32 `/ 255`, `fit(epochs=5, batch_size=128)` com 98,9% no treino, `predictions[0][7] == 0.99999106` (rótulo 7) e `evaluate` com `test_acc: 0.9785` (97,8%), apontando a lacuna treino-teste como overfitting (pp. 22–25).
@@ -989,7 +989,7 @@ Todo tensor é definido por três atributos-chave: (1) Número de eixos / rank (
 - **Por que vale:** Mais da metade dos erros de execução em deep learning cometidos por iniciantes e agentes nasce de incompatibilidades silenciosas de shape/rank ou dtypes inteiros/float64 acidentais.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Define tensores como contêineres numéricos multidimensionais onde cada dimensão se chama eixo (axis) (p. 25).
 - Percorre escalares rank 0 (`ndim == 0`, shape `()`), vetores rank 1 (`ndim == 1`, alertando para não confundir vetor 5D com tensor 5D/rank 5), matrizes rank 2 (linhas/colunas) e tensores de rank 3/4/5 (pp. 26–27).
 - Define os três atributos-chave: número de eixos (`ndim`/rank), `shape` e `dtype` (`float16`, `float32`, `float64`, `uint8`, `bool`, `string` no TensorFlow), inspecionando `train_images` (`ndim=3`, `shape=(60000, 28, 28)`, `dtype=uint8`) e exibindo `train_images[4]` (dígito `9`) no Listing 2.8 / Figura 2.2 (pp. 27–29).
@@ -1051,7 +1051,7 @@ Quase todos os dados reais de ML encaixam-se em quatro ranks canônicos: (1) Dad
 - **Por que vale:** Ordem errada de canais embaralha convoluções silenciosamente sem erro quando H == W, e tensores descomprimidos de vídeo/imagem esgotam a VRAM ordens de grandeza mais rápido que arquivos comprimidos em disco.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Demonstra fatiamento NumPy (`[10:100]`, `[:, 14:, 14:]`, recorte central com índices negativos `[:, 7:-7, 7:-7]`) e indexação de mini-lotes no eixo 0 (`train_images[128 * n : 128 * (n + 1)]`) (pp. 29–30).
 - Cataloga as quatro modalidades reais com exemplos exatos: vetores `(100000, 3)` e `(500, 20000)`, séries temporais `(250, 390, 3)` e `(1000000, 280, 128)` (Figura 2.3), imagens `(128, 256, 256, 1/3)` channels-last (JAX/TF) vs. `(128, 1/3, 256, 256)` channels-first (PyTorch) (Figura 2.4) e vídeo `(4, 240, 144, 256, 3)` = `106.168.320` valores = `405 MB` em float32 (pp. 30–34).
 - Esclarece que vídeos reais são muito mais leves do que tensores brutos float32 de 405 MB porque não são armazenados em float32 e costumam ser comprimidos por um grande fator, como no formato MPEG (p. 34).
@@ -1110,7 +1110,7 @@ Chollet mede 1.000 iterações em matrizes aleatórias `(20, 100)`: o NumPy/BLAS
 - **Por que vale:** O overhead do interpretador Python por elemento escalar torna loops ingênuos >100× mais lentos em CPU e impede completamente a fusão de kernels em GPU/XLA.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Decompõe `Dense(512, activation='relu')` em `output = relu(matmul(input, W) + b)` onde `relu(x) = max(x, 0)` significa 'REctified Linear Unit' (p. 34).
 - Explica operações elemento a elemento, vetorização (supercomputadores vetoriais de 1970–1990), BLAS (rotinas em Fortran/C) e vetorização CUDA em GPUs (pp. 35–36).
 - Implementa `naive_relu` e `naive_add` (usando `x = x.copy()` para não alterar a entrada) e mede 1.000 execuções em arrays `(20, 100)`: `0,02 s` (NumPy/BLAS) vs. `2,45 s` (Python ingênuo) (pp. 35–36).
@@ -1166,7 +1166,7 @@ Crucialmente, essa repetição é puramente virtual — nenhuma cópia expandida
 - **Por que vale:** O broadcasting virtual é rápido e sem cópia quando intencional, mas divergências acidentais de rank podem gerar tensores `(N, N)` válidos porém matematicamente errados que corrompem perdas em silêncio.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Define os dois passos do broadcasting (adicionar eixos para igualar `ndim` e repetir virtualmente sem criar novo tensor em memória) usando `X` `(32, 10)` + `y` `(10,)` via `expand_dims` + `tile` conceituais e `naive_add_matrix_and_vector` (pp. 36–38).
 - Enuncia a regra geral dos eixos finais `(a, b, ..., n, n+1, ..., m)` com `(n, n+1, ..., m)` e dá o exemplo 4D `np.maximum((64, 3, 32, 10), (32, 10)) -> (64, 3, 32, 10)` (p. 38).
 
@@ -1225,7 +1225,7 @@ Crucialmente, assim que qualquer um dos tensores tem `ndim > 1`, `matmul` NÃO �
 - **Por que vale:** A multiplicação matricial não é comutativa e mapeia linhas de lote com `b` features em `c` unidades de saída; trocar a ordem ou quebra por shape incompatível ou calcula o mapa errado em silêncio se a matriz for quadrada.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Apresenta `np.matmul`, `keras.ops.matmul` e o atalho `@`, implementando `naive_vector_product`, `naive_matrix_vector_product` e `naive_matrix_product` (pp. 38–41).
 - Enfatiza a não simetria quando `ndim > 1`, apresenta o diagrama de caixas do produto matricial (Figura 2.5, p. 42) e as regras para ranks superiores `(a, b, c, d) • (d,) -> (a, b, c)` e `(a, b, c, d) • (d, e) -> (a, b, c, e)` (pp. 40–42).
 
@@ -1283,7 +1283,7 @@ A transposição (`np.transpose(x)`) é uma operação especial distinta e cruci
 - **Por que vale:** Chamar `reshape((2, 3))` em uma matriz `(3, 2)` mistura entradas entre linhas originais (`[0,1,2]` contra a transposta `[0,2,4]`), embaralhando dados estruturados em silêncio se usado no lugar de transposição.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Ilustra `reshape` em `train_images.reshape((60000, 28 * 28))` e em `[[0, 1], [2, 3], [4, 5]]` `(3, 2) -> (6, 1) -> (2, 3)`, enfatizando a conservação do número total de coeficientes (p. 43).
 - Define transposição de matrizes (`np.transpose(x)`) como trocar linhas e colunas de modo que `x[i, :]` vire `x[:, i]`, convertendo `(300, 20)` em `(20, 300)` (p. 43).
 
@@ -1340,7 +1340,7 @@ Em seguida vem uma das provas algébricas mais importantes do deep learning (p. 
 - **Por que vale:** A composição de mapas afins é fechada (`W2(W1 x + b1) + b2 = W' x + b'`), de modo que profundidade puramente linear colapsa em regressão linear.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Ilustra o ponto 2D `A = [0.5, 1]` (Figura 2.6), seta vetorial (Figura 2.7), soma com `B = [1, 0.25]` (Figura 2.8), translação (Figura 2.9), matriz de rotação anti-horária `R` (Figura 2.10), matriz diagonal de escala `S` (`[[1, 0], [0, -0.5]]`, Figura 2.11) e transformação afim `W · x + b` (Figura 2.12) (pp. 44–48).
 - Prova algebricamente que `affine2(affine1(x)) = (W2 @ W1) @ x + (W2 @ b1 + b2)` continua afim — tornando uma rede Dense sem ativações 'um modelo linear disfarçado' — e mostra `relu(W · x + b)` cortando o espaço negativo na Figura 2.13 (p. 49).
 
@@ -1401,7 +1401,7 @@ O modelo mental 3D característico de Chollet (Figura 2.14): pegue duas folhas c
 - **Por que vale:** Encontrar uma única transformação gigante de um passo para achatar dados altamente emaranhados exige camadas rasas exponencialmente largas, enquanto o desamassamento sequencial permanece tratável.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Apresenta a metáfora da bola de papel amassada (folhas vermelha e azul) para classificação binária e define manifold como uma superfície contínua tal qual uma folha amassada (Figura 2.14, pp. 49–50).
 - Explica por que o deep learning brilha: decompõe um desemaranhamento geométrico complexo em uma cadeia de transformações elementares simples aplicadas camada por camada (p. 50).
 
@@ -1456,7 +1456,7 @@ Generalizar de escalares para uma matriz de pesos `W` gera o gradiente `grad(los
 - **Por que vale:** O gradiente aponta morro acima (maior crescimento) apenas em uma vizinhança infinitesimal em torno de `W0`; dar um passo grande demais ultrapassa o vale curvo.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Nomeia `W` (kernel) e `b` (bias), inicialização aleatória, o loop de treino de 4 passos e por que perturbação ingênua por coeficiente (0,3 -> 0,35/0,25) exige 2 forward passes por peso (pp. 50–51).
 - Explica continuidade (`epsilon_x -> epsilon_y`), suavidade, aproximação linear local `f(x + epsilon_x) = y + a * epsilon_x` e derivada `f'(x)` (Figuras 2.15–2.17, pp. 52–54).
 - Define o gradiente `grad(loss_value, W0)` (mesmo shape de `W`), o quadro de derivadas parciais `grad_ij(f(W), w_ij)` e a atualização tensorial `W1 = W0 - step * grad(f(W0), W0)`, explicando por que `step` precisa ser pequeno (pp. 54–56).
@@ -1517,7 +1517,7 @@ A Figura 2.19 mostra a descida em uma superfície de perda 2D (do pico vermelho 
 - **Por que vale:** Mini-lotes saturam o paralelismo da GPU enquanto injetam ruído benéfico no gradiente, e o momentum suaviza oscilações em ravinas curvas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explica por que resolver `grad(f(W), W) = 0` analiticamente é intratável para N na casa de milhares/bilhões e lista o algoritmo de 5 passos do mini-batch SGD (pp. 56–57).
 - Contrasta mini-batch SGD, SGD verdadeiro (1 amostra) e batch GD completo, ilustrando descida 1D (Figura 2.18), superfície 2D (Figura 2.19) com o alerta de que intuições de baixa dimensão enganam em 1.000.000D, e mínimo local vs. global (Figura 2.20) (pp. 58–60).
 - Explica otimizadores (SGD com momentum, Adagrad, RMSprop) e apresenta o loop ingênuo de momentum inspirado na física usando `past_velocity` e `momentum = 0.1` (pp. 59–61).
@@ -1581,7 +1581,7 @@ Com valores concretos `x = 2`, `w = 3`, `b = 1`, `y_true = 4`: o forward pass (F
 - **Por que vale:** Sair para NumPy/Python puro quebra as arestas do grafo de computação, interrompendo a propagação de gradientes silenciosamente.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Enuncia a regra da cadeia para composições de 2 funções `fg` e 4 funções `fghj` (pp. 61–62).
 - Define grafos de computação como DAGs de operações tensoriais que tratam computação como dado (viabilizando distribuição e diferenciação automáticas), mostrando o grafo MNIST de 2 camadas (Figura 2.21, p. 63).
 - Percorre passo a passo `loss_val = abs(y_true - (w * x + b))` com `x=2, w=3, b=1, y_true=4` nas Figuras 2.22–2.25: `x1=6, x2=7, loss_val=3`, derivadas locais `1, 1, 1, 2`, `grad(loss_val, w) = 1 * 1 * 2 = 2`, `grad(loss_val, b) = 1 * 1 = 1`, destacando que múltiplos caminhos se somam e relembrando quando escrevia gradientes à mão em C nos anos 2000 (pp. 64–69).
@@ -1643,7 +1643,7 @@ Para deixar cada peça explícita, a Seção 2.13.1 implementa três classes mí
 - **Por que vale:** Quando um modelo Keras/PyTorch de alto nível quebra por shape, pesos congelados ou perda customizada, o modelo mental de baixo nível aponta o bug de imediato.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Revisa o pipeline MNIST da Seção 2.1 e calcula 2.345 atualizações de gradiente (469 por época em 5 épocas com batch_size=128) (pp. 69–70).
 - Implementa `NaiveDense` (com `keras.Variable` uniforme `W` e zeros `b`, `ops.matmul`, propriedade `weights`), `NaiveSequential` (`assert len(model.weights) == 4`) e `BatchGenerator` (`math.ceil(len(images) / batch_size)`) (pp. 70–73).
 - Inicializa os pesos de NaiveDense com a sintaxe exata da 3ª edição `self.W = keras.Variable(shape=(input_size, output_size), initializer="uniform")` e `self.b = keras.Variable(shape=(output_size,), initializer="zeros")` — sem passar argumentos explícitos `minval`/`maxval` (p. 71).
@@ -1700,7 +1700,7 @@ A Seção 2.14 envolve `one_training_step` em `fit(model, images, labels, epochs
 - **Por que vale:** Chamar `tape.gradient` sobre um escalar `average_loss` garante agregação limpa de gradientes, manter atualizações fora da fita evita gravar matemática do otimizador no grafo e otimizadores Keras cuidam de momentum e escalas adaptativas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Apresenta o Listing 2.9 (`one_training_step`), a atualização manual `w.assign(w - g * learning_rate)` (`1e-3`) vs. `optimizers.SGD(learning_rate=1e-3).apply_gradients(zip(gradients, weights))` e o `tf.GradientTape()` gravando operações tensoriais para diferenciação automática (pp. 73–75).
 - Implementa o loop completo `fit()` por épocas e lotes (`epochs=10, batch_size=128`), avalia em `test_images` obtendo `accuracy: 0.83` e fecha com o resumo em 6 pontos da Seção 2.16 sobre tensores, operações geométricas, pesos, perda, mini-batch SGD e backpropagation (pp. 75–77).
 
@@ -2034,7 +2034,7 @@ Todo framework moderno de deep learning combina três capacidades essenciais: (1
 - **Por que vale:** Pilhas de deep learning se dividem naturalmente em duas camadas: (a) um runtime diferenciável de arrays gerenciando memória de dispositivo, fusão de kernels e autodiff reversa, e (b) uma abstração de arquitetura neural gerenciando camadas com estado, rastreamento de parâmetros, otimizadores e métricas. Acoplar o modelo de domínio diretamente às peculiaridades de um único motor impede aproveitar compiladores mais rápidos (como JAX/XLA em TPUs) ou ecossistemas maduros de produção (como TFLite/TF-Serving).
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Todo framework moderno de deep learning combina três capacidades essenciais: (1) diferenciação automática (gradientes para funções diferenciáveis arbitrárias, publicada originalmente por Wengert em 1964, CACM Vol. 7 Nº 8), (2) execução de tensores em CPUs, GPUs e aceleradores especializados e (3) execução distribuída em múltiplas GPUs ou máquinas.
 - Até o fim dos anos 2000, engenheiros escreviam gradientes manualmente em C++ e programar GPUs era impraticável; a ascensão científica do Python e o lançamento do CUDA pela NVIDIA em 2006 mudaram esse cenário.
 - O Theano (~2009) tornou-se o ancestral conceitual ao unir autodiff e GPU, ganhando tração em 2013–2014 ao lado de Torch 7 (Lua) e Caffe (C++) após o ImageNet 2012.
@@ -2094,7 +2094,7 @@ O TensorFlow (Google; lançamento inicial nov/2015, v1 fev/2017, v2 out/2019) é
 - **Por que vale:** Separar valores imutáveis `tf.Tensor` de referências mutáveis `tf.Variable` permite ao compilador do TensorFlow tratar arestas de fluxo de dados como valores SSA puros enquanto isola efeitos colaterais em operações explícitas de atribuição. Gravar operações em um escopo `GradientTape` evita reter memória globalmente, e o XLA compila o grafo rastreado em kernels fundidos de GPU/TPU que reduzem idas e vindas à memória HBM.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O TensorFlow (Google; lançamento inicial nov/2015, v1 fev/2017, v2 out/2019) é uma plataforma completa de produção — incluindo TFX (orquestração), TF-Serving (implantação), TF Optimization Toolkit (quantização/poda) e TFLite/MediaPipe (mobile).
 - Tensores constantes são criados com `tf.ones(shape=(2,1))`, `tf.zeros(shape=(2,1))` e `tf.constant([1,2,3], dtype='float32')` (Listagem 3.1), e tensores aleatórios via `tf.random.normal(shape=(3,1), mean=0., stddev=1.)` e `tf.random.uniform(shape=(3,1), minval=0., maxval=1.)` (Listagem 3.2).
 - Diferente dos arrays NumPy (Listagem 3.3), tensores TF NÃO aceitam atribuição: `x[0, 0] = 0.` lança `'EagerTensor object does not support item assignment'` (Listagem 3.4).
@@ -2162,7 +2162,7 @@ Na Seção 3.3.2 (um filtro clássico em entrevistas de ML), Chollet gera 1.000 
 - **Por que vale:** Minimizar `(1/N) sum_i (y_i - (x_i W + b))^2` é um objetivo quadrático convexo em `(W, b)`. Com gradiente descendente em lote completo, cada passo segue o gradiente empírico exato em vez de uma estimativa ruidosa de minilote, garantindo convergência monotônica suave ao mínimo global próximo de `0.025` (a perda residual vem da sobreposição das caudas gaussianas).
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.3.2 (um filtro clássico em entrevistas de ML), Chollet gera 1.000 amostras por classe de distribuições normais multivariadas 2D com covariância oval compartilhada `cov=[[1, 0.5], [0.5, 1]]` e médias `[0, 3]` (classe 0) vs. `[3, 0]` (classe 1) (Listagem 3.13), empilha em `inputs` de forma `(2000, 2)` `float32` (Listagem 3.14), cria `targets` `(2000, 1)` (Listagem 3.15) e plota (Listagem 3.16, Fig. 3.1).
 - O classificador inicializa `W` uniforme `(2, 1)` e `b` com zeros `(1,)` (Listagem 3.17), calcula `tf.matmul(inputs, W) + b` (Listagem 3.18) e minimiza `tf.reduce_mean(tf.square(targets - predictions))` (Listagem 3.19).
 - Decorado com `@tf.function(jit_compile=True)`, `training_step` calcula `tape.gradient(loss, [W, b])` e aplica `assign_sub(grad * learning_rate)` com `learning_rate = 0.1` (Listagem 3.20).
@@ -2230,7 +2230,7 @@ O PyTorch (Meta/antigo Facebook; lançamento inicial set/2016, v1.0 2018, v2.0 2
 - **Por que vale:** O PyTorch implementa autodiff reversa define-by-run: cada operação cujas entradas têm `requires_grad=True` anexa um ponteiro `grad_fn` ao tensor de saída, formando um DAG efêmero liberado após `.backward()`. Somar em `.grad` (`+=`) evita alocar um buffer novo quando múltiplos ramos de perda ou microlotes contribuem para o mesmo parâmetro.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O PyTorch (Meta/antigo Facebook; lançamento inicial set/2016, v1.0 2018, v2.0 2023) herda o estilo imperativo do Chainer e do NumPy-Autograd e está no centro de um enorme ecossistema de pesquisa (`torchvision`, `torchaudio`, Hugging Face).
 - É um pouco mais alto nível que TF/JAX por incluir camadas e otimizadores próprios (compatíveis com o Keras quando PyTorch é o backend).
 - Primeira pegadinha: o pacote e o import chamam-se `torch`, não `pytorch`.
@@ -2292,7 +2292,7 @@ Na Seção 3.4.2, o classificador linear em PyTorch puro cria `W` e `b` com `req
 - **Por que vale:** O passo de treino orientado a objetos do PyTorch depende de referências mutáveis compartilhadas: `optimizer` guarda ponteiros para os mesmos objetos `Parameter` dentro de `model`, `loss.backward()` muta cada `Parameter.grad` in-place, `optimizer.step()` lê `.grad` para atualizar `.data` sob `no_grad`, e `zero_grad()` limpa `.grad` antes da próxima iteração.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.4.2, o classificador linear em PyTorch puro cria `W` e `b` com `requires_grad=True`, chama `loss.backward()`, lê `W.grad, b.grad`, atualiza os pesos dentro de `with torch.no_grad():` (para a atualização não entrar na retropropagação) e zera `W.grad = None; b.grad = None`.
 - Para empacotar estado e computação de forma limpa, o PyTorch oferece `torch.nn.Module` (Listagem 3.27): herde de `Module`, defina atributos `torch.nn.Parameter` em `__init__()` (após `super().__init__()`) e implemente `forward(self, inputs)`.
 - Chame sempre a instância via `__call__` (`model(torch_inputs)`) em vez de `.forward()` direto para acionar os hooks do framework.
@@ -2359,7 +2359,7 @@ O JAX (Google, 2018) sustenta vários laboratórios líderes de IA generativa (D
 - **Por que vale:** Na diferenciação automática funcional, uma função pura `f(state, x) -> escalar` possui produto Jacobiano-vetor reverso matematicamente bem definido em relação ao seu primeiro argumento PyTree (`argnums=0` por padrão). Sem efeitos colaterais ocultos, o XLA rastreia a função uma vez sobre formas/dtypes abstratos para um grafo Jaxpr/HLO, funde operadores ao longo de todo o passo de treino e replica ou particiona a execução de forma limpa em milhares de núcleos TPU/GPU.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O JAX (Google, 2018) sustenta vários laboratórios líderes de IA generativa (DeepMind, Apple, Midjourney, Anthropic, Cohere) porque seu desenho funcional sem estado permite paralelização automática, escala distribuída em TPUs e compilação XLA sem riscos de sincronização.
 - Diferente de TF e PyTorch, o JAX não inventa uma API numérica divergente: `from jax import numpy as jnp` implementa o NumPy tal qual (Listagem 3.28: `jnp.ones`, `jnp.zeros`, `jnp.array`; Listagem 3.32: `jnp.square`, `jnp.sqrt`, `jnp.matmul`, `jax.nn.relu`).
 - Exatamente duas coisas diferem do NumPy por causa da ausência de estado: (1) PRNG (Seção 3.5.3): o NumPy usa estado global oculto (`np.random.get_state()` / `seed()`, Listagem 3.29).
@@ -2424,7 +2424,7 @@ Na Seção 3.5.4, o classificador linear em JAX puro difere do TensorFlow e do P
 - **Por que vale:** Como `training_step` é uma função pura `(inputs, targets, W, b) -> (loss, W_novo, b_novo)`, o XLA compila forward pass, autodiff reversa e atualização SGD em um único grafo executável fundido, com zero sobrecarga do interpretador Python entre operações.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.5.4, o classificador linear em JAX puro difere do TensorFlow e do PyTorch em dois pontos decisivos: (1) toda função é sem estado — `W` e `b` entram como argumentos e seus valores atualizados são retornados explicitamente — e (2) os gradientes vêm de `grad_fn = jax.value_and_grad(compute_loss)`, onde `compute_loss(state, inputs, targets)` desempacota `W, b = state`, roda `model(inputs, W, b)` e retorna o escalar `mean_squared_error`.
 - O `training_step(inputs, targets, W, b)` decorado com `@jax.jit` chama `loss, grads = grad_fn((W, b), inputs, targets)`, desempacota `grad_wrt_W, grad_wrt_b = grads`, calcula novos `W = W - grad_wrt_W * learning_rate` e `b = b - grad_wrt_b * learning_rate` e retorna `loss, W, b`.
 - O laço de 40 passos reatribui `loss, W, b = training_step(inputs, targets, W, b)`.
@@ -2490,7 +2490,7 @@ O Keras surgiu em março de 2015, chegou à V2 em 2017 e à V3 em 2023. É usado
 - **Por que vale:** O Keras 3 alcança independência de backend roteando toda a matemática das camadas por uma tabela de despacho unificada `keras.ops` que mapeia diretamente para primitivas nativas `tf.*`, `torch.*` ou `jax.numpy.*` no momento do import — sem sobrecarga de encapsulamento durante a execução compilada.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O Keras surgiu em março de 2015, chegou à V2 em 2017 e à V3 em 2023.
 - É usado na academia, startups, Kaggle e grandes organizações como Google, Netflix, Uber, YouTube (recomendações), CERN, NASA, Yelp, Instacart, Square e Waymo (processamento de sensores em carros autônomos).
 - Em vez de impor um único fluxo rígido, o Keras oferece um espectro do altíssimo ao baixo nível (revelação progressiva, detalhada no Cap. 7).
@@ -2550,7 +2550,7 @@ Na Seção 3.7.1, uma camada é um módulo de processamento de dados que transfo
 - **Por que vale:** A inicialização preguiçosa dentro de `Layer.__call__` desacopla a instanciação da camada da dimensionalidade de entrada, eliminando código repetitivo `O(L)` de propagação manual de formas em DAGs de `L` camadas. Estatisticamente, restringir a variedade de parâmetros via topologia (convoluções para equivariância translacional, residuais para fluxo de gradientes, atenção para roteamento de tokens) estreita o espaço de hipóteses para que dados finitos generalizem em vez de decorar.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.7.1, uma camada é um módulo de processamento de dados que transforma um ou mais tensores de entrada em saída, geralmente guardando pesos treináveis atualizados por SGD.
 - Diferentes ordens de tensores combinam com famílias específicas de camadas: dados vetoriais 2D `(samples, features)` → `Dense`; sequências 3D `(samples, timesteps, features)` → `LSTM` ou `Conv1D`; imagens 4D → `Conv2D`.
 - Tudo no Keras gira em torno de `keras.Layer` (Listagem 3.33: `SimpleDense(keras.Layer)`).
@@ -2619,7 +2619,7 @@ Na Seção 3.7.3, definida a arquitetura, `model.compile(optimizer, loss, metric
 - **Por que vale:** O gradiente descendente só consegue minimizar perdas substitutas diferenciáveis (ex.: entropia cruzada), enquanto a qualidade real costuma ser medida por métricas descontínuas de limiar (acurácia, precisão/revocação, AUC). Manter os dados de validação estritamente fora das atualizações de gradiente torna `val_loss` um estimador sem viés da generalização fora da amostra (até que ajustes repetidos de hiperparâmetros vazem informação da validação, tema do Cap. 5).
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.7.3, definida a arquitetura, `model.compile(optimizer, loss, metrics)` configura três itens: (1) função de perda/objetivo (minimizada diretamente no treino), (2) otimizador (variante de SGD que define as atualizações de pesos) e (3) métricas (monitoradas no treino/validação, NÃO otimizadas diretamente, logo NÃO precisam ser diferenciáveis).
 - Os argumentos aceitam atalhos em string insensíveis a maiúsculas (`'rmsprop'`, `'mean_squared_error'`, `['accuracy']`) ou instâncias explícitas (`keras.optimizers.RMSprop(learning_rate=1e-4)`, `keras.losses.MeanSquaredError()`, `keras.metrics.BinaryAccuracy()`) para ajustar hiperparâmetros ou passar funções customizadas.
 - O catálogo nativo inclui otimizadores (`SGD`, `RMSprop`, `Adam`), perdas (`CategoricalCrossentropy`, `SparseCategoricalCrossentropy`, `BinaryCrossentropy`, `MeanSquaredError`, `KLDivergence`, `CosineSimilarity`) e métricas (`CategoricalAccuracy`, `SparseCategoricalAccuracy`, `BinaryAccuracy`, `AUC`, `Precision`, `Recall`).
@@ -2774,7 +2774,7 @@ A Seção 4.1.2 explica por que listas de inteiros de tamanhos variados não ent
 - **Por que vale:** A entropia cruzada penaliza diretamente probabilidades erradas com alta confiança e combina com o gradiente da sigmoide, enquanto o MSE satura e converge mais devagar em saídas probabilísticas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Define os 13 termos do glossário incluindo multirrótulo vs. multiclasse e regressão escalar vs. vetorial (pp. 129–130).
 - Carrega IMDb com `num_words=10000` (de 88.585 palavras únicas, download ~80 MB; índices reservados 0=padding, 1=início, 2=desconhecido, pp. 130–131).
 - Aplica multi-hot encoding em sequências de tamanho variável para vetores `(N, 10000)` e constrói `Dense(16, relu)` -> `Dense(16, relu)` -> `Dense(1, sigmoid)` compilado com `adam` + `binary_crossentropy` (pp. 132–137).
@@ -2844,7 +2844,7 @@ A Listagem 4.10 retreina um modelo novo do zero sobre TODAS as 25.000 amostras d
 - **Por que vale:** Retreinar com 100% dos dados de treino recupera as 10.000 amostras antes reservadas à validação, mantendo o conjunto de teste totalmente livre de vazamento por ajuste.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Separa 10.000 amostras das 25.000 críticas de treino (`validation_data`, Listagem 4.6) e cita o atalho `validation_split=0.2` (p. 138).
 - Mostra curvas de perda/acurácia de treino vs. validação (Figs. 4.4–4.5) com pico na época 4, define overfitting com precisão e retreina do zero por 4 épocas atingindo perda `0,293` / acurácia `88,33%` no teste (pp. 139–142).
 - Demonstra probabilidades em `model.predict(x_test)` e propõe experimentos com número de camadas, unidades, perda MSE e ativação `tanh` (pp. 142–143).
@@ -2904,7 +2904,7 @@ Separando 1.000 amostras para validação (Listagem 4.17) e treinando 20 épocas
 - **Por que vale:** Informação perdida em uma camada oculta estreita demais não pode ser reconstruída pelas camadas seguintes (Desigualdade de Processamento de Dados).
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Apresenta Reuters (8.982 treino / 2.246 teste, 46 tópicos desbalanceados) e contrasta `categorical_crossentropy` (one-hot) vs. `sparse_categorical_crossentropy` (rótulos inteiros) (pp. 144–152).
 - Adiciona `TopKCategoricalAccuracy(k=3)` (Fig. 4.8), retreina por 9 épocas (~80% de acurácia no teste vs. ~19% no baseline aleatório desbalanceado) e comprova o gargalo de informação com `Dense(4)` (~71%, queda de 8%, Listagem 4.23, pp. 147–153).
 
@@ -2967,7 +2967,7 @@ A Seção 4.11 explica por que uma única divisão de ~100 amostras gera variân
 - **Por que vale:** Ajustar normalização no teste vaza a distribuição futura; restringir a ativação de saída trunca faixas válidas; e o K-fold suaviza o ruído da partição quando há poucos dados.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Carrega `california_housing.load_data(version='small')` (480 treino / 120 teste, 8 features, alvos de US$ 60k–500k, pp. 154–155).
 - Normaliza features apenas com média/desvio do treino (Listagem 4.25), divide alvos por `100000` (Listagem 4.26), usa `Dense(1)` linear + MSE + MAE (Listagem 4.27), roda 4-fold CV (média `0,296` em 50 ep; Figs. 4.9–4.11 mostram ponto ótimo em 120–140 ep) e retreina 130 épocas obtendo MAE de teste `0,31` (`~US$ 31.000`, pp. 156–163).
 
@@ -3157,7 +3157,7 @@ Chollet define isso como o problema fundamental do machine learning: a tensão e
 - **Por que vale:** Como a descida do gradiente minimiza diretamente a perda de treino sem enxergar entradas futuras, empurrar a otimização longe demais inevitavelmente ajusta ruído específico do dataset e piora o desempenho em dados novos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Retoma os três exemplos do Capítulo 4 (sentimento em resenhas de filmes, classificação de tópicos de notícias e regressão de preços de imóveis), nos quais o treino sempre melhorava enquanto os dados inéditos divergiam após poucas épocas (p. 166).
 - Afirma que overfitting acontece em todo problema de machine learning (p. 166).
 - Define otimização como ajustar o modelo para obter o melhor desempenho possível nos dados de treino, e generalização como o desempenho do modelo treinado em dados nunca vistos (p. 166).
@@ -3225,7 +3225,7 @@ Chollet aponta três condições de dados que aceleram fortemente o overfitting:
 - **Por que vale:** Ao contrário de humanos que ignoram estática aleatória, a descida do gradiente aproveita ávida qualquer flutuação aleatória em centenas de canais de ruído (como divisões 54%/46%) para baixar a perda de treino, prejudicando diretamente a validação.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O padrão canônico underfit -> ajuste robusto -> overfit é universal para todo tipo de modelo e dataset (Fig. 5.1, pp. 166–167).
 - Exibe 12 amostras irreconhecíveis do MNIST (Fig. 5.2, p. 167) e 5 amostras mal rotuladas (Fig. 5.3, p. 168: índices 14582 [4->9], 212 [1->7], 59915 [7->4], 10994 [9->3], 40144 [3->5]), ilustrando a distorção por outliers na Fig. 5.4 (p. 168).
 - Explica features ambíguas com maturação de bananas (verde/madura/podre) e pressão atmosférica prevendo chuva, contrastando fronteira robusta vs. overfitting em uma 'Área de incerteza' (Fig. 5.5, pp. 168–169).
@@ -3299,7 +3299,7 @@ POR QUE DEEP LEARNING FUNCIONA E POR QUE OS DADOS SÃO SOBERANOS: Retomando a bo
 - **Por que vale:** Como redes conseguem ajustar mapeamentos puramente aleatórios, previsões confiáveis só surgem quando entradas de teste caem dentro de uma vizinhança suave e densamente amostrada do manifold latente aprendido.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O Listing 5.4 (p. 173) embaralha os rótulos do MNIST (`random_train_labels = train_labels[:]; np.random.shuffle(...)`) e treina `Dense(512, relu) -> Dense(10, softmax)` por 100 épocas, provando que redes memorizam mapeamentos arbitrários como um `dict` em Python.
 - Aponta que o espaço de entrada do MNIST tem 256^784 estados (> átomos no universo), enquanto dígitos válidos ocupam um manifold contínuo e suave de baixa dimensão (Fig. 5.7, p. 174).
 - Define manifold como subespaço de menor dimensão localmente semelhante ao espaço euclidiano e formula a hipótese do manifold para dígitos, rostos, morfologia de árvores, voz humana e linguagem natural (pp. 174–175).
@@ -3371,7 +3371,7 @@ Em vez de tratar avaliação como etapa secundária no fim de um notebook, Choll
 - **Por que vale:** Toda escolha de arquitetura e hiperparâmetro usa as métricas de validação como sinal de feedback; uma métrica ruidosa ou vazada guia o ajuste humano direto para o fracasso.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Abre com o princípio 'você só controla o que consegue observar' e posiciona a medição confiável da generalização como pré-requisito antes de ajustar qualquer modelo (p. 179).
 - Conecta os métodos formais de avaliação diretamente às divisões práticas vistas no Capítulo 4 (p. 179).
 
@@ -3437,7 +3437,7 @@ Chollet apresenta três receitas clássicas conforme o tamanho do dataset e o or
 - **Por que vale:** O ajuste iterativo de hiperparâmetros vaza bits da validação para a arquitetura; apenas um conjunto de teste intocado oferece uma medição sem viés do desempenho em dados inéditos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Distingue parâmetros do modelo (pesos) de hiperparâmetros (configuração como número/tamanho de camadas) e explica que ajustar hiperparâmetros pela validação é, em si, uma forma de aprendizado (p. 179).
 - Define 'vazamentos de informação' (information leaks): ciclos repetidos de experimentar-avaliar-modificar vazam bits crescentes da validação para o modelo, causando overfitting na validação (p. 180).
 - Exige um conjunto de teste totalmente intocado; qualquer ajuste baseado no teste invalida a medição de generalização (p. 180).
@@ -3519,7 +3519,7 @@ Defina sempre um baseline trivial de senso comum (aleatório ou heurística simp
 - **Por que vale:** Desbalanceamento de classes e estrutura do problema fazem números aparentemente altos (como 90% de acurácia) representarem aprendizado zero; o baseline ancora a realidade.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Compara treinar deep learning a lançar um foguete em um mundo paralelo onde as métricas de validação são o único altímetro (p. 184).
 - Fornece âncoras exatas de baseline: MNIST > 0,1 (aleatório), IMDB > 0,5 (aleatório), Reuters ~0,18–0,19 (por desbalanceamento de classes) e classificação binária 90%/10% > 0,9 (sempre prever a classe A) (p. 184).
 - Afirma que, se não for possível bater uma solução trivial, o modelo não tem valor — ou o modelo escolhido está errado ou o problema não é resolvível com ML a partir daquelas entradas (p. 184).
@@ -3585,7 +3585,7 @@ Chollet alerta para três erros surpreendentemente comuns no mundo real que corr
 - **Por que vale:** Qualquer violação quebra o contrato matemático de que a validação imita entradas inéditas de produção, transformando a perda de validação em uma ilusão perigosa.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Representatividade dos dados: alerta contra dividir arrays ordenados por classe (ex.: primeiros 80% classes 0–7 vs. últimos 20% classes 8–9) e recomenda embaralhar aleatoriamente antes de dividir (p. 184).
 - A seta do tempo: proíbe embaralhamento aleatório ao prever o futuro a partir do passado (ex.: clima de amanhã, bolsa), definindo 'vazamento temporal' e exigindo que todos os dados de teste sejam posteriores aos de treino (p. 184).
 - Redundância nos dados: alerta que amostras duplicadas embaralhadas entre treino e validação fazem você testar sobre parte dos dados de treino ('a pior coisa que você pode fazer') e exige conjuntos estritamente disjuntos (p. 185).
@@ -3651,7 +3651,7 @@ Nessa etapa de ajuste surgem exatamente três modos diagnósticos de falha: (1) 
 - **Por que vale:** Regularizar um modelo em underfitting piora ativamente o desempenho ao restringir a capacidade antes mesmo de saber se a rede consegue representar o sinal.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Enuncia a regra central: 'para alcançar o ajuste perfeito, você precisa primeiro fazer overfitting. Como não sabe de antemão onde está a fronteira, precisa cruzá-la para encontrá-la' (p. 185).
 - Lista os três modos exatos de falha na etapa de ajuste: (1) perda de treino não cai, (2) treina bem mas não bate o baseline, (3) bate o baseline mas não consegue fazer overfitting (p. 185).
 
@@ -3715,7 +3715,7 @@ Chollet demonstra isso no MNIST nos Listings 5.7–5.8: compilar `Dense(512, rel
 - **Por que vale:** Estourar o vale (LR alto demais), rastejar (LR baixo demais) ou gradientes muito ruidosos (batch pequeno demais) travam a descida do gradiente mesmo em dados simples ou aleatórios.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Lembra que treino travado é sempre solucionável porque redes neurais conseguem ajustar até dados aleatórios (p. 185).
 - Cita os quatro parâmetros interdependentes da descida do gradiente: otimizador, distribuição inicial de pesos, learning rate e batch size — observando que ajustar LR e batch size mantendo o resto fixo geralmente basta (p. 185).
 - Listing 5.7 (p. 186): MNIST com `RMSprop(learning_rate=1.)` trava em 30%–40% de acurácia; Listing 5.8 (p. 186): reduzir para `learning_rate=1e-2` faz o modelo treinar normalmente.
@@ -3776,7 +3776,7 @@ Exatamente duas causas-raiz geram esse sintoma: (1) Problema insolúvel / entrad
 - **Por que vale:** Sem priors estruturais alinhados às simetrias dos dados (invariância à translação em imagens, ordem sequencial em tempo/texto), uma rede genérica desperdiça capacidade decorando coordenadas brutas em vez de aprender o manifold latente.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chama 'modelo treina, mas validação fica presa no acaso' de talvez a pior situação em ML, pois indica erro fundamental na abordagem (p. 187).
 - Apresenta a Causa 1: os dados de entrada não contêm informação suficiente para prever os alvos (relembrando MNIST embaralhado preso em 10% na validação, p. 187).
 - Apresenta a Causa 2: tipo de modelo / priors arquiteturais inadequados (citando previsão de série temporal onde uma rede densa não bate o baseline trivial, enquanto uma arquitetura recorrente generaliza bem, p. 187).
@@ -3848,7 +3848,7 @@ Assim que o modelo treina suavemente e supera o baseline de senso comum, é prec
 - **Por que vale:** Capacidade baixa demais deixa sinal sem modelar (alto viés/underfitting); capacidade absurdamente excessiva decora lotes de treino instantaneamente antes de aproximar o manifold suave.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Listing 5.9 e Fig. 5.14 (pp. 188–189): regressão logística `Dense(10, softmax)` no MNIST estagna em ~0,26 de perda de validação sem fazer overfitting claro.
 - Afirma que deve sempre ser possível fazer overfitting; caso contrário, aumente o poder representacional com (1) mais camadas, (2) camadas maiores (mais parâmetros) ou (3) tipos de camadas mais adequados / melhores priors (p. 189).
 - Fig. 5.15 (pp. 190–191): duas `Dense(128, relu)` + `Dense(10, softmax)` ajustam rápido e começam a fazer overfitting limpo após 8 épocas (mínimo ~0,091).
@@ -3909,7 +3909,7 @@ Observe a hierarquia intencional que Chollet constrói nas subseções 5.4.1–5
 - **Por que vale:** Melhorar o manifold subjacente dos dados expande o que é fundamentalmente aprendível, enquanto regularizar apenas suaviza a interpolação sobre os dados limitados que você já tem.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Afirma que, assim que o modelo demonstra poder de generalização e consegue fazer overfitting, é hora de mudar o foco para maximizar a generalização (p. 192).
 - Ordena deliberadamente as quatro alavancas de generalização: 5.4.1 Curadoria de dados, 5.4.2 Engenharia de features, 5.4.3 Early stopping e 5.4.4 Regularização do modelo (pp. 192–206).
 
@@ -3966,7 +3966,7 @@ Quando o problema É estruturado em manifold, Chollet afirma categoricamente que
 - **Por que vale:** Um modelo profundo só extrai o que existe nos seus dados de treino e priors arquiteturais; dados mais densos e limpos melhoram diretamente a aproximação do manifold.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Alerta que deep learning falha em problemas ruidosos demais ou fundamentalmente discretos como ordenação de listas: 'Deep learning é ajuste de curvas, não magia' (p. 192).
 - Afirma que gastar mais esforço e dinheiro em coleta de dados quase sempre gera ROI muito maior do que gastar o mesmo desenvolvendo um modelo melhor (p. 193).
 - Lista quatro regras exatas de curadoria: (1) dados suficientes para amostragem densa entrada×saída, (2) minimizar erros de rótulo visualizando anomalias e revisando rótulos, (3) limpar dados e tratar valores ausentes, (4) fazer seleção de features quando houver dúvida sobre utilidade (p. 193).
@@ -4026,7 +4026,7 @@ Antes do deep learning, algoritmos rasos clássicos não tinham espaço de hipó
 - **Por que vale:** Cada transformação de domínio conhecida aplicada antes remove dobras do manifold que a rede precisaria de milhares de amostras e parâmetros extras para redescobrir empiricamente.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Define engenharia de features como aplicar transformações fixas (não aprendidas) usando conhecimento do domínio e do algoritmo para tornar o manifold latente mais suave, simples e organizado (pp. 193, 195).
 - Apresenta a progressão de leitura de relógio (Fig. 5.17, p. 194): pixels brutos (exige CNN) -> coordenadas `(x, y)` das pontas dos ponteiros -> ângulos polares `theta` (`45°, 0°` e `90°, 140°`, resolvíveis com arredondamento + dicionário sem ML).
 - Relembra features manuais pré-deep-learning no MNIST: número de loops no dígito, altura do dígito e histograma de valores de pixel (p. 195).
@@ -4091,7 +4091,7 @@ Encontrar exatamente a época na fronteira entre underfitting e overfitting é u
 - **Por que vale:** Como o SGD atravessa suavemente da inicialização aleatória por uma aproximação robusta do manifold até o overfitting (Fig. 5.10), o momento da parada controla diretamente a complexidade efetiva do modelo.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explica que modelos de deep learning são sempre amplamente superparametrizados, o que não é problema porque nunca os ajustamos por completo — interrompemos o treino bem antes da perda mínima de treino (p. 195).
 - Aponta encontrar o ponto exato na fronteira underfit/overfit como uma das formas mais eficazes de melhorar a generalização (p. 195).
 - Contrasta o fluxo de duas passagens (treinar muito -> achar a melhor época -> retreinar do zero por N épocas, redundante e caro) com salvar checkpoints por época ou usar o callback `EarlyStopping` do Keras para parar automaticamente preservando o melhor estado (referenciando o Capítulo 7, p. 195).
@@ -4163,7 +4163,7 @@ Técnicas de regularização impedem ativamente o modelo de se ajustar com perfe
 - **Por que vale:** Restringir a entropia dos parâmetros (tamanho/L2) ou injetar ruído aleatório nas ativações (dropout) elimina co-adaptações frágeis específicas do treino, deixando sobreviver apenas padrões robustos do manifold.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Define regularização como dificultar o ajuste perfeito ao treino para manter a curva mais suave/regular, sempre guiada por avaliação na validação (p. 196).
 - Configuração do benchmark IMDB (Listing 5.10, p. 197): multi-hot de 10.000 palavras, `16-16-1`, `rmsprop`, `binary_crossentropy`, 20 épocas, `batch_size=512`, `validation_split=0.4`.
 - Redução de tamanho (Listings 5.11–5.12, Figs. 5.18–5.19, pp. 196–200): `4-4-1` adia overfitting da ep 4 para ep 6 e degrada mais devagar; `512-512-1` faz overfitting logo após ep 1 com perda ruidosa/serrilhada (notando que curva serrilhada também pode indicar split de validação pequeno).
@@ -4247,7 +4247,7 @@ Terceiro, siga o ciclo de execução em duas fases: Fase 1 (Ajuste) — alcance 
 - **Por que vale:** Pular ou inverter qualquer etapa cega o diagnóstico — regularizar antes do overfitting esconde falta de capacidade, e iterar sem conjunto de teste intocado esconde vazamentos da validação.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Recapitula os sete pilares do Capítulo 5 (pp. 206–207): (1) generalização é o único objetivo, (2) redes neurais generalizam por interpolação local no manifold latente aprendido, (3) toda prática de deep learning gerencia otimização vs. generalização, (4) avaliação precisa (hold-out, K-fold, K-fold iterado) + teste intocado impede vazamento de informação, (5) meta da Fase 1 é bater baseline + fazer overfitting (LR/batch, priors, capacidade, épocas), (6) meta da Fase 2 é regularização (redução de capacidade, dropout, regularização de pesos, early stopping) e (7) um dataset maior ou melhor é sempre a forma nº 1 de melhorar generalização.
 
 **Inferência:**
@@ -4684,7 +4684,7 @@ Nota sobre Ética (p. 211): Chollet alerta explicitamente contra projetos eticam
 - **Por que vale:** Enquadrar errado a tarefa (ex.: detecção de anomalias em vez de recorte + classificação binária) ou ignorar criptografia ponta a ponta invalida meses de modelagem.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Apresenta o Fluxo Universal em 3 etapas (Definir, Desenvolver, Implantar) e mapeia 7 projetos de consultoria para formulações exatas e restrições (pp. 208–211).
 - Enuncia as duas hipóteses implícitas de enquadramento e alerta na Nota sobre Ética que modelos caixa-preta lavam vieses humanos sob falso verniz de objetividade (p. 211).
 
@@ -4745,7 +4745,7 @@ A Seção 6.3 proíbe tratar o dataset como caixa-preta: inspecione amostras bru
 - **Por que vale:** Um modelo treinado em dados enviesados, com drift ou target leakage pode marcar >90% offline enquanto falha catastroficamente no dia 1 de produção.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Cita 'The Unreasonable Effectiveness of Data' (Google 2009 / Wigner 1960) e compara anotação interna vs. Mechanical Turk vs. empresas especializadas (pp. 212–213).
 - Ilustra a falha do app de comida (90% teste vs. 20% produção), concept drift (música, IMDb, fraude diária) e viés de amostragem de 1948 'DEWEY DEFEATS TRUMAN' (Fig. 6.1, pp. 213–215).
 - Lista 6 verificações obrigatórias de EDA incluindo target leakage ('diagnosticado com câncer') e mapeia tipos de tarefa para métricas de sucesso (pp. 215–216).
@@ -4807,7 +4807,7 @@ A Seção 6.6 cruza deliberadamente a fronteira underfit/overfit (mais camadas, 
 - **Por que vale:** Você só sabe onde está a fronteira ótima de capacidade depois de cruzá-la, e só otimiza métricas não diferenciáveis por meio de uma perda substituta suave por minilote.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explica vetorização, normalização pequena/homogênea e regras para valores ausentes (nova categoria em categóricas; média/mediana/modelo — nunca 0 arbitrário — em numéricas; injeção artificial de ausência se faltar só no teste, pp. 217–219).
 - Fornece a tabela canônica de 4 linhas Tarefa / Ativação final / Perda / Métricas (p. 220) e explica por que ROC AUC exige perda substituta diferenciável em minilote.
 - Detalha escalar até overfit (Seção 6.6), regularizar/ajustar + KerasTuner + alerta de vazamento na validação e retreino final em treino+validação avaliado uma vez no teste (pp. 221–222).
@@ -4869,7 +4869,7 @@ A Seção 6.8.3 (Monitorar em campo): Acompanhe KPIs de negócio via testes A/B 
 - **Por que vale:** ML em produção degrada silenciosamente sob concept drift, e expectativas desalinhadas matam modelos tecnicamente fortes mais rápido do que pequenas diferenças de acurácia.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Traduz acurácia de fraude em números diários concretos (5% FN, 2,5% FP: 200 revisões, 14 perdidas, 266 capturadas, p. 222).
 - Mostra sintaxe exata `model.export(..., format='tf_saved_model')`, `format='onnx'` e `model.quantize('int8')` (4x menor que float32), compara REST (~500ms) vs. Dispositivo (TFLite/ONNX) vs. Navegador (TF.js/WebKeras, alertando sobre extração de dados dos pesos) e informa vidas úteis (fraude=dias, música=semanas, busca de imagens=anos, pp. 223–227).
 
@@ -4954,7 +4954,7 @@ Construção, Inspeção, Nomeação e `keras.Input` Antecipado (Listings 7.4–
 - **Por que vale:** Abstrações mais altas eliminam categorias inteiras de bugs de boilerplate e liberam introspecção completa (`summary()`, checagem de shapes); colocar `keras.Input` no início transforma erros de dimensão em tempo de execução em feedback imediato na construção.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet fundamenta o Keras na 'divulgação progressiva de complexidade' (Sec. 7.1, Fig. 7.1, pp. 230–231) e demonstra `Sequential` por lista vs. `.add()`, `.weights` vazio antes do build, `model.build((None, 3))`, `model.summary()` (`906` parâmetros / `3.54 KB`), `name=` e `keras.Input(shape=(3,))` nos Listings 7.1–7.7 (pp. 231–234).
 
 **Inferência:**
@@ -5024,7 +5024,7 @@ Introspecção do Grafo, `plot_model()` e Extração de Features (pp. 239–243,
 - **Por que vale:** Representar a topologia como grafo simbólico de `KerasTensor` garante compatibilidade de shapes na construção, libera depuração visual (`plot_model`), permite serialização limpa e deixa modelos derivados reutilizarem qualquer camada intermediária via `model.layers[i].output`.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta `KerasTensor` (Listing 7.8), constrói o modelo de chamados com 3 entradas e 2 saídas (`vocabulary_size=10000`, `num_tags=100`, `num_departments=4`, Listing 7.9), compara treino por listas vs. dicionários (Listings 7.10–7.11), visualiza o grafo com `plot_model()` (Figs. 7.2–7.3) e faz extração de features via `model.layers[4].output` para acoplar a cabeça `difficulty` de 3 classes (Listings 7.12–7.13, Fig. 7.4, pp. 234–243).
 
 **Inferência:**
@@ -5115,7 +5115,7 @@ Sec. 7.2.4–7.2.5 — Interoperabilidade Total e a Ferramenta Certa (pp. 246–
 - **Por que vale:** O bytecode Python dentro de `Model.call()` troca introspecção estática de grafo por fluxo de controle arbitrário; confinar o subclassing a sub-blocos autocontidos entrega 100% da expressividade mantendo o sistema externo depurável e inspecionável.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet reescreve o classificador de chamados como `CustomerTicketModel(keras.Model)` (Listing 7.14), contrasta `Layer` vs. `Model` (`fit`/`evaluate`/`predict`/`save`), lista o que modelos subclassed não suportam (pp. 245–246), demonstra aninhamento bidirecional entre Funcional e Subclassed (Listings 7.15–7.16) e recomenda API Funcional + `Layer`s customizadas como ponto ótimo (Sec. 7.2.5, p. 247).
 
 **Inferência:**
@@ -5207,7 +5207,7 @@ Sec. 7.3.4 — Monitoramento com TensorBoard e o Ciclo do Progresso (pp. 255–2
 - **Por que vale:** O `fit()` nativo cuida automaticamente de embaralhamento, batching, validação, compilação de grafo por backend, reset de métricas e execução distribuída — escrever loop manual só para logar métrica ou salvar checkpoint duplica encanamento frágil.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet percorre o fluxo padrão no MNIST (`compile/fit/evaluate/predict`, Listing 7.17), a métrica customizada `RootMeanSquaredError` com `add_weight`/`update_state`/`result`/`reset_state` (Listing 7.18), callbacks nativos `EarlyStopping` + `ModelCheckpoint` (Listing 7.19, formato `.keras`), o callback customizado `LossHistory` com 6 ganchos (Listing 7.20, Fig. 7.5), o Ciclo do Progresso (Fig. 7.6) e o monitoramento no TensorBoard (Fig. 7.7, pp. 247–258).
 
 **Inferência:**
@@ -5300,7 +5300,7 @@ Sec. 7.4.3 — Uso de Métricas em Baixo Nível (pp. 268–269): Em TF e PyTorch
 - **Por que vale:** Omitir `training=True` desliga o Dropout em silêncio; diferenciar `non_trainable_weights` corrompe estatísticas do BatchNorm; esquecer `torch.no_grad()` vaza memória no grafo autograd; mutar variáveis dentro de `jax.jit` dispara erros de tracer.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica `training=True/False` e `trainable_weights` vs. `non_trainable_weights` (`BatchNormalization` como a única camada nativa do Keras com pesos não treináveis, Sec. 7.4.1), implementa funções `train_step` independentes em TensorFlow, PyTorch e JAX (`stateless_call`, `jax.value_and_grad(..., has_aux=True)`, `optimizer.build()`, `optimizer.stateless_apply`, Sec. 7.4.2) e mostra métricas de baixo nível com estado e stateless no JAX (`Mean`, `stateless_update_state`, Sec. 7.4.3, pp. 258–269).
 
 **Inferência:**
@@ -5399,7 +5399,7 @@ Sec. 7.5 — Resumo do Capítulo 7 (p. 281): (1) Espectro de modelagem: Sequenti
 - **Por que vale:** Sobrescrever apenas `train_step()` preserva compilação JIT automática por backend, callbacks `EarlyStopping`/`ModelCheckpoint`/`TensorBoard`, perdas de regularização via `self.compute_loss()` e reset automático de métricas por época, liberando liberdade total sobre o cálculo de gradientes.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet demonstra a sobrescrita de `CustomModel.train_step()` em TF (Listing 7.21, pp. 270–272), PyTorch (pp. 272–274) e JAX (pp. 274–276), explica a compilação JIT automática e `@property def metrics`, atualiza os três backends para `self.compute_loss()` e `self.metrics` na Sec. 7.4.5 (pp. 276–281) e fecha com o resumo do Capítulo 7 (Sec. 7.5, p. 281).
 
 **Inferência:**
@@ -5617,7 +5617,7 @@ Sec. 8.1.2 — Por que Max-Pooling Vence Sem-Pooling, Strides e Average-Pooling 
 - **Por que vale:** O downsampling progressivo expande o campo receptivo de cada filtro profundo até cobrir a imagem inteira enquanto converte pixels distribuídos no espaço em vetores semânticos compactos antes do pooling global.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet traça a ascensão das convnets entre 2011 e 2016 (Ciresan 2011, Hinton ImageNet 2012, adoção em massa 2016), constrói a convnet MNIST de 99,1% (`372.234` parâmetros, Listings 8.1–8.4), explica padrões locais, invariância à translação, hierarquias espaciais, mapas de resposta, efeitos de borda (`valid` vs. `same`), strides e max-pooling vs. ausência de pooling (Listing 8.5, campo receptivo `7×7` e perda no mapa `22×22`, pp. 282–295).
 
 **Inferência:**
@@ -5695,7 +5695,7 @@ Sec. 8.3 — Escalando a Convnet para Imagens RGB 180×180 (pp. 299–302, Listi
 - **Por que vale:** Embutir `Rescaling(1./255)` elimina divergência de pré-processamento entre treino e produção; casar os estágios de downsampling com a resolução garante que a última convolução tenha campo receptivo cobrindo toda a imagem.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta as 3 estratégias para poucos dados (do zero, extração de features, fine-tuning), mostra o download via `kagglehub` e divisão por diretórios com `shutil.copyfile` (Listing 8.6, Fig. 8.8) e define a convnet binária de 5 estágios `180×180×3` (`1.569.089` parâmetros, `5,99 MB`, Listings 8.7–8.8, pp. 295–302).
 
 **Inferência:**
@@ -5765,7 +5765,7 @@ Treinando o Baseline e Diagnosticando Overfitting (pp. 305–308, Listings 8.15�
 - **Por que vale:** O streaming decodifica imagens nos núcleos da CPU enquanto a GPU calcula gradientes, evitando gargalos de I/O, e `save_best_only=True` captura automaticamente a época ótima de parada mesmo quando você treina além do overfitting para inspecionar as curvas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet detalha os 5 passos de pré-processamento JPEG-para-tensor, `image_dataset_from_directory` (Listing 8.9), métodos agnósticos de backend do `tf.data.Dataset` (`from_tensor_slices`, `.batch`, `.shuffle`, `.prefetch`, `.map(..., num_parallel_calls=8)`, Listings 8.10–8.14), treino de 50 épocas com `ModelCheckpoint(save_best_only=True)` (Listings 8.15–8.16, Fig. 8.9) e avaliação do melhor checkpoint (`78,6%`, Listing 8.17, pp. 302–308).
 
 **Inferência:**
@@ -5838,7 +5838,7 @@ Limite da Intercorrelação + `Dropout(0.25)` + Treino Mais Longo (pp. 311–314
 - **Por que vale:** Augmentation paralelo em CPU mantém a GPU saturada; inspeção visual pega distorções que destroem o rótulo antes de desperdiçar treino; unir remixagem de entrada (augmentation) com ruído nas representações (Dropout) atrasa a memorização em 3×–6×.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet compara augmentation na GPU dentro do modelo vs. na CPU via `tf.data.map()` (Listing 8.18), explica `RandomFlip('horizontal')`, `RandomRotation(0.1)` (`±36°`) e `RandomZoom(0.2)` (`±20%`), visualiza 9 variações (Listing 8.19, Fig. 8.10), explica o limite de intercorrelação, adiciona `Dropout(0.25)` e treina 100 épocas (Listings 8.20–8.22, Fig. 8.11), subindo o teste de `78,6%` para `83,9%` (pp. 309–314).
 
 **Inferência:**
@@ -5918,7 +5918,7 @@ Método 2 — Extração Ponta a Ponta Congelada COM Data Augmentation (pp. 323�
 - **Por que vale:** Treinar uma base pré-treinada descongelada sob pesos Dense aleatórios injeta atualizações destrutivas de gradiente; escala de entrada errada (ex.: `[0,1]` em vez de `[-1,1]` da Xception) degrada os filtros pré-treinados em silêncio.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica transfer learning do ImageNet, por que reaproveitar apenas a base convolucional (`include_top=False`, Fig. 8.12), o catálogo `keras.applications`, o `preprocess_input` obrigatório, a extração rápida em uma passada (`98,1%`, Listings 8.23–8.26, Fig. 8.13) e a extração congelada ponta a ponta com augmentation em GPU (`conv_base.trainable = False`, regra de recompilar, `98,4%`, Listings 8.27–8.29, Fig. 8.14, pp. 315–326).
 
 **Inferência:**
@@ -5994,7 +5994,7 @@ Resultado do Fine-Tuning e Resumo do Cap. 8 (pp. 328–331, Listing 8.30, Fig. 8
 - **Por que vale:** Uma cabeça já treinada produz gradientes pequenos e bem direcionados; usar `lr=1e-5` e manter `BatchNormalization` congelada garante que filtros abstratos pré-treinados se adaptem suavemente sem esquecimento catastrófico.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet especifica a sequência de 5 passos de fine-tuning, alerta explicitamente para não descongelar camadas `BatchNormalization`, explica o fine-tuning parcial das 3–4 camadas do topo (`conv_base.layers[:-4]`), treina 30 épocas com `Adam(learning_rate=1e-5)` atingindo `98,6%` no teste (Listing 8.30, Fig. 8.15) e resume o Capítulo 8 na Sec. 8.9 (pp. 326–331).
 
 **Inferência:**
@@ -6243,7 +6243,7 @@ Importância dos Estudos de Ablação (p. 336): Arquiteturas de deep learning co
 - **Por que vale:** MHR concentra a capacidade do modelo em abstrações hierárquicas reutilizáveis, enquanto estudos de ablação evitam inchaço arquitetural supersticioso.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet define arquitetura como o espaço de hipóteses do modelo (pp. 332–333), formula a receita universal MHR (Fig. 9.1), ilustra a pirâmide do entry flow da Xception `299×299×3 -> 19×19×728` (Fig. 9.2), afirma que profundo-e-estreito vence raso-e-largo e defende estudos de ablação contra inchaço acadêmico (p. 336).
 
 **Inferência:**
@@ -6308,7 +6308,7 @@ Arquitetura Completa com `residual_block` Reutilizável (pp. 340–342): Chollet
 - **Por que vale:** Somar a identidade (ou projeção linear) garante `d(block(x) + x)/dx = d(block(x))/dx + 1`, impedindo que gradientes decaiam exponencialmente a zero em redes profundas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica gradientes evanescentes pela metáfora do telefone sem fio, apresenta as conexões residuais da ResNet (He et al., 2015, Fig. 9.3, Listing 9.1), demonstra projeção linear `1×1 Conv2D` de canais (Listing 9.2) e `strides=2` com `MaxPooling2D(2, padding='same')` (Listing 9.3) e constrói a convnet `residual_block` de `297.697` parâmetros (pp. 336–342).
 
 **Inferência:**
@@ -6387,7 +6387,7 @@ Cuidado Crítico no Fine-Tuning (p. 344): Ao fazer fine-tuning de uma convnet pr
 - **Por que vale:** Remover o bias redundante economiza parâmetros, centralizar antes do pivô zero da ReLU maximiza canais ativos e congelar BN no fine-tuning impede que a deriva das médias móveis desestabilize atualizações minúsculas de `1e-5`.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica normalização por batch no treino vs. média móvel na inferência (Ioffe & Szegedy, 2015), questiona honestamente a narrativa de 'internal covariate shift', recomenda `use_bias=False` e `Conv2D -> BatchNormalization -> Activation('relu')` (Listings 9.4–9.5) e explica por que manter BN congelada no fine-tuning (pp. 342–344).
 
 **Inferência:**
@@ -6457,7 +6457,7 @@ Co-Evolução de Hardware, Software e Algoritmos (pp. 346–347): Por que `Separ
 - **Por que vale:** Separar filtragem espacial da mistura de canais casa com a estrutura estatística de feature maps intermediários, entregando mais acurácia por parâmetro em CPU, edge/mobile e GPU com poucos dados.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica a fatoração depthwise + pointwise (`SeparableConv2D`, Fig. 9.4), o prior de correlação espacial vs. independência de canais, cita o paper Xception (2017), calcula `36.864` vs. `4.672` parâmetros para `3×3, 64->64` e analisa a co-evolução hardware-software-algoritmos / micro-otimização cuDNN (pp. 344–347).
 
 **Inferência:**
@@ -6522,7 +6522,7 @@ Sec. 9.7 — Resumo do Capítulo (p. 353): Arquitetura codifica priors indutivos
 - **Por que vale:** Combinar MHR, rodovias residuais, BN e convoluções separáveis injeta fortes priors espaciais 2D que destravam `+7` pontos com metade dos parâmetros, enquanto ViTs trocam priors espaciais por flexibilidade global que só compensa em escala massiva.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet revisa os 6 princípios de convnets, apresenta a mini-Xception completa de `721.857` parâmetros atingindo `90,8%` no teste de Dogs vs. Cats do zero (pp. 347–352, Fig. 9.5) e compara Vision Transformers (ViTs) vs. convnets em priors espaciais e escala de dados (Sec. 9.6, pp. 352–353), encerrando com o resumo da Sec. 9.7.
 
 **Inferência:**
@@ -6667,7 +6667,7 @@ Três Leis Universais e a Analogia da Bicicleta de Memória (pp. 361–363, Fig.
 - **Por que vale:** Grades de ativações intermediárias expõem ReLUs mortas, erro de escala na entrada e colapso espacial muito antes de a acurácia global indicar *onde* na pilha a representação falhou.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta a interpretabilidade de convnets, constrói o `activation_model` de 9 saídas sobre a convnet aumentada do Cap. 8 (Listings 10.1–10.6, Figs. 10.1–10.3), documenta as 3 leis das ativações intermediárias (bordas iniciais, abstração crescente, esparsidade crescente), define redes profundas como pipelines de destilação de informação e as compara a desenhos de bicicleta de memória (Fig. 10.4, pp. 354–363).
 
 **Inferência:**
@@ -6741,7 +6741,7 @@ Sec. 10.3–10.5 — Subida de Gradiente na Entrada nos 3 Backends (pp. 366–36
 - **Por que vale:** `predict()` quebra a diferenciação automática ao converter para NumPy, pixels de borda sofrem artefatos de padding e gradientes sem normalização variam absurdamente entre camadas — travando em ruído ou estourando a saturação.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet constrói o `feature_extractor` da Xception (Listings 10.7–10.10), define `compute_loss` com recorte de borda, explica `model.predict(x)` vs. `model(x)` (p. 365) e normalização L2 de gradientes (`ops.normalize`), e implementa subida de gradiente na entrada em TensorFlow (Listing 10.11), PyTorch (Sec. 10.4) e JAX (Sec. 10.5, pp. 363–369).
 
 **Inferência:**
@@ -6826,7 +6826,7 @@ Costurando Grades de 64 Filtros e a Analogia de Fourier (pp. 371–373, Listing 
 - **Por que vale:** Convnets saudáveis sempre exibem progressão limpa estilo Fourier de bordas orientadas -> texturas -> motivos naturais; grades borradas ou vazias diagnosticam inicialização ruim, treino colapsado ou desalinhamento de domínio.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet implementa `generate_filter_pattern` (30 iterações, `lr=10.`, init uniforme `[0,4, 0,6]`, Listing 10.12), `deprocess_image` (padronização + recorte central de 25px, Listing 10.13, Fig. 10.5), o gerador de grade 8×8 de 64 filtros (Listing 10.14) e explica a hierarquia estilo Fourier em `block2_sepconv1`, `block4_sepconv1` e `block8_sepconv1` (Fig. 10.6, pp. 369–373).
 
 **Inferência:**
@@ -6901,7 +6901,7 @@ Ponderação por Canal, ReLU e Sobreposição na Foto (Sec. 10.7.4 e 10.8, pp. 3
 - **Por que vale:** Alta acurácia no teste pode esconder atalhos fatais (ex.: classificar neve no fundo como 'lobo' ou régua no raio-X como 'tumor'); o Grad-CAM expõe vieses espaciais em segundos sem precisar de anotações de bounding box.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet cita Selvaraju et al. (2017) Grad-CAM, executa a Xception pré-treinada completa na foto dos elefantes africanos (`87%` índice `386`, Listing 10.15, Fig. 10.7), divide em `block14_sepconv2_act` (Listings 10.16–10.17), implementa gradientes da classe vencedora em TF (Listing 10.18), PyTorch (Sec. 10.7.2) e JAX (Sec. 10.7.3), calcula ponderação por gradiente + mapa ReLU + sobreposição `jet` a 40% (Listings 10.19–10.21, Figs. 10.8–10.9) e encerra com a Sec. 10.8 (pp. 373–386).
 
 **Inferência:**
@@ -7087,7 +7087,7 @@ Sec. 11.2 — Os Três Sabores da Segmentação de Imagens (pp. 389–390, Fig. 
 - **Por que vale:** O custo de anotação e o cômputo de inferência sobem abruptamente de rótulos globais -> caixas -> máscaras semânticas -> máscaras de instância/panópticas; escolher a representação mais leve que resolve o negócio maximiza o ROI dos dados e a velocidade em produção.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet define as 3 tarefas centrais de visão computacional (classificação rótulo único/multirrótulo citando Google Fotos com >20.000 classes, segmentação citando fundos do Zoom/Meet, detecção citando carros autônomos; Fig. 11.1, pp. 387–389) e diferencia segmentação semântica, de instâncias e panóptica (Fig. 11.2, pp. 389–390).
 
 **Inferência:**
@@ -7151,7 +7151,7 @@ Artefatos da Máscara Predita na Figura 11.6 (p. 400): Ao inspecionar a máscara
 - **Por que vale:** `MaxPooling2D` descarta coordenadas dentro da janela para ganhar invariância à translação na classificação — exatamente o oposto do que a segmentação precisa para reconstruir contornos precisos de pixels.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet constrói o pipeline completo de segmentação semântica no Oxford-IIIT Pets (7.390 imagens, 1.000 val, RGB 200×200 + trimap de 3 classes deslocado 1,2,3 -> 0,1,2, shuffle pareado com seed 1337), projeta o encoder-decoder de 2.880.643 parâmetros com Conv2D com stride + Conv2DTranspose, explica por que strides superam MaxPooling2D quando localização importa, introduz IoU (`keras.metrics.IoU` com `sparse_y_true=True, sparse_y_pred=False`), treina 50 épocas com Adam + `ModelCheckpoint` e visualiza overfitting ~época 25 e artefatos de predição (pp. 390–400, Figs. 11.3–11.6).
 
 **Inferência:**
@@ -7239,7 +7239,7 @@ Prompts de Caixa, Bootstrap de Datasets e Resumo da Sec. 11.3 (pp. 411–414, Fi
 - **Por que vale:** O pré-treinamento do SAM em >1 bilhão de máscaras amortiza a percepção geral de contornos em praticamente qualquer domínio visual, reduzindo semanas de anotação manual de polígonos a cliques interativos ou caixas de detectores.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta o SAM da Meta AI (abril de 2023, 11M imagens, >1B máscaras), explica `pad_to_aspect_ratio=True` para entradas `1024×1024`, carrega `keras_hub.models.SAMImageSegmenter.from_preset('sam_huge_sa1b')`, fornece utilitários de visualização, demonstra prompts de ponto (`(580, 450)` pêssego, `(300, 550)` banana + as 4 máscaras `(1, 4, 256, 256)` e `iou_pred`) e prompts de caixa (`[[520, 180], [770, 420]]` manga com `axis=(0, 1)`), e recomenda o SAM para criar rapidamente grandes datasets anotados com máscaras (pp. 401–414, Figs. 11.7–11.13).
 
 **Inferência:**
@@ -7489,7 +7489,7 @@ Sec. 12.1.2 — Detectores de Estágio Único (RetinaNet, SSD, YOLO, p. 417): Pr
 - **Por que vale:** R-CNNs de dois estágios ficam espremidas dos dois lados: detectores de estágio único dominam borda e tempo real com baixa latência, enquanto modelos fundacionais como o SAM entregam máscaras estritamente mais ricas quando há GPUs potentes em servidor.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica contagem/rastreamento/recorte (OCR), prova por que detecção economiza cômputo e rotulagem frente à segmentação, contrasta R-CNN em dois estágios (heurística Selective Search vs. RPN do Faster R-CNN + classificador) com estágio único RetinaNet/SSD/YOLO, apresenta sua visão prática contra R-CNN na maioria dos apps e cita o tutorial de ~450 linhas da RetinaNet no Keras.io (pp. 415–417).
 
 **Inferência:**
@@ -7552,7 +7552,7 @@ Restaurando Formatos Estáticos Após `tf.py_function` (`get_dataset`, p. 421) e
 - **Por que vale:** Trocas silenciosas de ordem de coordenadas (`xyxy` vs. `yxyx`), confusão entre relativo e absoluto ou augmentation da imagem sem atualizar as caixas destroem a supervisão sem lançar exceção em tempo de execução.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet constrói o loader XML do Pascal VOC 2007 (20 classes, ~10k imagens trainval, >23k objetos, pulando `difficult`), define os 6 formatos de bounding box (`yxyx`, `xyxy`, `xywh`, `rel_yxyx`, `rel_xyxy`, `rel_xywh`), encadeia `convert_format` + `Resizing(640,640, pad_to_aspect_ratio=True)` + `RandomFlip('horizontal')` + `MaxNumBoundingBoxes(100)`, carrega `retinanet_resnet50_fpn_coco` (adaptação de 80 saídas vs. nova cabeça de 20 classes), treina 10 épocas com `bbox_regression_loss + cls_logits_loss`, define o mAP em 5 passos e plota a Fig. 12.3 (pp. 417–433, Figs. 12.1–12.3).
 
 **Inferência:**
@@ -7681,7 +7681,7 @@ Sec. 13.4 — Baseline de Bom Senso Sem ML (pp. 443–444, Listing 13.9): Crie s
 - **Por que vale:** Embaralhar passos brutos aleatoriamente vaza o futuro para o treino (inflando métricas), enquanto pular o baseline esconde quando uma rede neural perde para uma heurística de 1 linha.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet categoriza previsão, detecção de anomalias (geralmente não supervisionada), classificação e detecção de eventos/hotwords; analisa o dataset Jena (`420.551` linhas, 14 sensores, 2009–2016); destaca periodicidade multi-escala (Figs. 13.1–13.2); exige divisões cronológicas `50/25/25` (`210.225 / 105.112 / 105.114`) e normalização só no treino; explica `timeseries_dataset_from_array()` com `sampling_rate=6`, `sequence_length=120`, `delay=sampling_rate*(sequence_length+24-1)`; e calcula o baseline de persistência (`MAE Val 2,44 °C`, `MAE Teste 2,62 °C`, pp. 434–444, Listings 13.1–13.9).
 
 **Inferência:**
@@ -7760,7 +7760,7 @@ Sec. 13.9 — API Recorrente no Keras (`return_sequences`), Gradiente Evanescent
 - **Por que vale:** Mesmo quando uma regra preditiva simples existe no espaço de hipóteses de uma rede Dense, o SGD precisa do viés indutivo estrutural certo (estado recorrente + via de transporte) para descobri-la de forma confiável.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet testa Dense (Listing 13.10, Fig. 13.3) e Conv1D (Fig. 13.4) antes da LSTM (`LSTM(16)->Dense(1)`, Val `2,39 °C`, Teste `2,55 °C`, Listing 13.12, Fig. 13.5); deriva o laço RNN e a versão NumPy (Listings 13.13–13.15, Figs. 13.6–13.7); explica `return_sequences` e empilhamento (Listings 13.16–13.19); deriva a trilha de transporte da LSTM e `c_{t+1} = i_t*k_t + c_t*f_t` (Listings 13.20–13.21, Figs. 13.8–13.10); e alerta contra super-interpretar nomes de portões (pp. 444–459).
 
 **Inferência:**
@@ -7836,7 +7836,7 @@ Por que as Unidades da LSTM Dobram (`16 -> 32`) e Por que o MAE de Validação F
 - **Por que vale:** Cada acréscimo estrutural (dropout recorrente, empilhamento, bidirecionalidade) negocia velocidade, capacidade ou simetria temporal — e só ajuda quando a dinâmica física do domínio casa com suas premissas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta `dropout`/`recurrent_dropout` constante no tempo de Yarin Gal (2015; Val `2,27 °C`, Teste `2,45 °C`, Listing 13.22, Fig. 13.11), explica CPU vs. GPU, fallback de cuDNN e `unroll=True` (pp. 462–463), empilha duas camadas `GRU` (Cho et al., 2014; Teste `2,39 °C`, `-8,8%`, Listing 13.23, Fig. 13.12), explica por que `Bidirectional` brilha em NLP mas falha no clima (Listing 13.24, Fig. 13.13), estima o teto de `~10%` de estação única e apresenta o alerta de arbitragem de informação em 'Mercados e machine learning' (pp. 459–470).
 
 **Inferência:**
@@ -8065,7 +8065,7 @@ Analogia de Compressão Sem Perdas do BPE e Fusão Ordenada por Rank na Listagem
 - **Por que vale:** A tokenização define diretamente tanto o comprimento da sequência que o modelo precisa processar quanto quais distinções (maiúsculas, morfologia, termos raros) sobrevivem até o tensor de entrada.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet traça a história da PLN (demo Georgetown-IBM de 1954 com 6 regras/200 palavras/60 frases, citação de Frederick Jelinek, LSTMs nos anos 2010, Transformers e alerta de reconhecimento de padrões no ChatGPT); define Padronização -> Quebra -> Indexação (Fig. 14.1); explica por que LLMs modernos evitam stemming/lematização pesados; implementa `CharTokenizer`, `WordTokenizer` e o BPE `SubWordTokenizer` de Phillip Gage (1994) do zero em *Moby Dick* (`64` vocab / `63` tokens / `0 UNK` vs. `2.000` vocab / `13` tokens / `UNK` raro vs. `2.000` vocab / `16` tokens / `0 UNK`); e enuncia a regra de escolha para modelos pré-treinados vs. do zero (pp. 471–487, Listings 14.1–14.8).
 - Nas pp. 475, 481 e 484–486, Chollet e Watson destacam explicitamente que o Unicode tem mais de um milhão de caracteres (inviabilizando `ord()`), datasets de trilhões de palavras explodem vocabulários por palavra para centenas de milhões de termos, o BPE é um algoritmo de compressão sem perdas dos anos 1990 equilibrando comprimento de sequência e tamanho do vocabulário, e a Listagem 14.8 (`SubWordTokenizer.bpe_merge`) aplica fusões em ordem estrita de rank (`min(pairs, key=lambda pair: self.merges.get(pair, 1e9))`).
 
@@ -8156,7 +8156,7 @@ Taxonomia Tripla de Ordem de Palavras (Sec. 14.3, p. 488) e Competição por Fre
 - **Por que vale:** Para classificação de tópico/sentimento em datasets moderados (~20 mil exemplos), a presença lexical local carrega quase todo o sinal; um modelo linear bigrama de 30 mil parâmetros treina em segundos, resiste a overfitting e frequentemente vence RNNs complexas feitas do zero.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet contrasta modelagem por conjunto vs. sequência; carrega o `aclImdb` bruto (`20 mil` treino / `5 mil` val / `25 mil` teste após remover `train/unsup`); treina unigrama `TextVectorization(max_tokens=20_000, split='whitespace', output_mode='multi_hot')` + `Dense(1, sigmoid)` (`20.001` parâmetros, `78,13 KB`, `88,39%` teste, Fig. 14.2); explica tokenização presa à CPU e `tf.data` multi-backend (citando saídas geradas em JAX); e evolui para `max_tokens=30_000, ngrams=2` (`30.001` parâmetros, `90,12%` teste), explicando a explosão combinatória de 4-gramas (pp. 487–499, Listings 14.9–14.19).
 - Na p. 497, Chollet e Watson explicam que `TextVectorization(max_tokens=30_000, ngrams=2)` faz unigramas e bigramas competirem por frequência pelas mesmas vagas do vocabulário (ilustrando `'United States'` superando `'ventriloquism'`).
 
@@ -8244,7 +8244,7 @@ Quadro — *Aumentação de Dados em Texto* (pp. 509–510): Em visão computaci
 - **Por que vale:** Embeddings comprimem indicadores ortogonais de 30.000-D em coordenadas densas aprendíveis (~10× menos parâmetros) enquanto `mask_zero=True` impede que o padding apague o estado da RNN — mas aprender semântica do zero exige muito mais texto do que 20 mil exemplos rotulados.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet define `output_sequence_length=600` (citando média de `233` palavras no IMDb, só `5%` > `600`, `[PAD]` no índice `0`); constrói `OneHotEncoding(30_000)` + `Bidirectional(LSTM(64))` + `Dropout(0.5)` (`15.393.409` parâmetros, `58,72 MB`, `18M` floats/review, `84,81%` teste); contrasta vetores one-hot esparsos fixos vs. embeddings densos aprendidos (Fig. 14.3) e aritmética semântica 2D (`Dog/Wolf/Cat/Tiger`, `king->queen`, Fig. 14.4); explica `Embedding` como tabela de busca (Fig. 14.5) e `mask_zero=True` (propagação de máscara `NotEqual(0)`, `1.986.177` parâmetros, `7,58 MB`, `84,44%` teste, overfitting >99% treino); e explica por que aumentação ingênua de texto quebra o sentido enquanto dados sintéticos com LLMs emergem (pp. 499–510, Listings 14.20–14.26).
 - Verificado nas pp. 499, 501, 508 e 510: o paralelismo em lote na GPU exige tensores retangulares (comprimento uniforme); a Listagem 14.21 constrói `OneHotEncoding` com `ops.reshape` -> `ops.eye(self.depth)` -> `ops.take(..., axis=0)` -> `ops.reshape` (não `ops.one_hot`); `LSTM` aceita argumento opcional `mask` na chamada para mascaramento explícito/customizado (p. 508); e o quadro de aumentação de texto aconselha explicitamente buscar mais exemplos de texto em vez de gastar tempo com aumentação (p. 510).
 
@@ -8319,7 +8319,7 @@ Sec. 14.9 — Limitações de Embeddings Estáticos e Ponte para o Capítulo 15 
 - **Por que vale:** Tarefas pretexto autossupervisionadas transformam texto bruto sem rótulo em milhões de alvos gratuitos, ensinando geometria semântica que impede modelos sequenciais de decorar datasets pequenos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta o CBOW Word2Vec de Mikolov et al. (2013, Fig. 14.6); mantém `train/unsup/` (`50.000` reviews conforme descrito na p. 510), remove padding (`output_sequence_length=None`), cria janelas deslizantes (`context_size=4`, `window_size=9`, `batch(1024).cache()` acelerando >3× após a época 1); treina `Embedding(30_000, 64) -> GlobalAveragePooling1D -> Dense(30_000)` (`3.870.000` parâmetros, `14,76 MB`, 4 épocas, ~`12%` acurácia); transfere com `lstm_embedding.embeddings.assign(cbow_embedding.embeddings)` elevando a Bi-LSTM de `84,44%` para `89,14%`; e resume a progressão do Cap. 14 (pp. 510–517, Listings 14.27–14.34).
 
 **Inferência:**
@@ -8493,7 +8493,7 @@ Sec. 15.1.2 — Cirurgia de Inferência Autoregressiva e Por que Bidirecionalida
 - **Por que vale:** Qualquer fluxo reverso de informação vaza o rótulo exato `x[t+1]` para o passo `t`, produzindo falsa acurácia >99% no treino e colapso total na geração livre.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet demonstra a intratabilidade da classificação direta de sequências (`20.000^4 = 160 quatrilhões`; menos átomos no universo que sequências de 20 palavras); define `p(token|past tokens)`; treina `Embedding(67,256) -> GRU(1024) -> Dropout(0.1) -> Dense(67, softmax)` de 67 caracteres (`4.024.131` parâmetros, 6.400 rótulos/lote, ~70% em 20 épocas); faz cirurgia de inferência (`return_state=True`, `set_weights()`); prepara o estado em `'KING RICHARD III:'` e decodifica 250 caracteres; e explica por que `Bidirectional(GRU)` trapaceia (>99% treino, geração quebrada) (pp. 518–527, Listings 15.1–15.8).
 
 **Inferência:**
@@ -8567,7 +8567,7 @@ Alerta de Avaliação e Limites Fundamentais das RNNs (pp. 535–537): Acurácia
 - **Por que vale:** Divergências de ordem de palavras exigem visão da frase inteira, enquanto padding sem máscara infla artificialmente a acurácia premiando previsões fáceis de zero.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta o padrão seq2seq encoder-decoder (Fig. 15.1); prepara `spa-eng` em `70/15/15` (`vocab_size=15.000`, `sequence_length=20`, padronização preservando `[`/`]` e removendo `¿`, `sample_weights = labels != 0`); usa `'I will bring the bag to you'` -> `'Te traeré la bolsa'` para mostrar por que RNN 1-para-1 falha; implementa Encoder `Bidirectional(GRU(1024), merge_mode='sum')` + Decoder GRU(1024) causal (`34.869.912` parâmetros, 65% val, Fig. 15.2); alerta sobre acurácia com teacher forcing vs. BLEU; cita o Google Tradutor de ~2017 com 7 LSTMs; e diagnostica o gargalo de vetor único e o esquecimento após ~100 tokens (pp. 527–537, Listings 15.9–15.13).
 
 **Inferência:**
@@ -8645,7 +8645,7 @@ Sec. 15.7 e 15.8 — A Revelação de 58% -> 67% e `PositionalEmbedding` Aprendi
 - **Por que vale:** Sem embeddings posicionais, atenção ignora ordem (58% vs. 67%); sem FFN, atenção empilhada é linear; sem `use_causal_mask`, o decoder trapaceia; e sem remover laços recorrentes, GPUs não paralelizam a sequência.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica atenção de Vaswani et al. (2017) pela analogia do livro aberto vs. fechado (Fig. 15.3) e notação Einsum (`keras.ops.einsum`, `EinsumDense`); deriva atenção por produto escalar (`btd,bsd->bts`, Figs. 15.4–15.5), analogia de busca Query/Key/Value (Fig. 15.6), escala `1/sqrt(head_dim)` e Atenção Multi-Cabeças (Fig. 15.7); constrói `TransformerEncoder` e `TransformerDecoder` (Listings 15.14–15.15, Fig. 15.8) contrastando `LayerNormalization` (`axis=-1`) vs. `BatchNormalization` (`axis=(0,1,2)`) e máscara causal triangular inferior (`use_causal_mask=True`); demonstra a queda para 58% sem posição (`14.428.824` parâmetros, Listing 15.16); implementa `PositionalEmbedding` aprendido (Listing 15.17); e atinge 67% em 30 épocas com 1/3 do tempo por época da GRU (Listings 15.18–15.19, pp. 538–559).
 
 **Inferência:**
@@ -8734,7 +8734,7 @@ Sec. 15.11 — *O Que Torna o Transformer Tão Eficaz?* (pp. 568–571, Síntese
 - **Por que vale:** Preservar a tokenização do pré-treino e usar LR baixa protege os 124M+ pesos pré-treinados (destravando 93,66% em 1 época!), enquanto entender Transformers como bancos interpolativos esclarece por que alucinações exigem engenharia ativa.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica o MLM do BERT (`~15%` `[MASK]`, `p(token|tokens vizinhos)`, 16 GB Wikipedia + 7 mil livros) vs. RoBERTa (`160 GB` web, ~1 dia em 1.024 GPUs); carrega `roberta_base_en` via `keras_hub` (`124.052.736` parâmetros, 12 camadas encoder, vocabulário 50k); usa `StartEndPacker(sequence_length=512, return_padding_mask=True)` (`batch_size=16`); traça dados de pré-treino de 4M pares até 15 trilhões no Llama; usa `x[:, 0, :]` com `Adam(5e-5)` em 1 época -> **`93,66%`** (`0,93664`, >95% com Large 300M); e apresenta na Sec. 15.11 sua teoria ligando Word2Vec, aprendizado Hebbiano, continuidade/interpolação semântica, programas vetoriais não lineares, alucinações e os limites da interpolação (pp. 559–572, Listings 15.20–15.23).
 
 **Inferência:**
@@ -8920,7 +8920,7 @@ Modo de Avaliação Supervisionada do GPT-1 (p. 577): Diferente do GPT-2 (few-sh
 - **Por que vale:** Pré-treino decoder-only escala para qualquer texto da web, weight tying corta pela metade a VRAM do vocabulário e warmup impede que explosões iniciais de gradiente descarrilhem blocos profundos de atenção.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet enquadra IA generativa como inteligência aumentada (Midjourney/Jason Allen 2022, Rie Kudan 2024, Xenakis 1963, Fig. 16.1); traça geração sequencial de LSTM 1997 -> Douglas Eck 2002/Magenta -> Alex Graves 2013 -> GPT-1 (117M/1B) -> GPT-2 (1,5B/10B+, few-shot) -> GPT-3 (175B/300B, zero-shot -> ChatGPT 2022); pré-treina mini-GPT decoder-only de 41M e 8 camadas no `mini-c4` (`29.373` lotes ≈ 1B tokens, SentencePiece `32k`, `<|endoftext|>`) com `PositionalEmbedding(reverse=True)`, `WarmupSchedule` (`0 -> 1e-4` em `1.000` passos, Fig. 16.2) e `SparseCategoricalCrossentropy(from_logits=True)` (~2h em A100, ~35% val, pp. 573–586, Listings 16.1–16.8).
 
 **Inferência:**
@@ -8998,7 +8998,7 @@ Sec. 16.5 — Estratégias de Amostragem e Matemática da Temperatura (pp. 589�
 - **Por que vale:** A máscara causal torna os tensores K/V passados imutáveis (acelerando 1.000× via cache), enquanto o truncamento rígido (Top-K) corta alucinações de cauda que a temperatura sozinha nunca zera.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet diagnostica lentidão da geração não compilada (`minutos` vs. `200.000 tok/s` no treino); mostra `compiled_generate()` com padding fixo via `predict()` (`0,487 s`, Listings 16.9–16.10); explica KV-cache como equivalente do estado da RNN (até `1.000×` mais rápido, pp. 588–589); compara Busca Gulosa, Aleatória, Temperatura (`0,2 / 0,8 / 2,0`), Top-K (`ops.top_k`, combinado `k=5, T=0,5`, Fig. 16.3) e Beam Search; e destaca que a escala (`100×` parâmetros, `1.000×` passos) — não a receita — separa o mini-GPT do ChatGPT (pp. 587–593).
 
 **Inferência:**
@@ -9068,7 +9068,7 @@ Sec. 16.9 — RLHF em Três Etapas (pp. 608–609, Fig. 16.6): SFT manual é car
 - **Por que vale:** O Adam armazena 3 tensores float32 extras por peso treinável (3× a VRAM dos pesos), inviabilizando o treino completo em 1 GPU, enquanto a adaptação de comportamento vive num subespaço de posto baixo.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet cita o consumo de 1,3M kWh do Llama 2 (~45 mil casas/dia); carrega `gemma_2b_en` (`2.506.172.416` parâmetros, `9,34 GB`, vocabulário `256k`, `3T` tokens); detalha as 4 atualizações do Gemma sobre Vaswani 2017 (Pre-Norm, K/V de 1 cabeça MQA, FFN com porta, RoPE); mostra autocompletar cru vs. alucinação de Barack Obama como 61º presidente; carrega `databricks-dolly-15k`; calcula o OOM na A100 (`10 GB` pesos + `30 GB` Adam = `40 GB`); deriva o LoRA (`4.194.304` vs. `32.768` em `rank=8`, Figs. 16.4–16.5) e ativa `gemma_lm.backbone.enable_lora(rank=8)` (`542.720` parâmetros treináveis / `2,07 MB`, ~60% em 1 época, ainda alucinando Donald Trump como 61º presidente); e explica o RLHF em 3 etapas da OpenAI (SFT -> Reward Model -> PPO, Fig. 16.6, pp. 594–609, Listings 16.11–16.14).
 
 **Inferência:**
@@ -9142,7 +9142,7 @@ Sec. 16.11 e 16.12 — Escala Ótima em Computação, Custo de Deploy e o Muro d
 - **Por que vale:** Interfaces sequenciais unificadas destravam generalidade multimodal sem cabeças sob medida, RAG vence a data de corte e dados privados sem retreinar e o custo de inferência domina o ROI real.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta o PaliGemma (`pali_gemma_3b_mix_448`, `2.923.335.408` parâmetros, encoder visual de `400M` -> `256` tokens `(2048-D)`, loss só na resposta, legenda/VQA/detecção `<loc0280><loc0371><loc0380><loc0685> glasses`, `scale = image.shape[0] / 1024.`, Figs. 16.7–16.8, Listing 16.15); define RAG via bancos vetoriais (conectando Q/K/V à atenção) resolvendo data de corte, dados privados e ancoragem; cita a definição de Foundation Model de Stanford HAI (Bommasani et al. 2021); e analisa escala 2018–2025 (GPT-3 subtreinado, parâmetros variados vs. tokens em disparo na Fig. 16.9, custo de deploy, eficiência amostral, esgotamento de texto humano e modelos 'mordendo a própria cauda', pp. 609–620).
 
 **Inferência:**
@@ -9333,7 +9333,7 @@ Sec. 17.1.3 — Implementação Agnóstica de Backend do VAE em Keras 3 no MNIST
 - **Por que vale:** Strides preservam geometria espacial, amostragem estocástica + KL eliminam buracos no espaço latente e `compute_loss()` roda sem alterações em TensorFlow, JAX e PyTorch.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica amostragem latente e texto-para-imagem (Figs. 17.1–17.2) e a ausência de modelo físico; dispensa GANs na 3ª edição; contrasta autoencoders clássicos (Fig. 17.3) com VAEs (Kingma & Welling 2013, Rezende et al. 2014); constrói um VAE 2D no MNIST (encoder strided de `69.076` params, `Sampler` com `SeedGenerator` e `exp(0.5 * z_log_var)`, decoder `Conv2DTranspose` de `65.089` params, `compute_loss()` agnóstico somando BCE em `axis=(1,2)` + KL); treina em 70.000 dígitos por 30 épocas (`batch_size=128`); e decodifica grade 30×30 (Fig. 17.4, pp. 621–633, Listings 17.1–17.6).
 
 **Inferência:**
@@ -9419,7 +9419,7 @@ Tamanho Fixo de Lote via `.rebatch(batch_size, drop_remainder=True)` (p. 636, no
 - **Por que vale:** Escalas casadas e mistura de variância unitária mantêm ativações estáveis em todo `t in [0, 1]`, enquanto Polyak EMA suaviza oscilações de peso em lotes de tempo aleatório.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica alucinações de super-resolução (Blade Runner e foto da Lua borrada, Fig. 17.5) e difusão reversa iterativa (Fig. 17.6, citação de Michelangelo); carrega Oxford Flowers 102 (`8.189` imagens, `crop_to_aspect_ratio=True`, `128×128`, Fig. 17.7); constrói U-Net residual Swish (`widths=[32,64,96,128]`, `block_depth=2`, `AveragePooling2D`, `UpSampling2D` bilinear, saída zero-init); define agenda cosseno (`0,02..0,95`, `noise² + signal² == 1`, Listing 17.7, Fig. 17.8); implementa `DiffusionModel` com `Normalization`, MAE em `compute_loss()`, `denoise()` e `generate()`; e treina 100 épocas (~90 min em T4) com `AdamW(InverseTimeDecay, use_ema=True, ema_overwrite_frequency=100)` + `VisualizationCallback` (Fig. 17.9, pp. 633–646).
 
 **Inferência:**
@@ -9495,7 +9495,7 @@ Condicionamento por Texto no Treino vs. Geração (p. 646) e `preprocessor.gener
 - **Por que vale:** Meia precisão reduz pela metade a VRAM e acelera a GPU; fixar o ruído isola semântica do prompt de mudanças aleatórias de cena; e arcos esféricos preservam a norma no espaço de alta dimensão.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica difusão condicionada a texto (BERT/CLIP) e carrega `stable_diffusion_3_medium` via `keras_hub.models.TextToImage` (`float16`, prompts em lote, `num_steps=25–28`, `guidance_scale=7,0–7,5`, Figs. 17.10–17.11); demonstra `Backbone` (`encode_text_step`, `denoise_step`, `decode_step`) com `@jax.jit` + `keras.StatelessScope` + `ops.fori_loop`; implementa `slerp` em `float32` (`dot_threshold=0,9995`) com latentes fixos `seed=42` `(1, H//8, W//8, 16)`; executa morphing de borboletas em 64 quadros e grade 8×8 de 4 pontas (Fig. 17.12); e encerra o Cap. 17 (pp. 646–662).
 
 **Inferência:**
@@ -9722,7 +9722,7 @@ Em `tuner.search(...)` (p. 669), use `epochs=100` com `EarlyStopping(monitor='va
 - **Por que vale:** Como espaços discretos crescem combinatoriamente e cada trial custa um treino completo, buscas exaustivas sem critério desperdiçam computação e vazam informação da validação para os hiperparâmetros, enquanto templates macro bem desenhados concentram a busca bayesiana onde há ganhos reais de generalização.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet e Watson apontam três razões pelas quais otimizar hiperparâmetros é mais difícil que treinar pesos (espaço discreto não diferenciável, feedback caro via retreino completo, sinal ruidoso), detalham as Listagens 18.1–18.3 (`build_model`, `SimpleMLP(kt.HyperModel)`, `kt.BayesianOptimization`, `kt.Objective`, `tuner.search`, `get_best_hyperparameters`, `get_best_epoch` com `patience=10`, retreino em `x_train_full` por `int(best_epoch * 1.2)`, `get_best_models`), alertam para overfitting na validação e recomendam espaços contidos e `kt.applications.HyperXception`/`HyperResNet` (pp. 664–672).
 
 **Inferência:**
@@ -9820,7 +9820,7 @@ Um baseline mais forte usa média ponderada (`0.5 * preds_a + 0.25 * preds_b + 0
 - **Por que vale:** Se todos os modelos compartilham o mesmo viés arquitetural, a média preserva esse erro comum; quando erram em regiões diferentes do manifold de dados, a ponderação reduz tanto a variância quanto o viés estrutural.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica ensembling pela parábola dos homens cegos e o elefante, mostra média simples (`0.25 * ...`) e ponderada (`0.5, 0.25, 0.1, 0.15`) com Nelder-Mead ou busca aleatória, argumenta que diversidade vence repetir a mesma rede com seeds diferentes e relata o 4º lugar com Andrei Kolev no Kaggle Higgs Boson 2014 onde uma regularized greedy forest mais fraca elevou fortemente o ensemble (pp. 672–674).
 
 **Inferência:**
@@ -9885,7 +9885,7 @@ Concatenação das Saídas no Particionamento Vertical (p. 677), Siglas ASIC/TPU
 - **Por que vale:** O sharding vertical alinha-se aos eixos paralelizáveis de matmul/convolução reduzindo travamentos entre GPUs, o compilador SPMD do JAX move a computação automaticamente para onde vivem as variáveis fatiadas e prefetch/cache/step-fusing eliminam ociosidade entre host e acelerador.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet e Watson apresentam a Fig. 18.1 (ciclo do progresso), comparam paralelismo de dados vs. modelo e particionamento horizontal vs. vertical (Listagem 18.4, camadas Dense de ~1B + ~512M parâmetros), ilustram distribuição híbrida 2×4 em 8 GPUs (Fig. 18.2), mostram `DataParallel` em JAX (~2×/3,8×/7,3× em 2/4/8 GPUs) e `DeviceMesh` + `LayoutMap` + `ModelParallel` + `NamedSharding`/`visualize_sharding`, recomendam `tf.data.Dataset.prefetch(tf.data.AUTOTUNE)` e detalham treino em TPU (15× mais rápido que P100, 3× mais custo-efetivo, `dataset.cache()` e step fusing via `steps_per_execution=8`) (pp. 674–684).
 
 **Inferência:**
@@ -9980,7 +9980,7 @@ Números de ponto flutuante são codificações binárias não uniformes na form
 - **Por que vale:** Multiplicações matriciais do forward toleram bem ruído de 16 bits ou 8 bits reescalados, enquanto acúmulos de pesos no otimizador e softmax/crossentropy exigem a faixa dinâmica e resolução (~1e-7) de 32 bits para evitar underflow ou divergência.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet e Watson explicam codificação não uniforme de ponto flutuante e a Fig. 18.3 (Pi em `float32`), dão resoluções seguras (`1e-16`, `1e-7`, `1e-3`), comparam `float16` (5 exp / 10 mantissa) vs. `bfloat16` (8 exp / 7 mantissa) na tabela da p. 687, apresentam `keras.config.set_dtype_policy('float16'|'mixed_float16')` no Keras 3, `variable_dtype` vs. `compute_dtype`, opt-out `dtype='float32'`, `loss_scale_factor=10` e `LossScaleOptimizer`, treino `float8` nativo (`Dense`/`EinsumDense`/`Embedding`, viável apenas >5B em H100), matmul `int8` abs-max do zero com verificação numérica exata e `model.quantize('int8')` (pp. 685–691).
 
 **Inferência:**
@@ -10144,7 +10144,7 @@ Chollet destila o livro inteiro em sete pilares de síntese (pp. 693–704): (1)
 - **Por que vale:** A arquitetura define o espaço de hipóteses percorrido pela descida do gradiente; alinhar-se à geometria dos dados (localidade espacial, assimetria temporal ou relações arbitrárias entre tokens) reduz drasticamente a necessidade de dados e viabiliza o desamassamento suave do manifold.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet revisa a hierarquia IA/ML/DL/GenAI, o terceiro verão da IA, a bola de papel amassada e a citação de Feynman (1972), por que 'rede neural' engana, as quatro tecnologias habilitadoras, o fluxo em 7 passos, templates de Dense/Convnet/RNN/Transformer e o espaço multimodal de possibilidades (pp. 693–704).
 
 **Inferência:**
@@ -10219,7 +10219,7 @@ Chollet cataloga quatro modos estruturais de falha inerentes ao ajuste paramétr
 - **Por que vale:** A descida do gradiente em camadas diferenciáveis encontra a curva suave de menor esforço que ajusta os pares de treino; sem modelo corporificado de mundo, sempre prefere atalhos estatísticos a algoritmos discretos exatos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet caracteriza redes profundas/LLMs como bancos de dados interpolativos de funções vetoriais memorizadas, ilustra falhas de novidade com a Fig. 19.1, '10 kg de aço vs. 1 kg de penas' e a variação de Monty Hall do BMW preto (Fig. 19.2) além de ~20.000 anotadores remendando prompts, demonstra exemplos adversariais (panda->gibão, Fig. 19.3) e fragilidade de formulação (charada de Alice, arXiv:2406.02061, engenharia de prompt como busca latente), aponta ~70% de acurácia em soma de dígitos sem Python e alerta contra antropomorfismo pela teoria da mente com a Fig. 19.4 (pp. 704–711).
 
 **Inferência:**
@@ -10286,7 +10286,7 @@ Chollet desmonta sistematicamente a tese 'escala é tudo' em quatro argumentos e
 - **Por que vale:** É sempre mais fácil construir ou memorizar um atalho não inteligente para um benchmark fixo do que criar adaptabilidade genuína; logo, métricas de habilidade em tarefa fixa garantem atalhos em 100% dos casos.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet argumenta que leis de escala refletem benchmarks de memorização sem resolver os dois limites estruturais do DL, contrapõe autômatos comportamentais (C. elegans, Fig. 19.5) a agentes inteligentes (Descartes 1637), define o espectro de generalização (Fig. 19.6: rígido -> local -> amplo/teste de Woz -> extremo) e Cognição Artificial (Automação Cognitiva vs. IA), formula a Regra do Atalho (Netflix Prize 2009, Allen Newell / DeepBlue 1997, Fig. 19.7) e apresenta o ARC-AGI (Core Knowledge priors, razão de eficiência, Fig. 19.8, ~50% SOTA vs. desempenho humano fácil, ARC Prize >US$1M) (pp. 712–722).
 
 **Inferência:**
@@ -10347,7 +10347,7 @@ Chollet constrói sua teoria construtiva da inteligência e seu roteiro de longo
 - **Por que vale:** Geometria contínua brilha em percepção ruidosa de alta dimensão enquanto topologia discreta brilha em lógica exata reutilizável; entrelaçá-las supera tanto a fragilidade neural quanto a explosão combinatória simbólica.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet formula a hipótese do caleidoscópio (Fig. 19.9) e inteligência como sensibilidade a analogias abstratas, contrapõe abstração centrada em valores (Fig. 19.10) vs. centrada em programas (Fig. 19.11, `compute_mean`) na tabela de 6 linhas da p. 727, explica por que falta a metade programática ao DL (exemplos de ordenação vs. MNIST), apresenta síntese de programas (Fig. 19.12 + tabela de 3 linhas p. 730), propõe modelos híbridos geométricos+algorítmicos (AlphaGo, carros autônomos, RNNs, Fig. 19.13) e busca guiada por DL contra explosão combinatória, cita `arXiv:2305.18654` sobre falha de LLMs em composição de funções, projeta meta-aprendizes perpétuos com biblioteca global de sub-rotinas (Fig. 19.14) e recomenda Kaggle, arXiv + Google Scholar e Keras (`keras.io`, >2,5M usuários em meados de 2024) (pp. 722–738).
 
 **Inferência:**

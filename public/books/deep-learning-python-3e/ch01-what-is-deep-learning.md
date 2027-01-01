@@ -21,7 +21,7 @@ Figure 1.1 establishes the strict containment hierarchy: Artificial Intelligence
 - **Rationale:** Conflating all three terms leads teams to deploy heavy neural architectures for well-defined logical problems or to evaluate symbolic/classical pipelines with inappropriate expectations.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Notes that AI, ML, and deep learning have been subjects of intense media hype oscillating between grim and utopian futures, and practitioners must recognize signal amid noise (p. 1).
 - Presents Figure 1.1 showing Artificial intelligence containing Machine learning, which in turn contains Deep learning (pp. 1–2).
 
@@ -80,7 +80,7 @@ From the 1950s to the late 1980s—peaking during the 1980s expert systems boom�
 - **Rationale:** Human experts cannot enumerate explicit pixel-level or acoustic rules for natural perception, causing handcrafted expert systems to become unmaintainable as real-world variability grows.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Dates the crystallization of AI to John McCarthy's 1956 Dartmouth College summer workshop and quotes its foundational conjecture (p. 2).
 - Defines AI concisely as 'the effort to automate intellectual tasks normally performed by humans' and notes that until the 1980s most AI textbooks did not mention learning (p. 3).
 - Describes symbolic AI (dominant 1950s–late 1980s, peaking with 1980s expert systems) as hardcoded explicit rules over explicit knowledge bases: suitable for chess, intractable for image classification, speech recognition, and natural language translation (p. 3).
@@ -140,7 +140,7 @@ Flourishing since the 1990s alongside faster hardware and larger datasets, machi
 - **Rationale:** At high data dimensionality and scale, closed-form statistical theory breaks down; empirical iteration on clean benchmarks is the only reliable compass.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Recounts Ada Lovelace's 1843 remark on Charles Babbage's Analytical Engine, mentions Pascal's 1642 Pascaline (built at age 19) and Leibniz's step reckoner, and cites Alan Turing's 1950 paper 'Computing Machinery and Intelligence' quoting 'Lady Lovelace's objection' and introducing the Turing test (pp. 3–4, footnotes 1–2 pp. 18–19).
 - Contrasts Classical programming (Rules + Data → Answers) against Machine learning (Data + Answers → Rules) in Figure 1.2 (p. 4).
 - Compares ML's relationship to mathematical statistics to medicine's relationship to chemistry, explaining that large complex datasets make classical Bayesian analysis impractical, making ML/DL an empirical engineering discipline reliant on hardware and software (p. 4).
@@ -204,7 +204,7 @@ While a human can invent a coordinate change for 2D points, hand-designing repre
 - **Rationale:** ML algorithms are not creatively inventing arbitrary math; they only search within the hypothesis space you define, so choosing the right space and feedback signal governs whether a clean representation exists.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Lists the three prerequisites for ML: input data points, expected output examples, and a measurement of distance between current and expected outputs serving as a feedback signal (p. 5).
 - Defines representation as a different way to encode/look at data, giving the RGB vs. HSV color-space example (p. 5).
 - Walks through 2D white/black points (Figure 1.3, p. 6) transformed via coordinate change (Figure 1.4, p. 7) into 'Black points are such that x > 0' and contrasts this with brittle handcrafted digit rules like loop counting and pixel histograms (pp. 6–7).
@@ -274,7 +274,7 @@ Figures 1.5 and 1.6 show a 4-layer digit classifier acting as a multistage infor
 - **Rationale:** Viewing layers as geometric information filters leads directly to sound engineering intuitions about depth, bottlenecks, feature reuse, and debugging—whereas brain metaphors invite anthropomorphism and flawed expectations.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Clarifies that 'deep' stands for successive layers of representations (depth = number of layers), proposing 'layered representations learning' or 'hierarchical representations learning' as more accurate names, and contrasting with 1–2 layer 'shallow learning' (p. 8).
 - Firmly states that deep-learning models are not models of the brain, there is no evidence the brain uses modern DL learning mechanisms, and newcomers should drop neurobiology mystique and view DL as a mathematical framework for learning representations (p. 8).
 - Illustrates a 4-layer digit classifier (Figure 1.5) and its progressively abstract intermediate representations (Figure 1.6), calling a deep network a 'multistage information-distillation process' (pp. 9–10).
@@ -335,7 +335,7 @@ Figure 1.9 closes the feedback loop via the optimizer implementing the Backpropa
 - **Rationale:** Without an accurate, differentiable loss signal wired back to every parameter, coupled millions of weights cannot be coordinated systematically.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explains that layer transformations are parameterized by numerical weights (parameters) and a deep network can contain tens of millions of coupled parameters (Figure 1.7, p. 10).
 - States 'To control something, first you need to be able to observe it' and defines the loss function (objective/cost function) as computing a distance score between predictions Y' and true target Y (Figure 1.8, p. 11).
 - Defines the optimizer as implementing the Backpropagation algorithm—the central algorithm in deep learning—to adjust weights slightly to lower loss from random initialization over tens of passes across thousands of examples (Figure 1.9, pp. 11–12).
@@ -403,7 +403,7 @@ Second, Scalability: neural network tensor ops parallelize cleanly on GPUs and s
 - **Rationale:** Replacing hand-tuned intermediate pipelines with one jointly optimized, reusable backbone reduces engineering maintenance and compounds gains as compute and pretrained models improve.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Argues deep learning is here to stay and sorts its defining advantages into three categories: Simplicity (automating feature engineering into end-to-end models), Scalability (GPU/accelerator parallelization + mini-batch training on arbitrary dataset sizes), and Versatility and Reusability (online incremental updates without retraining from scratch + repurposable 'foundation models') (pp. 12–13).
 
 **What we infer:**
@@ -460,7 +460,7 @@ Chollet adds historical perspective: although generative AI entered mainstream p
 - **Rationale:** Self-supervised next-token/denoising objectives compress statistical regularities across petabytes of data, which enables broad prompting fluency while inherently remaining fuzzy rather than exact lookup.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Names ChatGPT, Gemini, Claude, and Midjourney as headline generative AI applications powered by very large foundation models (p. 13–14).
 - Defines self-supervised learning as taking Figure 1.8's targets directly from the input itself (denoising an image, predicting the next word), eliminating manual annotations and unlocking models with hundreds of billions of parameters trained on >1 petabyte of data costing tens of millions of dollars (p. 14).
 - Characterizes foundation models as 'a kind of fuzzy database of human knowledge' queried via prompting, and notes generative AI's history back to 1990s text generation and the 2017 1st edition's 'Generative AI' chapter (p. 14).
@@ -521,7 +521,7 @@ Beyond consumer tech, deep learning is spreading into nearly every field of huma
 - **Rationale:** Every proven milestone from 2013–2024 shares dense pattern data and clear sensory/linguistic manifolds where layered representation learning shines.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Divides the decade into three waves: perceptual tasks (2013–2017), NLP (2017–2022), and generative AI (2022–present) (p. 14).
 - Lists 11 breakthrough areas including ChatGPT/Gemini, GitHub Copilot, photorealistic images, human-level vision/speech/OCR, translation/TTS, public autonomous driving in Los Angeles, Phoenix, and San Francisco (as of 2024), recommenders (YouTube, Netflix, Spotify), and superhuman Go, Chess, and Poker (p. 14).
 - Cites applied frontiers: Vatican Secret Archive manuscript transcription, smartphone plant-disease detection, oncology/radiology imaging assistance, and natural disaster forecasting (floods, hurricanes, earthquakes) (p. 15).
@@ -578,7 +578,7 @@ Chollet's core conceptual distinction is cognitive automation versus cognitive a
 - **Rationale:** Like a cartoon drawn for specific scenes, an automated model handles covered scenarios smoothly but fails unpredictably when encountering genuinely novel situations outside its training coverage.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Notes that early-2023 post-GPT-4 predictions of mass unemployment and 10×–100× productivity did not materialize two years later (US unemployment lower, productivity flat), while acknowledging GenAI reached a few billion dollars/year in revenue impressively fast (p. 15).
 - Explains the reversed historical causality: 2013 fears of DeepMind reaching AGI motivated OpenAI's 2015 founding (pitching AGI by 2020 in 2016), which then kickstarted generative AI (p. 16).
 - Distinguishes 'cognitive automation' (encoding human skills/knowledge) from 'cognitive autonomy' (adaptability to the unknown), using the cartoon-vs-living-being analogy and the better-clock-vs-time-travel analogy (p. 16).
@@ -638,7 +638,7 @@ Second AI winter (early 1990s): Corporate investment surged into symbolic expert
 - **Rationale:** Hype cycles inevitably deflate when CapEx outruns revenue by 10×; only systems that deliver measurable economic value survive post-hype corrections.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Traces the first AI winter (1970s) to symbolic AI overpromises, quoting Marvin Minsky's 1967 and 1970 predictions ('three to eight years') and explaining the 'nuclear winter' etymology (p. 17).
 - Traces the second AI winter (early 1990s) to 1980s corporate expert systems (>$1 billion/year spent around 1985) proving costly to maintain, unscalable, and narrow (p. 17).
 - Highlights the 2023–2024 gap of >$100B/year AI CapEx (data centers & GPUs) vs. ~$10B/year revenue, predicting at most a mild winter rather than a 1990s retreat because AI already proves world-changing value (p. 17).
@@ -695,7 +695,7 @@ Comparing any coming correction to the 1998–1999 dot-com bubble and early-2000
 - **Rationale:** Just as core networking and software fundamentals outlived the 2000 dot-com crash and powered decades of internet impact, core ML/DL literacy outlives hype cycles.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Revisits his 2017 forecast comparing AI to the 1995 internet and checks 2024 progress: tens of millions on chatbots (Q&A and homework assistance as top uses), Character.ai, autonomous driving at scale in San Francisco and Phoenix, DeepMind's AlphaFold in biology, and Terence Tao's view on AI as a mathematical research co-author around 2026 (pp. 17–18).
 - Compares potential AI setbacks to the 1998–1999 internet bubble and early-2000s crash, concluding: 'Don't believe the short-term hype, but do believe in the long-term vision' (p. 18).
 

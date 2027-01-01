@@ -23,7 +23,7 @@ Sec. 17.1.3 — Implementing a Backend-Agnostic Keras 3 VAE on MNIST (pp. 625–
 - **Rationale:** Strides preserve spatial geometry, stochastic sampling + KL divergence eliminates dead holes in latent space, and `compute_loss()` runs unchanged on TensorFlow, JAX, and PyTorch.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains latent-space image sampling & text-to-image conditioning (Figs. 17.1–17.2) and why models lack physical understanding; skips GANs in the 3rd edition; contrasts classical autoencoders (Fig. 17.3) with VAEs (Kingma & Welling 2013, Rezende et al. 2014); builds a 2D MNIST VAE (`69,076`-param strided Conv2D encoder, `Sampler` with `SeedGenerator` and `exp(0.5 * z_log_var)`, `65,089`-param Conv2DTranspose decoder, backend-agnostic `compute_loss()` summing BCE over `axis=(1,2)` + KL divergence); trains on 70,000 digits for 30 epochs (`batch_size=128`); and decodes a 30×30 latent grid (Fig. 17.4, pp. 621–633, Listings 17.1–17.6).
 
 **What we infer:**
@@ -109,7 +109,7 @@ Fixed Batch Size via `.rebatch(batch_size, drop_remainder=True)` (p. 636, callou
 - **Rationale:** Matched image/noise scales and unit-variance mixing keep activations well-conditioned at every `t in [0, 1]`, while Polyak EMA dampens weight jitter across noisy random-time batches.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains super-resolution hallucinations (Blade Runner & blurred moon printout, Fig. 17.5) and iterative reverse diffusion (Fig. 17.6, Michelangelo quote); loads Oxford Flowers 102 (`8,189` images, `crop_to_aspect_ratio=True`, `128×128`, Fig. 17.7); builds a Swish residual U-Net (`widths=[32,64,96,128]`, `block_depth=2`, `AveragePooling2D`, bilinear `UpSampling2D`, zero-init output conv); defines the cosine schedule (`min_signal_rate=0.02, max_signal_rate=0.95`, `noise² + signal² == 1`, Listing 17.7, Fig. 17.8); implements `DiffusionModel` with `Normalization`, MAE `compute_loss()`, `denoise()`, and deterministic DDIM-style `generate()`; trains 100 epochs (~90 min on T4) with `AdamW(InverseTimeDecay, use_ema=True, ema_overwrite_frequency=100)` + `VisualizationCallback(20 steps, 3×6)` (Fig. 17.9, pp. 633–646).
 
 **What we infer:**
@@ -185,7 +185,7 @@ Text-Conditioned Diffusion Training vs. Generation Walkthrough (p. 646) & `prepr
 - **Rationale:** Half precision halves VRAM and speeds GPU math; locking initial noise isolates prompt semantics from random layout shifts; and spherical arcs preserve embedding norm across high-D space.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains text-conditioned diffusion (BERT/CLIP) and loads `stable_diffusion_3_medium` via `keras_hub.models.TextToImage` (`float16`, batch prompts, `num_steps=25–28`, `guidance_scale=7.0–7.5`, Figs. 17.10–17.11); demonstrates lower-level `Backbone` (`encode_text_step`, `denoise_step`, `decode_step`) with `@jax.jit` + `keras.StatelessScope` + `ops.fori_loop`; implements `slerp` in `float32` (`dot_threshold=0.9995`) with fixed `seed=42` latents `(1, H//8, W//8, 16)`; runs 64-frame butterfly morphing and 4-way 8×8 grid (seashell, teacup, orchid, origami crane, Fig. 17.12); and wraps up Chapter 17 (pp. 646–662).
 
 **What we infer:**

@@ -23,7 +23,7 @@ Chollet frames this as the fundamental issue of machine learning: the tension be
 - **Rationale:** Because gradient descent minimizes training loss directly without seeing future inputs, pushing optimization too far inevitably fits dataset-specific noise and degrades unseen-data performance.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Recalls the three Chapter 4 problems (movie review sentiment, newswire topic classification, house-price regression) where training loss always improved while unseen-data metrics diverged after a few epochs (p. 166).
 - States that overfitting happens in every machine-learning problem (p. 166).
 - Defines optimization as adjusting a model to get the best performance possible on training data, and generalization as how well the trained model performs on never-before-seen data (p. 166).
@@ -91,7 +91,7 @@ Chollet identifies three primary data conditions that strongly drive overfitting
 - **Rationale:** Unlike humans who visually ignore random static, gradient descent eagerly exploits tiny random fluctuations across hundreds of noise channels (e.g., 54%/46% splits) to drive training loss down, directly hurting validation accuracy.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Canonical underfit -> robust fit -> overfit pattern is universal across every model type and dataset (Fig. 5.1, pp. 166–167).
 - Shows 12 unrecognizable MNIST samples (Fig. 5.2, p. 167) and 5 mislabeled MNIST samples (Fig. 5.3, p. 168: indices 14582 [4->9], 212 [1->7], 59915 [7->4], 10994 [9->3], 40144 [3->5]), illustrating outlier warping in Fig. 5.4 (p. 168).
 - Explains ambiguous features using banana ripeness (unripened/ripe/rotten) and atmospheric pressure predicting rain, contrasting robust vs. overfit boundaries in an 'Area of uncertainty' (Fig. 5.5, pp. 168–169).
@@ -165,7 +165,7 @@ WHY DEEP LEARNING WORKS & WHY TRAINING DATA IS PARAMOUNT: Recalling Chapter 2's 
 - **Rationale:** Because networks can fit arbitrary random mappings, reliable predictions arise only where test inputs fall inside a smooth, densely sampled neighborhood of the learned latent manifold.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Listing 5.4 (p. 173) shuffles MNIST labels (`random_train_labels = train_labels[:]; np.random.shuffle(...)`) and fits `Dense(512, relu) -> Dense(10, softmax)` for 100 epochs, proving neural nets memorize arbitrary mappings like a Python `dict`.
 - Notes MNIST input space is 256^784 (> atoms in universe) while valid digits occupy a continuous, smooth low-dimensional manifold (Fig. 5.7, p. 174).
 - Defines a manifold as a lower-dimensional subspace locally similar to a Euclidean space, and states the manifold hypothesis for digits, faces, tree morphology, human voice, and natural language (pp. 174–175).
@@ -237,7 +237,7 @@ Rather than treating evaluation as an afterthought at the end of a notebook, Cho
 - **Rationale:** Every architecture and hyperparameter choice uses validation metrics as its feedback signal; a noisy or leaked metric steers gradient-free human tuning straight toward failure.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Opens with the principle 'You can only control what you can observe' and frames reliable generalization measurement as prerequisite to tweaking any model (p. 179).
 - Connects formal evaluation methods directly back to the Chapter 4 hands-on splits (p. 179).
 
@@ -303,7 +303,7 @@ Chollet details three classic validation recipes depending on dataset size and c
 - **Rationale:** Iterative hyperparameter tuning leaks validation bits into your architecture; only an untouched test set provides an unbiased measurement of unseen-data performance.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Distinguishes model parameters (weights) from hyperparameters (configuration like layer count/size) and explains that tuning hyperparameters on validation feedback is itself a form of learning (p. 179).
 - Defines 'information leaks': repeated experiment-evaluate-modify cycles leak increasingly significant bits of validation-set information into the model, causing validation-set overfitting (p. 180).
 - Mandates a completely untouched test set; any tuning based on test performance invalidates your generalization estimate (p. 180).
@@ -385,7 +385,7 @@ Always establish a trivial non-ML or random common-sense baseline before modelin
 - **Rationale:** Class imbalance and problem structure can make superficially impressive numbers (like 90% accuracy) represent zero real learning; a baseline anchors reality.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Compares deep learning training to launching a rocket in a parallel world where validation metrics act as the sole altitude meter (p. 184).
 - Gives exact baseline anchors: MNIST > 0.1 (random), IMDB > 0.5 (random), Reuters ~0.18–0.19 (due to class imbalance), and 90%/10% binary classification > 0.9 (always predicting class A) (p. 184).
 - States that if you cannot beat a trivial solution, your model is worthless—either you chose the wrong model or the problem cannot be solved with ML from those inputs (p. 184).
@@ -451,7 +451,7 @@ Chollet warns of three surprisingly common real-world bugs that silently corrupt
 - **Rationale:** Any violation breaks the mathematical contract that validation mimics unseen production inputs, turning validation loss into an unreliable illusion.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Data representativeness: warns against splitting class-ordered arrays (e.g., first 80% classes 0–7 vs. last 20% classes 8–9) and recommends random shuffling before splitting (p. 184).
 - The arrow of time: forbids random shuffling when predicting the future from the past (e.g., tomorrow's weather, stock movements), defining 'temporal leak' and requiring all test data to be strictly posterior to training data (p. 184).
 - Redundancy in your data: warns that duplicate samples shuffled across train/val cause you to test on part of your training data ('the worst thing you can do') and requires strictly disjoint train and validation sets (p. 185).
@@ -517,7 +517,7 @@ At this fitting stage, engineers encounter exactly three canonical diagnostic fa
 - **Rationale:** Regularizing an underfitting model actively worsens performance by restricting capacity before you even know whether the network can represent the signal.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - States the core rule: 'To achieve the perfect fit, you must first overfit. Since you don't know in advance where the boundary lies, you must cross it to find it.' (p. 185).
 - Enumerates the three exact fitting-stage failure modes: (1) training loss doesn't go down, (2) trains fine but can't beat common-sense baseline, (3) beats baseline but cannot overfit (p. 185).
 
@@ -581,7 +581,7 @@ Chollet demonstrates this on MNIST in Listings 5.7–5.8: compiling `Dense(512, 
 - **Rationale:** Overshooting (LR too high), crawling (LR too low), and noisy high-variance gradients (batch too small) can stall gradient descent even on linearly separable or random data.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Reminds readers that stalled training is always solvable because neural nets can even fit random data (p. 185).
 - Names the four interdependent gradient descent parameters: optimizer, initial weight distribution, learning rate, and batch size—noting tuning LR and batch size while holding others constant is usually sufficient (p. 185).
 - Listing 5.7 (p. 186): MNIST with `RMSprop(learning_rate=1.)` stalls at 30%–40% accuracy; Listing 5.8 (p. 186): lowering to `learning_rate=1e-2` enables normal training.
@@ -642,7 +642,7 @@ Exactly two root causes produce this symptom: (1) Unsolvable problem / uninforma
 - **Rationale:** Without structural priors matching the data's symmetries (translation invariance in images, sequential order in time/text), a generic network wastes its capacity memorizing raw coordinates instead of learning the latent manifold.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Calls 'model trains, validation stuck at random' perhaps the worst ML situation because something is fundamentally wrong with the approach (p. 187).
 - Gives Cause 1: input data lacks sufficient information to predict targets (recalling shuffled-label MNIST stuck at 10% validation accuracy, p. 187).
 - Gives Cause 2: wrong model type / architecture priors (citing a timeseries task where a densely-connected network cannot beat a trivial baseline while a recurrent architecture generalizes well, p. 187).
@@ -714,7 +714,7 @@ Once your model trains smoothly and beats the common-sense baseline, you must pu
 - **Rationale:** Too little capacity leaves signal unmodeled (high bias/underfit); grossly excessive capacity memorizes training batches instantly before discovering the smooth latent manifold.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Listing 5.9 & Fig. 5.14 (pp. 188–189): single-layer `Dense(10, softmax)` logistic regression on MNIST stalls at ~0.26 validation loss without clearly overfitting.
 - States that it should always be possible to overfit; if you cannot, increase representational power via (1) more layers, (2) bigger layers (more parameters), or (3) more appropriate layer types / better architecture priors (p. 189).
 - Fig. 5.15 (pp. 190–191): two `Dense(128, relu)` + `Dense(10, softmax)` fits fast and begins overfitting cleanly after 8 epochs (min loss ~0.091).
@@ -775,7 +775,7 @@ Notice the intentional hierarchy Chollet constructs across subsections 5.4.1–5
 - **Rationale:** Fixing the underlying data manifold expands what is fundamentally learnable, whereas regularization only smooths interpolation over whatever flawed data you already have.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - States that once your model demonstrates generalization power and can overfit, it is time to switch focus toward maximizing generalization (p. 192).
 - Orders the four generalization levers deliberately: 5.4.1 Dataset curation, 5.4.2 Feature engineering, 5.4.3 Early stopping, 5.4.4 Regularizing your model (pp. 192–206).
 
@@ -832,7 +832,7 @@ When the problem IS manifold-structured, Chollet states bluntly that spending mo
 - **Rationale:** A deep model can only extract what lives inside its training data and architecture priors; denser, cleaner data directly improves the manifold approximation.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Warns that deep learning fails on overly noisy or fundamentally discrete problems like list sorting: 'Deep learning is curve-fitting, not magic.' (p. 192).
 - States that spending more effort and money on data collection almost always yields a much greater ROI than spending the same on developing a better model (p. 193).
 - Lists four exact dataset curation rules: (1) enough data for dense input-cross-output sampling, (2) minimize labeling errors by visualizing inputs for anomalies & proofreading labels, (3) clean data & deal with missing values, (4) perform feature selection when unsure which features are useful (p. 193).
@@ -892,7 +892,7 @@ Before deep learning, classical shallow algorithms lacked rich hypothesis spaces
 - **Rationale:** Every known domain transformation you apply upfront removes manifold folds that the network would otherwise need thousands of extra samples and parameters to rediscover empirically.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Defines feature engineering as applying hardcoded (non-learned) transformations using domain and algorithm knowledge to make the latent manifold smoother, simpler, and better organized (pp. 193, 195).
 - Presents the clock-reading progression (Fig. 5.17, p. 194): raw pixels (needs CNN) -> `(x, y)` hand-tip coordinates (`{x1: 0.7, y1: 0.7}, {x2: 0.5, y2: 0.0}` and `{x1: 0.0, y1: 1.0}, {x2: -0.38, y2: 0.32}`) -> polar angles `theta` (`45°, 0°` and `90°, 140°`, solvable by rounding + dictionary lookup with no ML).
 - Recalls pre-deep-learning MNIST handcrafted features: number of loops, digit height, histogram of pixel values (p. 195).
@@ -957,7 +957,7 @@ Pinpointing the exact epoch on the boundary between underfitting and overfitting
 - **Rationale:** Because SGD smoothly traverses from random init through a robust manifold approximation into overfitting (Fig. 5.10), stopping time directly governs effective model complexity.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explains that deep learning models are always vastly over-parameterized, which is fine because you never fully fit them—you interrupt training long before minimum training loss (p. 195).
 - Calls finding the exact underfit/overfit boundary point one of the most effective ways to improve generalization (p. 195).
 - Contrasts the two-pass workflow (train long -> find best epoch -> retrain fresh for N epochs, which is redundant and expensive) against saving per-epoch checkpoints or using Keras's `EarlyStopping` callback to stop automatically and keep the best model state (referencing Chapter 7, p. 195).
@@ -1029,7 +1029,7 @@ Regularization techniques actively impede a model's ability to fit training data
 - **Rationale:** Constraining parameter entropy (size/L2) or injecting random activation noise (dropout) eliminates fragile, training-specific co-adaptations so only robust manifold patterns survive optimization.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Defines regularization as impeding perfect training fit to keep the model curve smoother/more regular, always guided by validation evaluation (p. 196).
 - IMDB benchmark setup (Listing 5.10, p. 197): 10,000-word multi-hot, `16-16-1`, `rmsprop`, `binary_crossentropy`, 20 epochs, `batch_size=512`, `validation_split=0.4`.
 - Network size reduction (Listings 5.11–5.12, Figs. 5.18–5.19, pp. 196–200): `4-4-1` delays overfitting from ep 4 to ep 6 and degrades more slowly; `512-512-1` overfits immediately after ep 1 with choppy high-variance loss (noting choppy loss can also signal a small validation split).
@@ -1113,7 +1113,7 @@ Third, follow the two-phase execution loop: Phase 1 (Fit) — achieve a model wi
 - **Rationale:** Skipping or inverting any step blinds diagnosis—e.g., regularizing before overfitting hides capacity shortages, and iterating without an untouched test set hides validation leaks.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Recaps all seven pillars of Chapter 5 (pp. 206–207): (1) generalization is the sole goal, (2) neural nets generalize via local interpolation on the learned latent manifold, (3) every deep learning best practice manages optimization vs. generalization, (4) accurate evaluation (hold-out, K-fold, iterated K-fold) + untouched test set prevents information leaks, (5) Phase 1 goal is beating baseline + overfitting (LR/batch, priors, capacity, epochs), (6) Phase 2 goal is regularization (capacity reduction, dropout, weight regularization, early stopping), and (7) larger/better data is always the #1 way to improve generalization.
 
 **What we infer:**

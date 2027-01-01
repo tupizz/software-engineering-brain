@@ -23,7 +23,7 @@ Building, Inspecting, Naming, and Eager Input Shapes (Listings 7.4–7.7): Calli
 - **Rationale:** Higher abstractions eliminate entire categories of boilerplate bugs while exposing full graph introspection (`summary()`, shape checks); adding `keras.Input` upfront converts runtime shape errors into immediate construction-time feedback.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet frames Keras around 'progressive disclosure of complexity' (Sec. 7.1, Fig. 7.1, pp. 230–231) and demonstrates `Sequential` list vs. `.add()` construction, empty `.weights` before build, `model.build((None, 3))`, `model.summary()` (`906` params / `3.54 KB`), `name=`, and `keras.Input(shape=(3,))` across Listings 7.1–7.7 (pp. 231–234).
 
 **What we infer:**
@@ -93,7 +93,7 @@ Graph Introspection, `plot_model()`, and Feature Extraction (pp. 239–243, Figs
 - **Rationale:** Representing topology as a symbolic graph of `KerasTensor` nodes guarantees shape compatibility at build time, unlocks visual debugging (`plot_model`), enables clean serialization, and lets downstream models tap any intermediate layer via `model.layers[i].output`.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet introduces `KerasTensor` (Listing 7.8), builds the 3-input/2-output support-ticket model (`vocabulary_size=10000`, `num_tags=100`, `num_departments=4`, Listing 7.9), compares list vs. dict training (Listings 7.10–7.11), visualizes the graph via `plot_model()` (Figs. 7.2–7.3), and performs intermediate feature extraction via `model.layers[4].output` to add a 3-class `difficulty` head (Listings 7.12–7.13, Fig. 7.4, pp. 234–243).
 
 **What we infer:**
@@ -184,7 +184,7 @@ Sec. 7.2.4–7.2.5 — Seamless Interoperability & Right Tool for the Job (pp. 2
 - **Rationale:** Python bytecode inside `Model.call()` trades away static graph introspection for arbitrary control flow; confining subclassing to self-contained sub-blocks captures 100% of the expressiveness while keeping the outer system debuggable and inspectable.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet rewrites the ticket classifier as `CustomerTicketModel(keras.Model)` (Listing 7.14), contrasts `Layer` vs. `Model` (`fit`/`evaluate`/`predict`/`save`), enumerates what subclassed models cannot do (pp. 245–246), demonstrates bidirectional Functional + Subclassed nesting (Listings 7.15–7.16), and recommends Functional API + custom `Layer`s as the sweet spot (Sec. 7.2.5, p. 247).
 
 **What we infer:**
@@ -276,7 +276,7 @@ Sec. 7.3.4 — Monitoring with TensorBoard & The Loop of Progress (pp. 255–258
 - **Rationale:** Built-in `fit()` automatically handles shuffling, batching, validation splits, backend graph compilation, metric resets, and distributed execution—writing a custom loop merely to log a metric or save checkpoints duplicates fragile plumbing.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet walks through standard MNIST `compile/fit/evaluate/predict` (Listing 7.17), custom `RootMeanSquaredError` metric with `add_weight`/`update_state`/`result`/`reset_state` (Listing 7.18), built-in callbacks `EarlyStopping` + `ModelCheckpoint` (Listing 7.19, `.keras` file format), custom `LossHistory` callback with 6 hooks (Listing 7.20, Fig. 7.5), the Loop of Progress (Fig. 7.6), and TensorBoard monitoring (Fig. 7.7, pp. 247–258).
 
 **What we infer:**
@@ -369,7 +369,7 @@ Sec. 7.4.3 — Low-Level Usage of Metrics (pp. 268–269): In TF and PyTorch, dr
 - **Rationale:** Omitting `training=True` disables Dropout silently; differentiating `non_trainable_weights` corrupts BatchNorm statistics; forgetting `torch.no_grad()` leaks memory into the autograd graph; mutating variables inside `jax.jit` throws tracer errors.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains `training=True/False` and `trainable_weights` vs. `non_trainable_weights` (`BatchNormalization` as the only built-in Keras layer with non-trainable weights, Sec. 7.4.1), implements standalone `train_step` functions for TensorFlow, PyTorch, and JAX (`stateless_call`, `jax.value_and_grad(..., has_aux=True)`, `optimizer.build()`, `optimizer.stateless_apply`, Sec. 7.4.2), and shows both stateful and JAX stateless low-level metrics (`Mean`, `stateless_update_state`, Sec. 7.4.3, pp. 258–269).
 
 **What we infer:**
@@ -468,7 +468,7 @@ Sec. 7.5 — Chapter 7 Summary (p. 281): (1) Model-building spectrum: Sequential
 - **Rationale:** Overriding only `train_step()` preserves automatic backend JIT compilation, `EarlyStopping`/`ModelCheckpoint`/`TensorBoard` callbacks, regularization losses via `self.compute_loss()`, and automatic per-epoch metric resets while unlocking full freedom over gradient computation.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet demonstrates overriding `CustomModel.train_step()` for TF (Listing 7.21, pp. 270–272), PyTorch (pp. 272–274), and JAX (pp. 274–276), explains automatic JIT compilation and `@property def metrics`, upgrades all three backends to `self.compute_loss()` and `self.metrics` in Sec. 7.4.5 (pp. 276–281), and closes with the Chapter 7 summary (Sec. 7.5, p. 281).
 
 **What we infer:**

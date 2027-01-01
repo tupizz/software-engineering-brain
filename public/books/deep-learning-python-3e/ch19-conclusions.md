@@ -31,7 +31,7 @@ Chollet distills the entire book into seven synthesis pillars (pp. 693–704): (
 - **Rationale:** An architecture defines the hypothesis space searched by gradient descent; matching data geometry (spatial locality, temporal asymmetry, or arbitrary token relations) drastically lowers sample complexity and enables smooth manifold uncrumpling.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet reviews the AI/ML/DL/GenAI hierarchy, the third AI summer, the uncrumpled paper ball and Feynman (1972) quote, why 'neural network' is misleading, the four enabling technologies, the 7-step workflow, Dense/Convnet/RNN/Transformer code templates, and the cross-modal space of possibilities (pp. 693–704).
 
 **What we infer:**
@@ -106,7 +106,7 @@ Chollet catalogs four deep structural failure modes inherent to parametric curve
 - **Rationale:** Gradient descent over differentiable layers finds the lowest-effort smooth curve fitting training pairs; it has no grounded world model and will always take statistical shortcuts over exact discrete algorithms.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet characterizes deep nets/LLMs as interpolative databases of memorized vector functions, illustrates novelty failure with Fig. 19.1, '10 kg steel vs 1 kg feathers', and the Monty Hall black-BMW variation (Fig. 19.2) plus ~20,000 annotators patching prompts, demonstrates input-space adversarial examples (panda->gibbon, Fig. 19.3) and phrasing sensitivity (Alice riddle, arXiv:2406.02061, prompt engineering as latent lookup), notes ~70% raw LLM digit-addition accuracy, and warns against theory-of-mind anthropomorphism with Fig. 19.4 (pp. 704–711).
 
 **What we infer:**
@@ -173,7 +173,7 @@ Chollet systematically dismantles the 'scale is all you need' hypothesis across 
 - **Rationale:** It is always easier to engineer or memorize a non-intelligent shortcut for a fixed benchmark than to build genuine adaptability, so unconstrained task-skill metrics guarantee shortcuts 100% of the time.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet argues scaling laws reflect memorization benchmarks rather than solving DL's two structural limits, contrasts behavioral automatons (C. elegans, Fig. 19.5) and intelligent agents (Descartes 1637), defines the generalization spectrum (Fig. 19.6: rigid -> local -> broad/Woz test -> extreme) and Artificial Cognition (Cognitive Automation vs. AI), formulates the Shortcut Rule (Netflix Prize 2009, Allen Newell / DeepBlue 1997, Fig. 19.7), and introduces ARC-AGI (Core Knowledge priors, efficiency ratio, Fig. 19.8, ~50% SOTA vs easy human performance, >$1M ARC Prize) (pp. 712–722).
 
 **What we infer:**
@@ -234,7 +234,7 @@ Chollet builds his constructive theory of intelligence and long-term roadmap in 
 - **Rationale:** Continuous geometry excels at high-dimensional noisy perception while discrete topology excels at exact reusable logic; interleaving them overcomes both neural brittleness and symbolic combinatorial explosion.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet formulates the kaleidoscope hypothesis (Fig. 19.9) and intelligence as sensitivity to abstract analogies, contrasts value-centric (Fig. 19.10) vs. program-centric (Fig. 19.11, `compute_mean`) abstraction in the 6-row table on p. 727, explains why DL misses the program-centric half (sorting vs. MNIST examples), introduces program synthesis (Fig. 19.12 + 3-row table p. 730), proposes hybrid geometric+algorithmic models (AlphaGo, self-driving, RNNs, Fig. 19.13) and DL-guided program search against combinatorial explosion, cites `arXiv:2305.18654` on LLM failure at function composition, envisions perpetual meta-learners with a global reusable subroutine library (Fig. 19.14), and recommends Kaggle, arXiv + Google Scholar, and Keras (`keras.io`, >2.5M users mid-2024) (pp. 722–738).
 
 **What we infer:**

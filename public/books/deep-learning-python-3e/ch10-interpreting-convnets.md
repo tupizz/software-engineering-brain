@@ -23,7 +23,7 @@ Three Universal Properties & The Bicycle-from-Memory Analogy (pp. 361–363, Fig
 - **Rationale:** Intermediate activation grids expose dying ReLUs, broken input scaling, and spatial collapse long before aggregate accuracy tells you *where* inside the stack the representation failed.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet introduces convnet interpretability, builds the 9-output `activation_model` over Ch. 8's augmented convnet (Listings 10.1–10.6, Figs. 10.1–10.3), documents the 3 laws of intermediate activations (early edges, rising abstraction, rising sparsity), defines deep networks as information distillation pipelines, and connects them to human bicycle-memory drawings (Fig. 10.4, pp. 354–363).
 
 **What we infer:**
@@ -97,7 +97,7 @@ Sec. 10.3–10.5 — Input-Space Gradient Ascent Across All 3 Backends (pp. 366�
 - **Rationale:** `predict()` breaks autodiff tapes by detaching to NumPy, border pixels suffer padding artifacts, and unnormalized input gradients vary wildly across layers—causing either frozen noise or blown-out saturation.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet builds the Xception `feature_extractor` (Listings 10.7–10.10), defines border-cropped `compute_loss`, explains `model.predict(x)` vs. `model(x)` (p. 365) and L2 gradient normalization (`ops.normalize`), and implements input-space gradient ascent across TensorFlow (Listing 10.11), PyTorch (Sec. 10.4), and JAX (Sec. 10.5, pp. 363–369).
 
 **What we infer:**
@@ -182,7 +182,7 @@ Stitching 64-Filter Layer Grids & The Fourier Filter-Bank Analogy (pp. 371–373
 - **Rationale:** Healthy convnets always exhibit a clean Fourier-like progression from oriented edges -> textures -> natural motifs; muddy or blank filter grids diagnose poor initialization, collapsed training, or domain mismatch.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet implements `generate_filter_pattern` (30 iterations, `lr=10.`, `[0.4, 0.6]` uniform init, Listing 10.12), `deprocess_image` (standardize + 25px center crop, Listing 10.13, Fig. 10.5), the 8×8 64-filter grid generator (Listing 10.14), and explains the Fourier filter-bank hierarchy across `block2_sepconv1`, `block4_sepconv1`, and `block8_sepconv1` (Fig. 10.6, pp. 369–373).
 
 **What we infer:**
@@ -257,7 +257,7 @@ Channel Importance Weighting, ReLU Clamping & Superimposition (Sec. 10.7.4 & 10.
 - **Rationale:** High test accuracy can hide fatal shortcut learning (e.g., classifying snow background as 'wolf' or X-ray ruler markings as 'tumor'); Grad-CAM exposes spatial shortcut bias in seconds with zero bounding-box labels.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet cites Selvaraju et al. (2017) Grad-CAM, runs full pretrained Xception on the African elephants photo (`87%` idx `386`, Listing 10.15, Fig. 10.7), splits at `block14_sepconv2_act` (Listings 10.16–10.17), implements top-class gradients in TF (Listing 10.18), PyTorch (Sec. 10.7.2), and JAX (Sec. 10.7.3), computes pooled-gradient channel weighting + ReLU heatmap + 40%-opacity `jet` overlay (Listings 10.19–10.21, Figs. 10.8–10.9), and closes with Sec. 10.8 summary (pp. 373–386).
 
 **What we infer:**

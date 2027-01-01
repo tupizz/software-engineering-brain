@@ -23,7 +23,7 @@ Sec. 15.1.2 — Cirurgia de Inferência Autoregressiva e Por que Bidirecionalida
 - **Por que vale:** Qualquer fluxo reverso de informação vaza o rótulo exato `x[t+1]` para o passo `t`, produzindo falsa acurácia >99% no treino e colapso total na geração livre.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet demonstra a intratabilidade da classificação direta de sequências (`20.000^4 = 160 quatrilhões`; menos átomos no universo que sequências de 20 palavras); define `p(token|past tokens)`; treina `Embedding(67,256) -> GRU(1024) -> Dropout(0.1) -> Dense(67, softmax)` de 67 caracteres (`4.024.131` parâmetros, 6.400 rótulos/lote, ~70% em 20 épocas); faz cirurgia de inferência (`return_state=True`, `set_weights()`); prepara o estado em `'KING RICHARD III:'` e decodifica 250 caracteres; e explica por que `Bidirectional(GRU)` trapaceia (>99% treino, geração quebrada) (pp. 518–527, Listings 15.1–15.8).
 
 **Inferência:**
@@ -97,7 +97,7 @@ Alerta de Avaliação e Limites Fundamentais das RNNs (pp. 535–537): Acurácia
 - **Por que vale:** Divergências de ordem de palavras exigem visão da frase inteira, enquanto padding sem máscara infla artificialmente a acurácia premiando previsões fáceis de zero.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta o padrão seq2seq encoder-decoder (Fig. 15.1); prepara `spa-eng` em `70/15/15` (`vocab_size=15.000`, `sequence_length=20`, padronização preservando `[`/`]` e removendo `¿`, `sample_weights = labels != 0`); usa `'I will bring the bag to you'` -> `'Te traeré la bolsa'` para mostrar por que RNN 1-para-1 falha; implementa Encoder `Bidirectional(GRU(1024), merge_mode='sum')` + Decoder GRU(1024) causal (`34.869.912` parâmetros, 65% val, Fig. 15.2); alerta sobre acurácia com teacher forcing vs. BLEU; cita o Google Tradutor de ~2017 com 7 LSTMs; e diagnostica o gargalo de vetor único e o esquecimento após ~100 tokens (pp. 527–537, Listings 15.9–15.13).
 
 **Inferência:**
@@ -175,7 +175,7 @@ Sec. 15.7 e 15.8 — A Revelação de 58% -> 67% e `PositionalEmbedding` Aprendi
 - **Por que vale:** Sem embeddings posicionais, atenção ignora ordem (58% vs. 67%); sem FFN, atenção empilhada é linear; sem `use_causal_mask`, o decoder trapaceia; e sem remover laços recorrentes, GPUs não paralelizam a sequência.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica atenção de Vaswani et al. (2017) pela analogia do livro aberto vs. fechado (Fig. 15.3) e notação Einsum (`keras.ops.einsum`, `EinsumDense`); deriva atenção por produto escalar (`btd,bsd->bts`, Figs. 15.4–15.5), analogia de busca Query/Key/Value (Fig. 15.6), escala `1/sqrt(head_dim)` e Atenção Multi-Cabeças (Fig. 15.7); constrói `TransformerEncoder` e `TransformerDecoder` (Listings 15.14–15.15, Fig. 15.8) contrastando `LayerNormalization` (`axis=-1`) vs. `BatchNormalization` (`axis=(0,1,2)`) e máscara causal triangular inferior (`use_causal_mask=True`); demonstra a queda para 58% sem posição (`14.428.824` parâmetros, Listing 15.16); implementa `PositionalEmbedding` aprendido (Listing 15.17); e atinge 67% em 30 épocas com 1/3 do tempo por época da GRU (Listings 15.18–15.19, pp. 538–559).
 
 **Inferência:**
@@ -264,7 +264,7 @@ Sec. 15.11 — *O Que Torna o Transformer Tão Eficaz?* (pp. 568–571, Síntese
 - **Por que vale:** Preservar a tokenização do pré-treino e usar LR baixa protege os 124M+ pesos pré-treinados (destravando 93,66% em 1 época!), enquanto entender Transformers como bancos interpolativos esclarece por que alucinações exigem engenharia ativa.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica o MLM do BERT (`~15%` `[MASK]`, `p(token|tokens vizinhos)`, 16 GB Wikipedia + 7 mil livros) vs. RoBERTa (`160 GB` web, ~1 dia em 1.024 GPUs); carrega `roberta_base_en` via `keras_hub` (`124.052.736` parâmetros, 12 camadas encoder, vocabulário 50k); usa `StartEndPacker(sequence_length=512, return_padding_mask=True)` (`batch_size=16`); traça dados de pré-treino de 4M pares até 15 trilhões no Llama; usa `x[:, 0, :]` com `Adam(5e-5)` em 1 época -> **`93,66%`** (`0,93664`, >95% com Large 300M); e apresenta na Sec. 15.11 sua teoria ligando Word2Vec, aprendizado Hebbiano, continuidade/interpolação semântica, programas vetoriais não lineares, alucinações e os limites da interpolação (pp. 559–572, Listings 15.20–15.23).
 
 **Inferência:**

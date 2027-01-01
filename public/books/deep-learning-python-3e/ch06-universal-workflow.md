@@ -23,7 +23,7 @@ Note on Ethics (p. 211): Chollet explicitly warns against ethically dubious task
 - **Rationale:** Misframing the task (e.g., anomaly detection instead of crop + binary classification) or ignoring E2E encryption constraints invalidates months of modeling work.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Introduces the 3-stage Universal Workflow (Define, Develop, Deploy) and maps 7 consulting projects to exact ML/non-ML formulations and constraints (pp. 208–211).
 - States the two implicit framing hypotheses and warns in Note on Ethics that black-box models launder human bias under a false veneer of objectivity (p. 211).
 
@@ -84,7 +84,7 @@ Sec. 6.3 forbids treating datasets as black boxes: visually inspect raw images/t
 - **Rationale:** A model trained on biased, drifted, or target-leaking data can score >90% offline while failing catastrophically on day 1 of production.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Cites 'The Unreasonable Effectiveness of Data' (Google 2009 / Wigner 1960) and compares in-house vs. Mechanical Turk vs. specialized annotation (pp. 212–213).
 - Illustrates non-representative food-app failure (90% test vs. 20% prod), concept drift (music, IMDb, daily fraud), and 1948 'DEWEY DEFEATS TRUMAN' sampling bias (Fig. 6.1, pp. 213–215).
 - Lists 6 mandatory EDA checks including target leakage ('diagnosed with cancer') and maps task types to success metrics (pp. 215–216).
@@ -146,7 +146,7 @@ Sec. 6.6 crosses the underfit/overfit boundary deliberately (add layers, widen l
 - **Rationale:** You cannot know where the optimal capacity border sits until you first cross it, and you cannot optimize non-differentiable metrics without a smooth mini-batch proxy loss.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explains vectorization, small/homogeneous normalization, and missing-value rules (new category for categorical; mean/median/model—never arbitrary 0—for numeric; artificial missingness injection when missing only at test time, pp. 217–219).
 - Provides the canonical 4-row Task / Last-layer activation / Loss function / Metrics table (p. 220) and explains why ROC AUC requires a differentiable mini-batch proxy loss.
 - Details scaling up to overfit (Sec. 6.6), regularizing/tuning + KerasTuner + validation-leakage warning, and final retrain on train+val evaluated once on test (pp. 221–222).
@@ -208,7 +208,7 @@ Sec. 6.8.3 (Monitor in the wild): Track business KPIs via randomized A/B testing
 - **Rationale:** Production ML degrades silently under concept drift, and mismatched stakeholder expectations kill technically strong models faster than small accuracy gaps.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Translates fraud accuracy into concrete daily numbers (5% FNR, 2.5% FPR: 200 reviews, 14 missed, 266 caught, p. 222).
 - Shows exact `model.export(..., format='tf_saved_model')`, `format='onnx'`, and `model.quantize('int8')` (4x smaller than float32), compares REST (~500ms) vs. On-device (TFLite/ONNX) vs. Browser (TF.js/WebKeras, warning about weight-data extraction), and gives model lifespans (fraud=days, music=weeks, image search=years, pp. 223–227).
 

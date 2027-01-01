@@ -251,6 +251,27 @@ export function loadBrain() {
     }
     const raw = JSON.parse(fs.readFileSync(fp, 'utf8'));
     raw.explainer = EXPLAINERS.find(e => e.bookId === slug) || null;
+    // Also attach Schema v1.1 ledger, deepened understanding, and deep extracted chapters if present
+    const modDir = path.join(booksDir, slug);
+    const ledgerPath = path.join(modDir, 'ledger.json');
+    if (fs.existsSync(ledgerPath)) {
+      raw.ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+      const metaPath = path.join(modDir, 'meta.json');
+      if (fs.existsSync(metaPath)) {
+        const md = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        raw.deepMeta = md.book || md;
+      }
+      const chDir = path.join(modDir, 'chapters');
+      raw.extractedChapters = [];
+      if (fs.existsSync(chDir)) {
+        for (const cf of fs.readdirSync(chDir).filter(f => f.endsWith('.json')).sort()) {
+          const chDoc = JSON.parse(fs.readFileSync(path.join(chDir, cf), 'utf8'));
+          chDoc.slug = cf.replace(/\.json$/, '');
+          raw.extractedChapters.push(chDoc);
+        }
+        raw.extractedChapters.sort((a, b) => (a.chapter?.num || 0) - (b.chapter?.num || 0));
+      }
+    }
     books.push(raw);
     bookMap[slug] = raw;
   }

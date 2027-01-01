@@ -21,7 +21,7 @@ A Figura 1.1 estabelece a hierarquia estrita de inclusão: Inteligência Artific
 - **Por que vale:** Misturar os três termos leva times a implantar arquiteturas neurais pesadas para problemas lógicos bem definidos ou a avaliar pipelines simbólicos e clássicos com expectativas erradas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Aponta que IA, ML e deep learning têm sido alvo de intenso hype na mídia oscilando entre futuros sombrios e utópicos, cabendo ao praticante distinguir sinal de ruído (p. 1).
 - Apresenta a Figura 1.1 mostrando Inteligência Artificial contendo Machine Learning, que por sua vez contém Deep Learning (pp. 1–2).
 
@@ -80,7 +80,7 @@ Dos anos 1950 ao final dos anos 1980 — atingindo o auge no boom dos sistemas e
 - **Por que vale:** Especialistas humanos não conseguem enumerar regras explícitas no nível de pixels ou ondas sonoras para percepção natural, tornando sistemas especialistas artesanais insustentáveis conforme a variabilidade do mundo real cresce.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Situa a cristalização da IA no workshop de verão de 1956 organizado por John McCarthy no Dartmouth College e cita sua proposta fundadora (p. 2).
 - Define IA de forma concisa como 'o esforço de automatizar tarefas intelectuais normalmente realizadas por humanos' e observa que até os anos 1980 a maioria dos livros-texto de IA não mencionava aprendizado (p. 3).
 - Descreve a IA simbólica (dominante dos anos 1950 ao fim dos anos 1980, com auge nos sistemas especialistas dos anos 1980) como regras explícitas escritas à mão sobre bases de conhecimento explícitas: boa para xadrez, intratável para classificação de imagens, fala e tradução (p. 3).
@@ -140,7 +140,7 @@ Em ascensão desde os anos 1990 graças a hardware mais rápido e datasets maior
 - **Por que vale:** Em alta dimensionalidade e grande escala de dados, a teoria estatística de forma fechada falha; a iteração empírica sobre benchmarks limpos é a única bússola confiável.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Relembra a observação de Ada Lovelace em 1843 sobre a Máquina Analítica de Charles Babbage, cita a Pascaline de 1642 (criada por Pascal aos 19 anos) e a calculadora de Leibniz, e menciona o artigo de 1950 de Alan Turing citando a 'objeção de Lady Lovelace' e o teste de Turing (pp. 3–4, notas 1–2 pp. 18–19).
 - Contrasta Programação clássica (Regras + Dados → Respostas) com Machine learning (Dados + Respostas → Regras) na Figura 1.2 (p. 4).
 - Compara a relação entre ML e estatística matemática à relação entre medicina e química, explicando que datasets grandes e complexos tornam análises bayesianas clássicas impraticáveis, fazendo de ML/DL uma disciplina empírica de engenharia dependente de hardware e software (p. 4).
@@ -204,7 +204,7 @@ Embora um humano consiga inventar uma mudança de coordenadas para pontos 2D, cr
 - **Por que vale:** Algoritmos de ML não inventam matemática arbitrária de forma criativa; eles só pesquisam dentro do espaço de hipóteses que você define, portanto escolher o espaço e o sinal de feedback certos determina se existe uma representação limpa.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Lista os três requisitos para ML: dados de entrada, exemplos de saída esperada e uma medida de distância entre saída atual e esperada servindo de sinal de feedback (p. 5).
 - Define representação como uma forma diferente de codificar/enxergar os dados, dando o exemplo de espaços de cor RGB vs. HSV (p. 5).
 - Mostra pontos 2D pretos e brancos (Figura 1.3, p. 6) transformados via mudança de coordenadas (Figura 1.4, p. 7) em 'pontos pretos têm x > 0' e contrasta com regras manuais frágeis para dígitos como contagem de laços e histogramas de pixels (pp. 6–7).
@@ -274,7 +274,7 @@ As Figuras 1.5 e 1.6 mostram um classificador de dígitos de 4 camadas agindo co
 - **Por que vale:** Enxergar camadas como filtros geométricos de informação leva diretamente a boas intuições de engenharia sobre profundidade, gargalos, reúso de features e depuração — enquanto metáforas de cérebro induzem antropomorfismo e expectativas erradas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Esclarece que 'deep' significa camadas sucessivas de representações (profundidade = número de camadas), sugerindo 'aprendizado de representações em camadas' ou 'hierárquico' como nomes mais precisos, em contraste com 'shallow learning' de 1–2 camadas (p. 8).
 - Afirma com firmeza que modelos de deep learning não são modelos do cérebro, não há evidência de que o cérebro use os mecanismos atuais de DL e iniciantes devem abandonar a mística neurobiológica, tratando DL como arcabouço matemático de representações (p. 8).
 - Ilustra um classificador de dígitos de 4 camadas (Figura 1.5) e suas representações intermediárias progressivamente abstratas (Figura 1.6), chamando uma rede profunda de 'processo de destilação de informação em múltiplos estágios' (pp. 9–10).
@@ -335,7 +335,7 @@ A Figura 1.9 fecha o ciclo de feedback por meio do otimizador, que implementa o 
 - **Por que vale:** Sem um sinal de perda preciso e diferenciável conectado de volta a cada parâmetro, milhões de pesos acoplados não podem ser coordenados sistematicamente.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explica que as transformações das camadas são parametrizadas por pesos numéricos (parâmetros) e que uma rede profunda pode conter dezenas de milhões de parâmetros acoplados (Figura 1.7, p. 10).
 - Afirma 'Para controlar algo, primeiro você precisa observá-lo' e define a função de perda (função objetivo/custo) como o cálculo de uma distância entre previsões Y' e alvo verdadeiro Y (Figura 1.8, p. 11).
 - Define o otimizador como quem implementa o algoritmo de Backpropagation — algoritmo central do deep learning — para ajustar os pesos levemente a partir da inicialização aleatória ao longo de dezenas de passadas por milhares de exemplos (Figura 1.9, pp. 11–12).
@@ -403,7 +403,7 @@ Segundo, Escalabilidade: operações tensoriais de redes neurais paralelizam de 
 - **Por que vale:** Substituir pipelines intermediários ajustados à mão por um backbone único otimizado em conjunto reduz a manutenção de engenharia e acumula ganhos conforme a computação e os modelos pré-treinados evoluem.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Argumenta que o deep learning veio para ficar e agrupa suas vantagens definidoras em três categorias: Simplicidade (automatizar engenharia de features em modelos ponta a ponta), Escalabilidade (paralelização em GPU/aceleradores + treino em mini-lotes para datasets de tamanho arbitrário) e Versatilidade e Reusabilidade (atualizações incrementais/online sem recomeçar do zero + 'foundation models' reaproveitáveis) (pp. 12–13).
 
 **Inferência:**
@@ -460,7 +460,7 @@ Chollet acrescenta perspectiva histórica: embora a IA generativa tenha ganhado 
 - **Por que vale:** Objetivos autossupervisionados de próximo token ou remoção de ruído comprimem regularidades estatísticas de petabytes de dados, gerando grande fluência via prompt, mas mantendo natureza intrinsecamente difusa em vez de consulta exata.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Cita ChatGPT, Gemini, Claude e Midjourney como exemplos marcantes de IA generativa movidos por enormes foundation models (pp. 13–14).
 - Define aprendizado autossupervisionado como extrair os alvos da Figura 1.8 da própria entrada (limpar ruído de imagem, prever a próxima palavra), eliminando anotações manuais e viabilizando modelos com centenas de bilhões de parâmetros treinados em >1 petabyte de dados a custos de dezenas de milhões de dólares (p. 14).
 - Caracteriza foundation models como 'uma espécie de banco de dados difuso de conhecimento humano' consultado via prompting, lembrando a história da geração de texto desde os anos 1990 e o capítulo de 'Generative AI' da 1ª edição de 2017 (p. 14).
@@ -521,7 +521,7 @@ Além da tecnologia de consumo, o deep learning vem se espalhando por quase toda
 - **Por que vale:** Todo marco comprovado de 2013–2024 compartilha dados densos de padrões e manifolds sensoriais ou linguísticos claros onde o aprendizado em camadas brilha.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Divide a década em três ondas: tarefas perceptuais (2013–2017), NLP (2017–2022) e IA generativa (2022–presente) (p. 14).
 - Lista 11 áreas de avanço, incluindo ChatGPT/Gemini, GitHub Copilot, imagens fotorrealistas, visão/fala/OCR em nível humano, tradução/TTS, direção autônoma pública em Los Angeles, Phoenix e São Francisco (em 2024), recomendação (YouTube, Netflix, Spotify) e Go, Xadrez e Pôquer sobre-humanos (p. 14).
 - Cita fronteiras aplicadas: transcrição de manuscritos do Arquivo Secreto do Vaticano, detecção de doenças em plantas por celular, apoio em imagem médica para oncologia/radiologia e previsão de desastres naturais (enchentes, furacões, terremotos) (p. 15).
@@ -578,7 +578,7 @@ A distinção conceitual central de Chollet é automação cognitiva versus auto
 - **Por que vale:** Como um desenho animado feito para cenas específicas, um modelo automatizado lida bem com cenários cobertos, mas falha de forma imprevisível ao encontrar situações genuinamente novas fora da cobertura do treino.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Observa que previsões do início de 2023 pós-GPT-4 sobre desemprego em massa e produtividade 10×–100× não se concretizaram dois anos depois (desemprego nos EUA menor, produtividade estável), reconhecendo que a IA generativa atingiu alguns bilhões de dólares/ano em receita de forma impressionante (p. 15).
 - Explica a causalidade histórica invertida: temores em 2013 de que a DeepMind atingisse AGI motivaram a fundação da OpenAI em 2015 (prometendo AGI até 2020 em 2016), o que impulsionou a IA generativa (p. 16).
 - Distingue 'automação cognitiva' (codificar habilidades e conhecimento humano) de 'autonomia cognitiva' (adaptabilidade ao desconhecido), usando a analogia do desenho animado vs. ser vivo e a do relógio melhor vs. máquina do tempo (p. 16).
@@ -638,7 +638,7 @@ Segundo inverno da IA (início dos anos 1990): empresas investiram pesado em sis
 - **Por que vale:** Ciclos de hype inevitavelmente desinflam quando o CapEx supera a receita em 10×; apenas sistemas que entregam valor econômico mensurável sobrevivem às correções pós-hype.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Atribui o primeiro inverno da IA (anos 1970) às promessas exageradas da IA simbólica, citando as previsões de Marvin Minsky de 1967 e 1970 ('três a oito anos') e explicando a origem da expressão em 'inverno nuclear' (p. 17).
 - Atribui o segundo inverno da IA (início dos anos 1990) aos sistemas especialistas corporativos dos anos 1980 (>US$ 1 bilhão/ano por volta de 1985) que se mostraram caros de manter, pouco escaláveis e estreitos (p. 17).
 - Destaca a lacuna de 2023–2024 de >US$ 100 bi/ano em investimento de IA (data centers e GPUs) vs. ~US$ 10 bi/ano de receita, prevendo no máximo um inverno brando em vez de recuo total como nos anos 1990 porque a IA já demonstra valor real transformador (p. 17).
@@ -695,7 +695,7 @@ Comparando uma eventual correção à bolha pontocom de 1998–1999 e à retraç
 - **Por que vale:** Assim como fundamentos de redes e engenharia de software sobreviveram ao estouro de 2000 e sustentaram décadas de impacto da internet, a fluência real em ML/DL sobrevive a ciclos de hype.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Revisa sua previsão de 2017 comparando IA à internet de 1995 e confere o progresso em 2024: dezenas de milhões em chatbots (perguntas e dever de casa como principais usos), Character.ai, direção autônoma em escala em São Francisco e Phoenix, AlphaFold da DeepMind na biologia e a visão de Terence Tao sobre IA como coautora matemática por volta de 2026 (pp. 17–18).
 - Compara eventuais reveses da IA à bolha da internet de 1998–1999 e à queda do início dos anos 2000, concluindo: 'Não acredite no hype de curto prazo, mas acredite na visão de longo prazo' (p. 18).
 

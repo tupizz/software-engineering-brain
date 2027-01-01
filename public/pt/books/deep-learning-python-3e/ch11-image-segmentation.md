@@ -21,7 +21,7 @@ Sec. 11.2 — Os Três Sabores da Segmentação de Imagens (pp. 389–390, Fig. 
 - **Por que vale:** O custo de anotação e o cômputo de inferência sobem abruptamente de rótulos globais -> caixas -> máscaras semânticas -> máscaras de instância/panópticas; escolher a representação mais leve que resolve o negócio maximiza o ROI dos dados e a velocidade em produção.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet define as 3 tarefas centrais de visão computacional (classificação rótulo único/multirrótulo citando Google Fotos com >20.000 classes, segmentação citando fundos do Zoom/Meet, detecção citando carros autônomos; Fig. 11.1, pp. 387–389) e diferencia segmentação semântica, de instâncias e panóptica (Fig. 11.2, pp. 389–390).
 
 **Inferência:**
@@ -85,7 +85,7 @@ Artefatos da Máscara Predita na Figura 11.6 (p. 400): Ao inspecionar a máscara
 - **Por que vale:** `MaxPooling2D` descarta coordenadas dentro da janela para ganhar invariância à translação na classificação — exatamente o oposto do que a segmentação precisa para reconstruir contornos precisos de pixels.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet constrói o pipeline completo de segmentação semântica no Oxford-IIIT Pets (7.390 imagens, 1.000 val, RGB 200×200 + trimap de 3 classes deslocado 1,2,3 -> 0,1,2, shuffle pareado com seed 1337), projeta o encoder-decoder de 2.880.643 parâmetros com Conv2D com stride + Conv2DTranspose, explica por que strides superam MaxPooling2D quando localização importa, introduz IoU (`keras.metrics.IoU` com `sparse_y_true=True, sparse_y_pred=False`), treina 50 épocas com Adam + `ModelCheckpoint` e visualiza overfitting ~época 25 e artefatos de predição (pp. 390–400, Figs. 11.3–11.6).
 
 **Inferência:**
@@ -173,7 +173,7 @@ Prompts de Caixa, Bootstrap de Datasets e Resumo da Sec. 11.3 (pp. 411–414, Fi
 - **Por que vale:** O pré-treinamento do SAM em >1 bilhão de máscaras amortiza a percepção geral de contornos em praticamente qualquer domínio visual, reduzindo semanas de anotação manual de polígonos a cliques interativos ou caixas de detectores.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta o SAM da Meta AI (abril de 2023, 11M imagens, >1B máscaras), explica `pad_to_aspect_ratio=True` para entradas `1024×1024`, carrega `keras_hub.models.SAMImageSegmenter.from_preset('sam_huge_sa1b')`, fornece utilitários de visualização, demonstra prompts de ponto (`(580, 450)` pêssego, `(300, 550)` banana + as 4 máscaras `(1, 4, 256, 256)` e `iou_pred`) e prompts de caixa (`[[520, 180], [770, 420]]` manga com `axis=(0, 1)`), e recomenda o SAM para criar rapidamente grandes datasets anotados com máscaras (pp. 401–414, Figs. 11.7–11.13).
 
 **Inferência:**

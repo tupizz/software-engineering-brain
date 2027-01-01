@@ -23,7 +23,7 @@ Sec. 8.1.2 — Por que Max-Pooling Vence Sem-Pooling, Strides e Average-Pooling 
 - **Por que vale:** O downsampling progressivo expande o campo receptivo de cada filtro profundo até cobrir a imagem inteira enquanto converte pixels distribuídos no espaço em vetores semânticos compactos antes do pooling global.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet traça a ascensão das convnets entre 2011 e 2016 (Ciresan 2011, Hinton ImageNet 2012, adoção em massa 2016), constrói a convnet MNIST de 99,1% (`372.234` parâmetros, Listings 8.1–8.4), explica padrões locais, invariância à translação, hierarquias espaciais, mapas de resposta, efeitos de borda (`valid` vs. `same`), strides e max-pooling vs. ausência de pooling (Listing 8.5, campo receptivo `7×7` e perda no mapa `22×22`, pp. 282–295).
 
 **Inferência:**
@@ -101,7 +101,7 @@ Sec. 8.3 — Escalando a Convnet para Imagens RGB 180×180 (pp. 299–302, Listi
 - **Por que vale:** Embutir `Rescaling(1./255)` elimina divergência de pré-processamento entre treino e produção; casar os estágios de downsampling com a resolução garante que a última convolução tenha campo receptivo cobrindo toda a imagem.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta as 3 estratégias para poucos dados (do zero, extração de features, fine-tuning), mostra o download via `kagglehub` e divisão por diretórios com `shutil.copyfile` (Listing 8.6, Fig. 8.8) e define a convnet binária de 5 estágios `180×180×3` (`1.569.089` parâmetros, `5,99 MB`, Listings 8.7–8.8, pp. 295–302).
 
 **Inferência:**
@@ -171,7 +171,7 @@ Treinando o Baseline e Diagnosticando Overfitting (pp. 305–308, Listings 8.15�
 - **Por que vale:** O streaming decodifica imagens nos núcleos da CPU enquanto a GPU calcula gradientes, evitando gargalos de I/O, e `save_best_only=True` captura automaticamente a época ótima de parada mesmo quando você treina além do overfitting para inspecionar as curvas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet detalha os 5 passos de pré-processamento JPEG-para-tensor, `image_dataset_from_directory` (Listing 8.9), métodos agnósticos de backend do `tf.data.Dataset` (`from_tensor_slices`, `.batch`, `.shuffle`, `.prefetch`, `.map(..., num_parallel_calls=8)`, Listings 8.10–8.14), treino de 50 épocas com `ModelCheckpoint(save_best_only=True)` (Listings 8.15–8.16, Fig. 8.9) e avaliação do melhor checkpoint (`78,6%`, Listing 8.17, pp. 302–308).
 
 **Inferência:**
@@ -244,7 +244,7 @@ Limite da Intercorrelação + `Dropout(0.25)` + Treino Mais Longo (pp. 311–314
 - **Por que vale:** Augmentation paralelo em CPU mantém a GPU saturada; inspeção visual pega distorções que destroem o rótulo antes de desperdiçar treino; unir remixagem de entrada (augmentation) com ruído nas representações (Dropout) atrasa a memorização em 3×–6×.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet compara augmentation na GPU dentro do modelo vs. na CPU via `tf.data.map()` (Listing 8.18), explica `RandomFlip('horizontal')`, `RandomRotation(0.1)` (`±36°`) e `RandomZoom(0.2)` (`±20%`), visualiza 9 variações (Listing 8.19, Fig. 8.10), explica o limite de intercorrelação, adiciona `Dropout(0.25)` e treina 100 épocas (Listings 8.20–8.22, Fig. 8.11), subindo o teste de `78,6%` para `83,9%` (pp. 309–314).
 
 **Inferência:**
@@ -324,7 +324,7 @@ Método 2 — Extração Ponta a Ponta Congelada COM Data Augmentation (pp. 323�
 - **Por que vale:** Treinar uma base pré-treinada descongelada sob pesos Dense aleatórios injeta atualizações destrutivas de gradiente; escala de entrada errada (ex.: `[0,1]` em vez de `[-1,1]` da Xception) degrada os filtros pré-treinados em silêncio.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica transfer learning do ImageNet, por que reaproveitar apenas a base convolucional (`include_top=False`, Fig. 8.12), o catálogo `keras.applications`, o `preprocess_input` obrigatório, a extração rápida em uma passada (`98,1%`, Listings 8.23–8.26, Fig. 8.13) e a extração congelada ponta a ponta com augmentation em GPU (`conv_base.trainable = False`, regra de recompilar, `98,4%`, Listings 8.27–8.29, Fig. 8.14, pp. 315–326).
 
 **Inferência:**
@@ -400,7 +400,7 @@ Resultado do Fine-Tuning e Resumo do Cap. 8 (pp. 328–331, Listing 8.30, Fig. 8
 - **Por que vale:** Uma cabeça já treinada produz gradientes pequenos e bem direcionados; usar `lr=1e-5` e manter `BatchNormalization` congelada garante que filtros abstratos pré-treinados se adaptem suavemente sem esquecimento catastrófico.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet especifica a sequência de 5 passos de fine-tuning, alerta explicitamente para não descongelar camadas `BatchNormalization`, explica o fine-tuning parcial das 3–4 camadas do topo (`conv_base.layers[:-4]`), treina 30 épocas com `Adam(learning_rate=1e-5)` atingindo `98,6%` no teste (Listing 8.30, Fig. 8.15) e resume o Capítulo 8 na Sec. 8.9 (pp. 326–331).
 
 **Inferência:**

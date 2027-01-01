@@ -23,7 +23,7 @@ Sec. 4.1.2 explains why variable-length integer lists cannot be fed directly int
 - **Rationale:** Cross-entropy directly penalizes confident wrong probabilities and pairs cleanly with sigmoid gradients, whereas MSE saturates and trains slower on probability outputs.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Defines all 13 glossary terms including multilabel vs. multiclass and scalar vs. vector regression (pp. 129–130).
 - Loads IMDb with `num_words=10000` (out of 88,585 unique words, ~80 MB download; reserved indices 0=padding, 1=start, 2=unknown, pp. 130–131).
 - Multi-hot encodes variable-length word-index sequences into `(N, 10000)` float vectors and builds `Dense(16, relu)` -> `Dense(16, relu)` -> `Dense(1, sigmoid)` compiled with `adam` + `binary_crossentropy` (pp. 132–137).
@@ -93,7 +93,7 @@ Listing 4.10 retrains a fresh model from scratch on ALL 25,000 training samples 
 - **Rationale:** Retraining on 100% of training data recovers the 10,000 samples previously held out for validation, while keeping the test set completely free of tuning leakage.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Holds out 10,000 samples from 25,000 training reviews (`validation_data`, Listing 4.6) and notes `validation_split=0.2` shorthand (p. 138).
 - Shows training vs. validation loss/accuracy curves (Figs. 4.4–4.5) peaking at epoch 4, defines overfitting precisely, and retrains from scratch for 4 epochs to reach `0.293` loss / `88.33%` test accuracy (pp. 139–142).
 - Demonstrates `model.predict(x_test)` calibrated likelihoods and proposes ablations on layer count, units, MSE loss, and `tanh` activation (pp. 142–143).
@@ -153,7 +153,7 @@ Holding out 1,000 validation samples (Listing 4.17) and training 20 epochs (`bat
 - **Rationale:** Information lost inside an overly narrow hidden layer cannot be reconstructed by subsequent layers (Data Processing Inequality).
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Introduces Reuters (8,982 train / 2,246 test, 46 imbalanced topics) and contrasts `categorical_crossentropy` (one-hot) vs. `sparse_categorical_crossentropy` (integer labels) (pp. 144–152).
 - Adds `TopKCategoricalAccuracy(k=3)` (Fig. 4.8), retrains for 9 epochs (~80% test acc vs. ~19% imbalanced random baseline), and proves information bottleneck loss with `Dense(4)` (~71%, -8% drop, Listing 4.23, pp. 147–153).
 
@@ -216,7 +216,7 @@ Sec. 4.11 explains why a single ~100-sample validation split has huge variance o
 - **Rationale:** Fitting normalization on test data leaks future distribution info; constraining the output activation truncates valid target ranges; and K-fold averages out split noise when sample counts are tiny.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Loads `california_housing.load_data(version='small')` (480 train / 120 test, 8 features, $60k–$500k targets, pp. 154–155).
 - Normalizes features using train-only mean/std (Listing 4.25), divides targets by `100000` (Listing 4.26), uses linear `Dense(1)` + MSE + MAE (Listing 4.27), runs 4-fold CV (`0.296` mean at 50 ep; Figs. 4.9–4.11 show sweet spot at 120–140 ep), and retrains 130 epochs to `0.31` test MAE (`~$31,000`, pp. 156–163).
 

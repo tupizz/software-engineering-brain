@@ -23,7 +23,7 @@ On the Importance of Ablation Studies (p. 336): Deep learning architectures are 
 - **Rationale:** MHR concentrates model capacity along reusable hierarchical abstractions while ablation studies prevent superstitious architectural bloat.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet defines architecture as the model's hypothesis space (pp. 332–333), formulates the universal MHR recipe (Fig. 9.1), illustrates Xception's entry-flow feature pyramid `299×299×3 -> 19×19×728` (Fig. 9.2), states deep-and-narrow beats broad-and-shallow, and urges ablation studies over peer-review bloat (p. 336).
 
 **What we infer:**
@@ -88,7 +88,7 @@ Full Reusable `residual_block` Architecture (pp. 340–342): Chollet wraps this 
 - **Rationale:** Adding the identity (or linear projection) ensures `d(block(x) + x)/dx = d(block(x))/dx + 1`, so gradients never decay exponentially to zero regardless of network depth.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet introduces vanishing gradients via the Telephone game metaphor, presents He et al. (2015) ResNet residual connections (Fig. 9.3, Listing 9.1), demonstrates `1×1 Conv2D` linear channel projection (Listing 9.2) and `strides=2` spatial projection with `MaxPooling2D(2, padding='same')` (Listing 9.3), and builds the `297,697`-param `residual_block` convnet (pp. 336–342).
 
 **What we infer:**
@@ -167,7 +167,7 @@ Critical Fine-Tuning Quirk (p. 344): When fine-tuning a pretrained convnet conta
 - **Rationale:** Dropping redundant bias saves parameters, centering right before zero-pivoted ReLU maximizes active channels, and freezing BN during fine-tuning prevents moving-average drift from destabilizing tiny `1e-5` updates.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains Ioffe & Szegedy (2015) batch vs. moving-average inference normalization, questions the 'internal covariate shift' narrative honestly, prescribes `use_bias=False` and `Conv2D -> BatchNormalization -> Activation('relu')` (Listings 9.4–9.5), and explains why BN must stay frozen during fine-tuning (pp. 342–344).
 
 **What we infer:**
@@ -237,7 +237,7 @@ Co-Evolution of Hardware, Software, and Algorithms (pp. 346–347): Why isn't `S
 - **Rationale:** Separating spatial filtering from channel mixing matches the statistical structure of intermediate feature maps, yielding better accuracy per parameter on CPU, mobile/edge, and small-data GPU runs alike.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains depthwise + pointwise factorization (`SeparableConv2D`, Fig. 9.4), its spatial-correlation vs. channel-independence prior, cites his 2017 Xception paper, derives `36,864` vs. `4,672` params for `3×3, 64->64`, and analyzes the hardware-software-algorithm co-evolution / cuDNN micro-optimization gap (pp. 344–347).
 
 **What we infer:**
@@ -302,7 +302,7 @@ Sec. 9.7 — Chapter Summary (p. 353): Model architecture encodes inductive prio
 - **Rationale:** Combining MHR, residual highways, BN, and separable convs injects strong 2D spatial priors that unlock `+7` accuracy points with half the parameters, whereas ViTs trade spatial priors for global flexibility that only pays off at massive data scale.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet reviews all 6 convnet principles, presents the full `721,857`-parameter mini-Xception hitting `90.8%` test accuracy on Dogs vs. Cats from scratch (pp. 347–352, Fig. 9.5), and compares Vision Transformers (ViTs) vs. convnets on spatial priors and data scale (Sec. 9.6, pp. 352–353), closing with Sec. 9.7 summary.
 
 **What we infer:**

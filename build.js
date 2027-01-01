@@ -39,8 +39,8 @@ for (const file of ['styles.css', 'theme.js', 'client.js', 'palette.js', 'workbe
   fs.copyFileSync(path.join(ROOT, 'src', file), path.join(PUBLIC_DIR, file));
 }
 
-// 1b. Copy original vector SVG figures for modular books into public/media/figures/<bookId>/
-for (const entry of brain.modularBooks || []) {
+// 1b. Copy original vector SVG figures for modular & deepened books into public/media/figures/<bookId>/
+for (const entry of [...brain.books, ...(brain.modularBooks || [])]) {
   const srcFigDir = path.join(ROOT, 'knowledge', 'books', entry.book.id, 'figures');
   if (!fs.existsSync(srcFigDir)) continue;
   const dstFigDir = path.join(PUBLIC_DIR, 'media', 'figures', entry.book.id);
@@ -65,6 +65,12 @@ for (const lang of ['en', 'pt']) {
 
   for (const entry of brain.books) {
     writeHtml(`${prefix}books/${entry.book.id}/index.html`, renderBookPage(brain, entry, lang));
+    for (const chEntry of entry.extractedChapters || []) {
+      writeHtml(
+        `${prefix}books/${entry.book.id}/${chEntry.slug}/index.html`,
+        renderModularChapterPage(brain, entry, chEntry, lang, layout)
+      );
+    }
   }
 
   for (const entry of brain.modularBooks || []) {

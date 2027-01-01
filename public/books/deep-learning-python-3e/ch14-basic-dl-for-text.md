@@ -29,7 +29,7 @@ BPE Lossless Compression Analogy & Listing 14.8 Rank-Ordered Inference Merging (
 - **Rationale:** Tokenization directly sets both the sequence length the model must attend over and which distinctions (case, morphology, rare terms) survive into the input tensor.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet traces NLP history (1954 Georgetown-IBM 6-rule/200-word/60-sentence demo, Frederick Jelinek's linguist quote, 2010s LSTMs, Transformers, ChatGPT pattern-recognition reality check); defines Standardization -> Splitting -> Indexing (Fig. 14.1); explains why modern LLMs avoid heavy stemming/lemmatization; implements `CharTokenizer`, `WordTokenizer`, and Phillip Gage's (1994) BPE `SubWordTokenizer` from scratch on *Moby Dick* (`64` vocab / `63` tokens / `0 UNK` vs. `2,000` vocab / `13` tokens / rare `UNK` vs. `2,000` vocab / `16` tokens / `0 UNK`); and states the pretrained vs. from-scratch tokenizer selection rule (pp. 471–487, Listings 14.1–14.8).
 - On pp. 475, 481, and 484–486, Chollet & Watson explicitly note that Unicode contains over a million characters (breaking naive `ord()` indexing), trillion-word datasets cause word vocabularies to reach hundreds of millions of terms, BPE is a 1990s lossless compression algorithm trading short token length against small vocabulary size, and Listing 14.8 (`SubWordTokenizer.bpe_merge`) applies learned merges in strict rank order (`min(pairs, key=lambda pair: self.merges.get(pair, 1e9))`).
 
@@ -120,7 +120,7 @@ Sec. 14.3 Three-Way Word-Order Taxonomy (p. 488) & Sec. 14.5 Unigram vs. Bigram 
 - **Rationale:** For topic/sentiment classification on modest datasets (~20k samples), local lexical presence carries most of the signal; a 30k-parameter linear bigram model trains in seconds, resists overfitting, and often beats complex from-scratch RNNs.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet contrasts set vs. sequence modeling; loads raw `aclImdb` (`20k` train / `5k` val / `25k` test after deleting `train/unsup`); trains unigram `TextVectorization(max_tokens=20_000, split='whitespace', output_mode='multi_hot')` + `Dense(1, sigmoid)` (`20,001` params, `78.13 KB`, `88.39%` test acc, Fig. 14.2); explains CPU-bound tokenization and multi-backend `tf.data` (explicitly noting JAX backend outputs); and upgrades to `max_tokens=30_000, ngrams=2` (`30,001` params, `90.12%` test acc) while explaining why 4-grams explode combinatorially (pp. 487–499, Listings 14.9–14.19).
 - On p. 497, Chollet & Watson explain that `TextVectorization(max_tokens=30_000, ngrams=2)` allows both unigrams and bigrams to compete by frequency for the same vocabulary slots (illustrating `'United States'` beating `'ventriloquism'`).
 
@@ -208,7 +208,7 @@ Sidebar — *Augmenting Text Data* (pp. 509–510): In computer vision (Chapter 
 - **Rationale:** Embeddings compress 30,000-D orthogonal indicators into dense learnable coordinates (~10× fewer params) while `mask_zero=True` prevents trailing padding from erasing RNN hidden state—but learning semantics from scratch still demands far more text than 20k labeled samples provide.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet sets `output_sequence_length=600` (noting average IMDb length `233` words, only `5%` > `600`, `[PAD]` at index `0`); builds custom `OneHotEncoding(30_000)` + `Bidirectional(LSTM(64))` + `Dropout(0.5)` (`15,393,409` params, `58.72 MB`, `18M` floats/review, `84.81%` test acc); contrasts sparse hardcoded one-hot vectors vs. dense learned word embeddings (Fig. 14.3) and 2D semantic vector arithmetic (`Dog/Wolf/Cat/Tiger`, `king->queen`, Fig. 14.4); explains `Embedding` as a lookup table (Fig. 14.5) and `mask_zero=True` (`NotEqual(0)` mask forwarding, `1,986,177` params, `7.58 MB`, `84.44%` test acc, overfitting >99% train); and explains why naive word-swap text augmentation breaks meaning while LLM synthetic augmentation is emerging (pp. 499–510, Listings 14.20–14.26).
 - Verified on pp. 499, 501, 508, and 510: GPU batch parallelism requires rectangular (uniform-length) tensors; Listing 14.21 builds `OneHotEncoding` using `ops.reshape` -> `ops.eye(self.depth)` -> `ops.take(..., axis=0)` -> `ops.reshape` (not `ops.one_hot`); `LSTM` accepts an optional `mask` call argument for explicit/custom masking (p. 508); and the text-augmentation sidebar explicitly advises seeking more text examples rather than sinking time into text augmentation (p. 510).
 
@@ -283,7 +283,7 @@ Sec. 14.9 — Limitations of Static Word Embeddings & Bridge to Chapter 15 (pp. 
 - **Rationale:** Self-supervised pretext tasks turn raw unlabeled text into millions of free training targets, teaching semantic geometry that prevents downstream sequence models from memorizing tiny labeled sets.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet introduces Mikolov et al.'s (2013) CBOW Word2Vec (Fig. 14.6); keeps `train/unsup/` (`50,000` reviews as described on p. 510), strips sequence padding (`output_sequence_length=None`), builds sliding windows (`context_size=4`, `window_size=9`, `batch(1024).cache()` giving >3× speedup after epoch 1); trains `Embedding(30_000, 64) -> GlobalAveragePooling1D -> Dense(30_000)` (`3,870,000` params, `14.76 MB`, 4 epochs, ~`12%` acc); transfers via `lstm_embedding.embeddings.assign(cbow_embedding.embeddings)` to lift Bi-LSTM test accuracy from `84.44%` to `89.14%`; and summarizes Chapter 14's progression (pp. 510–517, Listings 14.27–14.34).
 
 **What we infer:**

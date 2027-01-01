@@ -21,7 +21,7 @@ Todo framework moderno de deep learning combina três capacidades essenciais: (1
 - **Por que vale:** Pilhas de deep learning se dividem naturalmente em duas camadas: (a) um runtime diferenciável de arrays gerenciando memória de dispositivo, fusão de kernels e autodiff reversa, e (b) uma abstração de arquitetura neural gerenciando camadas com estado, rastreamento de parâmetros, otimizadores e métricas. Acoplar o modelo de domínio diretamente às peculiaridades de um único motor impede aproveitar compiladores mais rápidos (como JAX/XLA em TPUs) ou ecossistemas maduros de produção (como TFLite/TF-Serving).
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Todo framework moderno de deep learning combina três capacidades essenciais: (1) diferenciação automática (gradientes para funções diferenciáveis arbitrárias, publicada originalmente por Wengert em 1964, CACM Vol. 7 Nº 8), (2) execução de tensores em CPUs, GPUs e aceleradores especializados e (3) execução distribuída em múltiplas GPUs ou máquinas.
 - Até o fim dos anos 2000, engenheiros escreviam gradientes manualmente em C++ e programar GPUs era impraticável; a ascensão científica do Python e o lançamento do CUDA pela NVIDIA em 2006 mudaram esse cenário.
 - O Theano (~2009) tornou-se o ancestral conceitual ao unir autodiff e GPU, ganhando tração em 2013–2014 ao lado de Torch 7 (Lua) e Caffe (C++) após o ImageNet 2012.
@@ -81,7 +81,7 @@ O TensorFlow (Google; lançamento inicial nov/2015, v1 fev/2017, v2 out/2019) é
 - **Por que vale:** Separar valores imutáveis `tf.Tensor` de referências mutáveis `tf.Variable` permite ao compilador do TensorFlow tratar arestas de fluxo de dados como valores SSA puros enquanto isola efeitos colaterais em operações explícitas de atribuição. Gravar operações em um escopo `GradientTape` evita reter memória globalmente, e o XLA compila o grafo rastreado em kernels fundidos de GPU/TPU que reduzem idas e vindas à memória HBM.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O TensorFlow (Google; lançamento inicial nov/2015, v1 fev/2017, v2 out/2019) é uma plataforma completa de produção — incluindo TFX (orquestração), TF-Serving (implantação), TF Optimization Toolkit (quantização/poda) e TFLite/MediaPipe (mobile).
 - Tensores constantes são criados com `tf.ones(shape=(2,1))`, `tf.zeros(shape=(2,1))` e `tf.constant([1,2,3], dtype='float32')` (Listagem 3.1), e tensores aleatórios via `tf.random.normal(shape=(3,1), mean=0., stddev=1.)` e `tf.random.uniform(shape=(3,1), minval=0., maxval=1.)` (Listagem 3.2).
 - Diferente dos arrays NumPy (Listagem 3.3), tensores TF NÃO aceitam atribuição: `x[0, 0] = 0.` lança `'EagerTensor object does not support item assignment'` (Listagem 3.4).
@@ -149,7 +149,7 @@ Na Seção 3.3.2 (um filtro clássico em entrevistas de ML), Chollet gera 1.000 
 - **Por que vale:** Minimizar `(1/N) sum_i (y_i - (x_i W + b))^2` é um objetivo quadrático convexo em `(W, b)`. Com gradiente descendente em lote completo, cada passo segue o gradiente empírico exato em vez de uma estimativa ruidosa de minilote, garantindo convergência monotônica suave ao mínimo global próximo de `0.025` (a perda residual vem da sobreposição das caudas gaussianas).
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.3.2 (um filtro clássico em entrevistas de ML), Chollet gera 1.000 amostras por classe de distribuições normais multivariadas 2D com covariância oval compartilhada `cov=[[1, 0.5], [0.5, 1]]` e médias `[0, 3]` (classe 0) vs. `[3, 0]` (classe 1) (Listagem 3.13), empilha em `inputs` de forma `(2000, 2)` `float32` (Listagem 3.14), cria `targets` `(2000, 1)` (Listagem 3.15) e plota (Listagem 3.16, Fig. 3.1).
 - O classificador inicializa `W` uniforme `(2, 1)` e `b` com zeros `(1,)` (Listagem 3.17), calcula `tf.matmul(inputs, W) + b` (Listagem 3.18) e minimiza `tf.reduce_mean(tf.square(targets - predictions))` (Listagem 3.19).
 - Decorado com `@tf.function(jit_compile=True)`, `training_step` calcula `tape.gradient(loss, [W, b])` e aplica `assign_sub(grad * learning_rate)` com `learning_rate = 0.1` (Listagem 3.20).
@@ -217,7 +217,7 @@ O PyTorch (Meta/antigo Facebook; lançamento inicial set/2016, v1.0 2018, v2.0 2
 - **Por que vale:** O PyTorch implementa autodiff reversa define-by-run: cada operação cujas entradas têm `requires_grad=True` anexa um ponteiro `grad_fn` ao tensor de saída, formando um DAG efêmero liberado após `.backward()`. Somar em `.grad` (`+=`) evita alocar um buffer novo quando múltiplos ramos de perda ou microlotes contribuem para o mesmo parâmetro.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O PyTorch (Meta/antigo Facebook; lançamento inicial set/2016, v1.0 2018, v2.0 2023) herda o estilo imperativo do Chainer e do NumPy-Autograd e está no centro de um enorme ecossistema de pesquisa (`torchvision`, `torchaudio`, Hugging Face).
 - É um pouco mais alto nível que TF/JAX por incluir camadas e otimizadores próprios (compatíveis com o Keras quando PyTorch é o backend).
 - Primeira pegadinha: o pacote e o import chamam-se `torch`, não `pytorch`.
@@ -279,7 +279,7 @@ Na Seção 3.4.2, o classificador linear em PyTorch puro cria `W` e `b` com `req
 - **Por que vale:** O passo de treino orientado a objetos do PyTorch depende de referências mutáveis compartilhadas: `optimizer` guarda ponteiros para os mesmos objetos `Parameter` dentro de `model`, `loss.backward()` muta cada `Parameter.grad` in-place, `optimizer.step()` lê `.grad` para atualizar `.data` sob `no_grad`, e `zero_grad()` limpa `.grad` antes da próxima iteração.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.4.2, o classificador linear em PyTorch puro cria `W` e `b` com `requires_grad=True`, chama `loss.backward()`, lê `W.grad, b.grad`, atualiza os pesos dentro de `with torch.no_grad():` (para a atualização não entrar na retropropagação) e zera `W.grad = None; b.grad = None`.
 - Para empacotar estado e computação de forma limpa, o PyTorch oferece `torch.nn.Module` (Listagem 3.27): herde de `Module`, defina atributos `torch.nn.Parameter` em `__init__()` (após `super().__init__()`) e implemente `forward(self, inputs)`.
 - Chame sempre a instância via `__call__` (`model(torch_inputs)`) em vez de `.forward()` direto para acionar os hooks do framework.
@@ -346,7 +346,7 @@ O JAX (Google, 2018) sustenta vários laboratórios líderes de IA generativa (D
 - **Por que vale:** Na diferenciação automática funcional, uma função pura `f(state, x) -> escalar` possui produto Jacobiano-vetor reverso matematicamente bem definido em relação ao seu primeiro argumento PyTree (`argnums=0` por padrão). Sem efeitos colaterais ocultos, o XLA rastreia a função uma vez sobre formas/dtypes abstratos para um grafo Jaxpr/HLO, funde operadores ao longo de todo o passo de treino e replica ou particiona a execução de forma limpa em milhares de núcleos TPU/GPU.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O JAX (Google, 2018) sustenta vários laboratórios líderes de IA generativa (DeepMind, Apple, Midjourney, Anthropic, Cohere) porque seu desenho funcional sem estado permite paralelização automática, escala distribuída em TPUs e compilação XLA sem riscos de sincronização.
 - Diferente de TF e PyTorch, o JAX não inventa uma API numérica divergente: `from jax import numpy as jnp` implementa o NumPy tal qual (Listagem 3.28: `jnp.ones`, `jnp.zeros`, `jnp.array`; Listagem 3.32: `jnp.square`, `jnp.sqrt`, `jnp.matmul`, `jax.nn.relu`).
 - Exatamente duas coisas diferem do NumPy por causa da ausência de estado: (1) PRNG (Seção 3.5.3): o NumPy usa estado global oculto (`np.random.get_state()` / `seed()`, Listagem 3.29).
@@ -411,7 +411,7 @@ Na Seção 3.5.4, o classificador linear em JAX puro difere do TensorFlow e do P
 - **Por que vale:** Como `training_step` é uma função pura `(inputs, targets, W, b) -> (loss, W_novo, b_novo)`, o XLA compila forward pass, autodiff reversa e atualização SGD em um único grafo executável fundido, com zero sobrecarga do interpretador Python entre operações.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.5.4, o classificador linear em JAX puro difere do TensorFlow e do PyTorch em dois pontos decisivos: (1) toda função é sem estado — `W` e `b` entram como argumentos e seus valores atualizados são retornados explicitamente — e (2) os gradientes vêm de `grad_fn = jax.value_and_grad(compute_loss)`, onde `compute_loss(state, inputs, targets)` desempacota `W, b = state`, roda `model(inputs, W, b)` e retorna o escalar `mean_squared_error`.
 - O `training_step(inputs, targets, W, b)` decorado com `@jax.jit` chama `loss, grads = grad_fn((W, b), inputs, targets)`, desempacota `grad_wrt_W, grad_wrt_b = grads`, calcula novos `W = W - grad_wrt_W * learning_rate` e `b = b - grad_wrt_b * learning_rate` e retorna `loss, W, b`.
 - O laço de 40 passos reatribui `loss, W, b = training_step(inputs, targets, W, b)`.
@@ -477,7 +477,7 @@ O Keras surgiu em março de 2015, chegou à V2 em 2017 e à V3 em 2023. É usado
 - **Por que vale:** O Keras 3 alcança independência de backend roteando toda a matemática das camadas por uma tabela de despacho unificada `keras.ops` que mapeia diretamente para primitivas nativas `tf.*`, `torch.*` ou `jax.numpy.*` no momento do import — sem sobrecarga de encapsulamento durante a execução compilada.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - O Keras surgiu em março de 2015, chegou à V2 em 2017 e à V3 em 2023.
 - É usado na academia, startups, Kaggle e grandes organizações como Google, Netflix, Uber, YouTube (recomendações), CERN, NASA, Yelp, Instacart, Square e Waymo (processamento de sensores em carros autônomos).
 - Em vez de impor um único fluxo rígido, o Keras oferece um espectro do altíssimo ao baixo nível (revelação progressiva, detalhada no Cap. 7).
@@ -537,7 +537,7 @@ Na Seção 3.7.1, uma camada é um módulo de processamento de dados que transfo
 - **Por que vale:** A inicialização preguiçosa dentro de `Layer.__call__` desacopla a instanciação da camada da dimensionalidade de entrada, eliminando código repetitivo `O(L)` de propagação manual de formas em DAGs de `L` camadas. Estatisticamente, restringir a variedade de parâmetros via topologia (convoluções para equivariância translacional, residuais para fluxo de gradientes, atenção para roteamento de tokens) estreita o espaço de hipóteses para que dados finitos generalizem em vez de decorar.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.7.1, uma camada é um módulo de processamento de dados que transforma um ou mais tensores de entrada em saída, geralmente guardando pesos treináveis atualizados por SGD.
 - Diferentes ordens de tensores combinam com famílias específicas de camadas: dados vetoriais 2D `(samples, features)` → `Dense`; sequências 3D `(samples, timesteps, features)` → `LSTM` ou `Conv1D`; imagens 4D → `Conv2D`.
 - Tudo no Keras gira em torno de `keras.Layer` (Listagem 3.33: `SimpleDense(keras.Layer)`).
@@ -606,7 +606,7 @@ Na Seção 3.7.3, definida a arquitetura, `model.compile(optimizer, loss, metric
 - **Por que vale:** O gradiente descendente só consegue minimizar perdas substitutas diferenciáveis (ex.: entropia cruzada), enquanto a qualidade real costuma ser medida por métricas descontínuas de limiar (acurácia, precisão/revocação, AUC). Manter os dados de validação estritamente fora das atualizações de gradiente torna `val_loss` um estimador sem viés da generalização fora da amostra (até que ajustes repetidos de hiperparâmetros vazem informação da validação, tema do Cap. 5).
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Na Seção 3.7.3, definida a arquitetura, `model.compile(optimizer, loss, metrics)` configura três itens: (1) função de perda/objetivo (minimizada diretamente no treino), (2) otimizador (variante de SGD que define as atualizações de pesos) e (3) métricas (monitoradas no treino/validação, NÃO otimizadas diretamente, logo NÃO precisam ser diferenciáveis).
 - Os argumentos aceitam atalhos em string insensíveis a maiúsculas (`'rmsprop'`, `'mean_squared_error'`, `['accuracy']`) ou instâncias explícitas (`keras.optimizers.RMSprop(learning_rate=1e-4)`, `keras.losses.MeanSquaredError()`, `keras.metrics.BinaryAccuracy()`) para ajustar hiperparâmetros ou passar funções customizadas.
 - O catálogo nativo inclui otimizadores (`SGD`, `RMSprop`, `Adam`), perdas (`CategoricalCrossentropy`, `SparseCategoricalCrossentropy`, `BinaryCrossentropy`, `MeanSquaredError`, `KLDivergence`, `CosineSimilarity`) e métricas (`CategoricalAccuracy`, `SparseCategoricalAccuracy`, `BinaryAccuracy`, `AUC`, `Precision`, `Recall`).

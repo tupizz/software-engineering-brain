@@ -25,7 +25,7 @@ Sec. 13.4 — Baseline de Bom Senso Sem ML (pp. 443–444, Listing 13.9): Crie s
 - **Por que vale:** Embaralhar passos brutos aleatoriamente vaza o futuro para o treino (inflando métricas), enquanto pular o baseline esconde quando uma rede neural perde para uma heurística de 1 linha.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet categoriza previsão, detecção de anomalias (geralmente não supervisionada), classificação e detecção de eventos/hotwords; analisa o dataset Jena (`420.551` linhas, 14 sensores, 2009–2016); destaca periodicidade multi-escala (Figs. 13.1–13.2); exige divisões cronológicas `50/25/25` (`210.225 / 105.112 / 105.114`) e normalização só no treino; explica `timeseries_dataset_from_array()` com `sampling_rate=6`, `sequence_length=120`, `delay=sampling_rate*(sequence_length+24-1)`; e calcula o baseline de persistência (`MAE Val 2,44 °C`, `MAE Teste 2,62 °C`, pp. 434–444, Listings 13.1–13.9).
 
 **Inferência:**
@@ -104,7 +104,7 @@ Sec. 13.9 — API Recorrente no Keras (`return_sequences`), Gradiente Evanescent
 - **Por que vale:** Mesmo quando uma regra preditiva simples existe no espaço de hipóteses de uma rede Dense, o SGD precisa do viés indutivo estrutural certo (estado recorrente + via de transporte) para descobri-la de forma confiável.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet testa Dense (Listing 13.10, Fig. 13.3) e Conv1D (Fig. 13.4) antes da LSTM (`LSTM(16)->Dense(1)`, Val `2,39 °C`, Teste `2,55 °C`, Listing 13.12, Fig. 13.5); deriva o laço RNN e a versão NumPy (Listings 13.13–13.15, Figs. 13.6–13.7); explica `return_sequences` e empilhamento (Listings 13.16–13.19); deriva a trilha de transporte da LSTM e `c_{t+1} = i_t*k_t + c_t*f_t` (Listings 13.20–13.21, Figs. 13.8–13.10); e alerta contra super-interpretar nomes de portões (pp. 444–459).
 
 **Inferência:**
@@ -180,7 +180,7 @@ Por que as Unidades da LSTM Dobram (`16 -> 32`) e Por que o MAE de Validação F
 - **Por que vale:** Cada acréscimo estrutural (dropout recorrente, empilhamento, bidirecionalidade) negocia velocidade, capacidade ou simetria temporal — e só ajuda quando a dinâmica física do domínio casa com suas premissas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta `dropout`/`recurrent_dropout` constante no tempo de Yarin Gal (2015; Val `2,27 °C`, Teste `2,45 °C`, Listing 13.22, Fig. 13.11), explica CPU vs. GPU, fallback de cuDNN e `unroll=True` (pp. 462–463), empilha duas camadas `GRU` (Cho et al., 2014; Teste `2,39 °C`, `-8,8%`, Listing 13.23, Fig. 13.12), explica por que `Bidirectional` brilha em NLP mas falha no clima (Listing 13.24, Fig. 13.13), estima o teto de `~10%` de estação única e apresenta o alerta de arbitragem de informação em 'Mercados e machine learning' (pp. 459–470).
 
 **Inferência:**

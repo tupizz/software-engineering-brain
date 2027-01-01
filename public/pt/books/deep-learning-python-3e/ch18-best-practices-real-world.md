@@ -21,7 +21,7 @@ Em `tuner.search(...)` (p. 669), use `epochs=100` com `EarlyStopping(monitor='va
 - **Por que vale:** Como espaços discretos crescem combinatoriamente e cada trial custa um treino completo, buscas exaustivas sem critério desperdiçam computação e vazam informação da validação para os hiperparâmetros, enquanto templates macro bem desenhados concentram a busca bayesiana onde há ganhos reais de generalização.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet e Watson apontam três razões pelas quais otimizar hiperparâmetros é mais difícil que treinar pesos (espaço discreto não diferenciável, feedback caro via retreino completo, sinal ruidoso), detalham as Listagens 18.1–18.3 (`build_model`, `SimpleMLP(kt.HyperModel)`, `kt.BayesianOptimization`, `kt.Objective`, `tuner.search`, `get_best_hyperparameters`, `get_best_epoch` com `patience=10`, retreino em `x_train_full` por `int(best_epoch * 1.2)`, `get_best_models`), alertam para overfitting na validação e recomendam espaços contidos e `kt.applications.HyperXception`/`HyperResNet` (pp. 664–672).
 
 **Inferência:**
@@ -119,7 +119,7 @@ Um baseline mais forte usa média ponderada (`0.5 * preds_a + 0.25 * preds_b + 0
 - **Por que vale:** Se todos os modelos compartilham o mesmo viés arquitetural, a média preserva esse erro comum; quando erram em regiões diferentes do manifold de dados, a ponderação reduz tanto a variância quanto o viés estrutural.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica ensembling pela parábola dos homens cegos e o elefante, mostra média simples (`0.25 * ...`) e ponderada (`0.5, 0.25, 0.1, 0.15`) com Nelder-Mead ou busca aleatória, argumenta que diversidade vence repetir a mesma rede com seeds diferentes e relata o 4º lugar com Andrei Kolev no Kaggle Higgs Boson 2014 onde uma regularized greedy forest mais fraca elevou fortemente o ensemble (pp. 672–674).
 
 **Inferência:**
@@ -184,7 +184,7 @@ Concatenação das Saídas no Particionamento Vertical (p. 677), Siglas ASIC/TPU
 - **Por que vale:** O sharding vertical alinha-se aos eixos paralelizáveis de matmul/convolução reduzindo travamentos entre GPUs, o compilador SPMD do JAX move a computação automaticamente para onde vivem as variáveis fatiadas e prefetch/cache/step-fusing eliminam ociosidade entre host e acelerador.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet e Watson apresentam a Fig. 18.1 (ciclo do progresso), comparam paralelismo de dados vs. modelo e particionamento horizontal vs. vertical (Listagem 18.4, camadas Dense de ~1B + ~512M parâmetros), ilustram distribuição híbrida 2×4 em 8 GPUs (Fig. 18.2), mostram `DataParallel` em JAX (~2×/3,8×/7,3× em 2/4/8 GPUs) e `DeviceMesh` + `LayoutMap` + `ModelParallel` + `NamedSharding`/`visualize_sharding`, recomendam `tf.data.Dataset.prefetch(tf.data.AUTOTUNE)` e detalham treino em TPU (15× mais rápido que P100, 3× mais custo-efetivo, `dataset.cache()` e step fusing via `steps_per_execution=8`) (pp. 674–684).
 
 **Inferência:**
@@ -279,7 +279,7 @@ Números de ponto flutuante são codificações binárias não uniformes na form
 - **Por que vale:** Multiplicações matriciais do forward toleram bem ruído de 16 bits ou 8 bits reescalados, enquanto acúmulos de pesos no otimizador e softmax/crossentropy exigem a faixa dinâmica e resolução (~1e-7) de 32 bits para evitar underflow ou divergência.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet e Watson explicam codificação não uniforme de ponto flutuante e a Fig. 18.3 (Pi em `float32`), dão resoluções seguras (`1e-16`, `1e-7`, `1e-3`), comparam `float16` (5 exp / 10 mantissa) vs. `bfloat16` (8 exp / 7 mantissa) na tabela da p. 687, apresentam `keras.config.set_dtype_policy('float16'|'mixed_float16')` no Keras 3, `variable_dtype` vs. `compute_dtype`, opt-out `dtype='float32'`, `loss_scale_factor=10` e `LossScaleOptimizer`, treino `float8` nativo (`Dense`/`EinsumDense`/`Embedding`, viável apenas >5B em H100), matmul `int8` abs-max do zero com verificação numérica exata e `model.quantize('int8')` (pp. 685–691).
 
 **Inferência:**

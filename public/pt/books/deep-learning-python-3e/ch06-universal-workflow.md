@@ -23,7 +23,7 @@ Nota sobre Ética (p. 211): Chollet alerta explicitamente contra projetos eticam
 - **Por que vale:** Enquadrar errado a tarefa (ex.: detecção de anomalias em vez de recorte + classificação binária) ou ignorar criptografia ponta a ponta invalida meses de modelagem.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Apresenta o Fluxo Universal em 3 etapas (Definir, Desenvolver, Implantar) e mapeia 7 projetos de consultoria para formulações exatas e restrições (pp. 208–211).
 - Enuncia as duas hipóteses implícitas de enquadramento e alerta na Nota sobre Ética que modelos caixa-preta lavam vieses humanos sob falso verniz de objetividade (p. 211).
 
@@ -84,7 +84,7 @@ A Seção 6.3 proíbe tratar o dataset como caixa-preta: inspecione amostras bru
 - **Por que vale:** Um modelo treinado em dados enviesados, com drift ou target leakage pode marcar >90% offline enquanto falha catastroficamente no dia 1 de produção.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Cita 'The Unreasonable Effectiveness of Data' (Google 2009 / Wigner 1960) e compara anotação interna vs. Mechanical Turk vs. empresas especializadas (pp. 212–213).
 - Ilustra a falha do app de comida (90% teste vs. 20% produção), concept drift (música, IMDb, fraude diária) e viés de amostragem de 1948 'DEWEY DEFEATS TRUMAN' (Fig. 6.1, pp. 213–215).
 - Lista 6 verificações obrigatórias de EDA incluindo target leakage ('diagnosticado com câncer') e mapeia tipos de tarefa para métricas de sucesso (pp. 215–216).
@@ -146,7 +146,7 @@ A Seção 6.6 cruza deliberadamente a fronteira underfit/overfit (mais camadas, 
 - **Por que vale:** Você só sabe onde está a fronteira ótima de capacidade depois de cruzá-la, e só otimiza métricas não diferenciáveis por meio de uma perda substituta suave por minilote.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explica vetorização, normalização pequena/homogênea e regras para valores ausentes (nova categoria em categóricas; média/mediana/modelo — nunca 0 arbitrário — em numéricas; injeção artificial de ausência se faltar só no teste, pp. 217–219).
 - Fornece a tabela canônica de 4 linhas Tarefa / Ativação final / Perda / Métricas (p. 220) e explica por que ROC AUC exige perda substituta diferenciável em minilote.
 - Detalha escalar até overfit (Seção 6.6), regularizar/ajustar + KerasTuner + alerta de vazamento na validação e retreino final em treino+validação avaliado uma vez no teste (pp. 221–222).
@@ -208,7 +208,7 @@ A Seção 6.8.3 (Monitorar em campo): Acompanhe KPIs de negócio via testes A/B 
 - **Por que vale:** ML em produção degrada silenciosamente sob concept drift, e expectativas desalinhadas matam modelos tecnicamente fortes mais rápido do que pequenas diferenças de acurácia.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Traduz acurácia de fraude em números diários concretos (5% FN, 2,5% FP: 200 revisões, 14 perdidas, 266 capturadas, p. 222).
 - Mostra sintaxe exata `model.export(..., format='tf_saved_model')`, `format='onnx'` e `model.quantize('int8')` (4x menor que float32), compara REST (~500ms) vs. Dispositivo (TFLite/ONNX) vs. Navegador (TF.js/WebKeras, alertando sobre extração de dados dos pesos) e informa vidas úteis (fraude=dias, música=semanas, busca de imagens=anos, pp. 223–227).
 

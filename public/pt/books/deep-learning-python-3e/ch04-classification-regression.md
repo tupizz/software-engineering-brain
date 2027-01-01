@@ -23,7 +23,7 @@ A Seção 4.1.2 explica por que listas de inteiros de tamanhos variados não ent
 - **Por que vale:** A entropia cruzada penaliza diretamente probabilidades erradas com alta confiança e combina com o gradiente da sigmoide, enquanto o MSE satura e converge mais devagar em saídas probabilísticas.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Define os 13 termos do glossário incluindo multirrótulo vs. multiclasse e regressão escalar vs. vetorial (pp. 129–130).
 - Carrega IMDb com `num_words=10000` (de 88.585 palavras únicas, download ~80 MB; índices reservados 0=padding, 1=início, 2=desconhecido, pp. 130–131).
 - Aplica multi-hot encoding em sequências de tamanho variável para vetores `(N, 10000)` e constrói `Dense(16, relu)` -> `Dense(16, relu)` -> `Dense(1, sigmoid)` compilado com `adam` + `binary_crossentropy` (pp. 132–137).
@@ -93,7 +93,7 @@ A Listagem 4.10 retreina um modelo novo do zero sobre TODAS as 25.000 amostras d
 - **Por que vale:** Retreinar com 100% dos dados de treino recupera as 10.000 amostras antes reservadas à validação, mantendo o conjunto de teste totalmente livre de vazamento por ajuste.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Separa 10.000 amostras das 25.000 críticas de treino (`validation_data`, Listagem 4.6) e cita o atalho `validation_split=0.2` (p. 138).
 - Mostra curvas de perda/acurácia de treino vs. validação (Figs. 4.4–4.5) com pico na época 4, define overfitting com precisão e retreina do zero por 4 épocas atingindo perda `0,293` / acurácia `88,33%` no teste (pp. 139–142).
 - Demonstra probabilidades em `model.predict(x_test)` e propõe experimentos com número de camadas, unidades, perda MSE e ativação `tanh` (pp. 142–143).
@@ -153,7 +153,7 @@ Separando 1.000 amostras para validação (Listagem 4.17) e treinando 20 épocas
 - **Por que vale:** Informação perdida em uma camada oculta estreita demais não pode ser reconstruída pelas camadas seguintes (Desigualdade de Processamento de Dados).
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Apresenta Reuters (8.982 treino / 2.246 teste, 46 tópicos desbalanceados) e contrasta `categorical_crossentropy` (one-hot) vs. `sparse_categorical_crossentropy` (rótulos inteiros) (pp. 144–152).
 - Adiciona `TopKCategoricalAccuracy(k=3)` (Fig. 4.8), retreina por 9 épocas (~80% de acurácia no teste vs. ~19% no baseline aleatório desbalanceado) e comprova o gargalo de informação com `Dense(4)` (~71%, queda de 8%, Listagem 4.23, pp. 147–153).
 
@@ -216,7 +216,7 @@ A Seção 4.11 explica por que uma única divisão de ~100 amostras gera variân
 - **Por que vale:** Ajustar normalização no teste vaza a distribuição futura; restringir a ativação de saída trunca faixas válidas; e o K-fold suaviza o ruído da partição quando há poucos dados.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Carrega `california_housing.load_data(version='small')` (480 treino / 120 teste, 8 features, alvos de US$ 60k–500k, pp. 154–155).
 - Normaliza features apenas com média/desvio do treino (Listagem 4.25), divide alvos por `100000` (Listagem 4.26), usa `Dense(1)` linear + MSE + MAE (Listagem 4.27), roda 4-fold CV (média `0,296` em 50 ep; Figs. 4.9–4.11 mostram ponto ótimo em 120–140 ep) e retreina 130 épocas obtendo MAE de teste `0,31` (`~US$ 31.000`, pp. 156–163).
 

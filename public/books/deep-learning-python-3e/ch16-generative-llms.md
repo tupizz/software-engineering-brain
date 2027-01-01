@@ -27,7 +27,7 @@ GPT-1 Supervised Evaluation Mode (p. 577): Unlike GPT-2 (few-shot prompting) and
 - **Rationale:** Decoder-only pretraining scales seamlessly to arbitrary web text, weight tying cuts vocabulary VRAM in half, and warmup prevents early gradient explosions from derailing stacked residual attention blocks.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet frames generative AI as augmented intelligence (Midjourney/Jason Allen 2022, Rie Kudan 2024, Xenakis 1963, Fig. 16.1); traces sequence generation from 1997 LSTM -> Douglas Eck 2002/Magenta -> Alex Graves 2013 -> GPT-1 (117M/1B) -> GPT-2 (1.5B/10B+, few-shot) -> GPT-3 (175B/300B, zero-shot -> ChatGPT 2022); pretrains a 41M-param 8-layer decoder-only mini-GPT on `mini-c4` (`29,373` batches ≈ 1B tokens, `32k` SentencePiece, `<|endoftext|>`) with weight-tied `PositionalEmbedding(reverse=True)`, `WarmupSchedule` (`0 -> 1e-4` over `1,000` steps, Fig. 16.2), and `SparseCategoricalCrossentropy(from_logits=True)` (~2 hours on A100, ~35% val next-token acc, pp. 573–586, Listings 16.1–16.8).
 
 **What we infer:**
@@ -105,7 +105,7 @@ Sec. 16.5 — Decoding / Sampling Strategies & Temperature Math (pp. 589–593, 
 - **Rationale:** Causal masking makes past K/V tensors immutable across steps (giving 1,000× speedups via caching), while hard tail truncation (Top-K) removes low-probability hallucinations that temperature alone never zeroes out.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet diagnoses uncompiled eager generation (`minutes` vs. `200,000 tok/s` training); shows static-shape padded `compiled_generate()` via `predict()` (`0.487 s` for 64 tokens, Listings 16.9–16.10); explains KV caching as the Transformer equivalent of RNN state (up to `1,000×` speedup on long sequences, pp. 588–589); compares Greedy (`argmax`), Random (`categorical`), Temperature (`0.2 / 0.8 / 2.0`), Top-K (`ops.top_k`, `k=5 / 20`, combined `k=5, T=0.5`, Fig. 16.3), and Beam Search; and clarifies that scale—not recipe—separates mini-GPT from ChatGPT (`100×` params, `1,000×` steps, pp. 587–593).
 
 **What we infer:**
@@ -175,7 +175,7 @@ Gemma Preprocessor `padding_mask` & `sample_weight` (p. 601) + Outer Multi-Round
 - **Rationale:** Adam stores 3 extra float32 tensors per trainable weight (3× weight VRAM), making full fine-tuning impossible on single GPUs, whereas downstream behavioral adaptation lives in a low-rank subspace.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet cites Llama 2's 1.3M kWh energy footprint (~45k US homes/day); loads `gemma_2b_en` (`2,506,172,416` params, `9.34 GB`, `256k` vocab, `3T` tokens); details Gemma's 4 updates over Vaswani 2017 (Pre-Norm, single-head K/V MQA, gated FFN, RoPE); demonstrates base autocomplete vs. hallucinating Barack Obama as 61st president; loads `databricks-dolly-15k`; calculates full-fine-tuning OOM (`10 GB` weights + `30 GB` Adam grads/momentum/velocity = `40 GB` on A100); derives LoRA (`2048×2048 = 4,194,304` vs. `rank=8 = 32,768` params, Figs. 16.4–16.5) and enables `gemma_lm.backbone.enable_lora(rank=8)` (`542,720` trainable params / `2.07 MB`, ~60% next-token acc in 1 epoch, still hallucinating Donald Trump as 61st president); and explains OpenAI's 3-step RLHF (SFT -> Reward Model -> PPO, Fig. 16.6, pp. 594–609, Listings 16.11–16.14).
 
 **What we infer:**
@@ -249,7 +249,7 @@ Sec. 16.11 & 16.12 — Compute-Optimal Scaling, Deployment Economics & The Data 
 - **Rationale:** Unified sequence interfaces unlock multimodal generality without bespoke heads, RAG eliminates the cutoff/private-data barrier at a fraction of retraining cost, and inference cost often dominates real-world ROI.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet presents PaliGemma (`pali_gemma_3b_mix_448`, `2,923,335,408` params, `400M` vision encoder -> `256` `(2048-D)` image tokens, response-only loss, caption/VQA/detection `<loc0280><loc0371><loc0380><loc0685> glasses`, `scale = image.shape[0] / 1024.`, Figs. 16.7–16.8, Listing 16.15); defines RAG via vector databases (connecting Q/K/V to attention) solving cutoff date, private data, and hallucination grounding; cites Stanford HAI's (Bommasani et al. 2021) Foundation Model definition; and analyzes 2018–2025 scaling (GPT-3 undertrained, flat/varied params vs. surging tokens in Fig. 16.9, deployment cost trade-off, sample-efficiency gap, exhaustion of human text, and models 'eating their own tail', pp. 609–620).
 
 **What we infer:**

@@ -23,7 +23,7 @@ Once finished, `tuner.get_best_hyperparameters(top_n)` (Listing 18.3) retrieves 
 - **Rationale:** Because discrete search spaces scale combinatorially and each trial costs a full training run, uninformed exhaustive search wastes compute and leaks validation information into hyperparameters, whereas curated macro-templates focus Bayesian search where real generalization gains live.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet and Watson identify three reasons hyperparameter optimization is harder than weight training (discrete non-differentiable space, expensive full-retrain feedback, noisy signal), walk through Listings 18.1–18.3 (`build_model`, `SimpleMLP(kt.HyperModel)`, `kt.BayesianOptimization`, `kt.Objective`, `tuner.search`, `get_best_hyperparameters`, `get_best_epoch` with `patience=10`, retraining on `x_train_full` for `int(best_epoch * 1.2)`, `get_best_models`), warn about validation-set overfitting, and recommend constrained search spaces and `kt.applications.HyperXception`/`HyperResNet` (pp. 664–672).
 
 **What we infer:**
@@ -121,7 +121,7 @@ A stronger baseline computes a weighted average (`0.5 * preds_a + 0.25 * preds_b
 - **Rationale:** If all models share the same architectural biases, averaging preserves that shared error; when models err on different regions of the data manifold, weighted pooling reduces both variance and structural bias.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains ensembling via the blind men and the elephant parable, shows unweighted (`0.25 * ...`) and empirically weighted (`0.5, 0.25, 0.1, 0.15`) prediction averaging with Nelder-Mead or random search, argues diversity beats re-seeding the same model, and recounts placing 4th with Andrei Kolev in the 2014 Kaggle Higgs Boson challenge where a weaker regularized greedy forest strongly lifted the ensemble (pp. 672–674).
 
 **What we infer:**
@@ -186,7 +186,7 @@ Vertical Partitioning Output Concatenation (p. 677), ASIC/TPU Acronyms (p. 683),
 - **Rationale:** Vertical sharding aligns with parallelizable matmul/conv axes to minimize inter-GPU stalls, JAX's SPMD compiler moves compute automatically to where sharded variables live, and prefetching/caching/step-fusing eliminate host-to-accelerator starvation.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet and Watson present Fig. 18.1 (loop of progress), compare data vs. model parallelism and horizontal vs. vertical partitioning (Listing 18.4, ~1B + ~512M Dense params), depict 2×4 hybrid distribution across 8 GPUs (Fig. 18.2), demonstrate JAX `DataParallel` (~2×/3.8×/7.3× speedup on 2/4/8 GPUs) and `DeviceMesh` + `LayoutMap` + `ModelParallel` + `NamedSharding`/`visualize_sharding`, recommend `tf.data.Dataset.prefetch(tf.data.AUTOTUNE)`, and detail TPU training (15× faster than P100, 3× more cost-effective, `dataset.cache()`, and step fusing via `steps_per_execution=8`) (pp. 674–684).
 
 **What we infer:**
@@ -281,7 +281,7 @@ Floating-point numbers are non-uniformly spaced binary encodings of the form `{s
 - **Rationale:** Forward matmuls tolerate 16-bit or rescaled 8-bit quantization noise well, while optimizer weight accumulations and softmax/crossentropy require 32-bit dynamic range and resolution (~1e-7) so small gradient updates do not underflow or diverge.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet and Watson explain non-uniform floating-point encoding and Fig. 18.3 (Pi in `float32`), give safe resolutions (`1e-16`, `1e-7`, `1e-3`), compare `float16` (5 exp / 10 mantissa) vs. `bfloat16` (8 exp / 7 mantissa) in the p. 687 table, show Keras 3 `keras.config.set_dtype_policy('float16'|'mixed_float16')`, `variable_dtype` vs. `compute_dtype`, per-layer `dtype='float32'`, fixed `loss_scale_factor=10` and `LossScaleOptimizer`, Keras built-in `float8` training (`Dense`/`EinsumDense`/`Embedding`, viable only >5B on H100), abs-max `int8` matmul from scratch with exact numerical verification, and `model.quantize('int8')` (pp. 685–691).
 
 **What we infer:**

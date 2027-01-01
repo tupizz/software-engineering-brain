@@ -25,7 +25,7 @@ Sec. 13.4 — Common-Sense Non-ML Baseline (pp. 443–444, Listing 13.9): Always
 - **Rationale:** Randomly shuffling raw timesteps leaks future weather into training (inflating scores dramatically), while skipping the common-sense baseline hides when a neural model fails to beat a 1-line heuristic.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet categorizes forecasting, anomaly detection (typically unsupervised), classification, and event/hotword detection; parses Jena weather (`420,551` rows, 14 sensors, 2009–2016); highlights multi-scale periodicity (Figs. 13.1–13.2); mandates chronological `50/25/25` splits (`210,225 / 105,112 / 105,114`) and train-only normalization; explains `timeseries_dataset_from_array()` with `sampling_rate=6`, `sequence_length=120`, `delay=sampling_rate*(sequence_length+24-1)`; and computes the common-sense persistence baseline (`Val MAE 2.44 °C`, `Test MAE 2.62 °C`, pp. 434–444, Listings 13.1–13.9).
 
 **What we infer:**
@@ -104,7 +104,7 @@ Sec. 13.9 — Keras Recurrent API (`return_sequences`), Vanishing Gradients & LS
 - **Rationale:** Even when a simple predictive rule lives inside a general Dense network's hypothesis space, SGD needs the right structural inductive bias (recurrent state + carry highway) to discover it reliably.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet tests Dense (`Flatten->Dense(16)->Dense(1)`, Listing 13.10, Fig. 13.3) and Conv1D (`Conv1D(8,24/12/6)+MaxPool1D+GlobalAvgPool1D`, Fig. 13.4) before LSTM (`LSTM(16)->Dense(1)`, Val `2.39 °C`, Test `2.55 °C`, Listing 13.12, Fig. 13.5); derives RNN loops & NumPy forward pass (Listings 13.13–13.15, Figs. 13.6–13.7); explains `return_sequences` & stacking (Listings 13.16–13.19); derives the LSTM carry track & `c_{t+1} = i_t*k_t + c_t*f_t` (Listings 13.20–13.21, Figs. 13.8–13.10); and cautions against over-interpreting gate names (pp. 444–459).
 
 **What we infer:**
@@ -180,7 +180,7 @@ Why LSTM Units Double (`16 -> 32`) and Why Validation MAE Sits Below Training MA
 - **Rationale:** Every structural add-on (recurrent dropout, stacking, bidirectionality) trades speed, capacity, or temporal symmetry—each only helps when the domain's physical dynamics match its assumptions.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet introduces Yarin Gal's (2015) time-constant `dropout`/`recurrent_dropout` (Val `2.27 °C`, Test `2.45 °C`, Listing 13.22, Fig. 13.11), explains CPU vs. GPU & cuDNN kernel fallback + `unroll=True` (pp. 462–463), stacks two `GRU` layers (Cho et al., 2014; Test `2.39 °C`, `-8.8%`, Listing 13.23, Fig. 13.12), explains why `Bidirectional` shines on NLP but fails on recency-dominated weather (Listing 13.24, Fig. 13.13), estimates the `~10%` single-station weather ceiling, and delivers the 'Markets and machine learning' information-arbitrage warning (pp. 459–470).
 
 **What we infer:**

@@ -23,7 +23,7 @@ Preprocessing (Listing 2.4) reshapes images from `(60000, 28, 28)` uint8 `[0, 25
 - **Rationale:** A working 15-line reference model anchors every abstract concept (tensors, matrix products, gradients, overfitting) to concrete shapes, loss numbers, and verifiable accuracy.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Notes executable code is more precise and accessible than mathematical notation (p. 20) and points workspace setup to Appendix A / Chapter 3 (p. 21).
 - Defines MNIST (60,000 train + 10,000 test, 28×28 grayscale, 10 classes, NIST 1980s; Figure 2.1), classes/samples/labels callout, and NumPy's role as numerical exchange format lacking GPU/autodiff (pp. 21–22).
 - Provides Listings 2.1–2.7: `Dense(512, relu)` + `Dense(10, softmax)`, `compile(optimizer='adam', loss='sparse_categorical_crossentropy', metrics=['accuracy'])`, float32 `/ 255` scaling, `fit(epochs=5, batch_size=128)` achieving 98.9% train accuracy, `predictions[0][7] == 0.99999106` (label 7), and `evaluate` giving `test_acc: 0.9785` (97.8%), noting the train-test gap is overfitting (pp. 22–25).
@@ -89,7 +89,7 @@ Every tensor is uniquely described by three key attributes: (1) Number of axes /
 - **Rationale:** Over half of beginner and agent deep-learning runtime bugs stem from silent shape/rank mismatches or accidental integer/float64 dtypes.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Defines tensors as multidimensional numerical containers where a dimension is called an axis (p. 25).
 - Walks through rank-0 scalars (`ndim == 0`, shape `()`), rank-1 vectors (`ndim == 1`, warning not to confuse a 5D vector with a 5D/rank-5 tensor), rank-2 matrices (rows/columns), and rank-3/4/5 tensors (pp. 26–27).
 - Defines the three key attributes: number of axes (`ndim`/rank), `shape`, and `dtype` (`float16`, `float32`, `float64`, `uint8`, `bool`, TensorFlow `string`), inspecting MNIST `train_images` (`ndim=3`, `shape=(60000, 28, 28)`, `dtype=uint8`) and plotting `train_images[4]` (digit `9`) in Listing 2.8 / Figure 2.2 (pp. 27–29).
@@ -151,7 +151,7 @@ Almost all real-world ML data maps cleanly onto four canonical tensor ranks: (1)
 - **Rationale:** Wrong channel ordering silently scrambles convolutions without crashing if H == W, and uncompressed video/image tensors exhaust GPU VRAM orders of magnitude faster than compressed disk files.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Demonstrates NumPy tensor slicing (`[10:100]`, `[:, 14:, 14:]`, negative-index center crop `[:, 7:-7, 7:-7]`) and mini-batch indexing along axis 0 (`train_images[128 * n : 128 * (n + 1)]`) (pp. 29–30).
 - Catalogs the four standard real-world tensor modalities with exact examples: vector `(100000, 3)` & `(500, 20000)`, timeseries `(250, 390, 3)` & `(1000000, 280, 128)` (Figure 2.3), images `(128, 256, 256, 1/3)` channels-last (JAX/TF) vs. `(128, 1/3, 256, 256)` channels-first (PyTorch) (Figure 2.4), and video `(4, 240, 144, 256, 3)` = `106,168,320` values = `405 MB` in float32 (pp. 30–34).
 - Clarifies that real-world video files are much lighter than raw 405 MB float32 tensors because they are not stored in float32 and are typically compressed by a large factor, such as the MPEG format (p. 34).
@@ -210,7 +210,7 @@ Chollet benchmarks 1,000 iterations on `(20, 100)` random matrices: vectorized N
 - **Rationale:** Python interpreter overhead per scalar element makes naive loops >100× slower on CPU and prevents GPU/XLA kernel fusion altogether.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Decomposes `Dense(512, activation='relu')` into `output = relu(matmul(input, W) + b)` where `relu(x) = max(x, 0)` stands for 'REctified Linear Unit' (p. 34).
 - Explains element-wise operations, vectorization (1970–1990 vector supercomputers), BLAS (Basic Linear Algebra Subprograms in Fortran/C), and GPU CUDA vectorization (pp. 35–36).
 - Implements `naive_relu` and `naive_add` (using `x = x.copy()` to avoid mutating input) and benchmarks 1,000 runs on `(20, 100)` arrays: `0.02 s` (NumPy/BLAS) vs. `2.45 s` (naive Python) (pp. 35–36).
@@ -266,7 +266,7 @@ Crucially, this repetition is purely virtual—no expanded copy is ever allocate
 - **Rationale:** Virtual broadcasting is fast and zero-copy when intentional, but unintentional rank mismatches can produce valid yet mathematically wrong `(N, N)` tensors that silently corrupt loss functions.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Defines broadcasting's two steps (adding broadcast axes to match `ndim`, then virtually repeating along new axes without creating a new tensor in memory) using `X` `(32, 10)` + `y` `(10,)` via conceptual `expand_dims` + `tile` and `naive_add_matrix_and_vector` (pp. 36–38).
 - States the general trailing-shape rule `(a, b, ..., n, n+1, ..., m)` with `(n, n+1, ..., m)` and gives the 4D example `np.maximum((64, 3, 32, 10), (32, 10)) -> (64, 3, 32, 10)` (p. 38).
 
@@ -325,7 +325,7 @@ Crucially, as soon as either tensor has `ndim > 1`, `matmul` is NOT symmetric (`
 - **Rationale:** Matrix multiplication is non-commutative and maps batch rows of features `b` into `c` output units; swapping operands either crashes on shape mismatch or silently computes the wrong linear map if square.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Introduces `np.matmul`, `keras.ops.matmul`, and `@` shorthand, implementing `naive_vector_product`, `naive_matrix_vector_product`, and `naive_matrix_product` (pp. 38–41).
 - Emphasizes non-symmetry when `ndim > 1`, presents the Matrix product box diagram (Figure 2.5, p. 42), and states higher-rank shape rules `(a, b, c, d) • (d,) -> (a, b, c)` and `(a, b, c, d) • (d, e) -> (a, b, c, e)` (pp. 40–42).
 
@@ -383,7 +383,7 @@ Transposition (`np.transpose(x)`) is a distinct, crucial special operation: inst
 - **Rationale:** Calling `reshape((2, 3))` on a `(3, 2)` matrix mixes entries across original rows (`[0,1,2]` vs. transpose `[0,2,4]`), silently scrambling structured data if used where transpose was intended.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Illustrates `reshape` on `train_images.reshape((60000, 28 * 28))` and on `[[0, 1], [2, 3], [4, 5]]` `(3, 2) -> (6, 1) -> (2, 3)`, emphasizing constant total coefficient count (p. 43).
 - Defines matrix transposition (`np.transpose(x)`) as exchanging rows and columns so `x[i, :]` becomes `x[:, i]`, converting `(300, 20)` to `(20, 300)` (p. 43).
 
@@ -440,7 +440,7 @@ Then comes one of the most important algebraic proofs in deep learning (p. 49): 
 - **Rationale:** The composition of affine maps is closed under composition (`W2(W1 x + b1) + b2 = W' x + b'`), so bare linear depth collapses into rank-constrained linear regression.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Illustrates 2D point `A = [0.5, 1]` (Figure 2.6), vector arrow (Figure 2.7), vector sum with `B = [1, 0.25]` (Figure 2.8), translation (Figure 2.9), counterclockwise rotation matrix `R` (Figure 2.10), diagonal scaling matrix `S` (`[[1, 0], [0, -0.5]]`, Figure 2.11), and affine transform `W · x + b` (Figure 2.12) (pp. 44–48).
 - Proves algebraically that `affine2(affine1(x)) = (W2 @ W1) @ x + (W2 @ b1 + b2)` stays affine—so a multi-layer Dense network without activations is 'a linear model in disguise'—and shows `relu(W · x + b)` folding negative space in Figure 2.13 (p. 49).
 
@@ -501,7 +501,7 @@ Chollet's signature 3D mental model (Figure 2.14): take two colored sheets of pa
 - **Rationale:** Finding one giant single-step transformation to flatten tangled high-dimensional data requires exponentially wide shallow layers, whereas sequential uncrumpling stays tractable.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Introduces the crumpled red-and-blue paper-ball metaphor for two-class classification and defines a manifold as a continuous surface like a crumpled sheet of paper (Figure 2.14, pp. 49–50).
 - Explains why deep learning excels: it decomposes a complex geometric disentanglement into a chain of simple elementary transformations applied layer by layer (p. 50).
 
@@ -556,7 +556,7 @@ Generalizing from scalar inputs to a weight matrix `W` gives the gradient `grad(
 - **Rationale:** The gradient points uphill (steepest increase) only in an infinitesimal neighborhood around `W0`; stepping too far overshoots the curved valley.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Names `W` (kernel) and `b` (bias), random initialization, the 4-step training loop, and why naive per-coefficient perturbation (0.3 -> 0.35/0.25) needs 2 forward passes per weight (pp. 50–51).
 - Explains continuity (`epsilon_x -> epsilon_y`), smoothness, local linear approximation `f(x + epsilon_x) = y + a * epsilon_x`, derivative `f'(x)` (Figures 2.15–2.17, pp. 52–54).
 - Defines the gradient `grad(loss_value, W0)` (same shape as `W`), partial derivatives `grad_ij(f(W), w_ij)` callout box, and tensor update `W1 = W0 - step * grad(f(W0), W0)` explaining why `step` must stay small (pp. 54–56).
@@ -617,7 +617,7 @@ Figure 2.19 visualizes descent down a 2D loss surface (`5` blue valley to `45` r
 - **Rationale:** Mini-batches saturate GPU parallelism while injecting helpful gradient noise, and momentum smooths oscillations across curved ravines.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Explains why solving `grad(f(W), W) = 0` analytically is intractable for N in thousands/billions and writes out the 5-step mini-batch SGD algorithm (pp. 56–57).
 - Contrasts mini-batch SGD, true SGD (1 sample), and full batch GD, illustrating 1D descent (Figure 2.18), 2D surface (Figure 2.19) with the warning that low-dimensional intuition can mislead in 1,000,000D space, and local vs. global minimum (Figure 2.20) (pp. 58–60).
 - Explains optimizers (SGD with momentum, Adagrad, RMSprop) and provides the naive physics-inspired momentum loop using `past_velocity` and `momentum = 0.1` (pp. 59–61).
@@ -681,7 +681,7 @@ With concrete inputs `x = 2`, `w = 3`, `b = 1`, `y_true = 4`: the forward pass (
 - **Rationale:** Breaking out into plain NumPy/Python breaks the computation graph edges, severing gradient propagation silently.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - States the chain rule for 2-function `fg` and 4-function `fghj` compositions (pp. 61–62).
 - Defines computation graphs as DAGs of tensor operations that treat computation as data (enabling auto-distribution and automatic differentiation), depicting the 2-layer MNIST graph (Figure 2.21, p. 63).
 - Walks step-by-step through `loss_val = abs(y_true - (w * x + b))` with `x=2, w=3, b=1, y_true=4` across Figures 2.22–2.25: `x1=6, x2=7, loss_val=3`, local derivatives `1, 1, 1, 2`, `grad(loss_val, w) = 1 * 1 * 2 = 2`, `grad(loss_val, b) = 1 * 1 = 1`, noting multiple paths are summed, and recalling hand-writing gradients in C in the 2000s (pp. 64–69).
@@ -743,7 +743,7 @@ To make every moving part explicit, Section 2.13.1 implements three minimal clas
 - **Rationale:** When a high-level Keras/PyTorch model breaks on shape mismatch, frozen weights, or custom losses, the low-level mental model immediately pinpoints the bug.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Reviews Section 2.1's MNIST pipeline and calculates 2,345 gradient updates (469 per epoch for 5 epochs at batch_size=128) (pp. 69–70).
 - Implements `NaiveDense` (with `keras.Variable` uniform `W` and zeros `b`, `ops.matmul`, `weights` property), `NaiveSequential` (`assert len(model.weights) == 4`), and `BatchGenerator` (`math.ceil(len(images) / batch_size)`) (pp. 70–73).
 - Initializes NaiveDense weights using exact 3rd Edition syntax `self.W = keras.Variable(shape=(input_size, output_size), initializer="uniform")` and `self.b = keras.Variable(shape=(output_size,), initializer="zeros")`—passing no explicit `minval`/`maxval` arguments (p. 71).
@@ -800,7 +800,7 @@ Section 2.14 wraps `one_training_step` inside `fit(model, images, labels, epochs
 - **Rationale:** Calling `tape.gradient` on a scalar `average_loss` ensures clean gradient aggregation, keeping updates outside the tape avoids recording optimizer math into the graph, and Keras optimizers handle momentum/adaptive schedules cleanly.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Presents Listing 2.9 (`one_training_step`), manual `w.assign(w - g * learning_rate)` (`1e-3`) vs. `optimizers.SGD(learning_rate=1e-3).apply_gradients(zip(gradients, weights))`, and `tf.GradientTape()` recording tensor operations for automatic differentiation (pp. 73–75).
 - Implements the full `fit()` epoch/batch loop (`epochs=10, batch_size=128`), evaluates on `test_images` getting `accuracy: 0.83`, and closes with Section 2.16's 6-bullet summary of tensors, geometric ops, weights, loss, mini-batch SGD, and backpropagation (pp. 75–77).
 

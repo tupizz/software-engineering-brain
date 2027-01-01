@@ -23,7 +23,7 @@ Sec. 12.1.2 — Single-Stage Detectors (RetinaNet, SSD, YOLO, p. 417): Predict b
 - **Rationale:** Two-stage R-CNNs get squeezed from both sides: single-stage detectors dominate latency-constrained edge/real-time deployments, while foundation segmentation models like SAM deliver strictly richer masks when heavy server GPUs are available.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explains counting/tracking/cropping (OCR) use cases, proves why detection saves both compute and labeling cost over segmentation, contrasts two-stage R-CNN (Selective Search heuristic vs. Faster R-CNN RPN + second-stage classifier) against single-stage RetinaNet/SSD/YOLO, gives his practical take against needing R-CNN in most apps, and notes the ~450-line Keras.io RetinaNet from-scratch tutorial (pp. 415–417).
 
 **What we infer:**
@@ -86,7 +86,7 @@ Restoring Static Shapes After `tf.py_function` (`get_dataset`, p. 421) & Visual 
 - **Rationale:** Silent coordinate-order swaps (`xyxy` vs. `yxyx`), relative-vs-absolute mismatches, or augmenting images without updating boxes destroy detection supervision without throwing any runtime exception.
 
 ### Provenance (Author Says vs. Inferred vs. Created Example)
-**Author says (MEAP V03):**
+**Author says (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet builds the full Pascal VOC 2007 XML loader (20 classes, ~10k trainval images, >23k objects, skipping `difficult`), defines all 6 bounding-box formats (`yxyx`, `xyxy`, `xywh`, `rel_yxyx`, `rel_xyxy`, `rel_xywh`), wires `convert_format` + `Resizing(640,640, pad_to_aspect_ratio=True)` + `RandomFlip('horizontal')` + `MaxNumBoundingBoxes(100)`, loads `retinanet_resnet50_fpn_coco` (80-node adaptation vs. 20-node fresh head), trains 10 epochs monitoring `bbox_regression_loss + cls_logits_loss`, defines 5-step mAP, and plots Fig. 12.3 predictions (pp. 417–433, Figs. 12.1–12.3).
 
 **What we infer:**

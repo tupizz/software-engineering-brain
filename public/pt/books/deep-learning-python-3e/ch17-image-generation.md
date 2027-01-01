@@ -23,7 +23,7 @@ Sec. 17.1.3 — Implementação Agnóstica de Backend do VAE em Keras 3 no MNIST
 - **Por que vale:** Strides preservam geometria espacial, amostragem estocástica + KL eliminam buracos no espaço latente e `compute_loss()` roda sem alterações em TensorFlow, JAX e PyTorch.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica amostragem latente e texto-para-imagem (Figs. 17.1–17.2) e a ausência de modelo físico; dispensa GANs na 3ª edição; contrasta autoencoders clássicos (Fig. 17.3) com VAEs (Kingma & Welling 2013, Rezende et al. 2014); constrói um VAE 2D no MNIST (encoder strided de `69.076` params, `Sampler` com `SeedGenerator` e `exp(0.5 * z_log_var)`, decoder `Conv2DTranspose` de `65.089` params, `compute_loss()` agnóstico somando BCE em `axis=(1,2)` + KL); treina em 70.000 dígitos por 30 épocas (`batch_size=128`); e decodifica grade 30×30 (Fig. 17.4, pp. 621–633, Listings 17.1–17.6).
 
 **Inferência:**
@@ -109,7 +109,7 @@ Tamanho Fixo de Lote via `.rebatch(batch_size, drop_remainder=True)` (p. 636, no
 - **Por que vale:** Escalas casadas e mistura de variância unitária mantêm ativações estáveis em todo `t in [0, 1]`, enquanto Polyak EMA suaviza oscilações de peso em lotes de tempo aleatório.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica alucinações de super-resolução (Blade Runner e foto da Lua borrada, Fig. 17.5) e difusão reversa iterativa (Fig. 17.6, citação de Michelangelo); carrega Oxford Flowers 102 (`8.189` imagens, `crop_to_aspect_ratio=True`, `128×128`, Fig. 17.7); constrói U-Net residual Swish (`widths=[32,64,96,128]`, `block_depth=2`, `AveragePooling2D`, `UpSampling2D` bilinear, saída zero-init); define agenda cosseno (`0,02..0,95`, `noise² + signal² == 1`, Listing 17.7, Fig. 17.8); implementa `DiffusionModel` com `Normalization`, MAE em `compute_loss()`, `denoise()` e `generate()`; e treina 100 épocas (~90 min em T4) com `AdamW(InverseTimeDecay, use_ema=True, ema_overwrite_frequency=100)` + `VisualizationCallback` (Fig. 17.9, pp. 633–646).
 
 **Inferência:**
@@ -185,7 +185,7 @@ Condicionamento por Texto no Treino vs. Geração (p. 646) e `preprocessor.gener
 - **Por que vale:** Meia precisão reduz pela metade a VRAM e acelera a GPU; fixar o ruído isola semântica do prompt de mudanças aleatórias de cena; e arcos esféricos preservam a norma no espaço de alta dimensão.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet explica difusão condicionada a texto (BERT/CLIP) e carrega `stable_diffusion_3_medium` via `keras_hub.models.TextToImage` (`float16`, prompts em lote, `num_steps=25–28`, `guidance_scale=7,0–7,5`, Figs. 17.10–17.11); demonstra `Backbone` (`encode_text_step`, `denoise_step`, `decode_step`) com `@jax.jit` + `keras.StatelessScope` + `ops.fori_loop`; implementa `slerp` em `float32` (`dot_threshold=0,9995`) com latentes fixos `seed=42` `(1, H//8, W//8, 16)`; executa morphing de borboletas em 64 quadros e grade 8×8 de 4 pontas (Fig. 17.12); e encerra o Cap. 17 (pp. 646–662).
 
 **Inferência:**

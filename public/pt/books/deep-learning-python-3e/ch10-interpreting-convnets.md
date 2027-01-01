@@ -23,7 +23,7 @@ Três Leis Universais e a Analogia da Bicicleta de Memória (pp. 361–363, Fig.
 - **Por que vale:** Grades de ativações intermediárias expõem ReLUs mortas, erro de escala na entrada e colapso espacial muito antes de a acurácia global indicar *onde* na pilha a representação falhou.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet apresenta a interpretabilidade de convnets, constrói o `activation_model` de 9 saídas sobre a convnet aumentada do Cap. 8 (Listings 10.1–10.6, Figs. 10.1–10.3), documenta as 3 leis das ativações intermediárias (bordas iniciais, abstração crescente, esparsidade crescente), define redes profundas como pipelines de destilação de informação e as compara a desenhos de bicicleta de memória (Fig. 10.4, pp. 354–363).
 
 **Inferência:**
@@ -97,7 +97,7 @@ Sec. 10.3–10.5 — Subida de Gradiente na Entrada nos 3 Backends (pp. 366–36
 - **Por que vale:** `predict()` quebra a diferenciação automática ao converter para NumPy, pixels de borda sofrem artefatos de padding e gradientes sem normalização variam absurdamente entre camadas — travando em ruído ou estourando a saturação.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet constrói o `feature_extractor` da Xception (Listings 10.7–10.10), define `compute_loss` com recorte de borda, explica `model.predict(x)` vs. `model(x)` (p. 365) e normalização L2 de gradientes (`ops.normalize`), e implementa subida de gradiente na entrada em TensorFlow (Listing 10.11), PyTorch (Sec. 10.4) e JAX (Sec. 10.5, pp. 363–369).
 
 **Inferência:**
@@ -182,7 +182,7 @@ Costurando Grades de 64 Filtros e a Analogia de Fourier (pp. 371–373, Listing 
 - **Por que vale:** Convnets saudáveis sempre exibem progressão limpa estilo Fourier de bordas orientadas -> texturas -> motivos naturais; grades borradas ou vazias diagnosticam inicialização ruim, treino colapsado ou desalinhamento de domínio.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet implementa `generate_filter_pattern` (30 iterações, `lr=10.`, init uniforme `[0,4, 0,6]`, Listing 10.12), `deprocess_image` (padronização + recorte central de 25px, Listing 10.13, Fig. 10.5), o gerador de grade 8×8 de 64 filtros (Listing 10.14) e explica a hierarquia estilo Fourier em `block2_sepconv1`, `block4_sepconv1` e `block8_sepconv1` (Fig. 10.6, pp. 369–373).
 
 **Inferência:**
@@ -257,7 +257,7 @@ Ponderação por Canal, ReLU e Sobreposição na Foto (Sec. 10.7.4 e 10.8, pp. 3
 - **Por que vale:** Alta acurácia no teste pode esconder atalhos fatais (ex.: classificar neve no fundo como 'lobo' ou régua no raio-X como 'tumor'); o Grad-CAM expõe vieses espaciais em segundos sem precisar de anotações de bounding box.
 
 ### Proveniência (Autor vs. Inferência vs. Exemplo Criado)
-**O autor afirma (MEAP V03):**
+**O autor afirma (3rd Edition MEAP V03 (Manning Publications, 2025)):**
 - Chollet cita Selvaraju et al. (2017) Grad-CAM, executa a Xception pré-treinada completa na foto dos elefantes africanos (`87%` índice `386`, Listing 10.15, Fig. 10.7), divide em `block14_sepconv2_act` (Listings 10.16–10.17), implementa gradientes da classe vencedora em TF (Listing 10.18), PyTorch (Sec. 10.7.2) e JAX (Sec. 10.7.3), calcula ponderação por gradiente + mapa ReLU + sobreposição `jet` a 40% (Listings 10.19–10.21, Figs. 10.8–10.9) e encerra com a Sec. 10.8 (pp. 373–386).
 
 **Inferência:**
