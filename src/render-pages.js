@@ -105,7 +105,7 @@ export function layout({ lang, route, title, description, mdAlt, bodyHtml, extra
           <li><a href="${locPath(lang, '/books/philosophy-design')}">APOSD · A Philosophy of Software Design 2e</a></li>
           <li><a href="${locPath(lang, '/books/pragmatic-programmer')}">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
           <li><a href="${locPath(lang, '/books/legacy-code')}">WELC · Working Effectively with Legacy Code</a></li>
-          <li><a href="${locPath(lang, '/books/deep-learning-python-3e')}">DLWP3 · ${tr('Deep Learning with Python 3e (Pilot Ch. 5)', 'Deep Learning com Python 3ª Ed. (Cap. 5 Piloto)')}</a></li>
+          <li><a href="${locPath(lang, '/books/deep-learning-python-3e')}">DLWP3 · ${tr('Deep Learning with Python 3e (19 Ch. · 190 SVGs)', 'Deep Learning com Python 3ª Ed. (19 Caps. · 190 SVGs)')}</a></li>
         </ul>
       </div>
       <div class="footer-col">
@@ -192,7 +192,7 @@ export function renderHomePage(brain, lang) {
 
           <div class="hero-actions">
             <a class="btn btn-primary" href="#books">${ICONS.book} ${tr('Browse Books', 'Explorar Livros')}</a>
-            <a class="btn btn-secondary" href="${locPath(lang, '/books/deep-learning-python-3e/ch05-fundamentals-of-ml')}">${tr('DLWP3 Pilot Ch. 5', 'DLWP3 Cap. 5 Piloto')}</a>
+            <a class="btn btn-secondary" href="${locPath(lang, '/books/deep-learning-python-3e')}">${tr('DLWP3 · 19 Chapters', 'DLWP3 · 19 Capítulos')}</a>
             <a class="btn btn-secondary" href="${locPath(lang, '/articles')}">${tr(`2026 Articles (${st.articles}/${st.articlesPlanned})`, `Artigos 2026 (${st.articles}/${st.articlesPlanned})`)}</a>
             <a class="btn btn-secondary" href="${locPath(lang, '/skills')}">${ICONS.terminal} ${st.skills} Agent Skills</a>
             <a class="btn btn-secondary" href="${locPath(lang, '/workbench')}">${ICONS.sliders} ${tr('Decision Workbench', 'Bancada de Decisão')}</a>
@@ -284,11 +284,11 @@ export function renderHomePage(brain, lang) {
     <!-- Architectural & Deep Learning Library Shelf -->
     <section class="band-flush" id="books">
       <div class="band-tight" style="border-bottom:0">
-        <div class="marker"><span class="marker-num">[02 / LIBRARY]</span><span class="marker-sep">·</span><span>${tr('FOUNDATIONAL BOOK EXTRACTIONS + MODULAR LEDGER PILOT', 'EXTRAÇÕES DOS LIVROS FUNDAMENTAIS + PILOTO COM LEDGER')}</span></div>
+        <div class="marker"><span class="marker-num">[02 / LIBRARY]</span><span class="marker-sep">·</span><span>${tr('SEVEN COMPLETE FOUNDATIONAL BOOKS · LEDGER-VERIFIED', 'SETE LIVROS FUNDAMENTAIS COMPLETOS · VERIFICADOS POR LEDGER')}</span></div>
         <h2 style="margin-bottom:6px">${tr('Seven foundational books, chapter by chapter', 'Sete livros fundamentais, capítulo por capítulo')}</h2>
         <p style="color:var(--ink-muted);max-width:68ch">${tr(
-          'Six complete engineering books plus Deep Learning with Python 3e (full 19-chapter ledger + verified 10/10 pilot Chapter 5 with 22 original vector SVGs, interactive simulator, and separate 2025–2026 research updates).',
-          'Seis livros completos de engenharia mais Deep Learning com Python 3ª Ed. (ledger completo de 19 capítulos + Capítulo 5 piloto verificado 10/10 com 22 SVGs vetoriais originais, simulador interativo e atualizações primárias de 2025–2026).'
+          'Six foundational software engineering books plus the complete 19-chapter extraction of Deep Learning with Python 3e (1,012 ledger items, 190 original vector SVGs, 5 tested Agent Skills, interactive simulator, and 14 verified 2025–2026 research updates).',
+          'Seis livros fundamentais de engenharia de software mais a extração completa dos 19 capítulos de Deep Learning com Python 3ª Ed. (1.012 itens no ledger, 190 SVGs vetoriais originais, 5 Agent Skills testadas, simulador interativo e 14 atualizações primárias de 2025–2026).'
         )}</p>
       </div>
 
@@ -324,29 +324,30 @@ export function renderHomePage(brain, lang) {
         }).join('')}
         ${(brain.modularBooks || []).map(entry => {
           const b = entry.book;
-          const pilot = entry.extractedChapters[0];
+          const pilot = entry.extractedChapters.find(c => c.chapter.num === 5) || entry.extractedChapters[0];
           const figCount = entry.extractedChapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
+          const verifiedCount = entry.extractedChapters.filter(c => Number.isFinite(c.verification?.testScore) && c.verification.testScore >= 9).length;
           const mdHref = isPt ? `/pt/books/${b.id}.md` : `/books/${b.id}.md`;
           return `<article class="book-cell">
             <a class="book-cover" href="${locPath(lang, `/books/${b.id}`)}">${renderBookCover(b.id)}</a>
             <div class="book-body">
               <div class="book-meta">
                 <span class="tag tag-accent">${b.code}</span>
-                <span class="tag tag-ok">${tr('Pilot Ch. 5 · 10/10', 'Cap. 5 Piloto · 10/10')}</span>
+                <span class="tag tag-ok">${entry.extractedChapters.length}/${(entry.ledger?.chapters || []).length} ${tr(`ch. · ${verifiedCount} verified`, `caps. · ${verifiedCount} verificados`)}</span>
                 <span class="tag">${b.year}</span>
               </div>
               <h3><a href="${locPath(lang, `/books/${b.id}`)}">${esc(t(b.title))}</a></h3>
               <p class="book-authors">${esc((b.authors || []).join(', '))} · ${esc(t(b.edition))}</p>
               <p class="book-thesis">${esc(t(b.thesis))}</p>
               <div class="book-stats">
-                <span>${(entry.ledger?.chapters || []).length} ${tr('ledger ch.', 'caps. ledger')}</span>
+                <span>${entry.extractedChapters.length}/${(entry.ledger?.chapters || []).length} ${tr('ch. ready', 'caps. prontos')}</span>
                 <span>${figCount} ${tr('SVG figs', 'SVGs')}</span>
                 <span>${(entry.updates2025?.updates || []).length} ${tr('2025–26 updates', 'updates 25–26')}</span>
                 <span>${entry.skills.length} skills</span>
               </div>
               <div class="book-links">
-                ${pilot ? `<a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}/${pilot.slug}`)}">${tr('Open Pilot Ch. 5', 'Abrir Cap. 5 Piloto')}</a>` : ''}
-                <a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${b.id}`)}">${tr('Book & Ledger', 'Livro e Ledger')}</a>
+                <a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}`)}">${tr(`Book & ${entry.extractedChapters.length} Chapters`, `Livro e ${entry.extractedChapters.length} Capítulos`)}</a>
+                ${pilot ? `<a class="btn btn-secondary btn-sm" href="${locPath(lang, `/books/${b.id}/${pilot.slug}`)}">${tr('Ch. 5 Core', 'Cap. 5 Core')}</a>` : ''}
                 <a class="btn btn-ghost btn-sm" href="${mdHref}">.md</a>
               </div>
             </div>
@@ -917,7 +918,7 @@ export function renderConceptsPage(brain, lang) {
             <div class="track-links">
               ${c.isModularBook ? (() => {
                 const mod = brain.modularBookMap?.[c.bookId];
-                const pilot = mod?.extractedChapters?.[0];
+                const pilot = mod?.extractedChapters?.find(x => x.chapter.num === 5) || mod?.extractedChapters?.[0];
                 return `<a class="quick-chip" href="${locPath(lang, pilot ? `/books/${c.bookId}/${pilot.slug}` : `/books/${c.bookId}`)}">${c.bookCode} · ${pilot ? `${tr('Ch.', 'Cap.')} ${pilot.chapter.num} · ${esc(t(pilot.chapter.title))}` : tr('Overview', 'Visão Geral')}</a>`;
               })() : (c.chapterIds || []).map(cid => {
                 const bk = brain.bookMap[c.bookId];

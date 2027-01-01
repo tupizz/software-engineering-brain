@@ -1,0 +1,1091 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DLWP3 Ch.18 · Best practices for the real world · Software Engineering Brain</title>
+  <meta name="description" content="Chapter 18 bridges student prototypes and real-world ML engineering across two axes: maximizing predictive performance and maximizing hardware speed/scale. First, Chollet and Watson replace manual hyperparameter fiddling with KerasTuner (model-building functions, HyperModel subclasses, RandomSearch/BayesianOptimization/Hyperband, executions_per_trial, overwrite=False crash recovery, retraining on full data for 1.2x best_epoch, validation-set overfitting, and premade search spaces like HyperXception/HyperResNet) and explain why model ensembling works only when candidate models are genuinely diverse (the blind men and the elephant parable, Nelder-Mead weighted averaging, and Chollet's 2014 Kaggle Higgs Boson 4th-place ensemble). Second, framed around the 'loop of progress' (Idea -&gt; Keras -&gt; Experiment -&gt; GPUs/TPUs -&gt; Results -&gt; TensorBoard), they cover Keras 3 distributed training on the JAX backend: DataParallel (single-line setup, ~2x/3.8x/7.3x scaling across 2/4/8 GPUs), horizontal vs. vertical model partitioning, 2D DeviceMesh + LayoutMap + ModelParallel sharding across 8 devices, TPU training (15x faster than P100, 3x more cost-effective, dataset.cache(), step fusing via steps_per_execution=8), floating-point precision (IEEE 754 float32 Pi encoding, float16 vs. bfloat16 bit layouts), mixed-precision training (keras.config.set_dtype_policy('mixed_float16'), variable_dtype vs. compute_dtype, fixed and dynamic LossScaleOptimizer), float8 training (&gt;5B models on H100), and post-training int8 quantization (abs-max scaling from scratch and one-line model.quantize('int8')).">
+  <link rel="canonical" href="https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch18-best-practices-real-world">
+  <link rel="alternate" hreflang="en" href="https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch18-best-practices-real-world">
+  <link rel="alternate" hreflang="pt-BR" href="https://software-engineering-brain.vercel.app/pt/books/deep-learning-python-3e/ch18-best-practices-real-world">
+  <link rel="alternate" hreflang="x-default" href="https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch18-best-practices-real-world">
+  <link rel="alternate" type="text/markdown" href="https://software-engineering-brain.vercel.app/books/deep-learning-python-3e/ch18-best-practices-real-world.md">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='2' y='2' width='24' height='24' rx='5' fill='%230f172a'/%3E%3Cpath d='M8 9.5h12M8 14h8M8 18.5h12' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='19.5' cy='14' r='2.4' fill='%23fb923c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <div class="reading-rail" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="24" height="24" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+    <path d="M8 9.5h12M8 14h8M8 18.5h12" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="19.5" cy="14" r="2.2" fill="#fb923c"/>
+  </svg>
+        <span>SE·BRAIN</span>
+        <span class="brand-tag">7 BOOKS · 2026 · LLMs</span>
+      </a>
+      <nav class="main-nav" aria-label="Primary navigation">
+        <a href="/">Brain</a><a href="/books/fundamentos-arq" aria-current="page">Books</a><a href="/articles">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+      </nav>
+      <div class="header-actions">
+        <button class="cmd-trigger" type="button" data-open-palette aria-label="Open command search">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+          <span class="cmd-label">Search…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <a class="icon-btn" href="/pt/books/deep-learning-python-3e/ch18-best-practices-real-world" data-lang-switch="pt" aria-label="Mudar para Português">PT</a>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Toggle dark mode"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <a href="/">Brain</a><a href="/books/fundamentos-arq" aria-current="page">Books</a><a href="/articles">Articles 2026</a><a href="/concepts">Principles</a><a href="/skills">Agent Skills</a><a href="/workbench">Workbench</a>
+  </nav>
+
+  <main class="shell">
+    
+    <div class="reader-layout">
+      <aside class="reader-left" aria-label="Chapter sections">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted)">
+          <span>DLWP3 · Ch. 18</span>
+          <span data-chapter-count>4 / 4</span>
+        </div>
+        <input class="toc-filter" type="search" data-toc-filter placeholder="Filter sections…" aria-label="Filter sections in Chapter 18">
+        <nav><div class="toc-part-lbl">DLWP3 · Ch. 18</div><a class="toc-link" href="#sec-18-1-hyperparameter-tuning-kerastuner"><span class="toc-num">18.1–18.2</span><span>Getting the Most Out of Your Models: Hyperparameter Optimization, KerasTuner &amp; Search-Space Design</span></a><a class="toc-link" href="#sec-18-3-model-ensembling"><span class="toc-num">18.3</span><span>Model Ensembling: Pooling Diverse Models to Beat Any Single Model</span></a><a class="toc-link" href="#sec-18-4-to-18-6-multi-gpu-and-tpu-distributed-training"><span class="toc-num">18.4–18.6</span><span>Scaling Training Across Multiple Devices: Loop of Progress, Multi-GPU Data &amp; Model Parallelism (JAX), and TPU Step Fusing</span></a><a class="toc-link" href="#sec-18-7-to-18-13-lower-precision-mixed-precision-float8-quantization"><span class="toc-num">18.7–18.13</span><span>Lower-Precision Computing: IEEE 754 Floating-Point, Float16/BFloat16 Inference, Mixed-Precision + Loss Scaling, Float8 Training &amp; Int8 Quantization</span></a><a class="toc-link" href="#figures"><span class="toc-num">03</span><span>All 3 Original Figures</span></a><a class="toc-link" href="#tables"><span class="toc-num">TB</span><span>Tables & Listings</span></a><a class="toc-link" href="#cross-book"><span class="toc-num">XB</span><span>Cross-Book Synthesis</span></a><a class="toc-link" href="#updates-2025-2026"><span class="toc-num">26</span><span>2025–2026 Updates</span></a><a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>Blind Proof 9/10</span></a></nav>
+      </aside>
+
+      <div class="reader-main">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Brain</a><span>/</span>
+          <a href="/books/deep-learning-python-3e">DLWP3</a><span>/</span>
+          <span>Ch. 18</span>
+        </nav>
+
+        <div class="book-header-row">
+          <div>
+            <div class="book-meta" style="margin-bottom:10px">
+              <span class="tag tag-accent">DLWP3 · CH 18</span>
+              <span class="tag">pp. 663–691 (MEAP V03)</span>
+              <span class="tag tag-ok">Verified 9/10</span>
+              <span class="tag">3 SVGs</span>
+            </div>
+            <h1>Best practices for the real world</h1>
+            <p style="margin:6px 0 0;font-size:15.5px;color:var(--ink-muted)">Deep Learning with Python, 3rd Edition · François Chollet, Matthew Watson</p>
+          </div>
+          <div class="copy-bar">
+            <button class="btn btn-secondary btn-sm" type="button" data-copy-url="/books/deep-learning-python-3e/ch18-best-practices-real-world.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg> Copy .md</button>
+            <a class="btn btn-ghost btn-sm" href="/books/deep-learning-python-3e/ch18-best-practices-real-world.md" download="deep-learning-python-3e-ch18-best-practices-real-world-en.md"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.5L10 13l3.5-3.5M4 16h12"/></svg> Download .md</a>
+          </div>
+        </div>
+
+        <!-- Short Plain-Language Summary (Top of Progressive Depth) -->
+        <div class="chapter-core" style="margin:18px 0 22px">
+          <strong>Short plain-language answer:</strong> Chapter 18 bridges student prototypes and real-world ML engineering across two axes: maximizing predictive performance and maximizing hardware speed/scale. First, Chollet and Watson replace manual hyperparameter fiddling with KerasTuner (model-building functions, HyperModel subclasses, RandomSearch/BayesianOptimization/Hyperband, executions_per_trial, overwrite=False crash recovery, retraining on full data for 1.2x best_epoch, validation-set overfitting, and premade search spaces like HyperXception/HyperResNet) and explain why model ensembling works only when candidate models are genuinely diverse (the blind men and the elephant parable, Nelder-Mead weighted averaging, and Chollet's 2014 Kaggle Higgs Boson 4th-place ensemble). Second, framed around the 'loop of progress' (Idea -&gt; Keras -&gt; Experiment -&gt; GPUs/TPUs -&gt; Results -&gt; TensorBoard), they cover Keras 3 distributed training on the JAX backend: DataParallel (single-line setup, ~2x/3.8x/7.3x scaling across 2/4/8 GPUs), horizontal vs. vertical model partitioning, 2D DeviceMesh + LayoutMap + ModelParallel sharding across 8 devices, TPU training (15x faster than P100, 3x more cost-effective, dataset.cache(), step fusing via steps_per_execution=8), floating-point precision (IEEE 754 float32 Pi encoding, float16 vs. bfloat16 bit layouts), mixed-precision training (keras.config.set_dtype_policy('mixed_float16'), variable_dtype vs. compute_dtype, fixed and dynamic LossScaleOptimizer), float8 training (&gt;5B models on H100), and post-training int8 quantization (abs-max scaling from scratch and one-line model.quantize('int8')).
+        </div>
+
+        
+
+        <!-- HyperFrames Big-Idea Explainer (Ch. 5) -->
+        
+
+        
+      <article class="chapter" id="sec-18-1-hyperparameter-tuning-kerastuner" data-search="18.1–18.2 18.1–18.2 Getting the Most Out of Your Models: Hyperparameter Optimization, KerasTuner &amp; Search-Space Design 18.1–18.2 Tirando o Máximo dos Seus Modelos: Otimização de Hiperparâmetros, KerasTuner e Design do Espaço de Busca Architecture choices (layer counts, widths, activations, BatchNorm placement, dropout rates, optimizer choice) are hyperparameters—not weights learned by backprop. Because your initial hand-picked choices are almost always suboptimal, use KerasTuner to search well-crafted discrete/continuous ranges systematically on validation metrics, average multiple executions per trial to tame noise, retrain the top configurations on full training data for 1.2x best_epoch, and stay alert to validation-set overfitting. Escolhas arquiteturais (número de camadas, unidades, ativações, posição de BatchNorm, taxas de dropout, otimizador) são hiperparâmetros — não pesos aprendidos por backpropagation. Como escolhas manuais iniciais são quase sempre subótimas, use o KerasTuner para explorar sistematicamente faixas bem desenhadas com base em métricas de validação, faça a média de múltiplas execuções por trial para domar o ruído, retreine as melhores configurações nos dados completos por 1,2x best_epoch e vigie o overfitting no conjunto de validação. hyperparameter optimization, KerasTuner, build_model, HyperModel, BayesianOptimization, RandomSearch, Hyperband, executions_per_trial, kt.Objective, search_space_summary, overwrite=False, get_best_hyperparameters, get_best_models, validation-set overfitting, HyperXception, HyperResNet, otimização de hiperparâmetros, espaço de busca">
+        <div class="marker">
+          <span class="marker-num">[§18.1–18.2]</span>
+          <span class="marker-sep">·</span>
+          <span>pp. 664–672 (PDF pp. 669–677)</span>
+          <span class="marker-sep">·</span>
+          <span>MEAP V03</span>
+        </div>
+        <h2>Getting the Most Out of Your Models: Hyperparameter Optimization, KerasTuner &amp; Search-Space Design</h2>
+
+        <!-- Progressive Depth 1: Short Plain-Language Answer -->
+        <div class="chapter-core"><strong>In plain language:</strong> Architecture choices (layer counts, widths, activations, BatchNorm placement, dropout rates, optimizer choice) are hyperparameters—not weights learned by backprop. Because your initial hand-picked choices are almost always suboptimal, use KerasTuner to search well-crafted discrete/continuous ranges systematically on validation metrics, average multiple executions per trial to tame noise, retrain the top configurations on full training data for 1.2x best_epoch, and stay alert to validation-set overfitting.</div>
+
+        <!-- Progressive Depth 2: Full Theory -->
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Unlike model weights—which sit in a smooth, continuous, differentiable space optimized cheaply per mini-batch via backpropagation—hyperparameter optimization faces three fundamental obstacles (p. 665): (1) the search space consists mostly of discrete, non-differentiable choices, forcing far less efficient gradient-free algorithms (RandomSearch, BayesianOptimization, Hyperband, genetic algorithms); (2) evaluating one feedback signal is wildly expensive because it requires instantiating and training a full model from scratch; and (3) the feedback signal is noisy (a +0.2% gain might simply be a lucky random weight initialization). KerasTuner solves the engineering plumbing by letting you replace hardcoded constants with typed ranges (<code>hp.Int</code>, <code>hp.Float</code>, <code>hp.Boolean</code>, <code>hp.Choice</code>) either in a standalone <code>build_model(hp)</code> function (Listing 18.1) or an object-oriented <code>kt.HyperModel</code> subclass with constructor arguments like <code>num_classes</code> (Listing 18.2). A tuner acts as a smart search loop—<code>kt.BayesianOptimization</code> models the relationship between past hyperparameter choices and validation scores to propose promising next trials. Key configuration parameters (p. 668): <code>objective</code> (always a validation metric such as <code>'val_accuracy'</code>; built-in metrics infer maximize/minimize automatically, whereas custom metrics require <code>kt.Objective(name='...', direction='max'|'min')</code>), <code>max_trials=100</code>, <code>executions_per_trial=2</code> (trains each configuration multiple times and averages results to reduce initialization variance), <code>directory</code> (disk log path), and <code>overwrite</code> (<code>True</code> when changing <code>build_model</code>, <code>False</code> to resume crashed multi-day runs). During <code>tuner.search(...)</code> (p. 669), pass a high <code>epochs=100</code> paired with <code>EarlyStopping(monitor='val_loss', patience=5)</code> and NEVER pass the test set as validation data.</p><p>Once finished, <code>tuner.get_best_hyperparameters(top_n)</code> (Listing 18.3) retrieves the best <code>HyperParameters</code> objects. Because aggressive search-time <code>patience=5</code> can slightly underfit, find <code>best_epoch</code> with a generous <code>patience=10</code>, then retrain a fresh model on the full training+validation dataset (<code>x_train_full</code>, <code>y_train_full</code>, 20% larger in the 50k/10k MNIST split) for <code>int(best_epoch * 1.2)</code> epochs—or take the shortcut <code>tuner.get_best_models(top_n)</code> if slight underperformance is acceptable. Critically, large-scale tuning creates validation-set overfitting (p. 671): hyperparameters are effectively trained on the validation signal and specialize to it. Finally, Sec. 18.2 emphasizes that search spaces grow combinatorially—tuning is automation, not magic. It elevates the engineer from micro-decisions (layer width) to macro-architectural templates (residual connections, premade hypermodels like <code>kt.applications.HyperXception</code> and <code>kt.applications.HyperResNet</code>).</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">18.1–18.2 Getting the Most Out of Your Models: Hyperparameter Optimization, KerasTuner &amp; Search-Space Design</div>
+              <div class="principle-rule">Automate micro-level hyperparameter search over a small, domain-informed search space using validation metrics and multi-execution averaging, never touch the test set during search, and retrain top configurations on full training data with relaxed early stopping.</div>
+              <div class="principle-why">Because discrete search spaces scale combinatorially and each trial costs a full training run, uninformed exhaustive search wastes compute and leaks validation information into hyperparameters, whereas curated macro-templates focus Bayesian search where real generalization gains live.</div>
+            </div>
+          </div>
+        
+
+        <!-- Explicit Provenance Separation: Author Says / What We Infer / Created Examples -->
+        
+          <div class="chapter-sub">Provenance Separation (Author Says vs. Inferred vs. Created Example)</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (MEAP V03)</span></div>
+              <ul><li>Chollet and Watson identify three reasons hyperparameter optimization is harder than weight training (discrete non-differentiable space, expensive full-retrain feedback, noisy signal), walk through Listings 18.1–18.3 (<code>build_model</code>, <code>SimpleMLP(kt.HyperModel)</code>, <code>kt.BayesianOptimization</code>, <code>kt.Objective</code>, <code>tuner.search</code>, <code>get_best_hyperparameters</code>, <code>get_best_epoch</code> with <code>patience=10</code>, retraining on <code>x_train_full</code> for <code>int(best_epoch * 1.2)</code>, <code>get_best_models</code>), warn about validation-set overfitting, and recommend constrained search spaces and <code>kt.applications.HyperXception</code>/<code>HyperResNet</code> (pp. 664–672).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Three MEAP V03 errata were caught directly during PDF inspection: (1) p. 665 refers to 'code listing 13.1' (2nd-edition chapter numbering) instead of Listing 18.1; (2) p. 668's <code>search_space_summary()</code> output displays <code>min_value: 128, max_value: 1024, step: 128</code> even though Listing 18.1 defined <code>16..64, step=16</code>; (3) p. 671's <code>get_best_trained_model(hp)</code> omits <code>model = build_model(hp)</code> before calling <code>model.fit(...)</code>.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note"><span class="tag tag-heat" style="margin-right:6px">Created Example</span>The worked code merges Listings 18.1–18.3 and pp. 668–671 directly from the book while explicitly noting the missing <code>build_model(hp)</code> instantiation on p. 671.</p>
+        
+
+        <!-- Worked Example -->
+        
+          <div class="chapter-sub">Worked Example</div>
+          <div class="example-box">
+            <h4>Worked Example — Hyperparameter Optimization, KerasTuner &amp; Search-Space Design</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Listings 18.1–18.3 &amp; pp. 666–671 (KerasTuner on MNIST, 50k train / 10k val / 10k test):</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Listings 18.1–18.3 &amp; pp. 666–671 (KerasTuner on MNIST, 50k train / 10k val / 10k test):
+
+(Note on MEAP V03 p. 671 bug: the printed snippet <code>get_best_trained_model(hp)</code> omits <code>model = build_model(hp)</code> before <code>model.fit(x_train_full, ...)</code>, which must be instantiated fresh in real code.)</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Diagnostic Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-sec-18-1-hyperparameter-tuning-kerastuner">Copy</button>
+                </div>
+                <pre id="ex-sec-18-1-hyperparameter-tuning-kerastuner"><code>import keras
+from keras import layers
+import keras_tuner as kt
+
+class SimpleMLP(kt.HyperModel):
+    def __init__(self, num_classes):
+        self.num_classes = num_classes
+    def build(self, hp):
+        units = hp.Int(name="units", min_value=16, max_value=64, step=16)
+        model = keras.Sequential([
+            layers.Dense(units, activation="relu"),
+            layers.Dense(self.num_classes, activation="softmax"),
+        ])
+        optimizer = hp.Choice(name="optimizer", values=["rmsprop", "adam"])
+        model.compile(
+            optimizer=optimizer,
+            loss="sparse_categorical_crossentropy",
+            metrics=["accuracy"],
+        )
+        return model
+
+tuner = kt.BayesianOptimization(
+    SimpleMLP(num_classes=10),
+    objective=kt.Objective(name="val_accuracy", direction="max"),
+    max_trials=100,
+    executions_per_trial=2,
+    directory="mnist_kt_test",
+    overwrite=True,
+)
+tuner.search(
+    x_train, y_train,
+    batch_size=128,
+    epochs=100,
+    validation_data=(x_val, y_val),
+    callbacks=[keras.callbacks.EarlyStopping(monitor="val_loss", patience=5)],
+)
+top_n = 4
+best_hps = tuner.get_best_hyperparameters(top_n)
+# Find best_epoch with patience=10 on (x_train, x_val), then retrain fresh model on
+# x_train_full (60k = 20% more data) for int(best_epoch * 1.2) epochs and evaluate on x_test.</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Run <code>tuner.search_space_summary()</code> before launching to verify finite, sane bounds; verify <code>directory</code> checkpoints persist and resume cleanly with <code>overwrite=False</code>; confirm the final retrained model's untouched test score tracks closely with validation score (no severe validation-set overfitting).</div>
+          </div>
+        
+
+        <!-- How to Apply -->
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Start from a solid architecture family (or premade <code>HyperXception</code> / <code>HyperResNet</code>) rather than turning every choice into a hyperparameter.</li><li>Define a <code>build_model(hp)</code> or <code>kt.HyperModel</code> subclass using <code>hp.Int</code>, <code>hp.Float</code>, <code>hp.Boolean</code>, <code>hp.Choice</code>, returning a compiled model.</li><li>Configure <code>kt.BayesianOptimization</code> (or <code>Hyperband</code> / <code>RandomSearch</code>) with a validation <code>objective</code> (explicit <code>kt.Objective</code> for custom metrics), <code>executions_per_trial&gt;=2</code> when variance matters, and a disk <code>directory</code>.</li><li>Run <code>tuner.search()</code> with high <code>epochs</code> and <code>EarlyStopping(patience=5)</code> on <code>validation_data</code>—never <code>x_test</code>; set <code>overwrite=False</code> if resuming after a crash.</li><li>Inspect <code>tuner.get_best_hyperparameters(top_n)</code>, run a higher-patience (<code>patience=10</code>) validation pass to find <code>best_epoch</code>, retrain fresh models on <code>train+val</code> for <code>~1.2 * best_epoch</code> (scaled to data increase), and evaluate once on the untouched test set.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where it fits</strong>When you already have a working baseline model that beats common sense and want to push toward state-of-the-art validation/test performance without wasting engineer-days hand-tweaking layer widths, learning rates, or dropout.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Do not run massive hyperparameter sweeps before verifying data cleanliness, label quality, and basic fitting power (Ch. 5–6), or on enormous foundation models where a single training run costs weeks of multi-GPU compute.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>How to verify</strong>Run <code>tuner.search_space_summary()</code> before launching to verify finite, sane bounds; verify <code>directory</code> checkpoints persist and resume cleanly with <code>overwrite=False</code>; confirm the final retrained model's untouched test score tracks closely with validation score (no severe validation-set overfitting).</div>
+        
+
+        <!-- Trade-Offs & Common Mistakes -->
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q"></div>
+                <p class="tradeoff-a"></p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Passing the test set as <code>validation_data</code> to <code>tuner.search()</code>, corrupting final evaluation.</li><li>Optimizing a training metric (e.g. <code>'accuracy'</code>) instead of a validation metric (<code>'val_accuracy'</code>).</li><li>Leaving <code>overwrite=True</code> when restarting an interrupted multi-day search, wiping saved trials.</li><li>Treating KerasTuner as magic by turning every architectural detail into a free parameter.</li><li>Copying p. 671's <code>get_best_trained_model</code> verbatim without instantiating <code>model = build_model(hp)</code> inside it.</li></ul>
+        
+
+        <!-- Links with 1-sentence explanations -->
+        
+          <div class="chapter-sub">Related, Opposing & Prerequisite Links</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag "></span>
+                    <a href="/concepts"></a>
+                  </div>
+                  <p class="tradeoff-a">Operationalizes Chapter 5's information-leak warning—automated hyperparameter search accelerates validation-set overfitting, making an untouched test set mandatory.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag "></span>
+                    <a href="/concepts"></a>
+                  </div>
+                  <p class="tradeoff-a">Reinforces Chip Huyen's evaluation discipline: automating iteration requires clean separation between tuning splits and held-out evaluation splits.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="sec-18-3-model-ensembling" data-search="18.3 18.3 Model Ensembling: Pooling Diverse Models to Beat Any Single Model 18.3 Ensembling de Modelos: Combinando Modelos Diversos para Superar Qualquer Modelo Isolado Model ensembling combines predictions from multiple independently trained models at inference time—like the blind men each touching a different part of an elephant—so individual biases cancel out. What matters most is diversity across model families and architectures, not just averaging the same network from different random seeds. Ensembling combina previsões de vários modelos treinados independentemente na inferência — como os homens cegos tocando partes diferentes do elefante — para que os vieses individuais se cancelem. O que mais importa é a diversidade entre famílias e arquiteturas de modelos, e não apenas tirar a média da mesma rede com sementes aleatórias diferentes. model ensembling, blind men and the elephant, diversity, weighted average, Nelder-Mead, random forests, gradient-boosted trees, regularized greedy forest, Kaggle Higgs Boson 2014, Andrei Kolev, ensemble de modelos, diversidade arquitetural, média ponderada">
+        <div class="marker">
+          <span class="marker-num">[§18.3]</span>
+          <span class="marker-sep">·</span>
+          <span>pp. 672–674 (PDF pp. 677–679)</span>
+          <span class="marker-sep">·</span>
+          <span>MEAP V03</span>
+        </div>
+        <h2>Model Ensembling: Pooling Diverse Models to Beat Any Single Model</h2>
+
+        <!-- Progressive Depth 1: Short Plain-Language Answer -->
+        <div class="chapter-core"><strong>In plain language:</strong> Model ensembling combines predictions from multiple independently trained models at inference time—like the blind men each touching a different part of an elephant—so individual biases cancel out. What matters most is diversity across model families and architectures, not just averaging the same network from different random seeds.</div>
+
+        <!-- Progressive Depth 2: Full Theory -->
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>In competitive machine learning (especially Kaggle), winning solutions almost universally deploy ensembles that beat every single constituent model. The theoretical foundation is captured by the parable of the blind men and the elephant (p. 672): each trained model approximates the underlying data manifold from its own partial perspective—shaped by its unique architecture inductive biases and initialization—capturing part of the truth while carrying distinct systematic biases. Pooling perspectives cancels uncorrelated errors. For classification, the simplest ensemble averages predicted probability arrays equally (<code>0.25 * (preds_a + preds_b + preds_c + preds_d)</code>), which only helps when all classifiers have roughly comparable quality—one weak classifier can drag down the mean.</p><p>A stronger baseline computes a weighted average (<code>0.5 * preds_a + 0.25 * preds_b + 0.1 * preds_c + 0.15 * preds_d</code>) with weights tuned on the validation set via random search or a derivative-free optimizer like Nelder-Mead (p. 673); exponential-prediction averages are another variant. The decisive lever is diversity: you want models that are *as good as possible while being as different as possible*. Ensembling identical architectures trained from different random weight initializations and data shuffling orders yields low diversity and tiny gains because they share the same structural bias. Conversely, combining genuinely different paradigms—such as tree-based models (random forests, gradient-boosted trees) alongside deep neural networks—creates large gains. Chollet illustrates this with his and Andrei Kolev's 4th-place finish in the 2014 Kaggle Higgs Boson decay detection challenge (p. 674): one constituent model (a regularized greedy forest) had a noticeably worse individual score and received a small ensemble weight, yet boosted the combined ensemble dramatically because it contributed distinct information unavailable to the neural networks and other tree models.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">18.3 Model Ensembling: Pooling Diverse Models to Beat Any Single Model</div>
+              <div class="principle-rule">Optimize ensemble diversity over homogeneous duplication: combine models with distinct inductive biases using validation-tuned weights (e.g., Nelder-Mead).</div>
+              <div class="principle-why">If all models share the same architectural biases, averaging preserves that shared error; when models err on different regions of the data manifold, weighted pooling reduces both variance and structural bias.</div>
+            </div>
+          </div>
+        
+
+        <!-- Explicit Provenance Separation: Author Says / What We Infer / Created Examples -->
+        
+          <div class="chapter-sub">Provenance Separation (Author Says vs. Inferred vs. Created Example)</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (MEAP V03)</span></div>
+              <ul><li>Chollet explains ensembling via the blind men and the elephant parable, shows unweighted (<code>0.25 * ...</code>) and empirically weighted (<code>0.5, 0.25, 0.1, 0.15</code>) prediction averaging with Nelder-Mead or random search, argues diversity beats re-seeding the same model, and recounts placing 4th with Andrei Kolev in the 2014 Kaggle Higgs Boson challenge where a weaker regularized greedy forest strongly lifted the ensemble (pp. 672–674).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Production teams often pair offline diverse ensembles with knowledge distillation when latency SLAs prohibit serving multiple heavy models online.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note"><span class="tag tag-heat" style="margin-right:6px">Created Example</span>Model-family inline comments in the weighted-average snippet illustrate concrete heterogeneous candidates alongside the book's exact weighting expression from p. 673.</p>
+        
+
+        <!-- Worked Example -->
+        
+          <div class="chapter-sub">Worked Example</div>
+          <div class="example-box">
+            <h4>Worked Example — Pooling Diverse Models to Beat Any Single Model</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Weighted probability ensembling (p. 673) + Created Nelder-Mead weight search example:</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Weighted probability ensembling (p. 673) + Created Nelder-Mead weight search example:
+
+Even a weaker fourth model (<code>weight=0.10</code> or <code>0.15</code>) improves ensemble accuracy whenever its errors are weakly correlated with models A and B (as in Chollet &amp; Kolev's 2014 Kaggle Higgs Boson 4th-place solution, p. 674).</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Diagnostic Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-sec-18-3-model-ensembling">Copy</button>
+                </div>
+                <pre id="ex-sec-18-3-model-ensembling"><code># Book pattern (p. 673): weighted average across four diverse models
+preds_a = model_a.predict(x_val)  # e.g., ConvNet
+preds_b = model_b.predict(x_val)  # e.g., Vision Transformer
+preds_c = model_c.predict(x_val)  # e.g., Gradient-Boosted Trees
+preds_d = model_d.predict(x_val)  # e.g., Regularized Greedy Forest
+final_preds = 0.5 * preds_a + 0.25 * preds_b + 0.1 * preds_c + 0.15 * preds_d</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Compare ensemble validation and test scores against the strongest single constituent model; inspect pairwise error correlation matrices between candidates to confirm genuine diversity.</div>
+          </div>
+        
+
+        <!-- How to Apply -->
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Train 3–5 genuinely distinct model families (e.g., GBDTs/random forests + MLP + ConvNet/Transformer, or architecturally distinct backbones).</li><li>Generate out-of-fold / validation probability predictions for every candidate.</li><li>Optimize nonnegative ensemble weights summing to 1 on validation predictions using random search or Nelder-Mead.</li><li>Check that adding each candidate improves validation metrics—keep diverse lower-scoring models if they boost the blend.</li><li>Confirm final ensemble gain on the untouched test set and verify inference latency/memory fits production SLAs.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where it fits</strong>High-stakes accuracy targets, ML competitions, tabular+deep hybrid problems, or batch/offline scoring where extra inference compute is affordable in exchange for reliable accuracy gains.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Strict low-latency / edge / mobile serving budgets where running N models breaks latency or cost budgets (recall the Netflix Prize lesson in Ch. 19: an unmaintainable mega-ensemble may never ship to production unless distilled into a single student model).</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>How to verify</strong>Compare ensemble validation and test scores against the strongest single constituent model; inspect pairwise error correlation matrices between candidates to confirm genuine diversity.</div>
+        
+
+        <!-- Trade-Offs & Common Mistakes -->
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q"></div>
+                <p class="tradeoff-a"></p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Averaging the exact same architecture trained with 5 random seeds and expecting large ensemble gains.</li><li>Using unweighted averaging when one constituent model is substantially weaker than the others.</li><li>Dropping a structurally different model solely because its standalone validation score is lower than the best single model.</li><li>Optimizing ensemble weights on the test set instead of the validation set.</li></ul>
+        
+
+        <!-- Links with 1-sentence explanations -->
+        
+          <div class="chapter-sub">Related, Opposing & Prerequisite Links</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag "></span>
+                    <a href="/concepts"></a>
+                  </div>
+                  <p class="tradeoff-a">Chapter 19's Shortcut Rule cites the 2009 Netflix Prize mega-ensemble that won on accuracy but was never deployed due to compute and maintainability costs—reminding engineers to weigh ensemble accuracy against production constraints.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag "></span>
+                    <a href="/concepts"></a>
+                  </div>
+                  <p class="tradeoff-a">Aligns with Ford &amp; Richards' trade-off analysis: ensembling trades inference cost and operational simplicity for predictive accuracy.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="sec-18-4-to-18-6-multi-gpu-and-tpu-distributed-training" data-search="18.4–18.6 18.4–18.6 Scaling Training Across Multiple Devices: Loop of Progress, Multi-GPU Data &amp; Model Parallelism (JAX), and TPU Step Fusing 18.4–18.6 Escalando o Treino em Múltiplos Dispositivos: Ciclo do Progresso, Paralelismo de Dados e de Modelo em Multi-GPU (JAX) e Step Fusing em TPU Once Keras removes coding as your bottleneck in the 'loop of progress', training speed becomes the bottleneck. Scale throughput with synchronous DataParallel (replicate a model that fits on one device), scale model size with vertical ModelParallel sharding via Keras 3 + JAX's DeviceMesh and LayoutMap (combining both in a 2D mesh with zero changes to model/fit code), and unlock massive TPU speedups by avoiding I/O starvation (tf.data prefetch/cache) and fusing steps via steps_per_execution. Assim que o Keras elimina o tempo de codificação como gargalo no 'ciclo do progresso', a velocidade de treino vira o gargalo. Escale vazão com DataParallel síncrono (replicando um modelo que cabe em um dispositivo), escale tamanho de modelo com particionamento vertical ModelParallel via DeviceMesh e LayoutMap do Keras 3 + JAX (combinando ambos numa malha 2D sem alterar o código do modelo/fit) e destrave aceleração massiva em TPU evitando gargalo de I/O (prefetch/cache do tf.data) e fundindo passos com steps_per_execution. loop of progress, multi-GPU training, data parallelism, synchronous training, model parallelism, horizontal partitioning, vertical partitioning, sharding, Keras JAX backend, keras.distribution.DataParallel, list_devices, DeviceMesh, LayoutMap, variable path, ModelParallel, NamedSharding, visualize_sharding, tf.data prefetch AUTOTUNE, TPU training, ASIC, dataset.cache, step fusing, steps_per_execution, paralelismo de dados, paralelismo de modelo">
+        <div class="marker">
+          <span class="marker-num">[§18.4–18.6]</span>
+          <span class="marker-sep">·</span>
+          <span>pp. 674–684 (PDF pp. 679–689)</span>
+          <span class="marker-sep">·</span>
+          <span>MEAP V03</span>
+        </div>
+        <h2>Scaling Training Across Multiple Devices: Loop of Progress, Multi-GPU Data &amp; Model Parallelism (JAX), and TPU Step Fusing</h2>
+
+        <!-- Progressive Depth 1: Short Plain-Language Answer -->
+        <div class="chapter-core"><strong>In plain language:</strong> Once Keras removes coding as your bottleneck in the 'loop of progress', training speed becomes the bottleneck. Scale throughput with synchronous DataParallel (replicate a model that fits on one device), scale model size with vertical ModelParallel sharding via Keras 3 + JAX's DeviceMesh and LayoutMap (combining both in a 2D mesh with zero changes to model/fit code), and unlock massive TPU speedups by avoiding I/O starvation (tf.data prefetch/cache) and fusing steps via steps_per_execution.</div>
+
+        <!-- Progressive Depth 2: Full Theory -->
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Reprising Chapter 7's 'loop of progress' (Fig. 18.1, p. 674: Idea -&gt; Keras -&gt; Experiment -&gt; GPUs/TPUs -&gt; Results -&gt; TensorBoard -&gt; Idea), model quality grows with iteration count; fast hardware turning hours into 10–15 minute runs directly improves final solution quality. Distributed training splits into two paradigms (pp. 675–678): (1) <strong>Data Parallelism</strong> (the default when the model fits on one GPU): replicate the full model on N GPUs, split a global batch (e.g. 128) into N local sub-batches (e.g. 2×64), concatenate predictions at inference, and during training average gradients across replicas synchronously so every replica stays identical to single-device training on the full batch (asynchronous training is less efficient and obsolete in practice). With Keras 3 on the JAX backend—which Chollet strongly recommends as 'the most performant and most scalable of the various Keras backends, by a mile' (p. 678)—data parallelism takes a single line before model creation: <code>keras.distribution.set_distribution(keras.distribution.DataParallel())</code> (or pass explicit <code>keras.distribution.list_devices()</code> subsets). Real-world speedups scale sub-linearly due to gradient-sync overhead: ~2× on 2 GPUs, ~3.8× on 4 GPUs, ~7.3× on 8 GPUs (provided global batch size keeps every GPU saturated).</p><p>(2) <strong>Model Parallelism</strong> (sharding/partitioning, used when a model is too large for a single device—illustrated by Listing 18.4, a two-layer Dense network with ~1B + ~512M parameters): <strong>horizontal partitioning</strong> places different layers on different GPUs, creating heavy inter-device activation transfer bottlenecks and idle GPUs; <strong>vertical partitioning</strong> splits each layer's weight tensors along their parallelizable last axis (e.g. splitting a <code>(16000, 64000)</code> kernel into two <code>(16000, 32000)</code> halves across <code>gpu:0</code> and <code>gpu:1</code>) and is almost always preferred for large models. Real large-scale runs combine both in a <strong>2D DeviceMesh</strong> (Fig. 18.2, pp. 678–682): e.g. <code>DeviceMesh(shape=(2, 4), axis_names=['data', 'model'])</code> organizes 8 GPUs into 2 model replicas each sharded across 4 GPUs. Using <strong>LayoutMap</strong>, you map each variable path (discoverable via <code>[v.path for v in model.variables]</code>, e.g. <code>'sequential/dense/kernel'</code>) to a per-dimension tuple where <code>None</code> means replicate and <code>'model'</code> means shard along the <code>'model'</code> mesh axis—rule of thumb for simple dense layers: shard the last dimension along <code>'model'</code> (<code>(None, 'model')</code> for kernels, <code>('model',)</code> for biases) and replicate all others. Wrapping in <code>keras.distribution.ModelParallel(layout_map=layout_map, batch_dim_name='data')</code> and calling <code>set_distribution(...)</code> before model instantiation distributes both <code>fit()</code> and custom loops with zero model-code changes; verify sharding via <code>variable.value.sharding</code> (<code>NamedSharding</code>) or <code>jax.debug.visualize_sharding(...)</code> (p. 683). Always feed distributed jobs via <code>tf.data.Dataset</code> with <code>dataset.prefetch(tf.data.AUTOTUNE)</code>. Finally, <strong>TPU training</strong> (Secs. 18.5–18.6, pp. 683–684): Google's ASICs offer ~15× speed over an NVIDIA P100 (on free Colab TPU v2; Cloud offers TPU v3–v5) and ~3× better cost-effectiveness on average, using the exact same JAX <code>set_distribution(...)</code> API. Two TPU essentials: call <code>dataset.cache()</code> in VM RAM when datasets fit so GCS I/O doesn't starve the TPU, and when small models would otherwise need huge batches (&gt;10,000 samples, requiring scaled-up learning rates), enable <strong>step fusing</strong> via <code>compile(..., steps_per_execution=8)</code> to run multiple training steps per VM-to-TPU roundtrip.</p><p>Vertical Partitioning Output Concatenation (p. 677), ASIC/TPU Acronyms (p. 683), and Large-Batch Learning-Rate Scaling Rationale (p. 684): In the two-GPU vertical Dense example (p. 677), after computing <code>half_output_0 = matmul(inputs, half_kernel_0) + half_bias_0</code> on <code>gpu:0</code> and <code>half_output_1</code> on <code>gpu:1</code>, <strong>merge the two split outputs by concatenating them</strong> along the feature axis. In Sec. 18.5 (p. 683), single-purpose deep-learning chips are <strong>ASICs (Application-Specific Integrated Circuits)</strong>, with Google's <strong>TPU (Tensor Processing Unit)</strong> as the flagship example. In Sec. 18.6 (p. 684), when scaling to huge TPU batch sizes (<code>&gt;10,000</code> samples), <strong>you must increase the optimizer learning rate accordingly because you perform fewer weight updates per epoch, yet each gradient update is more accurate (computed over far more data points), justifying moving weights by a larger magnitude each step</strong>.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">18.4–18.6 Scaling Training Across Multiple Devices: Loop of Progress, Multi-GPU Data &amp; Model Parallelism (JAX), and TPU Step Fusing</div>
+              <div class="principle-rule">Use DataParallel whenever your model fits on one device; combine vertical ModelParallel sharding (DeviceMesh + LayoutMap) with DataParallel on JAX when models exceed single-device VRAM; feed accelerators with prefetched/cached tf.data pipelines and fuse TPU steps.</div>
+              <div class="principle-why">Vertical sharding aligns with parallelizable matmul/conv axes to minimize inter-GPU stalls, JAX's SPMD compiler moves compute automatically to where sharded variables live, and prefetching/caching/step-fusing eliminate host-to-accelerator starvation.</div>
+            </div>
+          </div>
+        
+
+        <!-- Explicit Provenance Separation: Author Says / What We Infer / Created Examples -->
+        
+          <div class="chapter-sub">Provenance Separation (Author Says vs. Inferred vs. Created Example)</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (MEAP V03)</span></div>
+              <ul><li>Chollet and Watson present Fig. 18.1 (loop of progress), compare data vs. model parallelism and horizontal vs. vertical partitioning (Listing 18.4, ~1B + ~512M Dense params), depict 2×4 hybrid distribution across 8 GPUs (Fig. 18.2), demonstrate JAX <code>DataParallel</code> (~2×/3.8×/7.3× speedup on 2/4/8 GPUs) and <code>DeviceMesh</code> + <code>LayoutMap</code> + <code>ModelParallel</code> + <code>NamedSharding</code>/<code>visualize_sharding</code>, recommend <code>tf.data.Dataset.prefetch(tf.data.AUTOTUNE)</code>, and detail TPU training (15× faster than P100, 3× more cost-effective, <code>dataset.cache()</code>, and step fusing via <code>steps_per_execution=8</code>) (pp. 674–684).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Four MEAP V03 draft artifacts were caught via PDF inspection: (1) prose on pp. 675, 677, 680, 682 contains 'figure TODO' / 'listing TODO' placeholders pointing to Fig. 18.2 and Listing 18.4; (2) p. 680 names the mesh variable <code>mesh</code> while p. 682 passes <code>device_mesh</code> to <code>LayoutMap(device_mesh)</code>; (3) p. 684's prose correctly specifies <code>steps_per_execution=8</code> in <code>compile()</code>, whereas the one-line code block right below prints <code>model.compile(..., step_fusing=8)</code>—a draft typo; <code>steps_per_execution</code> is the real Keras 3 kwarg.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note"><span class="tag tag-heat" style="margin-right:6px">Created Example</span>The worked code unifies the exact snippets from pp. 676 and 680–684 with consistent <code>device_mesh</code> naming and the verified <code>steps_per_execution=8</code> argument.</p>
+        
+
+        <!-- Worked Example -->
+        
+          <div class="chapter-sub">Worked Example</div>
+          <div class="example-box">
+            <h4>Worked Example — Loop of Progress, Multi-GPU Data &amp; Model Parallelism (JAX), and TPU Step Fusing</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Listing 18.4 &amp; pp. 679–684 (2D hybrid Data + Model Parallelism on 8 GPUs with Keras 3 + JAX):</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Listing 18.4 &amp; pp. 679–684 (2D hybrid Data + Model Parallelism on 8 GPUs with Keras 3 + JAX):</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Diagnostic Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-sec-18-4-to-18-6-multi-gpu-and-tpu-distributed-training">Copy</button>
+                </div>
+                <pre id="ex-sec-18-4-to-18-6-multi-gpu-and-tpu-distributed-training"><code>import keras, jax
+
+# 1) Create 2x4 mesh: 2 replicas (axis 'data') x 4 model shards (axis 'model')
+device_mesh = keras.distribution.DeviceMesh(
+    shape=(2, 4),
+    axis_names=["data", "model"],
+)
+# 2) Rule of thumb: shard last dim along 'model', replicate others (None)
+layout_map = keras.distribution.LayoutMap(device_mesh)
+layout_map["sequential/dense/kernel"] = (None, "model")
+layout_map["sequential/dense/bias"] = ("model",)
+layout_map["sequential/dense_1/kernel"] = (None, "model")
+layout_map["sequential/dense_1/bias"] = ("model",)
+
+# 3) Set distribution BEFORE instantiating the model
+model_parallel = keras.distribution.ModelParallel(
+    layout_map=layout_map,
+    batch_dim_name="data",
+)
+keras.distribution.set_distribution(model_parallel)
+
+# 4) Listing 18.4 (~1.5B params) — unchanged Keras model definition!
+model = keras.Sequential([
+    keras.layers.Input(shape=(16000,)),
+    keras.layers.Dense(64000, activation="relu"),   # ~1B params
+    keras.layers.Dense(8000, activation="sigmoid"), # ~512M params
+])
+# Verify sharding &amp; TPU step fusing:
+print(model.layers[0].kernel.value.sharding)
+# NamedSharding(mesh=Mesh('data': 2, 'model': 4), spec=PartitionSpec(None, 'model'))
+# On TPU for small models: model.compile(..., steps_per_execution=8)</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Inspect <code>variable.value.sharding</code> and <code>jax.debug.visualize_sharding(...)</code> to confirm exact <code>PartitionSpec</code> placement; benchmark throughput scaling against 1 GPU (expect ~2×/3.8×/7.3× on 2/4/8 GPUs) and verify GPU/TPU utilization isn't flatlining on host I/O.</div>
+          </div>
+        
+
+        <!-- How to Apply -->
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>Rent a preconfigured multi-GPU or TPU cloud VM (Google Cloud, AWS, Azure) unless training 24/7 on-prem.</li><li>Select the JAX backend (<code>KERAS_BACKEND=jax</code>) for large-scale distributed runs.</li><li>If the model fits on 1 GPU/TPU core, call <code>keras.distribution.set_distribution(keras.distribution.DataParallel())</code> BEFORE building the model and scale global batch size so each device stays full.</li><li>If the model exceeds 1 device's VRAM, build a 2D <code>DeviceMesh</code>, print <code>[v.path for v in model.variables]</code>, populate <code>LayoutMap</code> with vertical sharding along <code>'model'</code>, and register <code>ModelParallel(layout_map, batch_dim_name='data')</code> BEFORE building the model.</li><li>Inspect <code>v.value.sharding</code> / <code>jax.debug.visualize_sharding</code>, feed data via <code>tf.data.Dataset.cache().prefetch(tf.data.AUTOTUNE)</code>, and on TPUs pass <code>steps_per_execution=8</code> (or adjust learning rate upward if scaling batch size &gt;10,000).</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where it fits</strong>DataParallel whenever single-GPU epoch times slow your iteration loop beyond ~10–15 minutes; ModelParallel when training multi-billion-parameter models that exceed single-device memory; TPUs for heavy JAX workloads needing top throughput per dollar.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Do not use ModelParallel merely to speed up a small model that already fits comfortably on one GPU (communication overhead hurts); do not distribute before optimizing an I/O-bound data loader or turning on mixed precision first.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>How to verify</strong>Inspect <code>variable.value.sharding</code> and <code>jax.debug.visualize_sharding(...)</code> to confirm exact <code>PartitionSpec</code> placement; benchmark throughput scaling against 1 GPU (expect ~2×/3.8×/7.3× on 2/4/8 GPUs) and verify GPU/TPU utilization isn't flatlining on host I/O.</div>
+        
+
+        <!-- Trade-Offs & Common Mistakes -->
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q"></div>
+                <p class="tradeoff-a"></p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Calling <code>keras.distribution.set_distribution(...)</code> AFTER instantiating the model (variables won't be distributed!).</li><li>Keeping a tiny global batch size across 8 GPUs, leaving local per-GPU batches too small to saturate compute.</li><li>Using horizontal (layer-by-layer) partitioning for massive Dense/Transformer layers instead of vertical partitioning.</li><li>Starving TPUs by streaming uncached data repeatedly from GCS instead of calling <code>dataset.cache()</code> and <code>dataset.prefetch(tf.data.AUTOTUNE)</code>.</li><li>Copying MEAP V03 p. 684's code typo <code>step_fusing=8</code> literally instead of the real Keras argument <code>steps_per_execution=8</code> named in the paragraph right above it.</li></ul>
+        
+
+        <!-- Links with 1-sentence explanations -->
+        
+          <div class="chapter-sub">Related, Opposing & Prerequisite Links</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag "></span>
+                    <a href="/concepts"></a>
+                  </div>
+                  <p class="tradeoff-a">Expands Chapter 7's 'loop of progress' (Fig. 18.1) from Keras API ergonomics to distributed multi-GPU and TPU infrastructure.</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag "></span>
+                    <a href="/concepts"></a>
+                  </div>
+                  <p class="tradeoff-a">Builds on Chapter 3's JAX stateless/compiled execution model, explaining why Chollet selects JAX as the premier Keras 3 backend for large-scale distributed training.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+      <article class="chapter" id="sec-18-7-to-18-13-lower-precision-mixed-precision-float8-quantization" data-search="18.7–18.13 18.7–18.13 Lower-Precision Computing: IEEE 754 Floating-Point, Float16/BFloat16 Inference, Mixed-Precision + Loss Scaling, Float8 Training &amp; Int8 Quantization 18.7–18.13 Computação de Menor Precisão: Ponto Flutuante IEEE 754, Inferência Float16/BFloat16, Precisão Mista + Loss Scaling, Treino em Float8 e Quantização Int8 Lower-precision arithmetic can nearly double GPU/TPU speed and halve memory virtually for free—once you respect how floating-point resolution behaves. Pure float16/bfloat16 accelerates inference (~2x), mixed-precision training keeps weights and updates in float32 while running forward ops in 16-bit (using LossScaleOptimizer so tiny float16 gradients don't underflow to zero), float8 training pays off only for &gt;5B-parameter models on H100-class GPUs, and post-training int8 abs-max quantization speeds up Transformer/Dense inference in one line: `model.quantize('int8')`. Aritmética de menor precisão pode quase dobrar a velocidade em GPU/TPU e cortar memória pela metade praticamente de graça — desde que se respeite como funciona a resolução em ponto flutuante. Float16/bfloat16 puro acelera inferência (~2x), treino em precisão mista mantém pesos e atualizações em float32 enquanto executa o forward em 16 bits (com LossScaleOptimizer para impedir que gradientes minúsculos em float16 zerem por underflow), treino em float8 só compensa em modelos &gt;5B em GPUs classe H100 e quantização int8 pós-treino (abs-max) acelera inferência de Dense/Transformers em uma linha: `model.quantize('int8')`. floating-point precision, IEEE 754, sign bit, exponent, mantissa, Pi float32, float16, bfloat16, mixed_float16, keras.config.set_dtype_policy, variable_dtype, compute_dtype, loss scaling, loss_scale_factor, LossScaleOptimizer, float8 training, H100, int8 quantization, abs_max_quantize, model.quantize, EinsumDense, precisão mista, quantização int8">
+        <div class="marker">
+          <span class="marker-num">[§18.7–18.13]</span>
+          <span class="marker-sep">·</span>
+          <span>pp. 685–691 (PDF pp. 690–696)</span>
+          <span class="marker-sep">·</span>
+          <span>MEAP V03</span>
+        </div>
+        <h2>Lower-Precision Computing: IEEE 754 Floating-Point, Float16/BFloat16 Inference, Mixed-Precision + Loss Scaling, Float8 Training &amp; Int8 Quantization</h2>
+
+        <!-- Progressive Depth 1: Short Plain-Language Answer -->
+        <div class="chapter-core"><strong>In plain language:</strong> Lower-precision arithmetic can nearly double GPU/TPU speed and halve memory virtually for free—once you respect how floating-point resolution behaves. Pure float16/bfloat16 accelerates inference (~2x), mixed-precision training keeps weights and updates in float32 while running forward ops in 16-bit (using LossScaleOptimizer so tiny float16 gradients don't underflow to zero), float8 training pays off only for &gt;5B-parameter models on H100-class GPUs, and post-training int8 abs-max quantization speeds up Transformer/Dense inference in one line: <code>model.quantize('int8')</code>.</div>
+
+        <!-- Progressive Depth 2: Full Theory -->
+        <div class="chapter-sub">Full Theory & Reasoning</div>
+        <p>Floating-point numbers are non-uniformly spaced binary encodings of the form <code>{sign} * (2 ** ({exponent} - 127)) * 1.{mantissa}</code> (Fig. 18.3, pp. 685–686, illustrating <code>float32</code> Pi: sign <code>0</code> -&gt; <code>+1</code>, 8-bit exponent <code>10000000</code> -&gt; <code>128</code>, 23-bit mantissa <code>10010010000111111011011</code> -&gt; <code>1.5707963705062866</code>, yielding <code>3.1415927410125732</code>). Crucially, the exact same number of representable values exist between <code>2^N</code> and <code>2^(N+1)</code> as between <code>1</code> and <code>2</code>—so larger magnitudes have coarser precision. Practical resolution limits (p. 686): <code>float64</code> ~<code>1e-16</code>, <code>float32</code> ~<code>1e-7</code> (safe for <code>1e-3</code> learning rates and <code>1e-6</code> weight updates), and <code>float16</code> only ~<code>1e-3</code>.</p><p><strong>Float16 / BFloat16 inference (Sec. 18.8, pp. 686–687):</strong> Calling <code>keras.config.set_dtype_policy('float16')</code> before model definition gives nearly a 2× inference speedup on modern GPUs/TPUs. <code>bfloat16</code> (often preferred on TPUs) rearranges the 16 bits to <strong>8 exponent bits + 7 mantissa bits + 1 sign bit</strong> versus <code>float16</code>'s <strong>5 exponent + 10 mantissa + 1 sign</strong> (Table p. 687), trading step resolution for <code>float32</code>-wide dynamic range.</p><p><strong>Mixed-precision training (Sec. 18.9, pp. 687–688):</strong> Pure 16-bit training breaks gradient descent because small <code>1e-5</code>–<code>1e-6</code> weight updates vanish. <code>keras.config.set_dtype_policy('mixed_float16')</code> separates each Keras layer's <code>compute_dtype</code> (<code>float16</code>, running forward ops on half-precision weight copies) from its <code>variable_dtype</code> (<code>float32</code>, storing weights and receiving accurate cast-to-float32 gradient updates). Opt out numerically unstable layers (like softmax/crossentropy) via <code>dtype='float32'</code> on the layer constructor.</p><p><strong>Loss scaling (Sec. 18.10, p. 688):</strong> Because backward gradients are still computed in <code>float16</code>, tiny gradients can underflow to zero. Multiplying the loss by a large scalar lifts gradients into representable <code>float16</code> range—either fixed (<code>keras.optimizers.Adam(learning_rate=1e-3, loss_scale_factor=10)</code>) or preferably dynamic via <code>keras.optimizers.LossScaleOptimizer(keras.optimizers.Adam(learning_rate=1e-3))</code>, which adapts the factor over training.</p><p><strong>Float8 training (Sec. 18.11, pp. 688–689):</strong> <code>float16</code> is the lowest precision that 'just works'. Below it, <code>float8</code> loses too much information to simply toggle <code>compute_dtype</code>; Keras implements built-in <code>float8</code> training specifically for Transformer layers (<code>Dense</code>, <code>EinsumDense</code> used in <code>MultiHeadAttention</code>, and <code>Embedding</code>), tracking past activation histories to dynamically rescale activations and overriding part of the backward pass for gradients. Because rescaling adds overhead, <code>float8</code> slows down small models or older GPUs and is viable only for very large models (<code>&gt;5B</code> parameters) on recent hardware like NVIDIA H100.</p><p><strong>Int8 quantization (Sec. 18.12, pp. 689–691):</strong> For even faster inference, scale trained <code>float32</code> matmul inputs into <code>int8</code> range <code>[-127, 127]</code> (256 discrete values) via abs-max scaling (<code>scale = 127 / (abs_max + 1e-7)</code>, round, clip, cast to <code>int8</code>), run fast <code>int8</code> <code>ops.matmul(int_x, int_kernel)</code>, cast back to <code>float32</code>, and divide by <code>x_scale * kernel_scale</code>—linearity cancels the scale factors, leaving only tiny rounding error (<code>[[0.984, 0.393], [-1.015, -3.197]]</code> vs. exact <code>[[0.98, 0.41], [-1.0, -3.2]]</code>). In Keras 3, one call activates built-in <code>int8</code> quantization across <code>Dense</code>, <code>EinsumDense</code>, and <code>Embedding</code>: <code>model.quantize('int8')</code>.</p>
+
+        
+          <div class="chapter-sub">Principle & Rule</div>
+          <div class="principles-list">
+            <div class="principle-row">
+              <div class="principle-name">18.7–18.13 Lower-Precision Computing: IEEE 754 Floating-Point, Float16/BFloat16 Inference, Mixed-Precision + Loss Scaling, Float8 Training &amp; Int8 Quantization</div>
+              <div class="principle-rule">Match numeric precision to the sensitivity of the operation: use mixed_float16 (+ LossScaleOptimizer) or mixed_bfloat16 for training, float16/bfloat16 or int8 abs-max quantization for inference, and reserve float8 training for &gt;5B foundation models on H100-class GPUs.</div>
+              <div class="principle-why">Forward matmuls tolerate 16-bit or rescaled 8-bit quantization noise well, while optimizer weight accumulations and softmax/crossentropy require 32-bit dynamic range and resolution (~1e-7) so small gradient updates do not underflow or diverge.</div>
+            </div>
+          </div>
+        
+
+        <!-- Explicit Provenance Separation: Author Says / What We Infer / Created Examples -->
+        
+          <div class="chapter-sub">Provenance Separation (Author Says vs. Inferred vs. Created Example)</div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Author Says (MEAP V03)</span></div>
+              <ul><li>Chollet and Watson explain non-uniform floating-point encoding and Fig. 18.3 (Pi in <code>float32</code>), give safe resolutions (<code>1e-16</code>, <code>1e-7</code>, <code>1e-3</code>), compare <code>float16</code> (5 exp / 10 mantissa) vs. <code>bfloat16</code> (8 exp / 7 mantissa) in the p. 687 table, show Keras 3 <code>keras.config.set_dtype_policy('float16'|'mixed_float16')</code>, <code>variable_dtype</code> vs. <code>compute_dtype</code>, per-layer <code>dtype='float32'</code>, fixed <code>loss_scale_factor=10</code> and <code>LossScaleOptimizer</code>, Keras built-in <code>float8</code> training (<code>Dense</code>/<code>EinsumDense</code>/<code>Embedding</code>, viable only &gt;5B on H100), abs-max <code>int8</code> matmul from scratch with exact numerical verification, and <code>model.quantize('int8')</code> (pp. 685–691).</li></ul>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-accent">What We Infer</span></div>
+              <ul><li>Note that Keras 3 also supports <code>int4</code> quantization in newer releases, though MEAP V03 Ch. 18 specifically covers <code>int8</code> quantization (<code>model.quantize('int8')</code>). Also note minor MEAP typos on p. 687 (<code>bloat16</code>, <code>bfloa16</code>, <code>table TODO</code>) which refer to <code>bfloat16</code> and the p. 687 comparison table.</li></ul>
+            </div>
+          </div>
+          <p class="prov-note"><span class="tag tag-heat" style="margin-right:6px">Created Example</span>All API calls, <code>abs_max_quantize</code> code, and numerical comparison matrices are taken verbatim in logic and values from pp. 687–691.</p>
+        
+
+        <!-- Worked Example -->
+        
+          <div class="chapter-sub">Worked Example</div>
+          <div class="example-box">
+            <h4>Worked Example — IEEE 754 Floating-Point, Float16/BFloat16 Inference, Mixed-Precision + Loss Scaling, Float8 Training &amp; Int8 Quantization</h4>
+            <div class="example-grid">
+              <div><div class="example-lbl">Scenario</div><div>Mixed precision + LossScaleOptimizer (pp. 687–688) and abs-max int8 quantization from scratch + 1-line Keras 3 API (pp. 690–691):</div></div>
+              <div><div class="example-lbl">Implementation</div><div>Mixed precision + LossScaleOptimizer (pp. 687–688) and abs-max int8 quantization from scratch + 1-line Keras 3 API (pp. 690–691):</div></div>
+            </div>
+            
+              <div class="code-stage">
+                <div class="stage-bar">
+                  <span class="stage-bar-title">Code / Diagnostic Blueprint</span>
+                  <button class="stage-copy" type="button" data-copy-target="#ex-sec-18-7-to-18-13-lower-precision-mixed-precision-float8-quantization">Copy</button>
+                </div>
+                <pre id="ex-sec-18-7-to-18-13-lower-precision-mixed-precision-float8-quantization"><code>import keras
+from keras import ops
+
+# 1) Mixed-precision training with dynamic loss scaling (Keras 3 API)
+keras.config.set_dtype_policy("mixed_float16")
+optimizer = keras.optimizers.LossScaleOptimizer(
+    keras.optimizers.Adam(learning_rate=1e-3)
+)
+# Keep numerically sensitive final softmax in float32 if needed:
+# outputs = keras.layers.Dense(num_classes, activation="softmax", dtype="float32")(x)
+
+# 2) Abs-max int8 quantized matmul from scratch (p. 690)
+x = ops.array([[0.1, 0.9], [1.2, -0.8]])
+kernel = ops.array([[-0.1, -2.2], [1.1, 0.7]])
+
+def abs_max_quantize(value):
+    abs_max = ops.max(ops.abs(value), keepdims=True)
+    scale = ops.divide(127, abs_max + 1e-7)
+    scaled = ops.clip(ops.round(value * scale), -127, 127)
+    return ops.cast(scaled, dtype="int8"), scale
+
+int_x, x_scale = abs_max_quantize(x)
+int_k, k_scale = abs_max_quantize(kernel)
+int_y = ops.matmul(int_x, int_k)
+y = ops.cast(int_y, dtype="float32") / (x_scale * k_scale)
+# y       ~= [[ 0.9843736,  0.3933239], [-1.0151455, -3.1965137]]
+# float32 == [[ 0.98,       0.40999997], [-1.0,       -3.2      ]]
+
+# 3) Built-in Keras 3 post-training quantization (Dense, EinsumDense, Embedding)
+model.quantize("int8")
+predictions = model.predict(x_test)</code></pre>
+              </div>
+            
+            <div class="example-outcome"><strong>Outcome:</strong> Check <code>layer.compute_dtype</code> (<code>float16</code>) vs <code>layer.variable_dtype</code> (<code>float32</code>) on a built model; confirm no <code>NaN</code> losses during mixed-precision runs; measure end-to-end throughput speedup (~1.5×–2×) and compare <code>int8</code> quantized vs <code>float32</code> test metrics before shipping.</div>
+          </div>
+        
+
+        <!-- How to Apply -->
+        
+          <div class="chapter-sub">How to Apply Step by Step</div>
+          <ol class="steps-ol"><li>For GPU/TPU training, call <code>keras.config.set_dtype_policy('mixed_float16')</code> (or benchmark <code>mixed_bfloat16</code> on TPUs / Ampere+ GPUs) BEFORE defining the model.</li><li>Keep unstable output layers (e.g., <code>softmax</code>) in <code>dtype='float32'</code>.</li><li>Wrap your optimizer in <code>keras.optimizers.LossScaleOptimizer(...)</code> when training in <code>mixed_float16</code> so small gradients never underflow to zero.</li><li>For inference speed/memory, benchmark <code>keras.config.set_dtype_policy('float16')</code> vs <code>'bfloat16'</code>, and for Transformer/Dense-heavy models call <code>model.quantize('int8')</code> and verify accuracy degradation on your test split.</li><li>Only consider <code>float8</code> training if your model exceeds ~5B parameters and runs on H100-class hardware.</li></ol>
+          <div class="apply-grid">
+            <div class="apply-box"><strong>Where it fits</strong>Mixed precision (<code>mixed_float16</code>/<code>mixed_bfloat16</code>) is almost universally beneficial on modern Tensor-Core GPUs and TPUs; <code>float16</code>/<code>bfloat16</code> and <code>model.quantize('int8')</code> are ideal for production inference latency and VRAM reduction.</div>
+            <div class="apply-box"><strong>When NOT to use</strong>Do not use pure <code>float16</code> for training (gradients vanish); do not use <code>float8</code> training on small models (&lt;5B params) or older GPUs (rescaling overhead slows training down); do not deploy <code>int8</code> quantization without checking task accuracy on edge-case inputs.</div>
+          </div>
+          <div class="apply-box" style="margin-top:10px"><strong>How to verify</strong>Check <code>layer.compute_dtype</code> (<code>float16</code>) vs <code>layer.variable_dtype</code> (<code>float32</code>) on a built model; confirm no <code>NaN</code> losses during mixed-precision runs; measure end-to-end throughput speedup (~1.5×–2×) and compare <code>int8</code> quantized vs <code>float32</code> test metrics before shipping.</div>
+        
+
+        <!-- Trade-Offs & Common Mistakes -->
+        
+          <div class="chapter-sub">Trade-Offs</div>
+          <div class="tradeoff-list">
+            
+              <div class="tradeoff-item">
+                <div class="tradeoff-q"></div>
+                <p class="tradeoff-a"></p>
+              </div>
+            
+          </div>
+        
+
+        
+          <div class="chapter-sub">Common Mistakes & Anti-Patterns</div>
+          <ul class="anti-list"><li>Calling <code>keras.config.set_dtype_policy(...)</code> AFTER creating the model.</li><li>Using the deprecated 2nd-edition <code>keras.mixed_precision.set_global_policy(...)</code> instead of Keras 3's <code>keras.config.set_dtype_policy(...)</code>.</li><li>Naively casting float tensors to <code>int8</code> without abs-max scaling first (turns <code>[[0.1, 0.9], [1.2, -0.8]]</code> into <code>[[0, 0], [1, 0]]</code>, destroying signal!).</li><li>Forgetting <code>LossScaleOptimizer</code> with <code>mixed_float16</code> and misdiagnosing stalled loss as a bad learning rate.</li><li>Turning on <code>float8</code> on a small model or T4 GPU and getting a net slowdown.</li></ul>
+        
+
+        <!-- Links with 1-sentence explanations -->
+        
+          <div class="chapter-sub">Related, Opposing & Prerequisite Links</div>
+          <div class="tradeoff-list">
+            
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag "></span>
+                    <a href="/concepts"></a>
+                  </div>
+                  <p class="tradeoff-a">Directly aligns with Chip Huyen's Chapter 9 inference optimization stack (quantization and low-precision serving to cut VRAM and boost token/image throughput).</p>
+                </div>
+              
+                <div class="tradeoff-item">
+                  <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                    <span class="tag "></span>
+                    <a href="/concepts"></a>
+                  </div>
+                  <p class="tradeoff-a">Explains the mechanics behind Chapter 17's <code>dtype='float16'</code> flag on Stable Diffusion 3 (<code>TextToImage.from_preset</code>), which halves VRAM and nearly doubles generation speed.</p>
+                </div>
+              
+          </div>
+        
+      </article>
+    
+
+        
+    <section id="figures" class="chapter">
+      <div class="marker"><span class="marker-num">[ALL 3 FIGURES]</span><span class="marker-sep">·</span><span>ORIGINAL VECTOR REDRAWS + COPYABLE ASCII · VISUALLY INSPECTED</span></div>
+      <h2>Chapter 18 Figures (Figure 18.1 – Figure 18.3)</h2>
+      <p style="color:var(--ink-muted)">Every figure below was visually inspected on the original MEAP V03 PDF pages and redrawn from scratch as an original dark-blueprint vector SVG plus copyable ASCII schematic (zero original raster images copied).</p>
+      
+          <div class="diagram-stage" id="fig-18-01">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 18.1 · p. 674 (PDF 679) — Figure 18.1 — The loop of progress</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-18-01">Copy ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/deep-learning-python-3e/fig-18-01.svg" alt="Figure 18.1: Figure 18.1 — The loop of progress" loading="eager" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>What it shows</dt><dd>A three-stage engineering cycle connecting Idea -&gt; Experiment (enabled by Keras) -&gt; Results (accelerated by GPUs and TPUs) -&gt; Idea (analyzed via TensorBoard), illustrating how iteration speed drives model quality.</dd></div>
+              <div><dt>How to read it</dt><dd>Follow the clockwise cycle from Idea at the top to Experiment (bottom-right) and Results (bottom-left), reading each edge label as the tooling layer that removes that transition's bottleneck; read the right panel to see why training hardware becomes the dominant bottleneck once Keras fluency is reached.</dd></div>
+              <div><dt>Key insight</dt><dd>Faster multi-GPU/TPU training infrastructure doesn't just save wall-clock time—it increases the number of hypothesis-refinement cycles per day, which directly raises final model quality.</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Show / copy ASCII schematic (LLM-friendly)</summary>
+              <pre id="ascii-fig-18-01"><code>           [ Idea ]
+          ^        \
+TensorBoard         Keras
+        /            v
+[ Results ] &lt;-- GPUs/TPUs -- [ Experiment ]</code></pre>
+            </details>
+          </div>
+        
+          <div class="diagram-stage" id="fig-18-02">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 18.2 · p. 678 (PDF 683) — Figure 18.2 — Distributing a model across 8 devices: 2 model replicas each handled by a group of 4 devices</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-18-02">Copy ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/deep-learning-python-3e/fig-18-02.svg" alt="Figure 18.2: Figure 18.2 — Distributing a model across 8 devices: 2 model replicas each handled by a group of 4 devices" loading="eager" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>What it shows</dt><dd>Hybrid 2D distributed execution across 8 GPUs (<code>DeviceMesh(shape=(2, 4), axis_names=['data', 'model'])</code>): a Global Batch splits into two Local Batches feeding Model Replica 0 (GPU:0–GPU:3) and Model Replica 1 (GPU:4–GPU:7), with each replica vertically sharded across 4 GPUs before merging outputs/gradients.</dd></div>
+              <div><dt>How to read it</dt><dd>Read horizontally across the two replica columns for the 'data' axis (2× data parallelism) and vertically down GPU:0..3 / GPU:4..7 for the 'model' axis (4-way vertical sharding controlled by LayoutMap).</dd></div>
+              <div><dt>Key insight</dt><dd>Real LLM/foundation-model training almost always combines data parallelism (for throughput) and vertical model parallelism (to fit massive weights across VRAM), expressed declaratively in Keras 3 + JAX without rewriting model or training code.</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Show / copy ASCII schematic (LLM-friendly)</summary>
+              <pre id="ascii-fig-18-02"><code>             [ Global Batch ]
+              /            \
+      Local batch 0     Local batch 1
+      +-----------+     +-----------+
+      | Replica 0 |     | Replica 1 |
+      | GPU:0..3  |     | GPU:4..7  |
+      +-----------+     +-----------+
+              \            /
+             [ Merged Output ]</code></pre>
+            </details>
+          </div>
+        
+          <div class="diagram-stage" id="fig-18-03">
+            <div class="stage-bar">
+              <span class="stage-bar-title">Figure 18.3 · p. 686 (PDF 691) — Figure 18.3 — The number Pi encoded in single precision via a sign bit, an integer exponent, and an integer 'mantissa'</span>
+              <button class="stage-copy" type="button" data-copy-target="#ascii-fig-18-03">Copy ASCII</button>
+            </div>
+            <div class="svg-figure-frame">
+              <img src="/media/figures/deep-learning-python-3e/fig-18-03.svg" alt="Figure 18.3: Figure 18.3 — The number Pi encoded in single precision via a sign bit, an integer exponent, and an integer 'mantissa'" loading="lazy" width="680" height="340">
+            </div>
+            <dl class="diagram-meta">
+              <div><dt>What it shows</dt><dd>IEEE 754 float32 bit decomposition of Pi (1 sign bit <code>0</code> -&gt; <code>+1</code>, 8 exponent bits <code>10000000</code> -&gt; <code>128</code>, 23 mantissa bits <code>10010010000111111011011</code> -&gt; <code>1.5707963705062866</code>, giving <code>3.1415927410125732</code>) paired with practical resolution limits and the <code>float16</code> vs <code>bfloat16</code> bit-budget trade-off.</dd></div>
+              <div><dt>How to read it</dt><dd>Read top-to-bottom from the 32-bit binary blocks to their decoded decimal components and reconstructed value; then compare the bottom-left resolution thresholds (<code>1e-16</code> / <code>1e-7</code> / <code>1e-3</code>) with the bottom-right 16-bit layout trade-off (<code>float16</code> vs <code>bfloat16</code>).</dd></div>
+              <div><dt>Key insight</dt><dd>Because floating-point spacing doubles with every power of 2 and float16 resolution bottoms out near 1e-3, pure float16 cannot accumulate tiny 1e-6 gradient steps—motivating mixed precision (float32 weights + 16-bit compute + loss scaling).</dd></div>
+            </dl>
+            <details class="ascii-toggle">
+              <summary>Show / copy ASCII schematic (LLM-friendly)</summary>
+              <pre id="ascii-fig-18-03"><code>[0] (1b Sign:+1) | [10000000] (8b Exp:128) | [10010010000111111011011] (23b Mantissa)
+=&gt; +1 * 2^(128 - 127) * 1.5707963705062866 = 3.1415927410125732</code></pre>
+            </details>
+          </div>
+        
+    </section>
+  
+
+        
+    <section id="tables" class="chapter">
+      <div class="marker"><span class="marker-num">[SYNTHESIS TABLES &amp; LISTINGS]</span><span class="marker-sep">·</span><span>REFERENCE MATRICES</span></div>
+      <h2>Comparison Tables & Code Listings Index</h2>
+      
+        <div class="chapter-sub">Table 18.1 — Comparison of float16 vs. bfloat16 Floating-Point Formats</div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>dtype</th><th>Exponent bits</th><th>Mantissa bits</th><th>Sign bits</th><th>Practical engineering trade-off</th></tr></thead>
+            <tbody>
+              <tr><td>float16</td><td>5</td><td>10</td><td>1</td><td>Finer numerical resolution over a narrower dynamic range; requires loss scaling during mixed-precision training to prevent gradient underflow.</td></tr><tr><td>bfloat16</td><td>8</td><td>7</td><td>1</td><td>Wider dynamic range matching float32 exponent width, with lower step resolution; often preferred on TPUs and modern accelerators.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      
+
+      
+        <div class="chapter-sub">Book Code Listings Index (–, MEAP V03)</div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Listing</th><th>Printed p.</th><th>Purpose & Takeaways</th></tr></thead>
+            <tbody>
+              
+                <tr>
+                  <td><a href="#sec-18-1-hyperparameter-tuning-kerastuner"><code></code></a></td>
+                  <td><code>p. 666</code></td>
+                  <td></td>
+                </tr>
+              
+                <tr>
+                  <td><a href="#sec-18-1-hyperparameter-tuning-kerastuner"><code></code></a></td>
+                  <td><code>p. 667</code></td>
+                  <td></td>
+                </tr>
+              
+                <tr>
+                  <td><a href="#sec-18-1-hyperparameter-tuning-kerastuner"><code></code></a></td>
+                  <td><code>p. 670</code></td>
+                  <td></td>
+                </tr>
+              
+                <tr>
+                  <td><a href="#sec-18-4-to-18-6-multi-gpu-and-tpu-distributed-training"><code></code></a></td>
+                  <td><code>p. 676</code></td>
+                  <td></td>
+                </tr>
+              
+            </tbody>
+          </table>
+        </div>
+      
+    </section>
+  
+
+        
+    <section id="cross-book" class="chapter">
+      <div class="marker"><span class="marker-num">[STEP 5 · CROSS-BOOK SYNTHESIS]</span><span class="marker-sep">·</span><span>AGREEMENTS, DISAGREEMENTS & CONTEXTS</span></div>
+      <h2>How Chapter 18 Connects Across the Brain</h2>
+      
+        <div class="crossbook-card">
+          <h3>Distributed Multi-GPU/TPU Sharding, Mixed Precision &amp; Ensembling vs. Distributed Systems Trade-Offs</h3>
+          <div class="track-links" style="margin-bottom:12px">
+            <a class="quick-chip" href="/books/deep-learning-python-3e/ch18-best-practices-real-world">DLWP3 · Ch. 18 (KerasTuner, Ensembling, DataParallel/ModelParallel, Mixed Precision, float8, int8, pp. 663–691, MEAP V03)</a><a class="quick-chip" href="/books/ai-engineering#inference-optimization">AIE · Ch. 9 Inference Optimization (Quantization, Distillation, Batching, KV Cache, pp. 405–448)</a><a class="quick-chip" href="/books/arch-hard-parts#data-ownership-and-distributed-transactions">SAHP · Ch. 1 &amp; Ch. 8–10 Partitioning, Communication Overhead &amp; Trade-Off Analysis (pp. 1–22, 211–290)</a><a class="quick-chip" href="/books/fundamentos-arq#architecture-characteristics-defined">FSA2 · Ch. 4–5 Scalability, Elasticity &amp; Performance Characteristics (pp. 63–110)</a>
+          </div>
+          <div class="provenance-grid">
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-ok">Where Authors Agree</span></div>
+              <p style="margin:6px 0 0;font-size:14px">All four books agree that horizontal scaling is never free—inter-node communication overhead creates sub-linear speedup (Chollet's ~2×/3.8×/7.3× on 2/4/8 GPUs and horizontal-partitioning stalls in DLWP3 Ch. 18 directly mirror Ford &amp; Richards' fallacies of distributed computing and network bottlenecks in SAHP/FSA2). Likewise, Chollet (DLWP3 §18.7–18.12) and Huyen (AIE Ch. 9) agree that lower-precision execution (<code>float16</code>/<code>bfloat16</code>/<code>int8</code>) is one of the highest-leverage production optimizations.</p>
+            </div>
+            <div class="prov-col">
+              <div class="prov-head"><span class="tag tag-heat">Where Authors Disagree</span></div>
+              <p style="margin:6px 0 0;font-size:14px">Chollet's Ch. 18 celebrates diverse model ensembling (pooling GBDTs + deep nets) and multi-day KerasTuner sweeps as indispensable for peak accuracy—yet in Ch. 19 (§19.6.1) he himself warns via the 2009 Netflix Prize that competition-winning ensembles often fail production maintainability and latency budgets. Huyen (AIE Ch. 9) and Ford/Richards (SAHP Ch. 1) prioritize online serving cost, p99 latency, and operational simplicity—favoring single distilled/quantized models over serving N-model ensembles.</p>
+            </div>
+          </div>
+          <div class="apply-box" style="margin-top:10px">
+            <strong>In Which Context Each Author Is Right</strong>
+            <ul style="margin:6px 0 0;padding-left:18px;font-size:13.8px">
+              <li><strong>Chollet (DLWP3 Ch. 18):</strong> Right for training-time acceleration (JAX <code>DataParallel</code>/<code>ModelParallel</code>, <code>mixed_float16</code> + <code>LossScaleOptimizer</code>, TPU <code>steps_per_execution</code>) and offline/batch scoring or competitions where diverse ensembles maximize predictive accuracy.</li><li><strong>Huyen (AIE Ch. 9) &amp; Ford/Richards (SAHP/FSA2):</strong> Right for interactive online serving under strict latency/cost SLAs: distill ensemble knowledge into one fast model, quantize (<code>int8</code>/<code>int4</code>), and design explicit capacity and failure boundaries.</li>
+            </ul>
+          </div>
+        </div>
+      
+    </section>
+  
+
+        
+    <section id="updates-2025-2026" class="field-evidence-box" style="margin-top:32px">
+      <div class="marker" style="margin-bottom:8px">
+        <span class="marker-num">[STEP 6 · WHAT CHANGED IN 2025–2026]</span>
+        <span class="marker-sep">·</span>
+        <span>STORED VISIBLY APART FROM BOOK PROSE · PRIMARY SOURCES ONLY</span>
+      </div>
+      <h2>Recent Research Updates for Chapter 18 (1 Verified Sources)</h2>
+      <p style="color:var(--ink-muted);font-size:14px;margin-bottom:16px">Stored visibly apart from the original book extraction. Every entry cites a verified 2025–2026 primary source (peer-reviewed paper, technical report, or official framework documentation) with exact publication date and explicitly states whether it confirms, updates, or contradicts Chollet &amp; Watson's 3rd Edition MEAP V03 across all 19 chapters.</p>
+      <div class="tradeoff-list">
+        
+          <article class="tradeoff-item" id="upd-2025-nvidia-nvfp4-pretraining">
+            <div class="tradeoff-q" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px">
+              <span class="tag tag-accent">Updates (2025–2026)</span>
+              <span>NVIDIA 'Pretraining Large Language Models with NVFP4' (Sept 2025): 4-Bit FP4 Pretraining Matches FP8 Across 12B Params &amp; 10T Tokens</span>
+              <span class="tag">2025-09-29</span>
+            </div>
+            <p style="font-size:13px;color:var(--ink-faint);margin:0 0 6px">NVIDIA Research &amp; Engineering (Bryan Catanzaro, Mohammad Shoeybi, Paulius Micikevicius et al.) · arXiv:2509.25149</p>
+            <p class="tradeoff-a" style="margin-bottom:6px">In Chapter 18.11 (pp. 688–689), Chollet &amp; Watson describe <code>float16</code> as the lowest precision that 'just works' and frame <code>float8</code> training as an experimental high-overhead floor limited to &gt;5B models on H100s. In September 2025, NVIDIA demonstrated full end-to-end 4-bit <strong>NVFP4</strong> pretraining of a 12B-parameter LLM over 10 trillion tokens on Blackwell-class hardware—matching FP8 loss and downstream accuracy via Random Hadamard Transforms (to bound block outliers), 2D block quantization, stochastic rounding for unbiased gradients, and keeping sensitive layers in higher precision (delivering 2×–3× arithmetic throughput over FP8).</p>
+            <p class="tradeoff-a" style="margin-bottom:6px"><strong>Relation to Ch. 18:</strong> Updates Chapter 18.11's lower bound on viable training precision from <code>float8</code> down to hardware-native <code>NVFP4</code>, while confirming Chollet's core principle that sub-16-bit training requires explicit outlier rescaling and selective high-precision layers.</p>
+            <p class="tradeoff-a"><strong>Engineering action:</strong> Keep <code>mixed_float16</code>/<code>mixed_bfloat16</code> for standard GPU/TPU training, but plan FP8 and NVFP4 recipes (with selective high-precision layers) when budgeting frontier-scale pretraining on Hopper/Blackwell clusters. · <a href="https://arxiv.org/abs/2509.25149" target="_blank" rel="noopener">Primary source ↗</a></p>
+          </article>
+        
+      </div>
+    </section>
+  
+
+        
+    <section id="verification" class="chapter">
+      <div class="marker"><span class="marker-num">[STEP 4 · INDEPENDENT PROOF]</span><span class="marker-sep">·</span><span>9/10 · 2026-12-31</span></div>
+      <h2>Ledger Completeness & Blind 10-Question Proof</h2>
+      <div class="apply-grid">
+        <div class="apply-box">
+          <strong>Chapter 18 Ledger Accounting</strong>
+          39 / 39 items accounted: 33 extracted, 6 merged into parent sections, 0 skipped with explicit reason (0 pending).
+        </div>
+        <div class="apply-box">
+          <strong>Blind 2-Session Exam Score</strong>
+          9 / 10 (2026-12-31) — Independent 2-session blind Step 4 exam scored 9.0/10 PASS; Ch18-Q5 output concatenation (p. 677) and Ch18-Q7 ASIC/TPU acronyms + large-batch LR scaling rationale (pp. 683-684) added.
+        </div>
+      </div>
+    </section>
+  
+
+        <nav style="display:flex;justify-content:space-between;gap:16px;padding-top:28px;border-top:1px solid var(--rule);margin-top:24px;font-weight:600">
+          <a href="/books/deep-learning-python-3e/ch17-image-generation">← Ch. 17: Image generation</a>
+          <a href="/books/deep-learning-python-3e/ch19-conclusions" style="text-align:right">Ch. 19: Conclusions →</a>
+        </nav>
+      </div>
+
+      <aside class="reader-right" aria-label="Chapter tools and skills">
+        <div class="rail-box">
+          <div class="rail-title">DLWP3 Extracted Chapters</div>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch01-what-is-deep-learning">
+              <strong>Ch. 1 · What Is Deep Learning?</strong>
+              <small>9 SVGs · pp. 1–19</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch02-mathematical-building-blocks">
+              <strong>Ch. 2 · The Mathematical Building Blocks of Neural Networks</strong>
+              <small>25 SVGs · pp. 20–77</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch03-dl-frameworks">
+              <strong>Ch. 3 · Introduction to deep learning frameworks: TensorFlow, PyTorch, JAX, and Keras</strong>
+              <small>5 SVGs · pp. 78–127</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch04-classification-regression">
+              <strong>Ch. 4 · Getting started with neural networks: classification and regression</strong>
+              <small>11 SVGs · pp. 128–164</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch05-fundamentals-of-ml">
+              <strong>Ch. 5 · Fundamentals of Machine Learning</strong>
+              <small>22 SVGs · pp. 165–207</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch06-universal-workflow">
+              <strong>Ch. 6 · The universal workflow of machine learning</strong>
+              <small>1 SVGs · pp. 208–228</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch07-keras-deep-dive">
+              <strong>Ch. 7 · Working with Keras: a deep dive</strong>
+              <small>7 SVGs · pp. 229–281</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch08-image-classification">
+              <strong>Ch. 8 · Image classification</strong>
+              <small>15 SVGs · pp. 282–331</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch09-modern-convnet-patterns">
+              <strong>Ch. 9 · Modern convnet architecture patterns</strong>
+              <small>5 SVGs · pp. 332–353</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch10-interpreting-convnets">
+              <strong>Ch. 10 · Interpreting what convnets learn</strong>
+              <small>9 SVGs · pp. 354–386</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch11-image-segmentation">
+              <strong>Ch. 11 · Image segmentation</strong>
+              <small>13 SVGs · pp. 387–414</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch12-object-detection">
+              <strong>Ch. 12 · Object detection</strong>
+              <small>3 SVGs · pp. 415–433</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch13-timeseries-forecasting">
+              <strong>Ch. 13 · Timeseries forecasting</strong>
+              <small>13 SVGs · pp. 434–470</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch14-basic-dl-for-text">
+              <strong>Ch. 14 · Basic deep learning for text</strong>
+              <small>6 SVGs · pp. 471–517</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch15-language-models-transformer">
+              <strong>Ch. 15 · Language models and the Transformer</strong>
+              <small>8 SVGs · pp. 518–572</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch16-generative-llms">
+              <strong>Ch. 16 · Generative large language models</strong>
+              <small>9 SVGs · pp. 573–620</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch17-image-generation">
+              <strong>Ch. 17 · Image generation</strong>
+              <small>12 SVGs · pp. 621–662</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch18-best-practices-real-world" aria-current="page">
+              <strong>Ch. 18 · Best practices for the real world</strong>
+              <small>3 SVGs · pp. 663–691</small>
+            </a>
+          
+            <a class="rail-link" href="/books/deep-learning-python-3e/ch19-conclusions">
+              <strong>Ch. 19 · Conclusions</strong>
+              <small>14 SVGs · pp. 692–738</small>
+            </a>
+          
+        </div>
+        <div class="rail-box">
+          <div class="rail-title">DLWP3 Agent Skills</div>
+          
+            <a class="rail-link" href="/skills/dl-overfit-regularize-loop">
+              <strong>Overfit-First &amp; Regularize Training Loop</strong>
+              <small>dl-overfit-regularize-loop</small>
+            </a>
+          
+            <a class="rail-link" href="/skills/ml-leak-free-validation">
+              <strong>Leak-Free Validation Splits &amp; Baseline Hygiene</strong>
+              <small>ml-leak-free-validation</small>
+            </a>
+          
+            <a class="rail-link" href="/skills/ml-feature-curation-audit">
+              <strong>Noise-Channel, Label-Error &amp; Coordinate-Change Audit</strong>
+              <small>ml-feature-curation-audit</small>
+            </a>
+          
+            <a class="rail-link" href="/skills/dl-transfer-learning-finetune">
+              <strong>Staged Transfer Learning, Backbone Freezing &amp; LoRA Fine-Tuning</strong>
+              <small>dl-transfer-learning-finetune</small>
+            </a>
+          
+            <a class="rail-link" href="/skills/dl-scale-ensemble-quantize">
+              <strong>Production Scaling: Diverse Ensembling, Distributed Sharding, Mixed Precision &amp; Int8 Quantization</strong>
+              <small>dl-scale-ensemble-quantize</small>
+            </a>
+          
+        </div>
+        <div class="rail-box">
+          <div class="rail-title">Exports & Verification</div>
+          <a class="rail-link" href="/books/deep-learning-python-3e/ch18-best-practices-real-world.md"><strong>ch18-best-practices-real-world.md</strong><small>Full clean Markdown twin</small></a>
+          <a class="rail-link" href="#updates-2025-2026"><strong>1 2025–2026 Updates</strong><small>Confirms / Updates / Contradicts</small></a>
+          <a class="rail-link" href="#figures"><strong>3 SVG Figures</strong><small>Original dark-blueprint redraws</small></a>
+          <a class="rail-link" href="/books/deep-learning-python-3e#learning-path"><strong>Learning Path</strong><small>6 stages → AI Engineering</small></a>
+        </div>
+      </aside>
+    </div>
+  
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-col">
+        <h4>SE·BRAIN</h4>
+        <p>Bilingual software engineering knowledge brain built for both humans and LLMs — distilled from 6 foundational books with inspected diagrams, worked examples, HyperFrames explainers, and agentskills.io skills.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Books</h4>
+        <ul>
+          <li><a href="/books/fundamentos-arq">FSA2 · Fundamentals of Software Architecture 2e</a></li>
+          <li><a href="/books/arch-hard-parts">SAHP · Software Architecture: The Hard Parts</a></li>
+          <li><a href="/books/ai-engineering">AIE · AI Engineering</a></li>
+          <li><a href="/books/philosophy-design">APOSD · A Philosophy of Software Design 2e</a></li>
+          <li><a href="/books/pragmatic-programmer">PRAG · The Pragmatic Programmer 20th Ed.</a></li>
+          <li><a href="/books/legacy-code">WELC · Working Effectively with Legacy Code</a></li>
+          <li><a href="/books/deep-learning-python-3e">DLWP3 · Deep Learning with Python 3e (19 Ch. · 190 SVGs)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Workbench</h4>
+        <ul>
+          <li><a href="/articles">2026 Engineering Articles (Top 50)</a></li>
+          <li><a href="/concepts">Principles & Concept Graph</a></li>
+          <li><a href="/skills">Installable Agent Skills</a></li>
+          <li><a href="/workbench">Interactive Decision Workbench</a></li>
+          <li><a href="/pt/books/deep-learning-python-3e/ch18-best-practices-real-world" data-lang-switch="pt">Ler em Português (PT-BR)</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>For LLMs & Agents</h4>
+        <ul>
+          <li><a href="/llms.txt">/llms.txt</a></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a></li>
+          <li><a href="/skills/manifest.json">/skills/manifest.json</a></li>
+          <li><a href="/search-index.json">/search-index.json</a></li>
+          <li><a href="/knowledge/brain.json">/knowledge/brain.json</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>Synthesized original notes, diagrams & skills with exact book/page citations. MIT License.</span>
+      <span><kbd>⌘K</kbd> Search anywhere</span>
+    </div>
+  </footer>
+
+  <script src="/client.js"></script>
+  <script src="/palette.js"></script>
+  
+</body>
+</html>

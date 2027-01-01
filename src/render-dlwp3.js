@@ -1,5 +1,5 @@
 // Bilingual HTML & Markdown renderers for modular ledger-tracked books (Schema v1.1),
-// starting with Deep Learning with Python, 3rd Edition (MEAP V03) + Pilot Chapter 5.
+// powering Deep Learning with Python, 3rd Edition (MEAP V03) across all 19 chapters.
 import { ICONS } from './icons.js';
 import { PILLARS, SITE_URL } from './synthesis.js';
 
@@ -138,8 +138,9 @@ export function renderModularBookPage(brain, entry, lang, layout) {
   const mdUrl = isPt ? `/pt/books/${b.id}.md` : `/books/${b.id}.md`;
   const extractedByNum = Object.fromEntries(entry.extractedChapters.map(c => [c.chapter.num, c]));
   const totalItems = (ledger.items || []).length;
-  const pilotCh = entry.extractedChapters[0];
+  const pilotCh = entry.extractedChapters.find(c => c.chapter.num === 5) || entry.extractedChapters[0];
   const pilotHref = pilotCh ? locPath(lang, `/books/${b.id}/${pilotCh.slug}`) : null;
+  const totalFigs = entry.extractedChapters.reduce((s, c) => s + (c.diagramsAndVisuals?.length || 0), 0);
 
   const tocHtml = [
     `<div class="toc-part-lbl">${esc(b.code)} · ${tr('Overview', 'Visão Geral')}</div>`,
@@ -172,7 +173,7 @@ export function renderModularBookPage(brain, entry, lang, layout) {
             <div class="book-meta" style="margin-bottom:10px">
               <span class="tag tag-accent">${esc(b.code)}</span>
               <span class="tag">${esc(PILLARS[b.pillar]?.[lang] || b.pillar)}</span>
-              <span class="tag tag-ok">${tr('Pilot Ch. 5 · Verified 10/10', 'Cap. 5 Piloto · Verificado 10/10')}</span>
+              <span class="tag tag-ok">${entry.extractedChapters.length}/19 ${tr('ch. extracted', 'caps. extraídos')} · ${totalFigs} SVGs</span>
               <span class="tag">${totalItems} ${tr('ledger items', 'itens no ledger')}</span>
             </div>
             <h1>${esc(t(b.title))}</h1>
@@ -187,26 +188,32 @@ export function renderModularBookPage(brain, entry, lang, layout) {
 
         <p style="font-size:16px;color:var(--ink-2)">${fmtInline(t(b.thesis))}</p>
 
-        ${pilotHref ? `
+        ${entry.extractedChapters.length ? (() => {
+          const chNums = entry.extractedChapters.map(c => c.chapter.num);
+          const verifiedChs = entry.extractedChapters.filter(c => Number.isFinite(c.verification?.testScore) && c.verification.testScore >= 9);
+          const chListEn = chNums.length > 1 ? `Chapters ${chNums.slice(0, -1).join(', ')}, and ${chNums[chNums.length - 1]}` : `Chapter ${chNums[0]}`;
+          const chListPt = chNums.length > 1 ? `Os Capítulos ${chNums.slice(0, -1).join(', ')} e ${chNums[chNums.length - 1]}` : `O Capítulo ${chNums[0]}`;
+          const verifiedTagEn = verifiedChs.length ? `${verifiedChs.length}/${entry.extractedChapters.length} BLIND-VERIFIED (>=9/10)` : 'STEP 3 COMPLETE';
+          const verifiedTagPt = verifiedChs.length ? `${verifiedChs.length}/${entry.extractedChapters.length} VERIFICADOS ÀS CEGAS (>=9/10)` : 'ETAPA 3 COMPLETA';
+          return `
           <div class="pilot-callout">
             <div>
               <div class="marker" style="margin-bottom:4px">
-                <span class="marker-num">${tr('[PILOT CHAPTER READY]', '[CAPÍTULO PILOTO PRONTO]')}</span>
+                <span class="marker-num">${tr(`[${entry.extractedChapters.length} CHAPTERS EXTRACTED]`, `[${entry.extractedChapters.length} CAPÍTULOS EXTRAÍDOS]`)}</span>
                 <span class="marker-sep">·</span>
-                <span>${tr('17 SECTIONS · 22 ORIGINAL SVG DIAGRAMS · 10.0/10 BLIND PROOF', '17 SEÇÕES · 22 DIAGRAMAS SVG ORIGINAIS · PROVA CEGA 10.0/10')}</span>
+                <span>${totalFigs} ${tr(`ORIGINAL SVG DIAGRAMS · ${verifiedTagEn}`, `DIAGRAMAS SVG ORIGINAIS · ${verifiedTagPt}`)}</span>
               </div>
-              <h2 style="margin:0;font-size:20px">${tr('Chapter 5: Fundamentals of Machine Learning', 'Capítulo 5: Fundamentos de Machine Learning')}</h2>
+              <h2 style="margin:0;font-size:20px">${tr('Deep Bilingual Chapter Readers Ready Now', 'Leitores Profundos Bilíngues Prontos Agora')}</h2>
               <p style="margin:6px 0 0;color:var(--ink-muted)">${tr(
-                'Deep bilingual extraction with interactive Optimization vs. Generalization simulator, HyperFrames explainer, Author vs. Inferred provenance bands, cross-book bridges, and 8 primary-source 2025–2026 updates.',
-                'Extração profunda bilíngue com simulador interativo de Otimização vs. Generalização, explainer HyperFrames, separação de proveniência Autor vs. Inferência, pontes entre livros e 8 atualizações primárias de 2025–2026.'
+                `${chListEn} are fully extracted with inspected PDF pages, original vector SVG diagrams, Author vs. Inferred provenance bands, and clean Markdown twins.`,
+                `${chListPt} estão totalmente extraídos com páginas do PDF inspecionadas, diagramas SVG vetoriais originais, separação Autor vs. Inferência e espelhos Markdown limpos.`
               )}</p>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-              <a class="btn btn-primary" href="${pilotHref}">${tr('Open Chapter 5 Deep Reader →', 'Abrir Leitor Profundo do Cap. 5 →')}</a>
-              <a class="btn btn-secondary btn-sm" href="${isPt ? `/pt/books/${b.id}/${pilotCh.slug}.md` : `/books/${b.id}/${pilotCh.slug}.md`}">${tr('Ch. 5 Markdown', 'Markdown Cap. 5')}</a>
+              ${entry.extractedChapters.map(c => `<a class="btn ${c.chapter.num === 5 ? 'btn-primary' : 'btn-secondary'} btn-sm" href="${locPath(lang, `/books/${b.id}/${c.slug}`)}">${tr('Ch.', 'Cap.')} ${c.chapter.num}: ${esc(t(c.chapter.title))} →</a>`).join('')}
             </div>
-          </div>
-        ` : ''}
+          </div>`;
+        })() : ''}
 
         ${entry.explainer ? `
           <div class="diagram-stage" style="margin:22px 0">
@@ -246,8 +253,10 @@ export function renderModularBookPage(brain, entry, lang, layout) {
           <div class="marker"><span class="marker-num">[LEARNING PATH]</span><span class="marker-sep">·</span><span>${tr('PREREQUISITE ORDER THROUGH DLWP3 → AI ENGINEERING', 'ORDEM DE PRÉ-REQUISITOS EM DLWP3 → AI ENGINEERING')}</span></div>
           <h2>${tr('Recommended Study Order & Prerequisite Graph', 'Ordem Recomendada de Estudo e Pré-Requisitos')}</h2>
           <div class="learning-path-grid">
-            ${(b.understanding?.learningOrder || []).map(st => `
-              <div class="lp-card${st.chapters.includes(5) ? ' lp-card-active' : ''}">
+            ${(b.understanding?.learningOrder || []).map(st => {
+              const stageExtracted = st.chapters.map(n => extractedByNum[n]).filter(Boolean);
+              return `
+              <div class="lp-card${stageExtracted.length ? ' lp-card-active' : ''}">
                 <div class="lp-top">
                   <span class="tag tag-accent">${tr('Stage', 'Etapa')} ${st.stage}</span>
                   <span class="tag">${tr('Ch.', 'Caps.')} ${st.chapters.join(', ')}</span>
@@ -255,9 +264,10 @@ export function renderModularBookPage(brain, entry, lang, layout) {
                 <h4>${esc(t(st.label))}</h4>
                 <p class="lp-prereq"><strong>${tr('Prerequisites:', 'Pré-requisitos:')}</strong> ${fmtInline(t(st.prerequisites))}</p>
                 <p>${fmtInline(t(st.rationale))}</p>
-                ${st.chapters.includes(5) && pilotHref ? `<a class="btn btn-primary btn-sm" style="margin-top:8px" href="${pilotHref}">${tr('Start Pilot Ch. 5 →', 'Estudar Cap. 5 Piloto →')}</a>` : ''}
+                ${stageExtracted.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${stageExtracted.map(c => `<a class="btn btn-primary btn-sm" href="${locPath(lang, `/books/${b.id}/${c.slug}`)}">${tr('Ch.', 'Cap.')} ${c.chapter.num} →</a>`).join('')}</div>` : ''}
               </div>
-            `).join('')}
+            `;
+            }).join('')}
             <div class="lp-card lp-card-bridge">
               <div class="lp-top">
                 <span class="tag tag-ok">${tr('Next Book Bridge', 'Ponte Próximo Livro')}</span>
@@ -291,9 +301,12 @@ export function renderModularBookPage(brain, entry, lang, layout) {
                 ${(ledger.chapters || []).map(ch => {
                   const ext = extractedByNum[ch.num];
                   const href = ext ? locPath(lang, `/books/${b.id}/${ext.slug}`) : null;
-                  const statusBadge = ext
-                    ? `<span class="tag tag-ok">${tr('Verified 10/10', 'Verificado 10/10')}</span>`
-                    : `<span class="tag">${tr('Ledger Inventoried', 'Inventariado')}</span>`;
+                  const verified = ext && ext.verification && ext.verification.testScore != null;
+                  const statusBadge = verified
+                    ? `<span class="tag tag-ok">${tr(`Verified ${ext.verification.testScore}/${ext.verification.testTotal}`, `Verificado ${ext.verification.testScore}/${ext.verification.testTotal}`)}</span>`
+                    : (ext
+                      ? `<span class="tag tag-accent">${tr('Extracted · Pending Step 4', 'Extraído · Aguardando Etapa 4')}</span>`
+                      : `<span class="tag">${tr('Ledger Inventoried', 'Inventariado')}</span>`);
                   return `<tr>
                     <td><code>${String(ch.num).padStart(2, '0')}</code></td>
                     <td>${href ? `<a href="${href}"><strong>${esc(ch.title)}</strong> →</a>` : esc(ch.title)}</td>
@@ -328,7 +341,7 @@ export function renderModularBookPage(brain, entry, lang, layout) {
               <span class="marker-sep">·</span>
               <span>${tr('STORED VISIBLY APART FROM BOOK CONTENT', 'SEPARADO DO CONTEÚDO DO LIVRO')}</span>
             </div>
-            <h3 style="margin-bottom:8px">${tr(`What Changed Recently (${entry.updates2025.updates.length} Verified Primary Sources for Ch. 5)`, `O Que Mudou Recentemente (${entry.updates2025.updates.length} Fontes Primárias para o Cap. 5)`)}</h3>
+            <h3 style="margin-bottom:8px">${tr(`What Changed Recently (${entry.updates2025.updates.length} Verified Primary Sources Across the Book)`, `O Que Mudou Recentemente (${entry.updates2025.updates.length} Fontes Primárias Ao Longo do Livro)`)}</h3>
             <p style="font-size:13.5px;color:var(--ink-muted);margin-bottom:14px">${esc(t(entry.updates2025.separationNote))}</p>
             <div class="tradeoff-list">
               ${entry.updates2025.updates.map(u => `
@@ -358,8 +371,8 @@ export function renderModularBookPage(brain, entry, lang, layout) {
         </div>
         <div class="rail-box">
           <div class="rail-title">${tr('LLM & Raw Exports', 'Exportação para LLMs')}</div>
-          <a class="rail-link" href="${mdUrl}"><strong>${b.id}.md</strong><small>${tr('Book overview + Ch. 5 Markdown', 'Visão geral + Cap. 5 Markdown')}</small></a>
-          ${pilotCh ? `<a class="rail-link" href="${isPt ? `/pt/books/${b.id}/${pilotCh.slug}.md` : `/books/${b.id}/${pilotCh.slug}.md`}"><strong>${pilotCh.slug}.md</strong><small>${tr('Full Chapter 5 Markdown', 'Capítulo 5 completo em Markdown')}</small></a>` : ''}
+          <a class="rail-link" href="${mdUrl}"><strong>${b.id}.md</strong><small>${tr(`Book overview + all ${entry.extractedChapters.length} chapters Markdown`, `Visão geral + todos os ${entry.extractedChapters.length} caps. em Markdown`)}</small></a>
+          ${pilotCh ? `<a class="rail-link" href="${isPt ? `/pt/books/${b.id}/${pilotCh.slug}.md` : `/books/${b.id}/${pilotCh.slug}.md`}"><strong>${pilotCh.slug}.md</strong><small>${tr('Core Ch. 5 Fundamentals Markdown', 'Cap. 5 Fundamentos em Markdown')}</small></a>` : ''}
           <a class="rail-link" href="/llms.txt"><strong>/llms.txt</strong><small>${tr('Full brain index', 'Índice geral para LLMs')}</small></a>
           <a class="rail-link" href="${locPath(lang, '/concepts')}"><strong>${tr('Cross-Book Map', 'Mapa Entre Livros')}</strong><small>${tr('Agreements & disagreements', 'Consensos e divergências')}</small></a>
         </div>
@@ -391,19 +404,53 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
   const mdUrl = isPt ? `/pt/books/${b.id}/${chEntry.slug}.md` : `/books/${b.id}/${chEntry.slug}.md`;
   const updates = (entry.updates2025?.updates || []).filter(u => u.chapterNum === ch.num);
   const crossClusters = (brain.crossBookMap?.clusters || []).filter(c =>
-    (c.mergedSources || []).some(ms => ms.bookId === b.id)
+    (c.mergedSources || []).some(ms =>
+      ms.bookId === b.id && (
+        ms.chapterId === ch.id ||
+        (ch.num === 16 && ms.chapterId === 'language-models-and-transformer') ||
+        (ch.num === 8 && ms.chapterId === 'modern-convnet-patterns') ||
+        (ch.num === 10 && ms.chapterId === 'modern-convnet-patterns')
+      )
+    )
   );
+  const figCount = (chEntry.diagramsAndVisuals || []).length;
+  const firstFigRef = chEntry.diagramsAndVisuals?.[0]?.figRef || '';
+  const lastFigRef = chEntry.diagramsAndVisuals?.[figCount - 1]?.figRef || '';
+  const listings = chEntry.bookListingsIndex || [];
+  const firstLstRef = listings[0]?.ref || '';
+  const lastLstRef = listings[listings.length - 1]?.ref || '';
+  const isVerified = ver && ver.testScore != null;
+
+  // Map every section ID and chapter slug across all extracted chapters for leak-free internal links
+  const secToChapterSlug = {};
+  const slugSet = new Set();
+  for (const c of entry.extractedChapters || []) {
+    slugSet.add(c.slug);
+    for (const s of c.sections || []) {
+      secToChapterSlug[s.id] = c.slug;
+    }
+  }
+  const chIdx = (entry.extractedChapters || []).findIndex(c => c.slug === chEntry.slug);
+  const prevCh = chIdx > 0 ? entry.extractedChapters[chIdx - 1] : null;
+  const nextCh = chIdx >= 0 && chIdx < (entry.extractedChapters || []).length - 1 ? entry.extractedChapters[chIdx + 1] : null;
+
+  const stripLeadingNum = (num, title) => {
+    const raw = String(title || '');
+    if (!num) return raw;
+    const pat = String(num).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, '[–-]');
+    return raw.replace(new RegExp(`^${pat}\\s+`), '');
+  };
 
   const tocHtml = [
     `<div class="toc-part-lbl">${esc(b.code)} · ${tr('Ch.', 'Cap.')} ${ch.num}</div>`,
-    `<a class="toc-link" href="#simulator"><span class="toc-num">SIM</span><span>${tr('Trade-Off Simulator', 'Simulador Interativo')}</span></a>`,
-    ...(entry.explainer ? [`<a class="toc-link" href="#explainer"><span class="toc-num">HF</span><span>${tr('HyperFrames Explainer', 'Explainer HyperFrames')}</span></a>`] : []),
-    ...chEntry.sections.map(s => `<a class="toc-link" href="#${s.id}"><span class="toc-num">${esc(s.num)}</span><span>${esc(t(s.title))}</span></a>`),
-    `<a class="toc-link" href="#figures"><span class="toc-num">22</span><span>${tr('All 22 Original Figures', 'Todas as 22 Figuras')}</span></a>`,
-    `<a class="toc-link" href="#tables"><span class="toc-num">TB</span><span>${tr('Tables & Listings', 'Tabelas e Listings')}</span></a>`,
-    `<a class="toc-link" href="#cross-book"><span class="toc-num">XB</span><span>${tr('Cross-Book Synthesis', 'Conexões Entre Livros')}</span></a>`,
-    `<a class="toc-link" href="#updates-2025-2026"><span class="toc-num">26</span><span>${tr('2025–2026 Updates', 'Atualizações 2025–2026')}</span></a>`,
-    `<a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>${tr('Blind Proof 10/10', 'Prova Cega 10/10')}</span></a>`,
+    ...(ch.num === 5 ? [`<a class="toc-link" href="#simulator"><span class="toc-num">SIM</span><span>${tr('Trade-Off Simulator', 'Simulador Interativo')}</span></a>`] : []),
+    ...(ch.num === 5 && entry.explainer ? [`<a class="toc-link" href="#explainer"><span class="toc-num">HF</span><span>${tr('HyperFrames Explainer', 'Explainer HyperFrames')}</span></a>`] : []),
+    ...chEntry.sections.map(s => `<a class="toc-link" href="#${s.id}"><span class="toc-num">${esc(s.num)}</span><span>${fmtInline(stripLeadingNum(s.num, t(s.title)))}</span></a>`),
+    ...(figCount ? [`<a class="toc-link" href="#figures"><span class="toc-num">${String(figCount).padStart(2, '0')}</span><span>${tr(`All ${figCount} Original Figures`, `Todas as ${figCount} Figuras`)}</span></a>`] : []),
+    ...((chEntry.comparisonTables?.length || listings.length) ? [`<a class="toc-link" href="#tables"><span class="toc-num">TB</span><span>${tr('Tables & Listings', 'Tabelas e Listings')}</span></a>`] : []),
+    ...(crossClusters.length ? [`<a class="toc-link" href="#cross-book"><span class="toc-num">XB</span><span>${tr('Cross-Book Synthesis', 'Conexões Entre Livros')}</span></a>`] : []),
+    ...(updates.length ? [`<a class="toc-link" href="#updates-2025-2026"><span class="toc-num">26</span><span>${tr('2025–2026 Updates', 'Atualizações 2025–2026')}</span></a>`] : []),
+    ...(ver ? [`<a class="toc-link" href="#verification"><span class="toc-num">QA</span><span>${isVerified ? tr(`Blind Proof ${ver.testScore}/${ver.testTotal}`, `Prova Cega ${ver.testScore}/${ver.testTotal}`) : tr('Ledger Coverage', 'Cobertura do Ledger')}</span></a>`] : []),
   ].join('');
 
   const sectionsHtml = chEntry.sections.map(sec => {
@@ -417,7 +464,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <span class="marker-sep">·</span>
           <span>MEAP V03</span>
         </div>
-        <h2>${esc(t(sec.title))}</h2>
+        <h2>${fmtInline(stripLeadingNum(sec.num, t(sec.title)))}</h2>
 
         <!-- Progressive Depth 1: Short Plain-Language Answer -->
         <div class="chapter-core"><strong>${tr('In plain language:', 'Em linguagem direta:')}</strong> ${fmtInline(t(sec.plainIdea))}</div>
@@ -512,8 +559,14 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
               let href = locPath(lang, '/concepts');
               let label = lk.targetId;
               if (lk.targetId === b.id) {
-                if (lk.targetSection?.startsWith('sec-')) {
-                  href = `#${lk.targetSection}`;
+                if (lk.targetSection && secToChapterSlug[lk.targetSection]) {
+                  const targetSlug = secToChapterSlug[lk.targetSection];
+                  href = targetSlug === chEntry.slug
+                    ? `#${lk.targetSection}`
+                    : locPath(lang, `/books/${b.id}/${targetSlug}#${lk.targetSection}`);
+                  label = `${b.code} · ${lk.targetSection}`;
+                } else if (lk.targetSection && slugSet.has(lk.targetSection)) {
+                  href = locPath(lang, `/books/${b.id}/${lk.targetSection}`);
                   label = `${b.code} · ${lk.targetSection}`;
                 } else {
                   href = locPath(lang, `/books/${b.id}#chapter-ledger`);
@@ -540,11 +593,11 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
     `;
   }).join('');
 
-  // All 22 Original SVG Figures + Copyable ASCII
-  const figuresHtml = `
+  // All Original SVG Figures + Copyable ASCII
+  const figuresHtml = figCount ? `
     <section id="figures" class="chapter">
-      <div class="marker"><span class="marker-num">[ALL 22 FIGURES]</span><span class="marker-sep">·</span><span>${tr('ORIGINAL VECTOR REDRAWS + COPYABLE ASCII · VISUALLY INSPECTED', 'REDESENHOS VETORIAIS ORIGINAIS + ASCII COPIÁVEL · INSPECIONADOS VISUALMENTE')}</span></div>
-      <h2>${tr('Chapter 5 Figures (Fig. 5.1 – Fig. 5.22)', 'Figuras do Capítulo 5 (Fig. 5.1 – Fig. 5.22)')}</h2>
+      <div class="marker"><span class="marker-num">[ALL ${figCount} FIGURES]</span><span class="marker-sep">·</span><span>${tr('ORIGINAL VECTOR REDRAWS + COPYABLE ASCII · VISUALLY INSPECTED', 'REDESENHOS VETORIAIS ORIGINAIS + ASCII COPIÁVEL · INSPECIONADOS VISUALMENTE')}</span></div>
+      <h2>${tr(`Chapter ${ch.num} Figures (${firstFigRef} – ${lastFigRef})`, `Figuras do Capítulo ${ch.num} (${firstFigRef} – ${lastFigRef})`)}</h2>
       <p style="color:var(--ink-muted)">${tr(
         'Every figure below was visually inspected on the original MEAP V03 PDF pages and redrawn from scratch as an original dark-blueprint vector SVG plus copyable ASCII schematic (zero original raster images copied).',
         'Cada figura abaixo foi inspecionada visualmente nas páginas originais do PDF MEAP V03 e redesenhada do zero como vetor SVG original em estilo blueprint escuro mais esquema ASCII copiável (nenhuma imagem original copiada).'
@@ -573,10 +626,10 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
         `;
       }).join('')}
     </section>
-  `;
+  ` : '';
 
   // Comparison Tables & Listings Index
-  const tablesHtml = `
+  const tablesHtml = (chEntry.comparisonTables?.length || listings.length) ? `
     <section id="tables" class="chapter">
       <div class="marker"><span class="marker-num">[SYNTHESIS TABLES &amp; LISTINGS]</span><span class="marker-sep">·</span><span>${tr('REFERENCE MATRICES', 'MATRIZES DE REFERÊNCIA')}</span></div>
       <h2>${tr('Comparison Tables & Code Listings Index', 'Tabelas Comparativas e Índice de Listings')}</h2>
@@ -592,29 +645,31 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
         </div>
       `).join('')}
 
-      <div class="chapter-sub">${tr('Book Code Listings Index (Listings 5.1–5.15, MEAP V03)', 'Índice de Listings do Livro (Listings 5.1–5.15, MEAP V03)')}</div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr><th>Listing</th><th>${tr('Printed p.', 'Pág.')}</th><th>${tr('Purpose & Takeaways', 'Propósito e Aprendizado')}</th></tr></thead>
-          <tbody>
-            ${(chEntry.bookListingsIndex || []).map(l => `
-              <tr>
-                <td><a href="#${escAttr(l.sectionId)}"><code>${esc(l.ref)}</code></a></td>
-                <td><code>p. ${l.printedPage}</code></td>
-                <td>${fmtInline(t(l.purpose))}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
+      ${listings.length ? `
+        <div class="chapter-sub">${tr(`Book Code Listings Index (${firstLstRef}–${lastLstRef}, MEAP V03)`, `Índice de Listings do Livro (${firstLstRef}–${lastLstRef}, MEAP V03)`)}</div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Listing</th><th>${tr('Printed p.', 'Pág.')}</th><th>${tr('Purpose & Takeaways', 'Propósito e Aprendizado')}</th></tr></thead>
+            <tbody>
+              ${listings.map(l => `
+                <tr>
+                  <td><a href="#${escAttr(l.sectionId)}"><code>${esc(l.ref)}</code></a></td>
+                  <td><code>p. ${l.printedPage}</code></td>
+                  <td>${fmtInline(t(l.purpose))}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : ''}
     </section>
-  `;
+  ` : '';
 
   // Cross-book Synthesis (Step 5)
   const crossBookHtml = crossClusters.length ? `
     <section id="cross-book" class="chapter">
       <div class="marker"><span class="marker-num">[STEP 5 · CROSS-BOOK SYNTHESIS]</span><span class="marker-sep">·</span><span>${tr('AGREEMENTS, DISAGREEMENTS & CONTEXTS', 'CONSENSOS, DIVERGÊNCIAS E CONTEXTOS')}</span></div>
-      <h2>${tr('How Chapter 5 Connects Across the Brain', 'Como o Capítulo 5 se Conecta aos Outros Livros')}</h2>
+      <h2>${tr(`How Chapter ${ch.num} Connects Across the Brain`, `Como o Capítulo ${ch.num} se Conecta aos Outros Livros`)}</h2>
       ${crossClusters.map(cl => `
         <div class="crossbook-card">
           <h3>${esc(t(cl.title))}</h3>
@@ -650,7 +705,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
         <span class="marker-sep">·</span>
         <span>${tr('STORED VISIBLY APART FROM BOOK PROSE · PRIMARY SOURCES ONLY', 'SEPARADO DO TEXTO DO LIVRO · APENAS FONTES PRIMÁRIAS')}</span>
       </div>
-      <h2>${tr(`Recent Research Updates for Chapter 5 (${updates.length} Verified Sources)`, `Atualizações Recentes de Pesquisa para o Capítulo 5 (${updates.length} Fontes Verificadas)`)}</h2>
+      <h2>${tr(`Recent Research Updates for Chapter ${ch.num} (${updates.length} Verified Sources)`, `Atualizações Recentes de Pesquisa para o Capítulo ${ch.num} (${updates.length} Fontes Verificadas)`)}</h2>
       <p style="color:var(--ink-muted);font-size:14px;margin-bottom:16px">${esc(t(entry.updates2025?.separationNote))}</p>
       <div class="tradeoff-list">
         ${updates.map(u => `
@@ -662,7 +717,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
             </div>
             <p style="font-size:13px;color:var(--ink-faint);margin:0 0 6px">${esc(u.authors)} · ${esc(u.venue)}</p>
             <p class="tradeoff-a" style="margin-bottom:6px">${fmtInline(t(u.whatChanged))}</p>
-            <p class="tradeoff-a" style="margin-bottom:6px"><strong>${tr('Relation to Ch. 5:', 'Relação com o Cap. 5:')}</strong> ${fmtInline(t(u.relationToBook))}</p>
+            <p class="tradeoff-a" style="margin-bottom:6px"><strong>${tr(`Relation to Ch. ${ch.num}:`, `Relação com o Cap. ${ch.num}:`)}</strong> ${fmtInline(t(u.relationToBook))}</p>
             <p class="tradeoff-a"><strong>${tr('Engineering action:', 'Ação prática:')}</strong> ${fmtInline(t(u.engineeringTakeaway))} · <a href="${escAttr(u.sourceUrl)}" target="_blank" rel="noopener">${tr('Primary source ↗', 'Fonte primária ↗')}</a>${u.secondaryPrimaryUrl ? ` · <a href="${escAttr(u.secondaryPrimaryUrl)}" target="_blank" rel="noopener">${tr('Follow-up paper ↗', 'Paper complementar ↗')}</a>` : ''}</p>
           </article>
         `).join('')}
@@ -673,19 +728,19 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
   // Verification Proof Card (Step 4)
   const verificationHtml = ver ? `
     <section id="verification" class="chapter">
-      <div class="marker"><span class="marker-num">[STEP 4 · INDEPENDENT PROOF]</span><span class="marker-sep">·</span><span>${ver.testScore}/${ver.testTotal} · ${esc(ver.testDate)}</span></div>
-      <h2>${tr('Ledger Completeness & Blind 10-Question Proof', 'Completude do Ledger e Prova Cega de 10 Perguntas')}</h2>
+      <div class="marker"><span class="marker-num">[STEP 4 · ${isVerified ? 'INDEPENDENT PROOF' : 'LEDGER STATUS'}]</span><span class="marker-sep">·</span><span>${isVerified ? `${ver.testScore}/${ver.testTotal} · ${esc(ver.testDate)}` : tr('Pending Blind Exam', 'Aguardando Prova Cega')}</span></div>
+      <h2>${isVerified ? tr('Ledger Completeness & Blind 10-Question Proof', 'Completude do Ledger e Prova Cega de 10 Perguntas') : tr(`Chapter ${ch.num} Ledger Completeness`, `Completude do Ledger do Capítulo ${ch.num}`)}</h2>
       <div class="apply-grid">
         <div class="apply-box">
-          <strong>${tr('Chapter 5 Ledger Accounting', 'Prestação de Contas do Ledger (Cap. 5)')}</strong>
+          <strong>${tr(`Chapter ${ch.num} Ledger Accounting`, `Prestação de Contas do Ledger (Cap. ${ch.num})`)}</strong>
           ${tr(
             `${ver.ledgerStats.total} / ${ver.ledgerStats.total} items accounted: ${ver.ledgerStats.extracted} extracted, ${ver.ledgerStats.merged} merged into parent sections, ${ver.ledgerStats.skipped} skipped with explicit reason (0 pending).`,
-            `${ver.ledgerStats.total} / ${ver.ledgerStats.total} itens contabilizados: ${ver.ledgerStats.extracted} extraídos, ${ver.ledgerStats.merged} mesclados às seções-pai, ${ver.ledgerStats.skipped} ignorado com motivo explícito (0 pendentes).`
+            `${ver.ledgerStats.total} / ${ver.ledgerStats.total} itens contabilizados: ${ver.ledgerStats.extracted} extraídos, ${ver.ledgerStats.merged} mesclados às seções-pai, ${ver.ledgerStats.skipped} ignorados com motivo explícito (0 pendentes).`
           )}
         </div>
         <div class="apply-box">
           <strong>${tr('Blind 2-Session Exam Score', 'Nota da Prova Cega em 2 Sessões')}</strong>
-          ${ver.testScore} / ${ver.testTotal} (${esc(ver.testDate)}) — ${esc(ver.protocol)}
+          ${isVerified ? `${ver.testScore} / ${ver.testTotal} (${esc(ver.testDate)}) — ${esc(ver.protocol)}` : tr('Extraction & original SVG visual QA complete; awaiting independent blind 2-session Step 4 exam.', 'Extração e QA visual dos SVGs originais concluídos; aguardando prova cega independente da Etapa 4 em 2 sessões.')}
         </div>
       </div>
     </section>
@@ -698,7 +753,7 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <span>${esc(b.code)} · ${tr('Ch.', 'Cap.')} ${ch.num}</span>
           <span data-chapter-count>${chEntry.sections.length} / ${chEntry.sections.length}</span>
         </div>
-        <input class="toc-filter" type="search" data-toc-filter placeholder="${tr('Filter sections…', 'Filtrar seções…')}" aria-label="${tr('Filter sections in Chapter 5', 'Filtrar seções do Capítulo 5')}">
+        <input class="toc-filter" type="search" data-toc-filter placeholder="${tr('Filter sections…', 'Filtrar seções…')}" aria-label="${tr(`Filter sections in Chapter ${ch.num}`, `Filtrar seções do Capítulo ${ch.num}`)}">
         <nav>${tocHtml}</nav>
       </aside>
 
@@ -712,10 +767,10 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
         <div class="book-header-row">
           <div>
             <div class="book-meta" style="margin-bottom:10px">
-              <span class="tag tag-accent">${esc(b.code)} · ${tr('CH', 'CAP')} 0${ch.num}</span>
+              <span class="tag tag-accent">${esc(b.code)} · ${tr('CH', 'CAP')} ${String(ch.num).padStart(2, '0')}</span>
               <span class="tag">pp. ${esc(ch.printedPages)} (MEAP V03)</span>
-              ${ver ? `<span class="tag tag-ok">${tr('Verified', 'Verificado')} ${ver.testScore}/${ver.testTotal}</span>` : ''}
-              <span class="tag">22 SVGs</span>
+              ${isVerified ? `<span class="tag tag-ok">${tr('Verified', 'Verificado')} ${ver.testScore}/${ver.testTotal}</span>` : `<span class="tag tag-accent">${tr('Extracted · Pending Step 4', 'Extraído · Aguardando Etapa 4')}</span>`}
+              <span class="tag">${figCount} SVGs</span>
             </div>
             <h1>${esc(t(ch.title))}</h1>
             <p style="margin:6px 0 0;font-size:15.5px;color:var(--ink-muted)">${esc(t(b.title))} · ${esc((b.authors || []).join(', '))}</p>
@@ -731,11 +786,10 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           <strong>${tr('Short plain-language answer:', 'Resumo direto em linguagem simples:')}</strong> ${fmtInline(t(ch.coreIdea))}
         </div>
 
-        <!-- Interactive Trade-Off Control -->
-        <div id="simulator">${renderGeneralizationSimulator(lang, 'ch5sim')}</div>
+        ${ch.num === 5 ? `<!-- Interactive Trade-Off Control -->\n        <div id="simulator">${renderGeneralizationSimulator(lang, 'ch5sim')}</div>` : ''}
 
-        <!-- HyperFrames Big-Idea Explainer -->
-        ${entry.explainer ? `
+        <!-- HyperFrames Big-Idea Explainer (Ch. 5) -->
+        ${ch.num === 5 && entry.explainer ? `
           <div id="explainer" class="diagram-stage" style="margin:24px 0">
             <div class="stage-bar">
               <span class="stage-bar-title">${tr('HyperFrames Big-Idea Explainer', 'Explainer HyperFrames da Grande Ideia')} · ${esc(t(entry.explainer.title))}</span>
@@ -747,33 +801,40 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
           </div>
         ` : ''}
 
-        <!-- All 17 Sections -->
         ${sectionsHtml}
 
-        <!-- All 22 Original Figures -->
         ${figuresHtml}
 
-        <!-- Tables & Listings -->
         ${tablesHtml}
 
-        <!-- Cross-Book Agreements/Disagreements -->
         ${crossBookHtml}
 
-        <!-- Separate 2025-2026 Research Updates -->
         ${updatesHtml}
 
-        <!-- Verification Card -->
         ${verificationHtml}
 
         <nav style="display:flex;justify-content:space-between;gap:16px;padding-top:28px;border-top:1px solid var(--rule);margin-top:24px;font-weight:600">
-          <a href="${locPath(lang, `/books/${b.id}`)}">← ${tr('Back to DLWP3 Overview & 19-Chapter Ledger', 'Voltar à Visão Geral e Ledger de 19 Capítulos')}</a>
-          <a href="${locPath(lang, '/books/ai-engineering')}" style="text-align:right">${tr('Continue to AI Engineering (AIE) →', 'Seguir para Engenharia de IA (AIE) →')}</a>
+          ${prevCh
+            ? `<a href="${locPath(lang, `/books/${b.id}/${prevCh.slug}`)}">← ${tr('Ch.', 'Cap.')} ${prevCh.chapter.num}: ${esc(t(prevCh.chapter.title))}</a>`
+            : `<a href="${locPath(lang, `/books/${b.id}`)}">← ${tr('Back to DLWP3 Overview & 19-Chapter Ledger', 'Voltar à Visão Geral e Ledger de 19 Capítulos')}</a>`}
+          ${nextCh
+            ? `<a href="${locPath(lang, `/books/${b.id}/${nextCh.slug}`)}" style="text-align:right">${tr('Ch.', 'Cap.')} ${nextCh.chapter.num}: ${esc(t(nextCh.chapter.title))} →</a>`
+            : `<a href="${locPath(lang, '/books/ai-engineering')}" style="text-align:right">${tr('Continue to AI Engineering (AIE) →', 'Seguir para Engenharia de IA (AIE) →')}</a>`}
         </nav>
       </div>
 
       <aside class="reader-right" aria-label="${tr('Chapter tools and skills', 'Ferramentas e skills do capítulo')}">
         <div class="rail-box">
-          <div class="rail-title">${tr('Chapter 5 Agent Skills', 'Agent Skills do Cap. 5')}</div>
+          <div class="rail-title">${tr('DLWP3 Extracted Chapters', 'Capítulos Extraídos (DLWP3)')}</div>
+          ${(entry.extractedChapters || []).map(c => `
+            <a class="rail-link" href="${locPath(lang, `/books/${b.id}/${c.slug}`)}"${c.slug === chEntry.slug ? ' aria-current="page"' : ''}>
+              <strong>${tr('Ch.', 'Cap.')} ${c.chapter.num} · ${esc(t(c.chapter.title))}</strong>
+              <small>${(c.diagramsAndVisuals || []).length} SVGs · pp. ${esc(c.chapter.printedPages)}</small>
+            </a>
+          `).join('')}
+        </div>
+        <div class="rail-box">
+          <div class="rail-title">${tr('DLWP3 Agent Skills', 'Agent Skills (DLWP3)')}</div>
           ${entry.skills.map(sk => `
             <a class="rail-link" href="${locPath(lang, `/skills/${sk.name}`)}">
               <strong>${esc(t(sk.title))}</strong>
@@ -784,8 +845,8 @@ export function renderModularChapterPage(brain, entry, chEntry, lang, layout) {
         <div class="rail-box">
           <div class="rail-title">${tr('Exports & Verification', 'Exportações e Prova')}</div>
           <a class="rail-link" href="${mdUrl}"><strong>${chEntry.slug}.md</strong><small>${tr('Full clean Markdown twin', 'Espelho Markdown completo')}</small></a>
-          <a class="rail-link" href="#updates-2025-2026"><strong>${updates.length} ${tr('2025–2026 Updates', 'Atualizações 2025–2026')}</strong><small>${tr('Confirms / Updates / Contradicts', 'Confirma / Atualiza / Contradiz')}</small></a>
-          <a class="rail-link" href="#figures"><strong>22 ${tr('SVG Figures', 'Figuras SVG')}</strong><small>${tr('Original dark-blueprint redraws', 'Redesenhos originais blueprint')}</small></a>
+          ${updates.length ? `<a class="rail-link" href="#updates-2025-2026"><strong>${updates.length} ${tr('2025–2026 Updates', 'Atualizações 2025–2026')}</strong><small>${tr('Confirms / Updates / Contradicts', 'Confirma / Atualiza / Contradiz')}</small></a>` : ''}
+          ${figCount ? `<a class="rail-link" href="#figures"><strong>${figCount} ${tr('SVG Figures', 'Figuras SVG')}</strong><small>${tr('Original dark-blueprint redraws', 'Redesenhos originais blueprint')}</small></a>` : ''}
           <a class="rail-link" href="${locPath(lang, `/books/${b.id}#learning-path`)}"><strong>${tr('Learning Path', 'Trilha de Estudo')}</strong><small>${tr('6 stages → AI Engineering', '6 etapas → Engenharia de IA')}</small></a>
         </div>
       </aside>
@@ -820,7 +881,9 @@ export function renderModularChapterMd(entry, chEntry, lang = 'en') {
     `- **${isPt ? 'Edição' : 'Edition'}:** ${ch.edition}`,
     `- **${isPt ? 'Páginas' : 'Pages'}:** pp. ${ch.printedPages} (PDF ${ch.pdfPages})`,
     `- **URL:** ${SITE_URL}${isPt ? '/pt' : ''}/books/${b.id}/${chEntry.slug}`,
-    ...(chEntry.verification ? [`- **${isPt ? 'Verificação' : 'Verification'}:** ${chEntry.verification.testScore}/${chEntry.verification.testTotal} (${chEntry.verification.testDate}) · Ledger ${chEntry.verification.ledgerStats.extracted}/${chEntry.verification.ledgerStats.total} extracted`] : []),
+    ...(chEntry.verification ? [chEntry.verification.testScore != null
+      ? `- **${isPt ? 'Verificação' : 'Verification'}:** ${chEntry.verification.testScore}/${chEntry.verification.testTotal} (${chEntry.verification.testDate}) · Ledger ${chEntry.verification.ledgerStats.extracted}/${chEntry.verification.ledgerStats.total} extracted`
+      : `- **${isPt ? 'Cobertura do Ledger' : 'Ledger Coverage'}:** ${chEntry.verification.ledgerStats.extracted} extracted, ${chEntry.verification.ledgerStats.merged} merged, ${chEntry.verification.ledgerStats.skipped} skipped (${chEntry.verification.ledgerStats.total}/${chEntry.verification.ledgerStats.total} accounted; pending Step 4 blind exam)`] : []),
     '',
     `> **${isPt ? 'Resumo direto' : 'Plain-language summary'}:** ${t(ch.coreIdea)}`,
     '',
@@ -876,7 +939,8 @@ export function renderModularChapterMd(entry, chEntry, lang = 'en') {
     );
   }
 
-  out.push(`## ${isPt ? 'Todas as 22 Figuras Inspecionadas (Redesenhos Originais)' : 'All 22 Inspected Figures (Original Redraws)'}`, '');
+  const mdFigCount = (chEntry.diagramsAndVisuals || []).length;
+  out.push(`## ${isPt ? `Todas as ${mdFigCount} Figuras Inspecionadas (Redesenhos Originais)` : `All ${mdFigCount} Inspected Figures (Original Redraws)`}`, '');
   for (const d of chEntry.diagramsAndVisuals || []) {
     out.push(
       `### ${d.figRef} (p. ${d.printedPage}, PDF ${d.pdfPage}) — ${t(d.title)}`,
