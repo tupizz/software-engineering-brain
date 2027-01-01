@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 3–8 (PDF 26–31)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch01-changing-software
-- **Cobertura do Ledger:** 8 extracted, 4 merged, 0 skipped (12/12 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 8/12 extracted
 
 > **Resumo direto:** Toda edição em software se encaixa em um de quatro motivos — adicionar uma funcionalidade, corrigir um bug, melhorar o design (refatoração) ou otimizar o uso de recursos —, mas em todos eles o desafio técnico central é idêntico: alterar uma pequena fatia de comportamento preservando uma superfície imensa de comportamento existente em que os usuários confiam. Como evitar mudanças faz classes crescerem, habilidades enferrujarem e o medo se multiplicar — enquanto apenas 'se esforçar mais' não prova nada —, times precisam de técnicas mecânicas para saber o que mudar, confirmar que funcionou e garantir que nada quebrou.
 

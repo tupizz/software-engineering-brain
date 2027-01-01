@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 29–44 (PDF 52–67)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch04-the-seam-model
-- **Cobertura do Ledger:** 11 extracted, 7 merged, 0 skipped (18/18 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2027-01-01) · Ledger 11/18 extracted
 
 > **Resumo direto:** Deixar de ver programas como 'uma enorme folha de texto' e enxergá-los como coleções de Costuras (Seams) transforma a forma de testar código legado em qualquer linguagem. Uma costura é um lugar onde você pode alterar o comportamento do programa sem editar naquele lugar, e toda costura tem um Ponto de Habilitação onde se decide entre o comportamento de produção e o de teste. Cada etapa do pipeline de build expõe tipos distintos de costuras — Pré-processamento (macros e #include em C/C++), Link (classpath em Java e linkers em C/C++) e Objeto (despacho polimórfico) — sendo as Costuras de Objeto fortemente preferidas em linguagens OO por serem explícitas e sustentáveis.
 
@@ -14,7 +14,7 @@
 
 Feathers abre o Capítulo 4 observando que linguagens de programação em geral não oferecem suporte direto a testes; as únicas formas de obter código facilmente testável são escrever testes junto com o desenvolvimento ou projetar explicitamente para testabilidade (algo raro na prática). Para dar aos leitores um modelo mental que funciona até em linguagens desconhecidas, ele apresenta o Modelo de Costuras (p. 29).
 
-Em 'Uma Enorme Folha de Texto' ('A Huge Sheet of Text', pp. 29–30), Feathers lembra de compilar remotamente em um DEC VAX na faculdade (onde cada compilação descontava créditos da conta semestral) e ir à sala da impressora examinar listagens em papel. A maioria dos programadores ainda age como estudiosos editando um texto frágil: mudar uma linha pode mudar o sentido inteiro, e mesmo classes aparentemente modulares revelam interdependências sutis quando tentamos isolá-las em um teste unitário.
+Em 'Uma Enorme Folha de Texto' ('A Huge Sheet of Text', pp. 29–30), Feathers lembra de compilar remotamente em um DEC VAX na faculdade (onde cada compilação descontava créditos da conta semestral) e ir à sala da impressora examinar listagens em papel. A maioria dos programadores ainda age como estudiosos editando um texto frágil: mudar uma linha pode mudar o sentido inteiro. Crucialmente, Feathers desmonta o otimismo acadêmico sobre modularidade: o reúso independente de pequenas peças raramente acontece na prática ('reúso é difícil') porque peças aparentemente independentes dependem umas das outras de formas sutis; além disso, isolar classes individuais de projetos existentes para testes unitários obriga a quebrar muitas dependências independentemente de quão 'bom' o design supostamente seja — transformando radicalmente sua própria noção de bom design (p. 30).
 
 Em 'Costuras' ('Seams', pp. 30–33), Feathers apresenta o método C++ `bool CAsyncSslRec::Init()`, que destrava `m_smutex`, incrementa `m_nSslRefCount`, libera `m_hSslDll1`/`m_hSslDll2`, checa `if (!m_bFailureSent)` para chamar a função global `PostReceiveError(SOCKETCALLBACK, SSL_FAILURE)` e carrega/inicializa `syncesel1.dll` e `syncesel2.dll`. Queremos rodar `Init()` em teste SEM acionar o subsistema problemático atrás de `PostReceiveError`, mantendo a chamada intacta em produção — sem editar `Init()`.
 

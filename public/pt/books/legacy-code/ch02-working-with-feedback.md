@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 9–20 (PDF 32–43)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch02-working-with-feedback
-- **Cobertura do Ledger:** 8 extracted, 9 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 8/17 extracted
 
 > **Resumo direto:** Cuidado sozinho nunca garante mudança segura em software — assim como ninguém quer um cirurgião operando cuidadosamente com uma faca de manteiga. Substituir 'Editar e Rezar' por 'Cobrir e Modificar' prende testes unitários rápidos (<0,1s cada, livres de banco/rede/sistema de arquivos/configuração especial) ao redor dos pontos de mudança como uma morsa de software, entregando localização de erros em um minuto em vez de ambiguidade em baterias noturnas de QA. Superar o Dilema do Código Legado (precisar de testes para mudar com segurança, mas precisar mudar o código para colocar testes) exige incisões conservadoras de quebra de dependências — aceitando cicatrizes cirúrgicas temporárias — guiadas pelo Algoritmo de Mudança em Código Legado em 5 etapas para que ilhas testadas cresçam até formarem continentes.
 

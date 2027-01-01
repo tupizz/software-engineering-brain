@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 29–44 (PDF 52–67)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch04-the-seam-model
-- **Ledger Coverage:** 11 extracted, 7 merged, 0 skipped (18/18 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2027-01-01) · Ledger 11/18 extracted
 
 > **Plain-language summary:** Stopping viewing programs as 'a huge sheet of text' and seeing them as collections of Seams transforms how you test legacy code across any language. A seam is a place where you can alter program behavior without editing in that place, and every seam has an Enabling Point where you choose between production and test behavior. Every build-pipeline stage exposes distinct seam types—Preprocessing seams (C/C++ macros & #include), Link seams (Java classpath & C/C++ linkers), and Object seams (polymorphic method dispatch)—with Object seams strongly preferred in OO languages because they remain explicit and maintainable.
 
@@ -14,7 +14,7 @@
 
 Feathers opens Chapter 4 by observing that programming languages in general do not natively support testing; the only ways to get easily testable code are writing tests alongside development or designing explicitly for testability (which rarely succeeds in the wild). To give readers a language-agnostic mental model that works even in unfamiliar languages, he introduces the Seam Model (p. 29).
 
-In 'A Huge Sheet of Text' (pp. 29–30), Feathers recalls compiling remotely on a DEC VAX in school (where each compile cost money from a term quota) and walking to the printer room to scrutinize paper listings. Most developers still behave like scholars gingerly editing an important text document: changing one line can alter the whole document's meaning, and even supposedly modular classes turn out to be subtly interdependent when you try to pull one out for unit testing.
+In 'A Huge Sheet of Text' (pp. 29–30), Feathers recalls compiling remotely on a DEC VAX in school (where each compile cost money from a term quota) and walking to the printer room to scrutinize paper listings. Most developers still behave like scholars gingerly editing an important text document: changing one line can alter the whole document's meaning. Crucially, Feathers dismantles textbook modularity optimism: independent reuse of small pieces rarely happens in practice ('reuse is tough') because even seemingly independent pieces depend on each other in subtle ways; furthermore, pulling individual classes out of existing projects for unit testing forces breaking numerous dependencies regardless of how 'good' the design supposedly is—fundamentally transforming your definition of what 'good' design means (p. 30).
 
 In 'Seams' (pp. 30–33), Feathers presents a real C++ method `bool CAsyncSslRec::Init()` that unlocks `m_smutex`, increments `m_nSslRefCount`, frees `m_hSslDll1`/`m_hSslDll2`, checks `if (!m_bFailureSent)` to invoke the global function `PostReceiveError(SOCKETCALLBACK, SSL_FAILURE)`, and loads/initializes `syncesel1.dll` and `syncesel2.dll`. We want to execute `Init()` under test WITHOUT triggering the painful external subsystem behind `PostReceiveError`, while still calling it in production—without editing `Init()` itself.
 

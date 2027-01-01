@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Páginas:** pp. 57–76 (PDF 80–99)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/legacy-code/ch06-not-much-time-sprout-wrap
-- **Cobertura do Ledger:** 11 extracted, 9 merged, 0 skipped (20/20 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 11/20 extracted
 
 > **Resumo direto:** Quando a pressão de prazo impede gastar horas ou um dia inteiro colocando uma classe legada emaranhada em um test harness, enfiar alterações inline em dez lugares sem testes ainda torna sua casa inabitável. Quatro táticas cirúrgicas — Sprout Method, Sprout Class, Wrap Method e Wrap Class (decorator ou não decorator) — permitem desenvolver o novo comportamento guiado por testes (TDD) e isolá-lo com segurança do código legado com risco mínimo de conexão, lembrando sempre que o ponto de chamada não testado continua descoberto até que a classe antiga seja colocada sob teste.
 

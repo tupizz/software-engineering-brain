@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 9–20 (PDF 32–43)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch02-working-with-feedback
-- **Ledger Coverage:** 8 extracted, 9 merged, 0 skipped (17/17 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 8/17 extracted
 
 > **Plain-language summary:** Care alone never guarantees safe software change—just as no one wants a surgeon operating carefully with a butter knife. Replacing 'Edit and Pray' with 'Cover and Modify' clamps fast unit tests (<0.1s each, free of DB/network/filesystem/environment setup) around change points like a software vise, giving one-minute error localization instead of overnight QA ambiguity. Overcoming the Legacy Code Dilemma (needing tests to change code safely, yet having to change code to get tests in place) requires conservative pre-test dependency-breaking incisions—accepting temporary surgical scars—guided by the 5-step Legacy Code Change Algorithm so tested islands grow into continents.
 

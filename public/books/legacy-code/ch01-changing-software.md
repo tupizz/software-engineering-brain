@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 3–8 (PDF 26–31)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch01-changing-software
-- **Ledger Coverage:** 8 extracted, 4 merged, 0 skipped (12/12 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 8/12 extracted
 
 > **Plain-language summary:** Every software edit falls under one of four reasons—adding a feature, fixing a bug, improving design (refactoring), or optimizing resource usage—yet across all four, the central technical problem is the same: altering a tiny sliver of behavior while preserving a massive surface area of existing behavior that users depend on. Because avoiding change causes classes to bloat, skills to atrophy, and fear to compound—while merely 'trying harder' provides no verification—teams need mechanical techniques to know what must change, confirm it works, and verify nothing else broke.
 

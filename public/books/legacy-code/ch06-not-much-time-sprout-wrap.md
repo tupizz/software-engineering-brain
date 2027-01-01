@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (Prentice Hall PTR, First printing September 2004 / ©2005 · ISBN 0-13-117705-2)
 - **Pages:** pp. 57–76 (PDF 80–99)
 - **URL:** https://software-engineering-brain.vercel.app/books/legacy-code/ch06-not-much-time-sprout-wrap
-- **Ledger Coverage:** 11 extracted, 9 merged, 0 skipped (20/20 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 11/20 extracted
 
 > **Plain-language summary:** When schedule pressure prevents spending hours or a full day getting an entrenched legacy class into a test harness, hacking changes inline into ten untested places still makes your house unlivable. Four surgical tactics—Sprout Method, Sprout Class, Wrap Method, and Wrap Class (decorator or non-decorator)—let you develop new behavior test-first via TDD and isolate it cleanly from legacy code with minimal wiring risk, while cautioning that the untested call site itself remains uncovered until you later bring the old carcass under test.
 
