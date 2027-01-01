@@ -57,6 +57,13 @@ Connascence Refactoring Ladder (Weirich Rules):
 2. Run verification: All public cross-module interfaces rely solely on Connascence of Name and Type (typed named parameters/DTOs, zero magic codes or call-order traps), with Zone-of-Pain outliers documented or refactored.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
+## Controlled Before-vs-After Benchmark
+
+- **Task:** 4-package codebase with Zone-of-Pain hub (D=0.9), Zone-of-Uselessness package (D=1.0), and 4 strong cross-boundary connascence dependencies
+- **Without skill:** Unrefactored boundaries -> mean Main Sequence Distance D=0.582, 2 problem zones, cross-boundary connascence severity=25
+- **With skill:** Main Sequence rebalancing + Weirich Locality/Degree refactoring to Name/Type -> mean D=0.070 (-88.0%), 0 problem zones, connascence severity=6 (-76.0%)
+- **Reproduce locally (US$ 0):** `node test/skill-benchmarks-fsa2.mjs`
+
 ## Why this matters in the AI coding era
 
 Naming exact connascence types in PR prompts ('Refactor Connascence of Position and Meaning into a typed options object') gives AI coding agents vastly more surgical refactoring instructions than vague requests like 'make this cleaner'.

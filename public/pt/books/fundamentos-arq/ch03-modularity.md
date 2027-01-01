@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 72–97 (PDF 72–97)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch03-modularity
-- **Cobertura do Ledger:** 17 extracted, 9 merged, 0 skipped (26/26 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2027-01-01) · Ledger 17/26 extracted
 
 > **Resumo direto:** Sistemas de software tendem naturalmente à entropia a menos que arquitetos invistam energia contínua em modularidade — o agrupamento lógico de código relacionado, distinto de separação física ou granularidade ('abrace a modularidade, mas tenha cuidado com a granularidade'). Três pilares independentes de linguagem transformam modularidade em engenharia mensurável: Coesão (escala de 7 níveis de Constantine e Yourdon mais LCOM/LCOM96b), Acoplamento e Métricas Derivadas (acoplamento Aferente/Eferente Ca/Ce, Abstração A, Instabilidade I e Distância da Sequência Principal D = |A + I − 1| de Robert C. Martin revelando as Zonas da Dor e de Inutilidade) e Conascência de Meilir Page-Jones (9 formas estáticas/dinâmicas regidas por Força, Localidade e Grau).
 
@@ -148,6 +148,8 @@ Com base em teoria dos grafos e em *Structured Design* (1979) de Yourdon e Const
 
 Sobre $C^a$ e $C^e$, as métricas derivadas de Robert C. Martin quantificam o equilíbrio estrutural (pp. 85–89): (1) **Abstração** (Eq. 3-3): $A = \frac{\sum m^a}{\sum m^c + \sum m^a}$, proporção de artefatos abstratos (interfaces, classes abstratas) sobre o total — contrastando um `main()` único de 5.000 linhas ($A \approx 0$) com labirintos como `AbstractSingletonProxyFactoryBean` ($A \approx 1$); (2) **Instabilidade** (Eq. 3-4): $I = \frac{C^e}{C^e + C^a}$, medindo volatilidade — um módulo com muitas chamadas de saída ($I \to 1$) quebra facilmente quando dependências mudam; e (3) **Distância da Sequência Principal** (Eq. 3-5): $D = |A + I - 1|$ (Figuras 3-2, 3-3 e 3-4). Plotar $A$ (eixo y) vs. $I$ (eixo x) traça a diagonal ideal **Sequência Principal** ($D = 0$). Módulos no canto superior direito ($A \approx 1, I \approx 1$) entram na **Zona de Inutilidade** (abstração excessiva, difícil de usar); módulos no canto inferior esquerdo ($A \approx 0, I \approx 0$) entram na **Zona da Dor** (código concreto rígido de que muitos dependem, frágil e caro para manter). Por fim, o quadro **Limitações das Métricas** (p. 89) alerta que métricas estruturais exigem interpretação humana: assim como a Complexidade Ciclomática não distingue complexidade *essencial* de *acidental*, $D$ é linha de base e gatilho de função de aptidão, não dogma cego.
 
+No quadro *As Limitações das Métricas* (p. 89), Richards e Ford observam que métricas de análise de software são muito mais **'brandas/suaves'** que as de outras engenharias e exigem sempre interpretação humana. Usando a **Complexidade Ciclomática** como exemplo, distinguem explicitamente **complexidade essencial** (*o código é complexo porque o problema subjacente é complexo*) de **complexidade acidental** (*o código é mais complexo do que precisa ser*) — distinção que nenhuma métrica calcula sozinha, embora baselines continuem vitais.
+
 ### Princípio: Equilibre Abstração e Instabilidade ao Longo da Sequência Principal
 - **Regra:** Mantenha módulos estáveis muito referenciados (I baixo) suficientemente abstratos (A alto) para evitar a Zona da Dor, mantenha implementações concretas nas folhas voláteis (I alto, A baixo) e interprete baselines de D junto ao contexto de domínio.
 - **Por que vale:** Módulos concretos com alto acoplamento aferente resistem dolorosamente a mudanças porque cada edição propaga impacto a dezenas de chamadores, enquanto módulos muito abstratos sem chamadores cobram custo de indireção sem valor.
@@ -158,6 +160,7 @@ Sobre $C^a$ e $C^e$, as métricas derivadas de Robert C. Martin quantificam o eq
 - Apresenta Abstração (Eq. 3-3, contrastando um `main()` de 5.000 linhas vs. `AbstractSingletonProxyFactoryBean`), Instabilidade (Eq. 3-4) e Distância da Sequência Principal $D = |A + I - 1|$ (Eq. 3-5) de Robert C. Martin (pp. 85–87).
 - Ilustra a Sequência Principal (Fig. 3-2), o cálculo normalizado da Distância $D$ para uma classe candidata (Fig. 3-3) e as Zonas de Inutilidade (superior direito) e da Dor (inferior esquerdo) (Fig. 3-4, pp. 87–89).
 - Inclui o quadro 'Limitações das Métricas' explicando que métricas exigem interpretação humana — ex.: Complexidade Ciclomática não distingue complexidade essencial de acidental — recomendando baselines e funções de aptidão (p. 89).
+- No quadro 'As Limitações das Métricas' (p. 89), observa que métricas de software são mais brandas que em outras engenharias e define explicitamente complexidade essencial (o código é complexo porque o problema subjacente é complexo) vs. complexidade acidental (o código é mais complexo do que precisa ser).
 
 **Inferência:**
 - Note uma exceção prática onde a Zona da Dor é aceitável: tipos utilitários ultrastáveis (como `String` ou value objects `Money`) que quase nunca mudam — exatamente o motivo pelo qual o quadro 'Limitações das Métricas' alerta contra regras numéricas cegas sem contexto.

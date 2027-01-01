@@ -60,6 +60,13 @@ Updated C4 Diagram + Single Risk Criterion (e.g., Availability / Elasticity / Se
 2. Run verification: Every Risk 6–9 hotspot has an updated architecture mitigation diagram, verified external vendor SLA/SLO, team training plan, or documented business risk acceptance—and Risk Direction trends are tracked continuously.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
+## Controlled Before-vs-After Benchmark
+
+- **Task:** Nurse Hotline + unfamiliar cache architecture across Availability, 500 req/s flu-surge Elasticity, HIPAA Gateway Security, and team familiarity
+- **Without skill:** Solo architect bias (gateway=2, unknown cache=3, surge=4) -> detects only 1/4 high risks, 4 unmitigated high risks, total residual risk=30
+- **With skill:** 3-phase Risk Storming + unknown-tech=9 rule + DB split/SLA + Ambulance/Outbreak Cache + 3 HIPAA Gateways -> detects 4/4 high risks, 0 unmitigated high risks, residual risk=7 (-76.7%)
+- **Reproduce locally (US$ 0):** `node test/skill-benchmarks-fsa2.mjs`
+
 ## Why this matters in the AI coding era
 
 Use AI tools (like vision-capable diagram reviewers) as ONE extra participant in Phase 1 to spot structural SPOFs or missing backpressure queues, while relying on real developers and SREs in Phase 2 to surface team skill gaps (Risk 9) and production operational history.

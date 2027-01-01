@@ -4,7 +4,7 @@
 - **Edition:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Pages:** pp. 251–267 (PDF 251–267)
 - **URL:** https://software-engineering-brain.vercel.app/books/fundamentos-arq/ch10-layered-architecture
-- **Ledger Coverage:** 17 extracted, 3 merged, 0 skipped (20/20 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Plain-language summary:** The Layered (n-tiered) architecture style organizes components into horizontal technical tiers—typically Presentation, Business, Persistence, and Database—excelling at low cost ($) and Simplicity (5★) for small apps and tight feasibility deadlines. Closed layers enforce Layers of Isolation (paired with optional Open layers like a Services layer to govern shared business utilities) while teams monitor the Architecture Sinkhole antipattern via the 80-20 rule, automate boundaries with ArchUnit, and recognize that Modularity, Maintainability, Deployability, Evolvability, Scalability, Elasticity, and Fault Tolerance all rate 1★ as a single-quantum monolith grows.
 

@@ -58,6 +58,13 @@ ADR-NNN: Short Unambiguous Decision Title
 2. Run verification: ADR fits cleanly in 1–2 pages, states Decision in affirmative commanding voice, captures both technical and business rationale, lists >=2 honest downsides in Consequences, and defines a verifiable Compliance check.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
+## Controlled Before-vs-After Benchmark
+
+- **Task:** 5 architectural decision artifacts containing Email-Driven, Groundhog Day, passive voice, illegal Proposed->Superseded, and missed >$5,000 FTE ARB gates
+- **Without skill:** Ad-hoc email/wiki notes -> 0/5 passing ADRs, 19 governance/antipattern defects
+- **With skill:** 7-section ADR template + link-only publishing + hours*FTE ARB gate + Accepted-only superseding -> 5/5 passing ADRs (100%), 0 defects
+- **Reproduce locally (US$ 0):** `node test/skill-benchmarks-fsa2.mjs`
+
 ## Why this matters in the AI coding era
 
 Use LLMs to red-team your draft ADR and surface missed trade-offs for Consequences—and feed your Accepted ADRs into AI coding agents' project context so agents never accidentally revert historical architectural decisions.

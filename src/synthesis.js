@@ -261,12 +261,24 @@ export function loadBrain() {
         const md = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
         raw.deepMeta = md.book || md;
       }
+      const updatesPath = path.join(modDir, 'updates-2025-2026.json');
+      if (fs.existsSync(updatesPath)) {
+        raw.updates2025 = JSON.parse(fs.readFileSync(updatesPath, 'utf8'));
+      }
+      const modSkillsPath = path.join(modDir, 'skills.json');
+      if (fs.existsSync(modSkillsPath)) {
+        const msk = JSON.parse(fs.readFileSync(modSkillsPath, 'utf8'));
+        if (msk.skillBenchmarks) raw.skillBenchmarks = msk.skillBenchmarks;
+      }
       const chDir = path.join(modDir, 'chapters');
       raw.extractedChapters = [];
       if (fs.existsSync(chDir)) {
         for (const cf of fs.readdirSync(chDir).filter(f => f.endsWith('.json')).sort()) {
           const chDoc = JSON.parse(fs.readFileSync(path.join(chDir, cf), 'utf8'));
           chDoc.slug = cf.replace(/\.json$/, '');
+          if ((!chDoc.diagramsAndVisuals || !chDoc.diagramsAndVisuals.length) && Array.isArray(chDoc.figures) && chDoc.figures.length) {
+            chDoc.diagramsAndVisuals = chDoc.figures;
+          }
           raw.extractedChapters.push(chDoc);
         }
         raw.extractedChapters.sort((a, b) => (a.chapter?.num || 0) - (b.chapter?.num || 0));

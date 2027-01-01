@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 144–162 (PDF 144–162)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch06-measuring-and-governing-architecture-characteristics
-- **Cobertura do Ledger:** 14 extracted, 7 merged, 0 skipped (21/21 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Resumo direto:** Características arquiteturais permanecem ambíguas até que as equipes decomponham termos compostos em uma linguagem onipresente de medidas objetivas operacionais (latência de cauda, modelos estatísticos, First Contentful Paint, orçamentos de K-weight), estruturais (Complexidade Ciclomática, Distância da Sequência Principal, ausência de ciclos) e de processo (testabilidade, implantabilidade). Como a saúde estrutural é importante mas raramente urgente sob pressão de prazos, arquitetos automatizam a governança por meio de funções de aptidão arquiteturais — reutilizando métricas, monitores, testes estruturais (JDepend, ArchUnit, NetArchTest) e engenharia do caos em produção (Simian Army da Netflix) como checklists leves no estilo de Atul Gawande embutidos na própria arquitetura.
 
@@ -226,7 +226,7 @@ module.exports = {
 
 > **Ideia simples:** Bibliotecas dedicadas como ArchUnit (Java) e NetArchTest (.NET) garantem fronteiras de camadas e até barram burlas de métricas como testes unitários sem asserções. Em produção, o Exército Simiano da Netflix (Chaos, Latency, Conformity, Security e Janitor Monkeys, além do Chaos Kong) atua como funções de aptidão contínuas — tudo encarnando o Checklist Manifesto de Atul Gawande: lembretes leves e automatizados que impedem profissionais ocupados de esquecer detalhes críticos.
 
-Frameworks dedicados de testes arquiteturais elevaram o patamar da governança estrutural automatizada (pp. 158–160). Em Java, o **ArchUnit** apoia-se no JUnit para expressar regras de dependência como testes unitários legíveis. Diante de um monólito em camadas (**Figura 6-4**, p. 159: *Presentation → Controller → Service → Persistence → Database*), desenvolvedores sob pressão podem adotar a postura *'melhor pedir perdão do que permissão'* e furar camadas por ganho local — corroendo a saúde de longo prazo. O **Exemplo 6-4** (p. 159) protege a topologia declarativamente: `layeredArchitecture()` define `Controller`, `Service` e `Persistence` e garante que `Controller` não seja acessado por nenhuma camada, `Service` apenas por `Controller` e `Persistence` apenas por `Service`. Em .NET, o **NetArchTest** (**Exemplo 6-5**, p. 160) oferece o equivalente em C# (`Types.InCurrentDomain().That().ResideInNamespace(...Presentation).ShouldNot().HaveDependencyOn(...Data)`).
+Frameworks dedicados de testes arquiteturais elevaram o patamar da governança estrutural automatizada (pp. 158–160). Em Java, o **ArchUnit** apoia-se no JUnit para expressar regras de dependência como testes unitários legíveis. Diante de um monólito em camadas (**Figura 6-4**, p. 159: *Presentation → Controller → Service → Persistence → Database*), desenvolvedores sob pressão podem adotar a postura *'melhor pedir perdão do que permissão'* e furar camadas por ganho local — corroendo a saúde de longo prazo. O **Exemplo 6-4** (p. 159) protege a topologia declarativamente: `layeredArchitecture()` define `Controller`, `Service` e `Persistence` e garante que `Controller` não seja acessado por nenhuma camada, `Service` apenas por `Controller` e `Persistence` apenas por `Service`. Em .NET, o **NetArchTest** (**Exemplo 6-5**, p. 160) oferece o equivalente em C# (`Types.InCurrentDomain().That().ResideInNamespace("NetArchTest.SampleLibrary.Presentation").ShouldNot().HaveDependencyOn("NetArchTest.SampleLibrary.Data")`).
 
 Toda métrica carrega o risco de **burlar o sistema** (p. 160): ao descobrir como a conformidade é medida, surgem atalhos — como escrever testes unitários que 'tocam' o código para inflar cobertura **sem nenhuma asserção**. Funções de aptidão também mitigam lapsos acidentais: arquitetos podem escrever uma regra ArchUnit exigindo ao menos uma asserção em cada teste unitário (violadores dedicados sempre acharão brechas, mas a automação barra descuidos cotidianos).
 
@@ -362,3 +362,13 @@ static final ArchRule layersRespected = layeredArchitecture()
                  v
             ( Database )   <-- Governed by ArchUnit / NetArchTest
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] ArchUnit 1.4.0 (Fev 2025): Ganhos de Desempenho em Dependências Transitivas e Suporte a Bytecode Java 24 (2025-02-10)
+- **Fonte primária:** https://github.com/TNG/ArchUnit/releases/tag/v1.4.0 (TNG Technology Consulting / ArchUnit Maintainers · ArchUnit Official GitHub Release v1.4.0)
+- **O que mudou:** O ArchUnit 1.4.0 entregou suporte oficial ao bytecode Java 24 (versão de arquivo de classe 68) junto de acelerações relevantes na avaliação de regras de dependências transitivas e detecção de ciclos, mantendo funções de aptidão estruturais rápidas mesmo em grandes repositórios corporativos.
+- **Relação com o Cap. 5:** Confirma e atualiza o ferramental ArchUnit do Capítulo 6 ao reduzir o tempo de execução no CI de regras transitivas e ciclos nas versões atuais da JVM.
+- **Ação prática:** Atualize suítes de testes arquiteturais em Java para o ArchUnit 1.4+ para rodar checagens transitivas e de ciclos em todo pull request sem atrasar o feedback do time.

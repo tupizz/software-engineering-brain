@@ -57,6 +57,13 @@ Progress:
 2. Run verification: The selected style is justified by a context-weighted comparison of >=2 alternatives, explicit quantum count, mitigation plans for its 1–2★ weaknesses, and alignment across all 9 intersections.
 3. If the gate fails, diagnose the violated invariant or bottleneck, fix it, and re-verify before shipping.
 
+## Controlled Before-vs-After Benchmark
+
+- **Task:** 3 real architecture-style scenarios (EasyMeals $, Ticketing 100x burst, Medical monitoring) + polyglot volatile Table 27-1 trade-off
+- **Without skill:** Hype default (Microservices everywhere) + unweighted Table 27-1 count -> 1/4 right decisions, 2 over-budget styles, commits Out-of-Context Antipattern (picks shared library)
+- **With skill:** Budget-bounded + context-weighted FSA2 rating selector -> 4/4 right decisions (+75pp), 0 over-budget styles, flips Table 27-1 accurately to shared-service
+- **Reproduce locally (US$ 0):** `node test/skill-benchmarks-fsa2.mjs`
+
 ## Why this matters in the AI coding era
 
 Never ask an AI model 'Which architecture style is best for X?'—supply your weighted Top 3 '-ilities', quantum count, budget, and team DevOps maturity so the LLM helps expose missed trade-offs instead of parroting microservices hype.

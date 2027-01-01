@@ -4,7 +4,7 @@
 - **Edição:** 2nd Edition (O'Reilly Media, March 2025 · ISBN 978-1-098-17551-1)
 - **Páginas:** pp. 37–71 (PDF 37–71)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/fundamentos-arq/ch02-architectural-thinking
-- **Cobertura do Ledger:** 16 extracted, 10 merged, 0 skipped (26/26 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 0/0 extracted
 
 > **Resumo direto:** Pensar como um arquiteto exige quatro mudanças concretas de mentalidade: classificar decisões no espectro contínuo Arquitetura vs. Design (estratégico vs. tático, esforço para mudar, peso dos trade-offs), trocar profundidade estreita por amplitude técnica (via Regra dos 20 Minutos e Radar Tecnológico Pessoal, fugindo do antipadrão Homem das Cavernas Congelado), analisar vantagens e desvantagens no contexto ('arquitetura é o que você não consegue pesquisar no Google ou perguntar a um LLM'), traduzir direcionadores de negócio em '-ilidades' e manter contato prático com o código sem cair na Armadilha do Gargalo.
 
@@ -82,6 +82,8 @@ Fazer a transição de desenvolvedor para arquiteto exige sacrificar deliberadam
 
 Para mover tópicos continuamente de 'desconhecidos desconhecidos' para 'desconhecidos conhecidos', Richards e Ford recomendam duas práticas: (1) **A Regra dos 20 Minutos** (Fig. 2-6, pp. 52–54) — dedicar 20 minutos toda manhã *antes de abrir o e-mail* (nunca no almoço ou à noite, quando trabalho e vida pessoal tomam o espaço) lendo fontes curadas como InfoQ, DZone Refcardz e Thoughtworks Technology Radar; e (2) **Desenvolver um Radar Pessoal** (Fig. 2-7, pp. 54–60) — escapar de bolhas meméticas e câmaras de eco de fornecedores (como o caso do Clipper/DOS quando o Windows dominou abruptamente) tratando seu portfólio técnico como uma carteira financeira diversificada em quatro quadrantes (**Ferramentas**, **Linguagens e Frameworks**, **Técnicas**, **Plataformas**) e quatro anéis (**Adopt**, **Trial**, **Assess**, **Hold**, onde *Hold* pessoal inclui maus hábitos a abandonar, usando o Build Your Own Radar da Thoughtworks).
 
+Três nuances críticas das pp. 51–60 fortalecem a amplitude técnica e o radar pessoal: (1) No quadro *Antipadrão Homem das Cavernas Congelado* (p. 51), Richards e Ford citam a **definição de antipadrão de Andrew Koenig**: *'algo que parece uma boa ideia quando você começa, mas leva a problemas'*, destacando a importância de distinguir **risco técnico genuíno de risco percebido**. (2) Em *Desenvolvendo um Radar Pessoal* (pp. 54–56), um dos autores relembra quando foi CTO nos anos 1990/início de 2000 de uma empresa baseada em **Clipper** (desenvolvimento rápido em DOS sobre arquivos **dBASE**) até o mercado migrar abruptamente para Windows — mostrando como forte investimento aprisiona tecnólogos em uma **bolha memética (câmara de eco)**, especialmente bolhas criadas por fornecedores que ocultam avaliações externas honestas até o colapso repentino. No Radar Tecnológico da Thoughtworks (p. 56), o **anel Hold evoluiu** do sentido original (*'aguarde por enquanto'* para tecnologias muito novas e não comprovadas) para o sentido atual: **'não comece nada novo com esta tecnologia'** (aceitável em projetos existentes, mas evite em novos). (3) Nas pp. 57–60, o anel Hold pessoal também ajuda a sinalizar hábitos ruins (como boatos de fóruns .NET), **'o exercício é mais importante que o resultado'** por reservar tempo de reflexão, e a ferramenta **Build Your Own Radar** da Thoughtworks recebe uma **planilha do Google (Google Sheet)** como entrada para gerar a visualização do radar pessoal.
+
 ### Princípio: Amplitude Acima de Profundidade Universal; Diversifique seu Portfólio Tecnológico
 - **Regra:** Dedique 20 minutos toda manhã antes do e-mail para expandir amplitude técnica em um Radar Pessoal diversificado de 4 quadrantes, deixe profundidades secundárias atrofiarem de forma útil e teste medos recorrentes contra a probabilidade atual para vencer o viés do Homem das Cavernas Congelado.
 - **Por que vale:** Conhecer cinco soluções distintas e seus trade-offs evita forçar todo problema no único martelo conhecido, previne burnout por tentar manter profundidade em dezenas de pilhas e protege a carreira contra viradas abruptas de plataforma.
@@ -93,6 +95,9 @@ Para mover tópicos continuamente de 'desconhecidos desconhecidos' para 'desconh
 - Define o Antipadrão Homem das Cavernas Congelado (citando Andrew Koenig) com a história 'E se perdermos a Itália?' em uma arquitetura centralizada (p. 51).
 - Apresenta a Regra dos 20 Minutos (Fig. 2-6, pp. 52–54) — recomendando explicitamente fazê-la logo pela manhã antes de checar o e-mail, com InfoQ, DZone Refcardz e Thoughtworks Technology Radar.
 - Conta o caso Clipper/dBASE vs. Windows sobre bolhas meméticas, explica o Technology Radar semestral do TAB da Thoughtworks em 4 quadrantes (Ferramentas, Linguagens e Frameworks, Técnicas, Plataformas) e 4 anéis (Hold, Assess, Trial, Adopt), adaptando-os para um Radar Pessoal + Build Your Own Radar (Fig. 2-7, pp. 54–60).
+- Cita a definição de antipadrão de Andrew Koenig ('algo que parece uma boa ideia quando você começa, mas leva a problemas') e enfatiza distinguir risco técnico genuíno de risco percebido (p. 51).
+- Relata a história do CTO de Clipper/dBASE (DOS para Windows) alertando contra bolhas meméticas/câmaras de eco criadas por fornecedores (p. 54) e explica a evolução do anel Hold de 'aguarde por enquanto' para 'não comece nada novo com esta tecnologia' (p. 56).
+- Afirma que a ferramenta Build Your Own Radar da Thoughtworks recebe uma planilha do Google (Google Sheet) como entrada, cita o exemplo de fórum .NET (p. 57) e reforça que 'o exercício é mais importante que o resultado' (p. 60).
 
 **Inferência:**
 - Entradas no anel 'Hold' de um Radar Pessoal são ainda mais poderosas quando listam reflexos defasados (como 'escolher microsserviços por padrão para times pequenos' ou 'consumir fofoca técnica de baixo valor') ao lado de tecnologias.
@@ -135,7 +140,7 @@ HOLD     | Shared DB integration       | Low-signal tech X    | Legacy self-host
 - [extends] **pragmatic-programmer/a-pragmatic-philosophy**: O Radar Tecnológico Pessoal de Richards e Ford operacionaliza diretamente a metáfora de diversificação financeira de 'Seu Portfólio de Conhecimento' de Thomas e Hunt.
 - [extends] **fundamentos-arq/introduction**: A Regra dos 20 Minutos e o Radar Pessoal concretizam diretamente as Expectativas 3 (Manter-se Atualizado) e 5 (Exposição Diversa) do Capítulo 1.
 
-- **Termos de busca:** technical breadth depth knowledge pyramid stuff you know unknown unknowns stale expertise burnout frozen caveman antipattern Andrew Koenig lose Italy 20-minute rule InfoQ DZone Refcardz Thoughtworks Technology Radar personal radar quadrants rings adopt trial assess hold Clipper memetic bubble
+- **Termos de busca:** technical breadth depth knowledge pyramid stuff you know unknown unknowns stale expertise burnout frozen caveman antipattern Andrew Koenig lose Italy 20-minute rule InfoQ DZone Refcardz Thoughtworks Technology Radar personal radar quadrants rings adopt trial assess hold Clipper memetic bubble Andrew Koenig antipattern genuine vs perceived risk Clipper dBASE memetic bubble echo chamber Hold ring evolved Google Sheet Build Your Own Radar
 
 ---
 
