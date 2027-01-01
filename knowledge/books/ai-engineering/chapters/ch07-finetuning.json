@@ -1,0 +1,2262 @@
+{
+  "schemaVersion": "1.1.0",
+  "bookId": "ai-engineering",
+  "code": "AIE",
+  "chapter": {
+    "id": "finetuning",
+    "num": 7,
+    "partId": "part-adaptation",
+    "printedPages": "307–362",
+    "pdfPages": "331–386",
+    "edition": "1st Edition (O'Reilly Media, December 2024 / ©2025 · ISBN 978-1-098-16630-4)",
+    "focus": {
+      "en": "Transfer Learning & Finetuning Stages, When to Finetune vs. Prompting vs. RAG (Facts vs. Form), Memory Math & Quantization (FP32/FP16/BF16/TF32/INT4/BitNet b1.58), PEFT (Adapters, Soft Prompts, LoRA, Multi-LoRA, QLoRA), Model Merging (Linear/Task Arithmetic/SLERP/TIES/DARE/Frankenmerging/MoE Upcycling/Depthwise Scaling) & Finetuning Tactics",
+      "pt": "Transfer Learning e Estágios de Finetuning, Quando Fazer Finetuning vs. Prompting vs. RAG (Fatos vs. Forma), Matemática de Memória e Quantização (FP32/FP16/BF16/TF32/INT4/BitNet b1.58), PEFT (Adaptadores, Soft Prompts, LoRA, Multi-LoRA, QLoRA), Fusão de Modelos (Combinação Linear/Aritmética de Tarefas/SLERP/TIES/DARE/Frankenmerging/MoE Upcycling/Escalonamento em Profundidade) e Táticas de Finetuning"
+    },
+    "title": {
+      "en": "Finetuning",
+      "pt": "Finetuning"
+    },
+    "coreIdea": {
+      "en": "Finetuning adapts a foundation model by updating some or all of its weights—complementing rather than replacing prompting and RAG. Because RAG solves information/freshness failures ('RAG is for facts') while finetuning solves behavioral/format/DSL failures ('finetuning is for form'), teams should start with systematic prompting and simple BM25 RAG before investing in finetuning data, ML expertise, and serving infrastructure. Full finetuning of large models hits brutal GPU memory bottlenecks (weights + activations + gradients + Adam optimizer states = 56 GB+ even for a 7B FP16 model before activations), driving two foundational solutions: reduced precision / quantization (BF16/FP16/INT8/NF4/BitNet b1.58, AMP, QAT) and Parameter-Efficient Finetuning (PEFT)—dominated >10x by LoRA (W' = W + (α/r)AB), which adds zero merged inference latency, enables 98.6%-smaller multi-LoRA serving, and combines with 4-bit NF4 + paged optimizers in QLoRA to finetune 65B models on one 48 GB GPU. Model merging (linear averaging, task arithmetic, SLERP, TIES/DARE pruning, layer stacking / MoE sparse upcycling / SOLAR depthwise scaling) unlocks multi-task models without catastrophic forgetting or GPUs.",
+      "pt": "O finetuning adapta um foundation model atualizando parte ou todos os seus pesos — complementando, e não substituindo, prompting e RAG. Como o RAG resolve falhas de informação/atualidade ('RAG é para fatos') enquanto o finetuning resolve falhas comportamentais, de estilo ou sintaxe/DSL ('finetuning é para forma'), equipes devem esgotar prompting sistemático e RAG simples (BM25) antes de assumir custos de dados, engenharia de ML e hospedagem. O finetuning completo esbarra em severos gargalos de memória de GPU (pesos + ativações + gradientes + estados do otimizador Adam = 56 GB+ já em um modelo 7B FP16 antes das ativações), motivando duas famílias de técnicas: quantização/precisão reduzida (BF16/FP16/INT8/NF4/BitNet b1.58, AMP, QAT) e PEFT — dominado por >10x pelo LoRA (W' = W + (α/r)AB), que não adiciona latência quando mesclado, reduz armazenamento multi-tenant em 98,6% no multi-LoRA e, combinado a NF4 4 bits + otimizadores paginados no QLoRA, ajusta modelos de 65B em uma única GPU de 48 GB. A fusão de modelos (média linear, aritmética de tarefas, SLERP, poda TIES/DARE, empilhamento de camadas / upcycling MoE / escalonamento em profundidade SOLAR) cria modelos multitarefa sem esquecimento catastrófico nem GPUs."
+    },
+    "inspectedPdfPages": [
+      335,
+      339,
+      340,
+      341,
+      342,
+      346,
+      347,
+      348,
+      349,
+      351,
+      354,
+      358,
+      359,
+      361,
+      362,
+      363,
+      367,
+      368,
+      369,
+      370,
+      373,
+      374,
+      375,
+      377,
+      379,
+      380
+    ]
+  },
+  "sections": [
+    {
+      "id": "sec-7-1-finetuning-overview",
+      "num": "7.1",
+      "sourceHeading": "Finetuning Overview: Transfer Learning, Continued Pre-Training, SFT, Preference & Long-Context Finetuning",
+      "title": {
+        "en": "Finetuning Overview: Transfer Learning & the Four Post-Training Finetuning Families",
+        "pt": "Visão Geral do Finetuning: Transfer Learning e as Quatro Famílias de Pós-Treinamento"
+      },
+      "source": {
+        "book": "AI Engineering: Building Applications with Foundation Models",
+        "edition": "1st Edition (O'Reilly Media, Dec 2024 / ©2025 · ISBN 978-1-098-16630-4)",
+        "chapter": 7,
+        "section": "7.1",
+        "printedPages": "pp. 307–311",
+        "pdfPages": "pp. 331–335"
+      },
+      "plainIdea": {
+        "en": "Finetuning is weight-based transfer learning: instead of training a specialized model from millions of examples, you start from a pre-trained or post-trained foundation model and unlock or steer capabilities using hundreds to thousands of examples across four forms—continued pre-training, supervised/infilling finetuning, preference finetuning, and long-context finetuning.",
+        "pt": "Finetuning é transfer learning baseado em pesos: em vez de treinar um modelo especializado do zero com milhões de exemplos, você parte de um foundation model pré- ou pós-treinado e desbloqueia ou direciona capacidades com centenas a milhares de exemplos em quatro modalidades — pré-treinamento contínuo, finetuning supervisionado/infilling, finetuning de preferência e extensão de contexto longo."
+      },
+      "fullTheory": {
+        "en": [
+          "**Transfer Learning & Sample Efficiency:** Introduced by **Bozinovski & Fulgosi (1976)**, **transfer learning** reuses knowledge from a data-abundant source task to accelerate a data-scarce target task—famously illustrated by **Google's multilingual translation system (Johnson et al., 2016)**, which achieved zero-shot Portuguese-to-Spanish translation by transferring Portuguese–English and English–Spanish knowledge. Transfer learning dramatically improves **sample efficiency**: legal QA from scratch might need millions of examples, whereas finetuning a strong base LLM may require only a few hundred. **InstructGPT (OpenAI, 2022)** frames finetuning as *unlocking capabilities the base model already possesses* that are hard to elicit via prompting alone. Distinguish **weight-based finetuning** from **feature-based transfer** (extracting fixed embedding vectors—such as ImageNet backbones for object detection/segmentation or an LLM backbone with a new classifier head—without updating base weights).",
+          "**Four Distinct Forms of Finetuning:** Because any training after pre-training counts as finetuning, four specialized forms exist: (1) **Self-supervised finetuning (Continued Pre-Training)** on cheap unlabeled domain text (e.g., raw legal corpora or Vietnamese books) before expensive annotated pairs; (2) **Supervised Finetuning (SFT / Instruction Finetuning)** on annotated `(instruction, response)` pairs (open-ended like summarization or close-ended like classification), including **infilling finetuning** (fill-in-the-blank for text editing/code debugging, feasible even on models pre-trained autoregressively); (3) **Preference Finetuning** via RL/DPO on comparative `(instruction, winning response, losing response)` triples; (4) **Long-Context Finetuning**, which modifies positional embeddings to handle longer sequences (harder to train and risks degrading shorter-sequence quality).",
+          "**Case Study — Code Llama Multi-Stage Pipeline (Rozière et al., 2024, Figure 7-1):** Starting from **Llama 2 Foundation models (7B, 13B, 34B)**, Meta ran **500B tokens** of code + infilling training (infilling on 7B & 13B), then branched into: (a) **Long-context finetuning (20B tokens)** extending max context from **4,096 → 16,384 tokens** to yield **Code Llama**, plus **5B tokens** of instruction SFT to produce **Code Llama-Instruct**; and (b) **100B tokens** of Python code training + **20B tokens** long-context finetuning to yield **Code Llama-Python**. Application developers usually finetune an *already post-trained* checkpoint—the closer the base model is to your target task, the less adaptation effort is needed."
+        ],
+        "pt": [
+          "**Transfer Learning e Eficiência Amostral:** Introduzido por **Bozinovski & Fulgosi (1976)**, o **transfer learning** reutiliza conhecimento de tarefas abundantes em dados para acelerar tarefas com poucos dados — marco clássico no sistema multilíngue do **Google (Johnson et al., 2016)**, que traduziu português→espanhol em zero-shot transferindo PT–EN e EN–ES. Isso eleva radicalmente a **eficiência amostral**: QA jurídico do zero exige milhões de exemplos, enquanto finetuning pode precisar de poucas centenas. O artigo **InstructGPT (OpenAI, 2022)** vê o finetuning como *desbloquear capacidades já presentes no modelo base* difíceis de acessar só por prompts. Diferencie finetuning de pesos da **transferência baseada em features** (extrair embeddings congelados, como backbones ImageNet ou adicionar uma cabeça classificadora sobre um LLM).",
+          "**Quatro Formas de Finetuning:** Como qualquer treino pós-pré-treinamento é finetuning, há quatro famílias: (1) **Pré-treinamento contínuo (auto-supervisionado)** em textos não rotulados baratos do domínio (ex.: corpus jurídico ou livros em vietnamita); (2) **Finetuning Supervisionado (SFT / Instruction FT)** em pares `(instrução, resposta)` abertos ou fechados, incluindo **infilling finetuning** (preencher lacunas para edição de texto e depuração de código, mesmo em modelos autorregressivos); (3) **Finetuning de Preferência** com RL/DPO em triplas `(instrução, resposta vencedora, resposta perdedora)`; (4) **Finetuning de Contexto Longo**, ajustando embeddings posicionais (mais difícil e sujeito a degradar sequências curtas).",
+          "**Estudo de Caso — Pipeline Code Llama (Rozière et al., 2024, Figura 7-1):** A partir dos modelos **Llama 2 (7B, 13B, 34B)**, a Meta treinou **500B tokens** de código/infilling (infilling em 7B e 13B) e ramificou em: (a) **extensão de contexto longo (20B tokens)** ampliando de **4.096 → 16.384 tokens** para gerar o **Code Llama**, seguido por **5B tokens** de SFT de instrução para o **Code Llama-Instruct**; e (b) **100B tokens** de Python + **20B tokens** de contexto longo para o **Code Llama-Python**. Em aplicações, quase sempre vale partir de um modelo já pós-treinado próximo ao domínio."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Start From the Most Task-Aligned Post-Trained Checkpoint and Match Finetuning Stage to the Gap",
+          "pt": "Parta do Checkpoint Pós-Treinado Mais Próximo da Tarefa e Escolha a Modalidade Certa para a Lacuna"
+        },
+        "rule": {
+          "en": "Use continued pre-training only for massive missing domain/language vocabulary, SFT/infilling for instruction and format alignment, preference finetuning for nuanced human tone/safety, and avoid DIY long-context finetuning unless no native long-context base model exists.",
+          "pt": "Use pré-treinamento contínuo só para lacunas massivas de domínio/idioma, SFT/infilling para instruções e formato, preferência para tom/segurança e evite extensão própria de contexto longo quando houver modelos base com contexto nativo."
+        },
+        "rationale": {
+          "en": "Finetuning unlocks latent knowledge; starting from a closer post-trained model slashes data requirements and avoids architectural pitfalls like short-context degradation in positional-embedding surgery.",
+          "pt": "O finetuning desbloqueia conhecimento latente; partir de um modelo mais alinhado reduz drasticamente a necessidade de dados e evita regressões como perda em contextos curtos."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Traces transfer learning to Bozinovski & Fulgosi (1976) and Google's zero-shot PT->ES multilingual translation (Johnson et al., 2016), cites InstructGPT (2022) on unlocking capabilities, and contrasts weight finetuning with feature-based transfer (ImageNet) (pp. 308–309).",
+            "Distinguishes continued pre-training (self-supervised), SFT (including infilling finetuning on autoregressive bases), preference finetuning, and long-context finetuning (positional embedding edits, short-sequence degradation risk) (pp. 309–310).",
+            "Walks through Code Llama's exact token stages from Llama 2 (7B/13B/34B): 500B code+infilling, 100B Python, 20B long-context (4,096->16,384), and 5B instruction SFT (Figure 7-1, pp. 310–311)."
+          ],
+          "pt": [
+            "Traça transfer learning a Bozinovski & Fulgosi (1976) e à tradução multilíngue PT->ES zero-shot do Google (Johnson et al., 2016), cita InstructGPT (2022) e contrasta finetuning de pesos com transferência baseada em features (ImageNet) (pp. 308–309).",
+            "Distingue pré-treinamento contínuo, SFT (incluindo infilling em bases autorregressivas), finetuning de preferência e contexto longo (ajuste de embeddings posicionais e risco de degradação em sequências curtas) (pp. 309–310).",
+            "Detalha as etapas de tokens do Code Llama a partir do Llama 2 (7B/13B/34B): 500B código+infilling, 100B Python, 20B contexto longo (4.096->16.384) e 5B SFT de instrução (Figura 7-1, pp. 310–311)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Choosing an instruction-tuned domain base (e.g., Code Llama-Instruct or Qwen-Coder) as the starting checkpoint compounds sample efficiency before you annotate a single custom example."
+          ],
+          "pt": [
+            "Escolher um checkpoint base já especializado e ajustado para instruções multiplica a eficiência amostral antes mesmo de anotar o primeiro exemplo proprietário."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The Code Llama stage selector below translates Rozière et al.'s pipeline (Figure 7-1) into a practical base-model & stage decision flow.",
+          "pt": "O seletor de estágio abaixo traduz o pipeline do Code Llama (Figura 7-1) em um fluxo prático de escolha de modelo base e etapa."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": true,
+        "title": {
+          "en": "Choosing the Right Base Checkpoint & Finetuning Stage (Code Llama Pattern)",
+          "pt": "Escolhendo o Checkpoint Base e Estágio de Finetuning Certos (Padrão Code Llama)"
+        },
+        "scenario": {
+          "en": "A developer-tools team wants an autocomplete + code-review assistant supporting 16K-token files in a niche JVM language.",
+          "pt": "Uma equipe de dev-tools quer um assistente de autocompletar + revisão de código com arquivos de 16K tokens em uma linguagem JVM de nicho."
+        },
+        "implementation": {
+          "en": "Start from an already long-context, instruction-tuned code model (avoiding DIY positional-embedding surgery), run continued pre-training on unlabeled internal JVM repos only if syntax fluency is missing, then apply infilling SFT + instruction SFT on curated code-review pairs.",
+          "pt": "Parta de um modelo de código já com contexto longo e instruction-tuned (evitando cirurgia em embeddings posicionais), rode pré-treino contínuo nos repositórios internos só se faltar fluência sintática, e aplique infilling SFT + instruction SFT em revisões curadas."
+        },
+        "codeOrBlueprint": "Base(16K Code-Instruct) -> [If missing language: Continued Pre-Training (unlabeled code)] -> Infilling SFT (fill-in-the-middle) -> Instruction SFT (review pairs) -> Eval (short + long context)",
+        "outcome": {
+          "en": "Cuts annotated dataset size from millions to a few thousand examples while avoiding short-sequence regressions from DIY context extension.",
+          "pt": "Reduz o dataset anotado de milhões para poucos milhares de exemplos evitando regressões em sequências curtas."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Pick the closest post-trained checkpoint that already matches your domain and target context length.",
+            "Select the minimal stage: continued pre-training (unlabeled corpus) -> SFT/infilling -> preference FT.",
+            "Verify both target-task and short-sequence benchmarks after any long-context adaptation."
+          ],
+          "pt": [
+            "Escolha o checkpoint pós-treinado mais próximo do seu domínio e janela de contexto.",
+            "Selecione o estágio mínimo: pré-treino contínuo -> SFT/infilling -> preferência.",
+            "Valide benchmarks da tarefa-alvo e de sequências curtas após qualquer extensão de contexto."
+          ]
+        },
+        "whereToUse": {
+          "en": "Specialized code assistants, infilling editors, non-English domain summarization, and narrow enterprise classifiers.",
+          "pt": "Assistentes de código, editores com infilling, resumo em idiomas menos comuns e classificadores corporativos."
+        },
+        "whenToAvoid": {
+          "en": "Do not run continued pre-training from scratch when a post-trained open-weight model already speaks your language and domain fluently. Do not attempt DIY long-context positional-embedding finetuning if you cannot re-evaluate short-sequence tasks for regression.",
+          "pt": "Não faça pré-treinamento contínuo se um modelo pós-treinado open-weight já domina seu idioma e domínio. Não tente finetuning caseiro de contexto longo sem bateria de testes de regressão em sequências curtas."
+        },
+        "verificationCheck": {
+          "en": "Verify whether an existing post-trained checkpoint already matches your context window and domain before planning multi-stage training. When applying long-context finetuning, run side-by-side short-sequence regression benchmarks.",
+          "pt": "Verifique se já existe checkpoint pós-treinado compatível com sua janela de contexto e domínio antes de planejar treino multiestágio. Ao aplicar finetuning de contexto longo, rode benchmarks de regressão em sequências curtas."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": {
+            "en": "Weight finetuning vs. feature-based transfer (frozen embeddings + head)?",
+            "pt": "Finetuning de pesos vs. transferência baseada em features (embeddings congelados + cabeça)?"
+          },
+          "analysis": {
+            "en": "Feature-based transfer is ultra-cheap and safe for pure classification/retrieval, whereas weight finetuning is necessary to steer open-ended generation, infilling, or multi-step instruction adherence.",
+            "pt": "Transferência por features é barata para classificação/recuperação pura, enquanto finetuning de pesos é indispensável para geração aberta, infilling ou aderência a instruções."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Confusing feature-based transfer (frozen embeddings + downstream head) with weight finetuning.",
+          "Assuming autoregressive pre-trained models cannot be finetuned for fill-in-the-middle/infilling tasks."
+        ],
+        "pt": [
+          "Confundir transferência baseada em features (embeddings congelados + classificador) com finetuning de pesos.",
+          "Assumir que modelos pré-treinados autorregressivos não podem passar por infilling finetuning."
+        ]
+      },
+      "links": [
+        {
+          "targetId": "deep-learning-python-3e",
+          "targetSection": "ch15-language-models-and-the-transformer",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Builds on DLWP3 Ch. 15's Transformer pre-training and positional encodings to explain post-training stages and long-context extension.",
+            "pt": "Apoia-se no pré-treino Transformer e codificações posicionais do DLWP3 Cap. 15 para explicar pós-treinamento e contexto longo."
+          }
+        }
+      ],
+      "searchTerms": "transfer learning Bozinovski Fulgosi 1976 Google multilingual translation Johnson 2016 sample efficiency InstructGPT feature-based transfer continued pre-training SFT infilling finetuning preference finetuning long-context finetuning Code Llama Figure 7-1 4096 16384"
+    },
+    {
+      "id": "sec-7-2-when-to-finetune-vs-rag",
+      "num": "7.2",
+      "sourceHeading": "When to Finetune: Reasons to Finetune, Reasons Not to Finetune, BloombergGPT vs. GPT-4 & Finetuning vs. RAG",
+      "title": {
+        "en": "When to Finetune vs. Prompting vs. RAG: Facts vs. Form & the 5-Step Adaptation Workflow",
+        "pt": "Quando Fazer Finetuning vs. Prompting vs. RAG: Fatos vs. Forma e o Fluxo de Adaptação em 5 Passos"
+      },
+      "source": {
+        "book": "AI Engineering: Building Applications with Foundation Models",
+        "edition": "1st Edition (O'Reilly Media, Dec 2024 / ©2025 · ISBN 978-1-098-16630-4)",
+        "chapter": 7,
+        "section": "7.2",
+        "printedPages": "pp. 311–319",
+        "pdfPages": "pp. 335–343"
+      },
+      "plainIdea": {
+        "en": "Finetuning is for form (behavior, tone, rare SQL dialects, custom DSLs, bias mitigation, distilling big models into tiny fast ones); RAG is for facts (private or up-to-date knowledge). Because general-purpose models rapidly overtake expensive custom models (GPT-4 crushed $1.3M–$2.6M BloombergGPT zero-shot) and finetuning can degrade off-task quality, always start with systematic prompting and simple BM25 RAG.",
+        "pt": "Finetuning é para forma (comportamento, tom, dialetos SQL raros, DSLs proprietárias, mitigação de viés, destilação para modelos pequenos e rápidos); RAG é para fatos (conhecimento privado ou atualizado). Como modelos generalistas superam rapidamente modelos customizados caríssimos (GPT-4 venceu o BloombergGPT de US$ 1,3M–2,6M em zero-shot) e o finetuning pode degradar outras tarefas, comece sempre por prompting sistemático e RAG simples com BM25."
+      },
+      "fullTheory": {
+        "en": [
+          "**Valid Reasons to Finetune:** (1) **Task-specific quality & uncommon formats/dialects** (rare SQL dialects, customer-specific queries, strict JSON/YAML, domain-specific languages / semantic parsing); (2) **Bias mitigation** (Wang & Russakovsky 2023; Garimella et al. 2022 showed finetuning BERT-like models on text by women reduced gender bias and text by African authors reduced racial bias); (3) **Distilling small fast models to beat giant models on one task**—**Grammarly** finetuned **Flan-T5** (Chung et al., 2022) on just **82,000 `(instruction, output)` pairs** and outperformed a GPT-3 editing variant while being **60x smaller**! (4) **Bypassing context-length example caps** (Figure 7-2): before prompt caching, baking few-shot examples into weights saved input tokens; with prompt caching (Ch. 9), cost savings shrank, yet prompts remain bounded by max context length while finetuning accepts unlimited examples.",
+          "**Reasons NOT to Finetune & the BloombergGPT Warning:** (1) **Off-task performance degradation** (sometimes loosely called *alignment tax*, Bai et al. 2020): finetuning an e-commerce model solely on `changing orders` can wreck `product recommendations` and `general feedback` (mitigate by multi-task training, separate models, or model merging). (2) **High ongoing TCO**: manual expert annotation, ML training talent (optimizers, LR, overfitting), inference hosting (Ch. 9), and base-model obsolescence (new frontier models may outpace your finetuned model faster than you maintain it). (3) **Unsystematic prompting disguised as 'we need finetuning'**: unclear instructions, unrepresentative examples, weak metrics—or engineers wanting to learn finetuning as a resume skill (fn. 3). (4) **Case Study — BloombergGPT vs. GPT-4 (Table 7-1):** In March 2023, Bloomberg trained a 50B finance LLM consuming **1.3M A100 GPU hours (~$1.3M–$2.6M compute alone, Wu et al. 2023)**. That exact month, **GPT-4-0314 (zero-shot)** beat BloombergGPT overwhelmingly (**FiQA weighted F1: `87.15` vs. `75.07`**; **ConvFinQA accuracy: `76.48` vs. `43.41`**, Li et al. 2023)—and open-weight mid-size models like Llama 3-70B-Instruct and Qwen2-72B-Instruct soon matched GPT-4.",
+          "**Finetuning vs. RAG — 'Finetuning is for Form, RAG is for Facts' (Table 7-2 & Figure 7-3):** Diagnose failure mode first! **Information-based failures** (private enterprise data or post-cutoff events like Taylor Swift's 11th studio album) demand **RAG**. In **Ovadia et al. (2024, Table 7-2)** on current-events QA, **Base + RAG crushed every finetuning variant—and even beat Finetuned + RAG** across all three 7B models (`Mistral-7B`: Base `0.481` → Base+RAG **`0.875`** vs. FT-par `0.588`, FT-par+RAG `0.830`; `Llama 2-7B`: `0.353` → **`0.585`** vs. FT-reg `0.219`, FT-reg+RAG `0.326`; `Orca 2-7B`: `0.456` → **`0.876`** vs. FT-par+RAG `0.826`). On MMLU, RAG beat finetuning on almost all categories; combining RAG + finetuning improved over RAG alone only **43% of the time** (and did NOT improve **57%** of the time). Conversely, **behavioral failures** (factually right but wrong engineering-spec detail, non-compiling HTML, rare DSL semantic parsing) call for **finetuning** (Llama 3.1 authors, Dubey et al. 2024: *'post-training should align the model to know what it knows rather than add knowledge'*). Low-quality finetuning data actually *worsens* hallucinations.",
+          "**Chip Huyen's 5-Step Adaptation Workflow (Figure 7-3, inspired by OpenAI 2023):** Define evaluation criteria & pipeline FIRST (Ch. 4), then iterate: **(1)** Systematic prompting & prompt versioning (Ch. 5); **(2)** Add **1 to 50** few-shot examples; **(3)** If failing on missing/stale facts, start with **simple term-based RAG (BM25)**; **(4a)** If information failures persist, upgrade to complex RAG (embeddings/hybrid — adds *inference* pipeline complexity); **(4b)** If behavioral/format/safety failures persist, finetune (adds *model development* complexity, keeps inference unchanged); **(5)** Combine RAG + finetuning only when evals prove joint gain."
+        ],
+        "pt": [
+          "**Motivos Legítimos para Finetuning:** (1) **Qualidade em tarefas específicas e formatos/dialetos raros** (dialetos SQL incomuns, consultas de clientes, JSON/YAML estrito, DSLs/parsing semântico); (2) **Mitigação de viés** (Wang & Russakovsky 2023; Garimella et al. 2022 reduziram vieses de gênero e raça em modelos BERT ajustando em textos escritos por mulheres e autores africanos); (3) **Destilação para modelos pequenos e rápidos** — o **Grammarly** ajustou o **Flan-T5** com apenas **82.000 pares `(instrução, saída)`** superando uma variante do GPT-3 em edição sendo **60x menor**; (4) **Superar o limite de exemplos da janela de contexto (Figura 7-2)**: o prompt caching reduziu a vantagem de economia de tokens, mas prompts ainda têm teto de contexto enquanto o finetuning aceita exemplos ilimitados.",
+          "**Motivos para NÃO Fazer Finetuning e o Alerta BloombergGPT:** (1) **Degradação em outras tarefas** (*alignment tax*, Bai et al. 2020): ajustar um modelo de e-commerce só em `alterar pedidos` pode estragar `recomendações` e `feedback geral`; (2) **Alto custo contínuo**: anotação especializada, talento de ML, infraestrutura de inferência (Cap. 9) e obsolescência diante de novos modelos base; (3) **Prompting malfeito disfarçado de necessidade de finetuning** (instruções vagas, métricas ruins ou desejo do time de aprender a técnica); (4) **Caso BloombergGPT vs. GPT-4 (Tabela 7-1)**: em março/2023, o BloombergGPT (50B) consumiu **1,3 milhão de horas de GPU A100 (~US$ 1,3M–2,6M só de computação)**, mas no mesmo mês o **GPT-4-0314 (zero-shot)** o superou amplamente (**FiQA F1 ponderado: `87,15` vs. `75,07`**; **ConvFinQA: `76,48` vs. `43,41`**).",
+          "**Finetuning vs. RAG — 'Finetuning é para Forma, RAG é para Fatos' (Tabela 7-2 e Figura 7-3):** Falhas de **informação** (dados privados ou eventos pós-corte como o 11º álbum da Taylor Swift) pedem **RAG**. Em **Ovadia et al. (2024, Tabela 7-2)** sobre eventos atuais, **Base + RAG venceu todas as variantes de finetuning — inclusive Finetuned + RAG** nos três modelos 7B (`Mistral-7B`: `0,875` vs. `0,830`; `Llama 2-7B`: `0,585` vs. `0,520`; `Orca 2-7B`: `0,876` vs. `0,826`). No MMLU, combinar RAG + finetuning melhorou sobre RAG puro só em **43%** dos casos (não melhorou em **57%**). Já falhas **comportamentais** (especificação técnica sem o detalhamento desejado, HTML inválido, DSL rara) pedem **finetuning** (Llama 3.1: *'pós-treinamento deve alinhar o modelo a saber o que sabe, não injetar conhecimento'*). Dados ruins no finetuning *aumentam* alucinações.",
+          "**Fluxo de Adaptação em 5 Passos (Figura 7-3, inspirado na OpenAI 2023):** Construa a pipeline de avaliação primeiro (Cap. 4), depois siga: **(1)** Prompting sistemático e versionado; **(2)** Adicionar **1 a 50** exemplos few-shot; **(3)** Se faltar informação, começar com **RAG lexical simples (BM25)**; **(4a)** Persistindo erro factual, avançar para RAG híbrido/vetorial (complexidade na *inferência*); **(4b)** Persistindo erro de forma/comportamento/segurança, fazer finetuning (complexidade no *desenvolvimento*, inferência inalterada); **(5)** Combinar RAG + finetuning apenas se os evals comprovarem ganho."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "RAG Is for Facts, Finetuning Is for Form—Exhaust Prompting and BM25 First",
+          "pt": "RAG é para Fatos, Finetuning é para Forma — Esgote Prompting e BM25 Primeiro"
+        },
+        "rule": {
+          "en": "Diagnose whether failures are factual/freshness gaps (solve with BM25 -> hybrid RAG) or style/format/latency-distillation gaps (solve with finetuning), and never finetune until systematic prompt experiments + an evaluation pipeline exist.",
+          "pt": "Diagnostique se a falha é factual/de atualidade (resolva com BM25 -> RAG híbrido) ou de estilo/formato/destilação (resolva com finetuning), e nunca faça finetuning antes de ter experimentos sistemáticos de prompt e pipeline de avaliação."
+        },
+        "rationale": {
+          "en": "Empirical evidence (BloombergGPT vs. GPT-4; Ovadia et al. 2024) proves finetuning is poor for injecting volatile facts, carries heavy maintenance cost, and can degrade unrepresented tasks by 4–40+ points.",
+          "pt": "Evidências empíricas (BloombergGPT vs. GPT-4; Ovadia et al. 2024) mostram que finetuning é ruim para injetar fatos voláteis, tem manutenção cara e pode degradar tarefas não incluídas nos dados."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Cites Grammarly Flan-T5 (60x smaller than GPT-3 editing variant with 82,000 examples, Chung et al. 2022), bias mitigation (Wang & Russakovsky 2023; Garimella et al. 2022), and prompt-caching impact on Figure 7-2 (pp. 312, 315–316).",
+            "Presents BloombergGPT ($1.3M–$2.6M, 1.3M A100 hrs, Wu et al. 2023) vs. GPT-4-0314 in Table 7-1 (Li et al. 2023), and Ovadia et al. (2024) current-events QA in Table 7-2 plus MMLU 43% vs. 57% split (pp. 314–318).",
+            "Formulates 'finetuning is for form, and RAG is for facts', cites Llama 3.1 post-training principle (Dubey et al. 2024), and lays out the 5-step adaptation workflow (Figure 7-3, pp. 317–319)."
+          ],
+          "pt": [
+            "Cita Flan-T5 do Grammarly (60x menor que variante GPT-3 com 82.000 exemplos), mitigação de viés (Garimella et al. 2022) e impacto do prompt caching sobre a Figura 7-2 (pp. 312, 315–316).",
+            "Apresenta BloombergGPT (US$ 1,3M–2,6M, 1,3M horas A100) vs. GPT-4-0314 na Tabela 7-1, e Ovadia et al. (2024) na Tabela 7-2 além da divisão 43% vs. 57% no MMLU (pp. 314–318).",
+            "Formula 'finetuning é para forma, RAG é para fatos', cita princípio do Llama 3.1 e detalha o fluxo de adaptação em 5 passos (Figura 7-3, pp. 317–319)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Always include an explicit 'new frontier model outperforms our finetuned model by +X%' switchover threshold in the project's maintenance policy before starting finetuning."
+          ],
+          "pt": [
+            "Defina previamente na política de manutenção qual margem de ganho de um novo modelo base justifica abandonar o modelo finetuned."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The failure-mode triage script below operationalizes Chip Huyen's 'RAG is for facts, finetuning is for form' decision framework (Figure 7-3).",
+          "pt": "A triagem abaixo operacionaliza o critério 'RAG é para fatos, finetuning é para forma' da Figura 7-3."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": true,
+        "title": {
+          "en": "Triage Matrix: Prompting vs. BM25 RAG vs. Finetuning (Facts vs. Form)",
+          "pt": "Matriz de Triagem: Prompting vs. RAG BM25 vs. Finetuning (Fatos vs. Forma)"
+        },
+        "scenario": {
+          "en": "An enterprise chatbot hallucinates current product pricing AND fails to output valid proprietary YAML schemas.",
+          "pt": "Um chatbot corporativo alucina preços atuais E falha ao gerar esquemas YAML proprietários válidos."
+        },
+        "implementation": {
+          "en": "Fix both systematically via the 5-step flow: (1) tighten prompt + 10 few-shot YAML examples; (2) add BM25 RAG over live pricing tables (solving information failures first, just as Ovadia et al. proved Base+RAG jumps from 0.481 to 0.875 on Mistral-7B); (3) finetune ONLY if YAML parse failures persist after structured-output decoding and prompting.",
+          "pt": "Resolva via fluxo de 5 passos: (1) refine prompt + 10 exemplos YAML; (2) adicione RAG BM25 sobre tabelas de preços vivas (resolvendo falhas factuais primeiro, como em Ovadia et al.); (3) faça finetuning APENAS se falhas de sintaxe YAML persistirem após saída estruturada e prompting."
+        },
+        "codeOrBlueprint": "Step 1: Prompt + Eval Pipeline -> Step 2: 1-50 Few-Shot -> Step 3: BM25 RAG (Facts) -> Step 4a: Hybrid RAG | Step 4b: Finetune (Form/DSL) -> Step 5: Combine ONLY if Eval(FT+RAG) > Eval(Base+RAG)",
+        "outcome": {
+          "en": "Solves factual errors rapidly without training overhead and avoids the 57% MMLU trap where FT+RAG underperforms Base+RAG.",
+          "pt": "Resolve erros factuais rapidamente sem overhead de treino e evita a armadilha dos 57% do MMLU onde FT+RAG não supera Base+RAG."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Build an evaluation pipeline first and run disciplined, versioned prompt + 1–50 few-shot experiments.",
+            "Categorize remaining failures into information/freshness gaps vs. behavior/style/DSL gaps.",
+            "Solve information gaps with BM25 -> hybrid RAG; reserve finetuning for persistent form/format/distillation/bias gaps and verify off-task regression."
+          ],
+          "pt": [
+            "Monte a pipeline de avaliação primeiro e rode experimentos versionados de prompt + 1–50 exemplos.",
+            "Classifique falhas restantes em lacunas de informação/atualidade vs. comportamento/estilo/DSL.",
+            "Resolva fatos com BM25 -> RAG híbrido; reserve finetuning para forma/formato/destilação/viés verificando regressão em outras tarefas."
+          ]
+        },
+        "whereToUse": {
+          "en": "Architectural go/no-go reviews deciding between prompting, RAG, distillation (Grammarly Flan-T5 60x smaller), or custom domain finetuning.",
+          "pt": "Revisões arquiteturais decidindo entre prompting, RAG, destilação (Flan-T5 60x menor do Grammarly) ou finetuning de domínio."
+        },
+        "whenToAvoid": {
+          "en": "Do not finetune to memorize frequently changing catalogs, news, or user-specific private records—use RAG. Do not finetune on a single narrow sub-task if the same model must continue answering other prompt categories unless you include representative data for all tasks.",
+          "pt": "Não faça finetuning para memorizar catálogos mutáveis, notícias ou registros privados por usuário — use RAG. Não faça finetuning em uma única subtarefa se o mesmo modelo continuar atendendo outras categorias sem incluí-las no dataset."
+        },
+        "verificationCheck": {
+          "en": "Audit error logs to classify % of failures as information-based vs. behavior/format-based before picking RAG vs. finetuning. Include regression tests for ALL existing tasks (not just the target task) whenever evaluating a finetuned checkpoint.",
+          "pt": "Audite logs de erro classificando a % de falhas factuais vs. comportamentais antes de escolher entre RAG e finetuning. Inclua testes de regressão para TODAS as tarefas existentes (não só a tarefa-alvo) ao avaliar um checkpoint ajustado."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": {
+            "en": "Complex embedding RAG vs. Finetuning?",
+            "pt": "RAG vetorial complexo vs. Finetuning?"
+          },
+          "analysis": {
+            "en": "Embedding RAG adds online inference components and latency/vector-DB cost, whereas finetuning moves complexity into offline model development/maintenance while keeping inference topology unchanged.",
+            "pt": "RAG vetorial adiciona componentes, latência e custo de banco vetorial na inferência, enquanto finetuning move a complexidade para desenvolvimento e manutenção offline mantendo a inferência simples."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Jumping to finetuning after sloppy, unversioned prompt trials without defining metrics.",
+          "Assuming 'RAG + Finetuned model' always beats 'RAG + Base model'—Ovadia et al. showed Base+RAG beat FT+RAG 57% of the time on MMLU and across all three models on current-events QA."
+        ],
+        "pt": [
+          "Pular para finetuning após testes improvisados de prompt sem métricas definidas.",
+          "Assumir que 'RAG + Finetuned' sempre supera 'RAG + Base' — Ovadia et al. mostraram que Base+RAG venceu em 57% do MMLU e nos três modelos de eventos atuais."
+        ]
+      },
+      "links": [
+        {
+          "targetId": "ai-engineering",
+          "targetSection": "rag-and-agents",
+          "relationType": "complements",
+          "explanation": {
+            "en": "Directly pairs Chapter 6's BM25/hybrid RAG mechanics with Chapter 7's empirical evidence (Table 7-2) showing when RAG beats finetuning.",
+            "pt": "Conecta diretamente a mecânica de RAG BM25/híbrido do Capítulo 6 com as evidências empíricas (Tabela 7-2) de quando RAG supera finetuning."
+          }
+        }
+      ],
+      "searchTerms": "when to finetune RAG vs finetuning facts vs form Grammarly Flan-T5 60x 82000 bias mitigation BloombergGPT Table 7-1 GPT-4-0314 FiQA ConvFinQA Ovadia 2024 Table 7-2 MMLU 43% 57% alignment tax semantic parsing prompt caching Figure 7-2 Figure 7-3"
+    },
+    {
+      "id": "sec-7-3-memory-bottlenecks-and-quantization",
+      "num": "7.3",
+      "sourceHeading": "Memory Bottlenecks: Backpropagation, Memory Math, Numerical Representations & Quantization",
+      "title": {
+        "en": "Memory Bottlenecks, Back-of-the-Napkin Memory Math, Floating-Point Formats & Quantization",
+        "pt": "Gargalos de Memória, Matemática de Memória, Formatos de Ponto Flutuante e Quantização"
+      },
+      "source": {
+        "book": "AI Engineering: Building Applications with Foundation Models",
+        "edition": "1st Edition (O'Reilly Media, Dec 2024 / ©2025 · ISBN 978-1-098-16630-4)",
+        "chapter": 7,
+        "section": "7.3",
+        "printedPages": "pp. 319–332",
+        "pdfPages": "pp. 343–356"
+      },
+      "plainIdea": {
+        "en": "Finetuning needs far more GPU memory than inference because backpropagation stores weights, activations, gradients, and Adam optimizer states for every trainable parameter. Calculating memory up front (Inference ≈ N×M×1.2; Training = weights + activations + gradients + optimizer states) reveals why precision reduction (FP32→BF16/FP16→INT8/INT4/BitNet b1.58), gradient checkpointing, and PEFT are indispensable.",
+        "pt": "O finetuning consome muito mais memória de GPU que a inferência porque a retropropagação armazena pesos, ativações, gradientes e estados do otimizador Adam para cada parâmetro treinável. Calcular a memória antecipadamente (Inferência ≈ N×M×1,2; Treino = pesos + ativações + gradientes + otimizador) explica por que quantização (FP32→BF16/FP16→INT8/INT4/BitNet b1.58), gradient checkpointing e PEFT são indispensáveis."
+      },
+      "fullTheory": {
+        "en": [
+          "**Backpropagation & Trainable vs. Frozen Parameters (Figure 7-4):** Inference runs only the **forward pass** (no parameter updates). Training adds the **backward pass**: (1) compute **loss** (prediction vs. ground truth); (2) compute **1 gradient** ($\\partial L / \\partial w$) per *trainable* parameter (frozen parameters need zero gradients!); (3) update trainable weights via an **optimizer**: **vanilla SGD = 0 states**, **Momentum = 1 state**, **Adam = 2 states** per trainable parameter (Adam dominates transformers). Thus every trainable parameter under Adam requires **3 extra values** (1 gradient + 2 optimizer states)!",
+          "**Exact Memory Math Formulas & Activation Checkpointing (Figure 7-5):** Let $N$ = parameter count and $M$ = bytes per parameter. **Inference memory:** weights = $N \\times M$; assuming activations + KV cache add ~20% overhead (grows linearly with sequence length and batch size), $\\text{Inference Memory} \\approx N \\times M \\times 1.2$. Example: **13B model at 2 bytes (16-bit)** → $13\\text{B} \\times 2 = 26\\text{ GB}$ weights, total $\\approx 26 \\times 1.2 = \\mathbf{31.2\\text{ GB}}$ (won't fit a 24 GB GPU!); **70B at 16-bit** = **140 GB** weights alone. **Training memory:** $\\text{Training Memory} = \\text{model weights} + \\text{activations} + \\text{gradients} + \\text{optimizer states}$. Example (13B, Adam, 2 bytes/value): **Full FT (13B trainable)** → gradients + optimizer = $13\\text{B} \\times 3 \\times 2 = \\mathbf{78\\text{ GB}}$; with **1B trainable** → $1\\text{B} \\times 3 \\times 2 = \\mathbf{6\\text{ GB}}$! Worse, storing activations for gradients can **dwarf model weights**—**Korthikanti et al. (2022, Figure 7-5)** showed baseline per-GPU memory for Megatron 22B/175B/530B/1T hits **105–163 GB** (shattering the 80 GB A100 ceiling). **Gradient checkpointing (activation recomputation)** discards activations and recomputes them during backprop, slashing total memory to **55–59 GB** at the cost of extra training compute time.",
+          "**Floating-Point Formats: Range vs. Precision (Figure 7-6 & Table 7-3):** IEEE 754 floats allocate **1 sign bit** + **range (exponent) bits** + **precision (significand) bits**: **FP64** (8 bytes, default in NumPy/pandas, rare in DL), **FP32** (4 bytes: 1 sign + 8 range [`1e-38` to `3e+38`] + 23 precision), **FP16** (2 bytes: 1 sign + 5 range [`6e-8` to `65,504`] + 10 precision), **BF16** (2 bytes, Google TPU: 1 sign + 8 range [FP32 range!] + 7 precision), and **TF32** (19 bits [!] despite the name, NVIDIA GPU: 1 sign + 8 range + 10 precision). **Table 7-3** proves the critical FP16 vs. BF16 trade-off: `1234.56789` becomes `1235.0` in FP16 (`0.035%` error) vs. `1232.0` in BF16 (`0.208%` error), yet values `> 65,504` like `123456.789` overflow to **`INF` in FP16** while remaining finite (`123392.0`) in BF16! **Production pitfall:** always load a model in its intended native format—loading BF16-trained **Llama 2** (and later **Llama 3.1**) in FP16 caused severe silent quality degradation for countless teams.",
+          "**Quantization (Inference PTQ vs. Training QAT / Mixed Precision & BitNet b1.58, Table 7-4):** Strictly, *quantization* targets integers (INT8/INT4), though industry uses it for all precision reduction (including minifloats FP8/FP4, the IEEE 4-bit minimum). Decide **what** to quantize (**weights** are quantized far more commonly than activations because weight quantization has more stable accuracy impact; KV cache is covered in Ch. 9) and **when**: **Post-Training Quantization (PTQ)** dominates inference (e.g., `LLM.int8()` Dettmers et al. 2022, 4-bit QLoRA 2023, Apple's on-device 2-bit/4-bit mix averaging **3.5 bits/weight** 2024, NVIDIA Blackwell 4-bit float, PyTorch/HF/TFLite one-liners). Pushing the 1-bit limit (`BinaryConnect`, `Xnor-Net` [acquired by Apple for ~$200M], `BitNet`), Microsoft's **BitNet b1.58 (Ma et al., 2024, Table 7-4)** matches 16-bit Llama 2 up to 3.9B parameters (**3B Avg: `50.2` vs. `49.7`**; **3.9B Avg: `51.2`**). **Two Reasons Lower Precision Speeds Up Computation (p. 330):** (1) smaller memory footprint allows **larger batch sizes** (processing more inputs in parallel), and (2) **faster bit-level arithmetic** (adding two numbers bit by bit at $t$ ns/bit takes **`16t` ns** in 16-bit vs. **`32t` ns** in 32-bit, though format-conversion overhead can occasionally offset latency gains). For training, **Quantization-Aware Training (QAT)** simulates low precision during high-precision training to prevent PTQ drop (does NOT speed up training; e.g., **LLM-QAT** quantizes weights/activations to 4-bit while keeping embeddings in 16-bit). Direct low-precision training (e.g., **Character.AI 2024** training entirely in INT8 to remove train/serve precision mismatch) is harder because small rounding errors compound in backprop and loss updates—so **Automatic Mixed Precision (AMP)** keeps master weights/sensitive ops in FP32 while running forward/backward ops in BF16/FP16/FP8."
+        ],
+        "pt": [
+          "**Retropropagação e Parâmetros Treináveis vs. Congelados (Figura 7-4):** A inferência executa apenas o **forward pass**. O treinamento adiciona o **backward pass**: (1) calcula a **perda (loss)**; (2) calcula **1 gradiente** por parâmetro *treinável* (parâmetros congelados não precisam de gradiente); (3) atualiza pesos com o **otimizador**: **SGD puro = 0 estados**, **Momentum = 1 estado**, **Adam = 2 estados** por parâmetro treinável. Assim, no Adam, cada parâmetro treinável exige **3 valores extras** (1 gradiente + 2 estados)!",
+          "**Fórmulas de Memória e Gradient Checkpointing (Figura 7-5):** Seja $N$ o número de parâmetros e $M$ os bytes por parâmetro. **Inferência:** pesos = $N \\times M$; com ~20% de overhead para ativações e cache KV (crescendo linearmente com tamanho de sequência e batch), $\\text{Memória de Inferência} \\approx N \\times M \\times 1{,}2$. Ex.: **13B em 16 bits (2 bytes)** → $26\\text{ GB}$ pesos, total $\\approx \\mathbf{31{,}2\\text{ GB}}$ (não cabe numa GPU de 24 GB!); **70B em 16 bits** = **140 GB** só de pesos. **Treinamento:** $\\text{pesos} + \\text{ativações} + \\text{gradientes} + \\text{estados do otimizador}$. Ex. (13B, Adam, 2 bytes): **full FT (13B treináveis)** → $13\\text{B} \\times 3 \\times 2 = \\mathbf{78\\text{ GB}}$; com **1B treináveis** → apenas **6 GB**! Pior: armazenar ativações pode **ofuscar o tamanho dos pesos** — **Korthikanti et al. (2022, Figura 7-5)** mostraram memória baseline de **105–163 GB/GPU** em modelos Megatron 22B–1T (estourando a A100 de 80 GB). O **gradient checkpointing (recomputação de ativações)** descarta ativações e as recalcula no backward pass, reduzindo a memória para **55–59 GB** ao custo de mais tempo de computação.",
+          "**Formatos de Ponto Flutuante: Faixa vs. Precisão (Figura 7-6 e Tabela 7-3):** Floats IEEE 754 usam **1 bit de sinal** + **bits de faixa (expoente)** + **bits de precisão (mantissa)**: **FP64** (8 bytes), **FP32** (4 bytes: 1+8+23, faixa `1e-38` a `3e+38`), **FP16** (2 bytes: 1+5+10, faixa `6e-8` a `65.504`), **BF16** (2 bytes, Google TPU: 1+8+7, mesma faixa do FP32!) e **TF32** (**19 bits** [!], NVIDIA GPU: 1+8+10). A **Tabela 7-3** ilustra o trade-off: `1234,56789` vira `1235,0` em FP16 (`0,035%` de erro) vs. `1232,0` em BF16 (`0,208%`), porém valores acima de `65.504` como `123456,789` estouram para **`INF` em FP16** mantendo-se finitos (`123392,0`) em BF16! **Armadilha de produção:** sempre carregue o modelo no formato nativo — carregar **Llama 2** (e **Llama 3.1**) treinados em BF16 usando FP16 degradou silenciosamente a qualidade em dezenas de equipes.",
+          "**Quantização (PTQ vs. QAT / Precisão Mista e BitNet b1.58, Tabela 7-4):** Estritamente, quantização converte para inteiros (INT8/INT4), mas na prática cobre toda redução de precisão (incluindo minifloats FP8/FP4). Quantiza-se muito mais **pesos** que ativações (impacto mais estável na acurácia). **PTQ (Post-Training Quantization)** domina inferência (`LLM.int8()`, QLoRA 4 bits, mistura 2/4 bits da Apple com média **3,5 bits/peso**, NVIDIA Blackwell FP4). No limite de 1 bit (`BinaryConnect`, `Xnor-Net` comprada pela Apple por ~US$ 200M, `BitNet`), o **BitNet b1.58 (Ma et al., 2024, Tabela 7-4)** iguala ou supera o Llama 2 16-bit até 3,9B (**3B média: `50,2` vs. `49,7`**; **3,9B: `51,2`**). **Dois Motivos Pelos Quais Menor Precisão Acelera a Computação (p. 330):** (1) menor uso de memória permite **tamanhos de batch maiores** (mais entradas em paralelo) e (2) **aritmética bit a bit mais rápida** (somar dois números bit a bit a $t$ ns/bit leva **`16t` ns** em 16 bits vs. **`32t` ns** em 32 bits, embora conversões de formato possam reduzir parte do ganho). No treinamento, **QAT (Quantization-Aware Training)** simula baixa precisão durante treino de alta precisão (evita queda do PTQ mas não acelera o treino; **LLM-QAT** quantiza pesos/ativações para 4 bits mantendo embeddings em 16 bits). Treinar direto em baixa precisão (ex.: **Character.AI 2024** integralmente em INT8) é mais delicado pelo acúmulo de erros na retropropagação — por isso **Automatic Mixed Precision (AMP)** mantém pesos-mestre/perda em precisão alta e demais operações em 16/8 bits."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Budget Memory Before Provisioning Hardware and Always Match the Model's Native Numerical Format",
+          "pt": "Calcule o Orçamento de Memória Antes de Provisionar Hardware e Respeite o Formato Numérico Nativo do Modelo"
+        },
+        "rule": {
+          "en": "Estimate inference VRAM as N*M*1.2 and training VRAM as Weights + Activations + Trainable*(1+OptimizerStates)*M; enable gradient checkpointing + AMP/BF16 (never loading BF16 checkpoints in FP16) before scaling up GPU count.",
+          "pt": "Estime VRAM de inferência como N*M*1,2 e de treino como Pesos + Ativações + Treináveis*(1+EstadosOtimizador)*M; ative gradient checkpointing + AMP/BF16 (nunca carregue checkpoints BF16 em FP16) antes de adicionar GPUs."
+        },
+        "rationale": {
+          "en": "Unchecked activations and Adam states easily consume 4x–6x the weight footprint (causing CUDA OOM), while FP16 overflow (>65,504 -> INF) silently corrupts BF16-trained LLMs.",
+          "pt": "Ativações e estados do Adam facilmente consomem 4x–6x o tamanho dos pesos (causando CUDA OOM), enquanto overflow de FP16 (>65.504 -> INF) corrompe silenciosamente modelos treinados em BF16."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Explains forward/backward pass (Figure 7-4), SGD (0) / Momentum (1) / Adam (2) optimizer states, inference formula N*M*1.2 (13B FP16 = 31.2 GB; 70B = 140 GB weights), training memory math (13B Adam = 78 GB vs. 1B trainable = 6 GB), and Korthikanti et al. (2022) activation recomputation (Figure 7-5) (pp. 320–325).",
+            "Details FP64/FP32/FP16/BF16/TF32 (19 bits!) bit layouts (Figure 7-6), exact conversion error table (Table 7-3), and Llama 2 / Llama 3.1 BF16-loaded-as-FP16 bug (pp. 325–328).",
+            "Covers PTQ vs. QAT vs. mixed precision (AMP), LLM.int8(), Apple 3.5 bpw on-device, NVIDIA Blackwell 4-bit float, BitNet b1.58 vs. Llama 2 (Table 7-4), Character.AI INT8 training, and LLM-QAT (pp. 328–332)."
+          ],
+          "pt": [
+            "Explica forward/backward pass (Figura 7-4), estados SGD (0) / Momentum (1) / Adam (2), fórmula N*M*1,2 (13B = 31,2 GB; 70B = 140 GB pesos), matemática de treino (13B Adam = 78 GB vs. 1B treinável = 6 GB) e Korthikanti et al. (2022, Figura 7-5) (pp. 320–325).",
+            "Detalha layouts FP64/FP32/FP16/BF16/TF32 (19 bits!) (Figura 7-6), tabela de conversão (Tabela 7-3) e bug de carregar Llama 2/3.1 BF16 em FP16 (pp. 325–328).",
+            "Cobre PTQ vs. QAT vs. AMP, LLM.int8(), 3,5 bits/peso da Apple, NVIDIA Blackwell 4-bit, BitNet b1.58 vs. Llama 2 (Tabela 7-4), treino INT8 da Character.AI e LLM-QAT (pp. 328–332)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because format conversion adds compute overhead, always benchmark real end-to-end latency after quantizing—fewer bits do not guarantee faster wall-clock time on hardware lacking native low-bit kernels."
+          ],
+          "pt": [
+            "Como a conversão de formato adiciona computação, sempre meça latência real após quantizar — menos bits não garantem menor latência se o hardware não tiver kernels nativos."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The VRAM calculator function below encodes Chip Huyen's exact inference (`N*M*1.2`) and Adam training memory formulas from pp. 322–325.",
+          "pt": "A calculadora de VRAM abaixo codifica as fórmulas exatas de inferência (`N*M*1,2`) e treino com Adam das pp. 322–325."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": true,
+        "title": {
+          "en": "Back-of-the-Napkin VRAM Calculator: 7B, 13B & 70B Inference vs. Full Finetuning",
+          "pt": "Calculadora de VRAM: Inferência vs. Full Finetuning para Modelos 7B, 13B e 70B"
+        },
+        "scenario": {
+          "en": "Verify whether a 13B BF16 model fits on a 24 GB GPU for inference or an 80 GB A100 for full Adam finetuning.",
+          "pt": "Verificar se um modelo 13B BF16 cabe em uma GPU de 24 GB para inferência ou em uma A100 de 80 GB para full finetuning com Adam."
+        },
+        "implementation": {
+          "en": "13B weights in 16-bit (2 bytes) = 26 GB -> Inference = 26 * 1.2 = 31.2 GB (fails on 24 GB; needs INT8 = 15.6 GB or INT4 = 7.8 GB!). Full Adam training gradients + 2 states = 13B * 3 * 2 = 78 GB -> 26 + 78 = 104 GB BEFORE activations (fails on 80 GB A100; cutting trainable params to 1B drops states to 6 GB!).",
+          "pt": "Pesos 13B em 16 bits = 26 GB -> Inferência = 26 * 1,2 = 31,2 GB (não cabe em 24 GB; precisa INT8 = 15,6 GB ou INT4 = 7,8 GB!). Full Adam = 13B * 3 * 2 = 78 GB -> 26 + 78 = 104 GB ANTES das ativações (estoura A100 de 80 GB; baixar treináveis para 1B derruba para 6 GB!)."
+        },
+        "codeOrBlueprint": "def vram_gb(params_b, trainable_b, bytes_per_val=2, opt_states=2):\n    weights = params_b * bytes_per_val\n    infer_total = weights * 1.2\n    grad_opt = trainable_b * (1 + opt_states) * bytes_per_val\n    return {'infer_gb': infer_total, 'train_no_act_gb': weights + grad_opt}\n# vram_gb(13, 13) -> {'infer_gb': 31.2, 'train_no_act_gb': 104.0}\n# vram_gb(7, 7)   -> {'infer_gb': 16.8, 'train_no_act_gb': 56.0}",
+        "outcome": {
+          "en": "Prevents CUDA OOM surprises before provisioning GPUs and quantifies the exact savings of quantization and PEFT.",
+          "pt": "Evita surpresas de CUDA OOM antes de alocar GPUs e quantifica exatamente a economia de quantização e PEFT."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Compute weights (N*M), inference (~N*M*1.2), and training gradients+optimizer states (Trainable*(1+states)*M).",
+            "Check native model dtype (BF16 vs FP16) so large weights never overflow FP16 (>65,504 -> INF).",
+            "Enable gradient checkpointing (activation recomputation) + AMP/PTQ to fit within GPU VRAM limits."
+          ],
+          "pt": [
+            "Calcule pesos (N*M), inferência (~N*M*1,2) e gradientes+otimizador (Treináveis*(1+estados)*M).",
+            "Confirme o dtype nativo (BF16 vs FP16) para evitar overflow >65.504 -> INF.",
+            "Ative gradient checkpointing + AMP/PTQ para caber no limite de VRAM da GPU."
+          ]
+        },
+        "whereToUse": {
+          "en": "GPU procurement, cloud instance sizing, debugging CUDA OOM errors, and evaluating PTQ/QAT/BitNet compression.",
+          "pt": "Dimensionamento de GPUs em nuvem, depuração de CUDA OOM e avaliação de compressão PTQ/QAT/BitNet."
+        },
+        "whenToAvoid": {
+          "en": "Do not load BF16-trained weights in FP16 on GPUs that support BF16; check weight magnitude bounds to avoid silent INF overflow. Do not expect QAT to shorten training time—QAT adds quantization simulation overhead during high-precision training to protect *inference* quality.",
+          "pt": "Não carregue pesos treinados em BF16 usando FP16 em GPUs com suporte a BF16; verifique limites numéricos contra overflow para INF. Não espere que QAT reduza tempo de treino — QAT adiciona overhead de simulação para proteger a qualidade na *inferência*."
+        },
+        "verificationCheck": {
+          "en": "Confirm model card dtype (`bfloat16` vs `float16`) matches your loader `torch_dtype` before benchmarking or finetuning. Check peak GPU VRAM with gradient checkpointing toggled on vs. off before allocating multi-GPU clusters.",
+          "pt": "Confirme que o dtype do model card (`bfloat16` vs `float16`) coincide com o `torch_dtype` do carregador antes de rodar benchmarks ou treino. Meça pico de VRAM com gradient checkpointing ligado vs. desligado antes de alocar clusters multi-GPU."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": {
+            "en": "FP16 vs. BF16 vs. INT4 quantization?",
+            "pt": "FP16 vs. BF16 vs. quantização INT4?"
+          },
+          "analysis": {
+            "en": "FP16 offers finer precision (10 mantissa bits) but overflows past 65,504; BF16 preserves FP32's huge range (8 exponent bits) with slightly coarser precision (7 bits); INT4/NF4/BitNet b1.58 slashes VRAM 4x–10x at the cost of conversion overhead and tighter accuracy tolerances.",
+            "pt": "FP16 tem maior precisão (10 bits) mas estoura acima de 65.504; BF16 preserva a faixa do FP32 (8 bits expoente) com menor precisão (7 bits); INT4/NF4/BitNet b1.58 reduzem VRAM em 4x–10x ao custo de overhead de conversão e maior sensibilidade."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Sizing training GPUs from model weights alone (14 GB for 7B FP16) and forgetting 42 GB of Adam states/gradients plus activations.",
+          "Assuming TF32 is a 32-bit format (it is actually 19 bits: 1 sign + 8 range + 10 precision)."
+        ],
+        "pt": [
+          "Dimensionar GPUs de treino olhando só o tamanho dos pesos (14 GB no 7B FP16) e esquecendo 42 GB de Adam/gradientes mais ativações.",
+          "Assumir que TF32 usa 32 bits (na verdade tem 19 bits: 1 sinal + 8 faixa + 10 precisão)."
+        ]
+      },
+      "links": [
+        {
+          "targetId": "ai-engineering",
+          "targetSection": "inference-optimization",
+          "relationType": "prerequisite",
+          "explanation": {
+            "en": "Directly prepares Chapter 9's KV-cache memory math, memory-bandwidth bottlenecks, and inference quantization.",
+            "pt": "Prepara diretamente a matemática de cache KV, gargalos de largura de banda e quantização na inferência do Capítulo 9."
+          }
+        }
+      ],
+      "searchTerms": "memory bottlenecks backpropagation forward pass backward pass Figure 7-4 SGD Momentum Adam memory math N*M*1.2 31.2 GB 78 GB gradient checkpointing activation recomputation Korthikanti 2022 Figure 7-5 FP32 FP16 BF16 TF32 19 bits Figure 7-6 Table 7-3 INF Llama 2 quantization PTQ QAT AMP BitNet b1.58 Table 7-4 Character.AI INT8"
+    },
+    {
+      "id": "sec-7-4-peft-lora-and-qlora",
+      "num": "7.4",
+      "sourceHeading": "Parameter-Efficient Finetuning (PEFT): Partial FT, Adapters, Soft Prompts, LoRA, Multi-LoRA & QLoRA",
+      "title": {
+        "en": "Parameter-Efficient Finetuning (PEFT): Adapters, Soft Prompts, LoRA, Multi-LoRA & QLoRA",
+        "pt": "Finetuning Eficiente em Parâmetros (PEFT): Adaptadores, Soft Prompts, LoRA, Multi-LoRA e QLoRA"
+      },
+      "source": {
+        "book": "AI Engineering: Building Applications with Foundation Models",
+        "edition": "1st Edition (O'Reilly Media, Dec 2024 / ©2025 · ISBN 978-1-098-16630-4)",
+        "chapter": 7,
+        "section": "7.4.1",
+        "printedPages": "pp. 332–347",
+        "pdfPages": "pp. 356–371"
+      },
+      "plainIdea": {
+        "en": "Full finetuning requires 56 GB+ (plus activations) even for a 7B model, and partial finetuning needs ~25% of weights to catch up. PEFT slashes trainable parameters by orders of magnitude—led overwhelmingly by LoRA, which factors weight deltas into tiny trainable matrices A and B that merge back with zero inference latency, enable 98.6% smaller multi-tenant serving, and pair with 4-bit NF4 quantization in QLoRA to finetune 65B models on one 48 GB GPU.",
+        "pt": "O finetuning completo exige 56 GB+ (mais ativações) já em modelos 7B, e o parcial exige atualizar ~25% dos pesos. O PEFT reduz parâmetros treináveis em ordens de grandeza — liderado com folga pelo LoRA, que fatora deltas em matrizes pequenas A e B mescláveis com latência zero na inferência, reduz em 98,6% o armazenamento multi-tenant e, com quantização NF4 4 bits no QLoRA, ajusta modelos 65B em uma única GPU de 48 GB."
+      },
+      "fullTheory": {
+        "en": [
+          "**Full vs. Partial FT vs. PEFT Origins (Figures 7-7 & 7-8):** For a **7B FP16** model, weights = 14 GB + Adam gradients/states (`7B × 3 × 2`) = 42 GB → **56 GB** *before activations* (exceeding consumer 12–24 GB and even 48 GB GPUs; **CPU offloading** like DeepSpeed Rasley et al. 2020 helps hardware utilization). **Partial finetuning** (updating only final task-specific layers) is parameter-inefficient: **Houlsby et al. (2019, Figure 7-7)** showed BERT-Large needed **~25%** trainable parameters to match full FT on GLUE. Instead, Houlsby inserted **two bottleneck adapter modules** (down-project → nonlinearity → up-project + residual skip, **Figure 7-8**) into each frozen transformer block, coming within **0.4%** of full FT using only **3%** trainable parameters! Catch: extra sequential layers increase *inference latency*. PEFT methods are also **sample-efficient** (strong results with a few thousand examples vs. tens of thousands–millions for full FT).",
+          "**Two PEFT Buckets & Practitioner Adoption (Figures 7-9 & 7-10):** (1) **Adapter-based (additive) methods**: Houlsby adapters, **LoRA** (Hu et al., 2021), **BitFit** (Zaken et al., 2021), **IA3** (Liu et al., 2022 — mixed-task batching ideal for multi-task FT), **LongLoRA** (Chen et al., 2023 — context extension). (2) **Soft prompt-based methods (Figure 7-9)**: prepend continuous, non-human-readable, backprop-optimized virtual vectors alongside embedded hard prompts—**prefix-tuning** (Li & Liang 2021, prepends at *every* transformer layer), **P-Tuning** (Liu et al. 2021), **prompt tuning** (Lester et al. 2021, prepends at *input embedding only*). Chip Huyen's Oct 2024 audit of **1,000+ open `huggingface/peft` issues (Figure 7-10)** shows **LoRA dominates by >10x** (~720 issues vs. QLoRA ~68, prompt tuning ~33, P-Tuning ~29, prefix-tuning ~23).",
+          "**LoRA Mechanics, Intrinsic Dimension & Configuration (Figure 7-11 & Table 7-5):** LoRA replaces extra layers with **mergeable low-rank factorization** of weight matrix $W \\in \\mathbb{R}^{n \\times m}$: construct $A \\in \\mathbb{R}^{n \\times r}$ and $B \\in \\mathbb{R}^{r \\times m}$, form $W_{AB} = AB$, and merge via $W' = W + \\frac{\\alpha}{r} W_{AB}$ (e.g., $9 \\times 9$ = 81 params factored at $r=1$ into $9\\times 1$ + $1\\times 9$ = 18 params). Freeze $W$, train only $A$ & $B$. On **GPT-3 175B**, LoRA matched or beat full FT using just **~4.7M trainable params (0.0027% of full FT)**! **Why it works:** **Li et al. (2018), Aghajanyan et al. (2020), and Hu et al. (2021)** showed pre-training compresses a model's **intrinsic dimension** (larger pre-trained models actually have *lower* intrinsic dimensions, making them easier to adapt with few params/examples). Attempts at low-rank *pre-training* (`SqueezeNet` 50x fewer params, `ReLoRA` up to 1.3B, `GaLore` 1B–7B) haven't yet scaled to 100B+ because full-rank pre-training may be required first. **Matrix selection & rank (Table 7-5):** With an **18M trainable budget** on GPT-3 175B (96 layers, $d=12,288$: `12,288 × 2 × 2 × 4 × 96 = 18,874,368`), applying LoRA to **all 4 attention matrices** $(W_q, W_k, W_v, W_o)$ at **$r=2$** beat higher rank on fewer matrices (**WikiSQL `73.7`**, **MultiNLI `91.7`**); if limited to 2 matrices, choose **$W_q, W_v$** (`73.7` / `91.3`). Empirical reports (Databricks Sooriyarachchi 2023; Fomenko et al. 2024) show applying LoRA to **feedforward (MLP) layers** gives the largest additional boost. Small ranks **$r \\in [4, 64]$** usually suffice (higher $r$ may overfit, though Raschka 2023 needed $r=256$ on his tasks; Fireworks caps $r=32$ for hardware memory). Typical scaling ratio **$\\alpha : r$ lies between `1:8` and `8:1`** (larger $\\alpha$ when $r$ is small).",
+          "**Multi-LoRA Serving & Quantized LoRA / QLoRA (Figure 7-12, Tables 7-6 & 7-7):** Serving option 1 **merges $A, B$ into $W'$ offline** (zero extra inference latency — best for 1 model). Option 2 **keeps $W, A, B$ separate** for **multi-LoRA serving (Figure 7-12)**: small inference latency overhead, but for **100 customers** on a `4096 × 4096` (`16.8M`) matrix with $r=8$ (`65,536` params/adapter), merged copies need **`1.68B` params** whereas 1 shared base + 100 adapters needs only **`23.3M` params (-98.6%)** with rapid adapter swapping (used by **Apple 2024** to run multiple quantized LoRA adapters on a 3B on-device iPhone base model; public adapters shared on Hugging Face / AdapterHub). **Why QLoRA matters (Table 7-6):** LoRA adapter weights are tiny (`6.55 MB` vs. `26 GB` weights for Llama 2-13B; `37.7 MB` vs. `350 GB` for GPT-3-175B), so shrinking LoRA rank saves almost no total VRAM—quantizing the **base model weights** does! **QLoRA (Dettmers et al., 2023)** stores frozen base weights in **4-bit NormalFloat (NF4)** (exploiting zero-centered Gaussian weight distributions), dequantizes to **BF16** for forward/backward compute, and uses **paged optimizers** (CPU↔GPU spill on OOM) to finetune a **65B model on a single 48 GB GPU**. Its **Guanaco 65B (41 GB, Elo `1022 ± 1`)** and **Guanaco 33B (21 GB, Elo `992 ± 1`)** beat **ChatGPT (`966 ± 1`)** and **Bard (`902 ± 1`)** under GPT-4 judging (**Table 7-7**). Catch: NF4 quant/dequant slows training speed (related works: `QA-LoRA`, `ModuLoRA`, `IR-QLoRA`)."
+        ],
+        "pt": [
+          "**Full vs. Partial FT vs. Origens do PEFT (Figuras 7-7 e 7-8):** Num modelo **7B FP16**, pesos = 14 GB + gradientes/Adam (`7B × 3 × 2`) = 42 GB → **56 GB** *antes das ativações* (acima de GPUs de 12–48 GB; **CPU offloading** como DeepSpeed ajuda). O **finetuning parcial** é ineficiente: **Houlsby et al. (2019, Figura 7-7)** mostraram que o BERT-Large precisa atualizar **~25%** dos parâmetros para igualar o full FT no GLUE. Inserindo **dois adaptadores gargalo** (down-project → não-linearidade → up-project + skip residual, **Figura 7-8**) por bloco congelado, Houlsby ficou a **0,4%** do full FT usando só **3%** dos parâmetros treináveis — ao custo de maior *latência na inferência*. Métodos PEFT também são **eficientes em amostras** (poucos milhares de exemplos).",
+          "**Duas Famílias de PEFT e Adoção Prática (Figuras 7-9 e 7-10):** (1) **Baseados em adaptadores (aditivos)**: adaptadores Houlsby, **LoRA** (Hu et al., 2021), **BitFit**, **IA3** (batching misto multitarefa), **LongLoRA** (extensão de contexto). (2) **Baseados em soft prompts (Figura 7-9)**: vetores contínuos treináveis pré-anexados aos hard prompts — **prefix-tuning** (em *todas* as camadas), **P-Tuning** e **prompt tuning** (só na *entrada*). A auditoria de Chip Huyen em **1.000+ issues do `huggingface/peft` (out/2024, Figura 7-10)** confirma domínio absoluto do **LoRA (>10x)** (~720 vs. QLoRA ~68, prompt tuning ~33, P-Tuning ~29, prefix-tuning ~23).",
+          "**Mecânica do LoRA, Dimensão Intrínseca e Configuração (Figura 7-11 e Tabela 7-5):** O LoRA fatora o delta da matriz $W \\in \\mathbb{R}^{n \\times m}$ em $A \\in \\mathbb{R}^{n \\times r}$ e $B \\in \\mathbb{R}^{r \\times m}$, mesclando $W' = W + \\frac{\\alpha}{r} W_{AB}$ com **latência zero na inferência** (ex.: matriz $9 \\times 9$ cai de 81 para 18 parâmetros com $r=1$). No **GPT-3 175B**, LoRA igualou/superou full FT com apenas **~4,7M parâmetros treináveis (0,0027%)**! **Por que funciona:** o pré-treinamento comprime a **dimensão intrínseca** do modelo (modelos maiores têm dimensão intrínseca ainda menor — Li et al. 2018; Aghajanyan et al. 2020; Hu et al. 2021). Pré-treino low-rank (`ReLoRA`, `GaLore`) ainda não escalou para 100B+. **Escolha de matrizes e rank (Tabela 7-5):** Com orçamento de **18M parâmetros** no GPT-3 175B, aplicar LoRA nas **4 matrizes de atenção** $(W_q, W_k, W_v, W_o)$ com **$r=2$** venceu rank maior em menos matrizes (**WikiSQL `73,7`**, **MultiNLI `91,7`**); com 2 matrizes, escolha **$W_q, W_v$**. Relatos empíricos (Databricks 2023; Fomenko et al. 2024) mostram grande ganho adicional aplicando LoRA também nas camadas **feedforward (MLP)**. Ranks pequenos **$r \\in [4, 64]$** bastam na maioria dos casos (ratio típico **$\\alpha : r$ entre `1:8` e `8:1`**).",
+          "**Multi-LoRA Serving e QLoRA (Figura 7-12, Tabelas 7-6 e 7-7):** Servir um único modelo mescla $A,B$ em $W'$ (zero latência extra). Para **multi-LoRA (Figura 7-12)**, manter adaptadores separados reduz 100 modelos de clientes (`4096×4096`, $r=8$) de **`1,68B` para `23,3M` parâmetros (-98,6%)** com troca instantânea (usado pela **Apple 2024** no iPhone sobre base 3B). **Por que QLoRA vence em memória (Tabela 7-6):** adaptadores LoRA ocupam quase nada (`6,55 MB` vs. `26 GB` no Llama 2-13B; `37,7 MB` vs. `350 GB` no GPT-3-175B); o ganho real vem de quantizar os **pesos base**. O **QLoRA (Dettmers et al., 2023)** armazena pesos em **4-bit NormalFloat (NF4)**, dequantiza para **BF16** no cálculo e usa **otimizadores paginados** (CPU↔GPU), treinando um **modelo 65B em uma única GPU de 48 GB** — gerando o **Guanaco 65B (Elo `1022 ± 1`)** e **33B (`992 ± 1`)** acima do **ChatGPT (`966 ± 1`)** na **Tabela 7-7**, ao custo de treino mais lento pelo overhead de NF4."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Default to LoRA Across All Attention + Feedforward Matrices Before Attempting Full Finetuning",
+          "pt": "Use LoRA em Todas as Matrizes de Atenção e Feedforward Como Padrão Antes do Finetuning Completo"
+        },
+        "rule": {
+          "en": "Start with LoRA (r=8..32 across Wq/Wk/Wv/Wo + FFN layers) or QLoRA (NF4 + paged optimizers) when VRAM-bound; merge weights offline for single-model serving (0 latency penalty) or keep separate adapters for multi-tenant serving.",
+          "pt": "Comece com LoRA (r=8..32 em Wq/Wk/Wv/Wo + FFN) ou QLoRA (NF4 + otimizadores paginados) sob limite de VRAM; mescle os pesos offline para modelo único (latência zero) ou mantenha separados para multi-LoRA."
+        },
+        "rationale": {
+          "en": "Spreading the parameter budget across more matrices at lower rank beats concentrating high rank on one matrix (Table 7-5), and quantizing base weights (QLoRA) beats shrinking already-tiny LoRA adapters (Table 7-6).",
+          "pt": "Distribuir o orçamento de parâmetros em mais matrizes com rank menor vence concentrar rank alto em uma matriz (Tabela 7-5), e quantizar os pesos base (QLoRA) economiza muito mais que encolher adaptadores já minúsculos (Tabela 7-6)."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Computes 7B FP16 full FT = 56 GB before activations, cites DeepSpeed CPU offloading, Houlsby et al. (2019) partial FT (~25%) vs. adapters (within 0.4% using 3%, Figures 7-7 & 7-8), IA3, BitFit, LongLoRA, and soft prompt variants (Figure 7-9) + huggingface/peft issue audit (Figure 7-10) (pp. 332–338).",
+            "Derives LoRA W' = W + (α/r)W_AB (Figure 7-11), GPT-3 4.7M (0.0027%), intrinsic dimension papers, Table 7-5 18M budget breakdown (96 × 12,288 × 2 × 2 × 4 = 18,874,368), Databricks FFN boost, r∈[4,64], Raschka r=256, α:r ∈ [1:8, 8:1] (pp. 338–343).",
+            "Computes 100-customer multi-LoRA storage (1.68B -> 23.3M, Figure 7-12), Apple 3B on-device adapters, Table 7-6 adapter vs. base VRAM, and QLoRA NF4 + paged optimizers + Guanaco Elo ratings (Table 7-7) (pp. 343–347)."
+          ],
+          "pt": [
+            "Calcula full FT 7B FP16 = 56 GB antes das ativações, cita DeepSpeed offloading, Houlsby et al. (2019) FT parcial (~25%) vs. adaptadores (0,4% de diferença usando 3%, Figuras 7-7 e 7-8), IA3, BitFit, LongLoRA, soft prompts (Figura 7-9) e auditoria do huggingface/peft (Figura 7-10) (pp. 332–338).",
+            "Deriva LoRA W' = W + (α/r)W_AB (Figura 7-11), 4,7M (0,0027%) no GPT-3, dimensão intrínseca, Tabela 7-5 (18M parâmetros), ganho FFN da Databricks, r∈[4,64], Raschka r=256 e razão α:r ∈ [1:8, 8:1] (pp. 338–343).",
+            "Calcula armazenamento multi-LoRA de 100 clientes (1,68B -> 23,3M, Figura 7-12), adaptadores 3B da Apple, Tabela 7-6 e QLoRA NF4 + otimizadores paginados + Elo Guanaco (Tabela 7-7) (pp. 343–347)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Only upgrade from LoRA to full finetuning when you have thousands+ high-quality examples, multi-GPU budget, and evidence that LoRA capacity is saturating on your eval suite."
+          ],
+          "pt": [
+            "Só migre de LoRA para full finetuning com milhares+ de exemplos de alta qualidade, orçamento multi-GPU e evidência clara de saturação do LoRA nos evals."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The LoRA parameter-count and multi-LoRA storage example reproduces Hu et al.'s GPT-3 18M calculation (p. 342) and Chip Huyen's 100-customer multi-LoRA math (p. 344).",
+          "pt": "O exemplo abaixo reproduz o cálculo de 18M do GPT-3 (p. 342) e a matemática de 100 clientes multi-LoRA (p. 344)."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": true,
+        "title": {
+          "en": "Sizing LoRA Target Matrices, Multi-LoRA Serving (100 Tenants) & QLoRA on One 48 GB GPU",
+          "pt": "Dimensionando Matrizes LoRA, Serving Multi-LoRA (100 Clientes) e QLoRA em 1 GPU de 48 GB"
+        },
+        "scenario": {
+          "en": "Serve 100 tenant-customized 13B–65B models while staying inside single-GPU finetuning budgets.",
+          "pt": "Servir 100 modelos 13B–65B customizados por cliente mantendo o treino dentro do orçamento de uma única GPU."
+        },
+        "implementation": {
+          "en": "Spread LoRA budget across all 4 attention projections + FFN layers (Table 7-5 proved r=2 across 4 matrices beats r=8 on 1 matrix). Keep adapters separate for 100 tenants: 16.8M + 100*(4096*8*2) = 23.3M params vs. 1.68B merged (-98.6%). For 65B training on 48 GB, quantize base weights with QLoRA NF4 + paged optimizers (Guanaco 65B = 41 GB, Elo 1022 > ChatGPT 966).",
+          "pt": "Distribua o orçamento LoRA nas 4 projeções de atenção + FFN (Tabela 7-5). Mantenha adaptadores separados para 100 clientes: 23,3M vs. 1,68B mesclados (-98,6%). Para treinar 65B em 48 GB, use QLoRA NF4 + otimizadores paginados (Guanaco 65B = 41 GB, Elo 1022 > ChatGPT 966)."
+        },
+        "codeOrBlueprint": "# Single 4096x4096 matrix, r=8, 100 customers:\nmerged_100 = 100 * (4096 * 4096)              # 1,677,721,600 (1.68B)\nmulti_lora = (4096*4096) + 100*(4096*8*2)     #    23,330,816 (23.3M, -98.6%!)\n# GPT-3 175B (96 layers, d=12288), r=2 across Wq,Wk,Wv,Wo:\ngpt3_lora  = 96 * 4 * (12288 * 2 * 2)         #    18,874,368 (~18.9M = 0.01%)",
+        "outcome": {
+          "en": "Cuts multi-tenant storage by 98.6% and fits 65B finetuning onto a single 48 GB GPU without sacrificing quality.",
+          "pt": "Reduz armazenamento multi-tenant em 98,6% e cabe finetuning de 65B em uma única GPU de 48 GB sem perder qualidade."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Start with LoRA (r=8..32, α:r between 1:8 and 8:1) targeting Wq, Wk, Wv, Wo + FFN layers.",
+            "Add QLoRA (NF4 base weights + BF16 compute + paged optimizers) when VRAM—not adapter size—is the bottleneck.",
+            "Merge (A, B) into W' offline for single-model zero-latency serving, or keep separate for multi-LoRA tenant swapping."
+          ],
+          "pt": [
+            "Comece com LoRA (r=8..32, α:r entre 1:8 e 8:1) em Wq, Wk, Wv, Wo + FFN.",
+            "Adicione QLoRA (NF4 + BF16 + otimizadores paginados) quando a VRAM dos pesos base for o gargalo.",
+            "Mescle (A, B) em W' offline para latência zero em modelo único, ou mantenha separados para multi-LoRA."
+          ]
+        },
+        "whereToUse": {
+          "en": "Single-GPU customization, small datasets (hundreds–thousands of pairs), on-device feature adapters (Apple 3B), and multi-tenant SaaS LLMs.",
+          "pt": "Customização em GPU única, datasets pequenos, adaptadores on-device (Apple 3B) e LLMs SaaS multi-tenant."
+        },
+        "whenToAvoid": {
+          "en": "Do not use QLoRA when you already have ample GPU VRAM and want maximum training throughput—NF4 quantize/dequantize adds wall-clock training overhead. Do not expect LoRA to always beat full finetuning when you have massive datasets (100K–millions of examples) and deep domain shifts.",
+          "pt": "Não use QLoRA se já tiver VRAM sobrando e quiser máxima velocidade de treino — quantização/dequantização NF4 aumenta o tempo de treinamento. Não espere que LoRA supere sempre o full finetuning em datasets massivos (centenas de milhares/milhões) com grande mudança de domínio."
+        },
+        "verificationCheck": {
+          "en": "Verify whether LoRA adapters are merged before single-model production deployment to guarantee zero serving latency overhead. Confirm target modules include all attention projections plus FFN linear layers when hardware allows.",
+          "pt": "Verifique se os adaptadores LoRA foram mesclados antes do deploy de modelo único para garantir zero latência extra. Confirme que os módulos-alvo incluem todas as projeções de atenção e camadas lineares FFN quando a VRAM permitir."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": {
+            "en": "Merged LoRA vs. Separate Multi-LoRA serving, and LoRA vs. QLoRA?",
+            "pt": "LoRA mesclado vs. Multi-LoRA separado, e LoRA vs. QLoRA?"
+          },
+          "analysis": {
+            "en": "Merging gives 0 extra latency for 1 model; separate adapters save 98.6% storage across 100 tenants with slight latency overhead. QLoRA dramatically lowers VRAM (65B on 48 GB) at the expense of slower training from NF4 quant/dequant.",
+            "pt": "Mesclar dá latência extra zero para 1 modelo; adaptadores separados economizam 98,6% em 100 clientes com leve latência. QLoRA derruba a VRAM (65B em 48 GB) ao custo de treino mais lento pelo NF4."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Trying to shrink LoRA rank from r=16 to r=2 solely to save VRAM—Table 7-6 shows LoRA weights are <0.03% of total VRAM; quantize the base weights instead.",
+          "Applying LoRA only to Wq with high rank instead of spreading the same parameter budget across Wq, Wk, Wv, Wo, and FFN matrices."
+        ],
+        "pt": [
+          "Tentar reduzir rank do LoRA de r=16 para r=2 só para economizar VRAM — a Tabela 7-6 mostra que o adaptador ocupa <0,03% da VRAM; quantize os pesos base.",
+          "Aplicar LoRA apenas em Wq com rank alto em vez de distribuir o mesmo orçamento entre Wq, Wk, Wv, Wo e camadas FFN."
+        ]
+      },
+      "links": [
+        {
+          "targetId": "deep-learning-python-3e",
+          "targetSection": "ch15-language-models-and-the-transformer",
+          "relationType": "extends",
+          "explanation": {
+            "en": "Applies low-rank matrix factorization directly to the multi-head attention and FFN projections introduced in DLWP3 Ch. 15.",
+            "pt": "Aplica fatoração de baixo posto diretamente às projeções de atenção multi-cabeça e FFN do DLWP3 Cap. 15."
+          }
+        }
+      ],
+      "searchTerms": "PEFT full finetuning 56 GB CPU offloading DeepSpeed partial finetuning 25% Houlsby 2019 3% 0.4% Figure 7-7 Figure 7-8 BitFit IA3 LongLoRA soft prompts prefix-tuning P-Tuning prompt tuning Figure 7-9 huggingface peft Figure 7-10 LoRA Figure 7-11 intrinsic dimension ReLoRA GaLore Table 7-5 multi-LoRA Figure 7-12 23.3M Apple 3B QLoRA NF4 paged optimizers Table 7-6 Guanaco Elo Table 7-7"
+    },
+    {
+      "id": "sec-7-5-model-merging-and-multitask",
+      "num": "7.5",
+      "sourceHeading": "Model Merging and Multi-Task Finetuning: Summing (Linear, Task Arithmetic, SLERP, TIES/DARE), Layer Stacking (MoE/Upscaling) & Concatenation",
+      "title": {
+        "en": "Model Merging & Multi-Task Finetuning: Summing, SLERP, TIES/DARE, Layer Stacking & Concatenation",
+        "pt": "Fusão de Modelos e Finetuning Multitarefa: Soma, SLERP, TIES/DARE, Empilhamento e Concatenação"
+      },
+      "source": {
+        "book": "AI Engineering: Building Applications with Foundation Models",
+        "edition": "1st Edition (O'Reilly Media, Dec 2024 / ©2025 · ISBN 978-1-098-16630-4)",
+        "chapter": 7,
+        "section": "7.4.2",
+        "printedPages": "pp. 347–357",
+        "pdfPages": "pp. 371–381"
+      },
+      "plainIdea": {
+        "en": "Model merging combines parameters of multiple models offline—often without GPUs—into a single checkpoint that delivers multi-task capability, on-device compactness, or federated aggregation at 1x inference cost (unlike ensembling's N× serving cost). Three core families exist: Summing (linear average, task arithmetic, SLERP, TIES/DARE pruning), Layer Stacking (frankenmerging, MoE sparse upcycling, SOLAR depthwise upscaling), and Concatenation.",
+        "pt": "A fusão de modelos combina parâmetros de vários modelos offline — muitas vezes sem GPUs — em um único checkpoint com capacidade multitarefa, tamanho compacto para dispositivos ou aprendizado federado a 1x o custo de inferência (diferente do ensembling, que custa Nx). Há três famílias principais: Soma (média linear, aritmética de tarefas, SLERP, poda TIES/DARE), Empilhamento de Camadas (frankenmerging, upcycling MoE, escalonamento em profundidade SOLAR) e Concatenação."
+      },
+      "fullTheory": {
+        "en": [
+          "**Why Merge? Multi-Task FT, On-Device, Federated Learning & Ensembling Contrast (Figure 7-13):** Multi-task finetuning via *simultaneous FT* needs more data/compute, while *sequential FT* triggers **catastrophic forgetting** (Kirkpatrick et al., 2016). Model merging enables **parallel task finetuning** followed by merging—avoiding sequential forgetting while fitting multiple tasks onto constrained edge hardware (phones, cars, smartwatches, warehouse robots) and powering **federated learning** (McMahan et al., 2016). Unlike **ensembling** (combining *outputs* of $N$ models via majority vote/meta-model at $N\\times$ inference cost), **model merging** mixes *parameters* into 1 model at **1× inference cost** (Figure 7-13)—dominating the Hugging Face Open LLM Leaderboard. Three structural families exist (**Figure 7-14**): **Summing**, **Layer Stacking**, and **Concatenation** (which can be mixed across layers).",
+          "**Approach 1 — Summing (Linear Combination, Task Vectors, SLERP, TIES & DARE; Figures 7-15, 7-16, 7-17):** (a) **Linear combination**: $\\text{Merge}(A,B) = \\frac{w_A A + w_B B}{w_A + w_B}$ (Figure 7-15 exact averaging example for $w_A=w_B=1$; rescale first if parameter scales differ; **Model Soups** Wortsman et al. 2022 averages full weights with zero latency increase; works best on models sharing a base, though optimal transport / **Git Re-Basin** Ainsworth et al. 2022 can align disparate models). Subtracting the base model from a finetuned model yields a **task vector** (delta parameters, directly extractable from LoRA)—enabling **task arithmetic (Ilharco et al., 2022)**: *add* task vectors to combine skills or *subtract* a task vector to erase unwanted behaviors (biases, invasive facial recognition). (b) **SLERP (Spherical Linear Interpolation, Figure 7-16)**: treats two weight vectors as points on a sphere and picks an interpolation point along their shortest geodesic arc (factor `0.5` = exact midpoint; defined for 2 vectors only—apply sequentially `((A+B)+C)` for 3+). (c) **Pruning redundant deltas (Figure 7-17)**: **TIES-Merging** (*TrIm, Elect Sign, and merge*, Yadav et al. 2023) proved keeping just the **top 20%** of task-vector parameters (resetting the redundant 80% back to base weights) matches 100% performance while preventing cross-task sign interference! **DARE** (*Drop And REscale*, Yu et al. 2023) similarly prunes redundant deltas—becoming essential as the number of merged models grows (note: pruning here improves *merge quality*, not model sparsity/speed).",
+          "**Approach 2 — Layer Stacking / Frankenmerging / MoE Upcycling / Depthwise Upscaling (Figures 7-18 & 7-19):** Takes layers from one or more models and stacks them (**passthrough / frankenmerging**)—creating novel architectures/sizes that typically require **further finetuning** to heal layer seams. Landmark examples: (1) **Goliath-120B** (alpindale 2023) stacked 72 of 80 layers from each of two Llama 2-70B finetunes (Xwin & Euryale); (2) **Sparse Upcycling to MoE (Komatsuzaki et al., 2022, Figure 7-18)** copies Attention & LayerNorm weights from a dense checkpoint, replicates MLP into $E$ experts, inserts a fresh router, and continues training—outperforming MoEs trained from scratch (and Together AI's **Mixture-of-Agents**, Wang et al. 2024, combined 6 weaker open models to rival GPT-4o); (3) **Depthwise Upscaling — SOLAR 10.7B (Kim et al., 2023, Figure 7-19)** copies a 32-layer 7B model, drops/sums 16 seam layers (`32 × 2 - 16 = 48 layers`), and runs continued pre-training to fill a larger GPU (e.g., upgrading 40 GB → 80 GB) far cheaper than training from scratch.",
+          "**Approach 3 — Concatenation (Figure 7-20):** Concatenates parameters side by side so parameter count equals the sum of constituents (e.g., concatenating LoRA rank $r_1$ and $r_2$ produces rank $r_1 + r_2$). Generally **not recommended**: it saves zero memory vs. serving models separately and rarely justifies the parameter bloat."
+        ],
+        "pt": [
+          "**Por Que Fundir Modelos? Multitarefa, On-Device, Federado e Diferença para Ensembling (Figura 7-13):** O finetuning multitarefa *simultâneo* exige mais dados/treino, enquanto o *sequencial* sofre **esquecimento catastrófico** (Kirkpatrick et al., 2016). A fusão permite ajustar tarefas em **paralelo** e combinar depois — ideal também para memória limitada em dispositivos (celulares, carros, robôs) e **aprendizado federado** (McMahan et al., 2016). Diferente do **ensembling** (combina *saídas* de $N$ modelos pagando $N\\times$ o custo de inferência), o **model merging** mistura *parâmetros* em 1 modelo com **1× o custo de inferência** (Figura 7-13). Três famílias (**Figura 7-14**): **Soma**, **Empilhamento de Camadas** e **Concatenação**.",
+          "**Abordagem 1 — Soma (Combinação Linear, Task Vectors, SLERP, TIES e DARE; Figuras 7-15, 7-16, 7-17):** (a) **Combinação linear**: $\\text{Merge}(A,B) = \\frac{w_A A + w_B B}{w_A + w_B}$ (média exata na Figura 7-15; **Model Soups** Wortsman et al. 2022; **Git Re-Basin** Ainsworth et al. 2022 para alinhamento). Subtrair o modelo base gera um **task vector** (parâmetros delta), habilitando **aritmética de tarefas (Ilharco et al., 2022)**: somar habilidades ou *subtrair* comportamentos indesejados (vieses, reconhecimento facial). (b) **SLERP (Figura 7-16)**: interpola ao longo do arco geodésico mais curto numa esfera (fator `0,5` = ponto médio; 2 vetores por vez, aplicável sequencialmente). (c) **Poda de deltas redundantes (Figura 7-17)**: **TIES-Merging** (*TrIm, Elect Sign, and merge*, Yadav et al. 2023) mostrou que manter apenas o **top 20%** do task vector (zerando 80% de volta ao base) preserva a performance e elimina interferência entre modelos; **DARE** (*Drop And REscale*, Yu et al. 2023) segue lógica similar — crucial ao fundir muitos modelos (melhora *qualidade*, não esparsidade).",
+          "**Abordagem 2 — Empilhamento / Frankenmerging / Upcycling MoE / Escalonamento em Profundidade (Figuras 7-18 e 7-19):** Empilha camadas de um ou mais modelos — normalmente exigindo **finetuning adicional** para cicatrizar emendas. Marcos: (1) **Goliath-120B** (72 de 80 camadas de Xwin + Euryale); (2) **Sparse Upcycling para MoE (Komatsuzaki et al., 2022, Figura 7-18)**: copia Attention/LayerNorm de um modelo denso, duplica o MLP em $E$ especialistas, adiciona roteador do zero e continua treinando (superando MoE do zero; **Mixture-of-Agents** da Together AI uniu 6 modelos abertos rivalizando com GPT-4o); (3) **Depthwise Scaling — SOLAR 10.7B (Kim et al., 2023, Figura 7-19)**: duplica modelo 7B de 32 camadas, remove/soma 16 camadas (`32 × 2 - 16 = 48 camadas`) e aplica pré-treinamento contínuo.",
+          "**Abordagem 3 — Concatenação (Figura 7-20):** Concatena parâmetros lado a lado (ex.: dois adaptadores LoRA de ranks $r_1$ e $r_2$ viram rank $r_1 + r_2$). Em geral **não recomendada**, pois não reduz memória frente a servir os modelos separados."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "Prune Redundant Task Deltas (TIES/DARE) Before Summing Same-Base Models, and Heal Stacked Layers With Continued Training",
+          "pt": "Pode Deltas Redundantes (TIES/DARE) Antes de Somar Modelos da Mesma Base e Cicatrize Camadas Empilhadas com Treino Contínuo"
+        },
+        "rule": {
+          "en": "Prefer TIES/DARE or SLERP over naive averaging when merging 2+ same-base models or LoRA adapters; reserve layer stacking (MoE upcycling, depthwise scaling) for cases where you can budget healing finetuning; skip concatenation.",
+          "pt": "Prefira TIES/DARE ou SLERP à média ingênua ao fundir 2+ modelos/adaptadores da mesma base; reserve empilhamento (upcycling MoE, depthwise scaling) para quando houver orçamento de finetuning de cicatrização; evite concatenação."
+        },
+        "rationale": {
+          "en": "80% of finetuning parameter updates are small noisy deltas that cause cross-task sign interference when summed naively, while stacked layers introduce distribution mismatches at seams.",
+          "pt": "80% das atualizações de finetuning são deltas pequenos que geram interferência de sinal na soma ingênua, enquanto camadas empilhadas criam descontinuidades nas junções."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Contrasts simultaneous FT, sequential FT (catastrophic forgetting, Kirkpatrick et al. 2016), federated learning (McMahan et al. 2016), on-device merging, and ensembling vs. merging (Figures 7-13 & 7-14) (pp. 347–350).",
+            "Derives weighted linear combination (Figure 7-15), Model Soups, task arithmetic (Ilharco et al. 2022), Git Re-Basin, SLERP (Figure 7-16), and TIES/DARE top-20% pruning curve (Figure 7-17) (pp. 350–354).",
+            "Details Goliath-120B, Sparse Upcycling MoE (Komatsuzaki et al. 2022, Figure 7-18), Together AI Mixture-of-Agents, SOLAR 10.7B depthwise scaling (Kim et al. 2023, Figure 7-19), and LoRA concatenation (Figure 7-20) (pp. 354–357)."
+          ],
+          "pt": [
+            "Contrasta FT simultâneo, sequencial (esquecimento catastrófico), aprendizado federado, deploy on-device e ensembling vs. fusão (Figuras 7-13 e 7-14) (pp. 347–350).",
+            "Deriva combinação linear (Figura 7-15), Model Soups, aritmética de tarefas, Git Re-Basin, SLERP (Figura 7-16) e curva top-20% TIES/DARE (Figura 7-17) (pp. 350–354).",
+            "Detalha Goliath-120B, Sparse Upcycling MoE (Figura 7-18), Mixture-of-Agents, SOLAR 10.7B depthwise scaling (Figura 7-19) e concatenação LoRA (Figura 7-20) (pp. 354–357)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Because summing merges require no GPUs, sweep SLERP/TIES interpolation weights directly on your validation suite to locate the Pareto-optimal multi-task checkpoint cheaply."
+          ],
+          "pt": [
+            "Como fusões por soma dispensam GPUs, varra pesos de interpolação SLERP/TIES diretamente na suíte de validação para achar o checkpoint multitarefa ideal a custo mínimo."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The merging recipe below operationalizes TIES-Merging and task arithmetic (Figures 7-15..7-17) for multi-task LoRA composition.",
+          "pt": "A receita abaixo operacionaliza TIES-Merging e aritmética de tarefas (Figuras 7-15..7-17) para composição multitarefa de LoRA."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": true,
+        "title": {
+          "en": "Parallel Multi-Task Finetuning + TIES-Merging Without Catastrophic Forgetting",
+          "pt": "Finetuning Multitarefa Paralelo + TIES-Merging Sem Esquecimento Catastrófico"
+        },
+        "scenario": {
+          "en": "Combine three same-base adapters (SQL generation, support chat, JSON extraction) into one on-device model without running 3x ensemble calls or triggering sequential forgetting.",
+          "pt": "Combinar três adaptadores da mesma base (SQL, suporte, extração JSON) em um único modelo on-device sem pagar 3x de ensembling nem sofrer esquecimento sequencial."
+        },
+        "implementation": {
+          "en": "Finetune each task adapter independently in parallel on the shared base model -> extract task vectors (delta = FT - Base) -> prune bottom 80% tiny deltas per TIES (keeping top 20%, Figure 7-17) -> resolve sign conflicts and sum on CPU (no GPU needed) -> evaluate all 3 tasks + safety.",
+          "pt": "Ajuste cada adaptador em paralelo sobre a base compartilhada -> extraia task vectors (delta = FT - Base) -> pode os 80% menores deltas via TIES (mantendo top 20%, Figura 7-17) -> resolva conflitos de sinal e some na CPU (sem GPU) -> avalie as 3 tarefas + segurança."
+        },
+        "codeOrBlueprint": "TaskVector_i = W_ft_i - W_base\nPruned_i     = keep_top_k_percent(TaskVector_i, k=20)\nW_merged     = W_base + elect_sign_and_average(Pruned_1, Pruned_2, Pruned_3)",
+        "outcome": {
+          "en": "Delivers 1x inference latency/memory with strong performance across all 3 skills and zero sequential catastrophic forgetting.",
+          "pt": "Entrega custo/memória 1x na inferência com forte desempenho nas 3 habilidades e zero esquecimento catastrófico sequencial."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Train separate same-base task checkpoints in parallel (avoiding sequential forgetting).",
+            "Use SLERP for 2 models or TIES/DARE (pruning redundant 80% deltas) for 3+ models on CPU.",
+            "Use layer stacking (MoE sparse upcycling / SOLAR depthwise scaling) only when you budget healing continued training."
+          ],
+          "pt": [
+            "Treine checkpoints separados da mesma base em paralelo (evitando esquecimento sequencial).",
+            "Use SLERP para 2 modelos ou TIES/DARE (podando 80% dos deltas redundantes) para 3+ modelos na CPU.",
+            "Use empilhamento (upcycling MoE / depthwise scaling SOLAR) apenas com orçamento para treino de cicatrização."
+          ]
+        },
+        "whereToUse": {
+          "en": "Multi-task consolidation, edge/on-device deployment, federated learning, task subtraction (unlearning bias), and MoE/depthwise upscaling.",
+          "pt": "Consolidação multitarefa, deploy on-device, aprendizado federado, subtração de tarefas (remoção de viés) e upscaling MoE/profundidade."
+        },
+        "whenToAvoid": {
+          "en": "Do not concatenate LoRA adapters expecting memory savings—it sums all parameters. Do not ship a frankenmerged/layer-stacked model straight to production without healing finetuning and full evaluation.",
+          "pt": "Não concatene adaptadores LoRA esperando economizar memória — o total de parâmetros é somado. Não coloque um modelo empilhado (frankenmerge) em produção sem finetuning de cicatrização e avaliação completa."
+        },
+        "verificationCheck": {
+          "en": "Evaluate the merged model on EVERY constituent task AND out-of-domain safety benchmarks to confirm no task regressed. Verify constituent checkpoints share the same base model before applying naive linear/SLERP/TIES merging.",
+          "pt": "Avalie o modelo fundido em TODAS as tarefas constituintes e em benchmarks de segurança fora do domínio. Confirme que os checkpoints compartilham a mesma base antes de aplicar fusão linear/SLERP/TIES."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": {
+            "en": "Ensembling vs. Summing Merge vs. Layer Stacking vs. Concatenation?",
+            "pt": "Ensembling vs. Soma vs. Empilhamento vs. Concatenação?"
+          },
+          "analysis": {
+            "en": "Ensembling costs N× inference; Summing (Linear/SLERP/TIES/DARE) gives 1× cost with no GPU needed; Layer Stacking unlocks larger MoE/SOLAR capacities but requires healing FT; Concatenation gives no memory savings.",
+            "pt": "Ensembling custa N× na inferência; Soma (Linear/SLERP/TIES/DARE) dá custo 1× sem GPU; Empilhamento cria modelos MoE/SOLAR maiores mas exige FT de cicatrização; Concatenação não economiza memória."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Thinking TIES/DARE task-vector pruning makes the merged model sparse or faster at inference—it only zeroes out deltas (resetting weights to base values) to prevent interference.",
+          "Attempting naive linear averaging of models with mismatched parameter scales without rescaling first."
+        ],
+        "pt": [
+          "Achar que a poda TIES/DARE torna o modelo final esparso ou mais rápido na inferência — ela apenas reseta deltas ao peso base para evitar interferência.",
+          "Fazer média linear ingênua de modelos com escalas de parâmetros muito diferentes sem reescalar antes."
+        ]
+      },
+      "links": [
+        {
+          "targetId": "arch-hard-parts",
+          "targetSection": "ch01-what-happens-when-there-are-no-best-practices",
+          "relationType": "complements",
+          "explanation": {
+            "en": "Mirrors SAHP Ch. 1's multi-dimensional trade-off analysis across latency, memory footprint, and training cost.",
+            "pt": "Espelha a análise multidimensional de trade-offs do SAHP Cap. 1 entre latência, memória e custo de treino."
+          }
+        }
+      ],
+      "searchTerms": "model merging multi-task finetuning catastrophic forgetting Kirkpatrick federated learning ensembling vs merging Figure 7-13 Figure 7-14 linear combination Model Soups Figure 7-15 task vectors task arithmetic Git Re-Basin SLERP Figure 7-16 TIES-Merging DARE top 20% Figure 7-17 layer stacking frankenmerging Goliath-120B Sparse Upcycling MoE Figure 7-18 Mixture-of-Agents SOLAR 10.7B depthwise scaling Figure 7-19 concatenation Figure 7-20"
+    },
+    {
+      "id": "sec-7-6-finetuning-tactics-and-hyperparameters",
+      "num": "7.6",
+      "sourceHeading": "Finetuning Tactics: Progression & Distillation Paths, Frameworks & Core Hyperparameters",
+      "title": {
+        "en": "Finetuning Tactics: Progression vs. Distillation Paths, Frameworks & Hyperparameter Tuning",
+        "pt": "Táticas de Finetuning: Caminhos de Progressão vs. Destilação, Frameworks e Hiperparâmetros"
+      },
+      "source": {
+        "book": "AI Engineering: Building Applications with Foundation Models",
+        "edition": "1st Edition (O'Reilly Media, Dec 2024 / ©2025 · ISBN 978-1-098-16630-4)",
+        "chapter": 7,
+        "section": "7.4.3 & 7.5",
+        "printedPages": "pp. 357–362",
+        "pdfPages": "pp. 381–386"
+      },
+      "plainIdea": {
+        "en": "Running finetuning is the easy part; discipline around staging experiments and diagnosing loss curves is what prevents wasted GPU hours. Follow OpenAI's Progression Path (cheapest model for code → mid model for data → best model for ceiling → full price/performance sweep) or Distillation Path, pick API vs. open framework (LLaMA-Factory, unsloth, Axolotl, PEFT, LitGPT, DeepSpeed), and tune four core knobs: learning rate, batch size/gradient accumulation, epochs, and prompt loss weight (default 10%).",
+        "pt": "Executar o finetuning em si é a parte fácil; disciplina nos experimentos e leitura das curvas de perda evitam desperdiçar horas de GPU. Siga o Caminho de Progressão (modelo mais barato para validar código → médio para dados → melhor para teto → varredura preço/desempenho) ou Caminho de Destilação, escolha API vs. framework (LLaMA-Factory, unsloth, Axolotl, PEFT, LitGPT, DeepSpeed) e ajuste quatro botões essenciais: taxa de aprendizado, batch/acumulação de gradientes, épocas e prompt loss weight (padrão 10%)."
+      },
+      "fullTheory": {
+        "en": [
+          "**Two Practical Base-Model Development Paths (OpenAI Best Practices):** (1) **Progression Path:** Step 1: test training/checkpoint code on the **cheapest, fastest model** (avoiding Chip Huyen's college horror story of an 8-hour overnight run crashing because the checkpoint folder didn't exist!); Step 2: test **data quality** on a **middling model** (if training loss fails to drop with more data, fix the data); Step 3: push quality ceiling on the **best model**; Step 4: train across all candidate models to map the **price/performance Pareto frontier**. (2) **Distillation Path:** Step 1: finetune the **strongest affordable model** on a small seed dataset (strong bases need fewer examples); Step 2: use it to **generate more training data**; Step 3: train a **cheaper small model** on that expanded dataset.",
+          "**Method & Framework Selection:** Start with **LoRA** before full finetuning—especially with small datasets (a few hundred examples, where full FT may NOT outperform LoRA) or multi-model serving. **Finetuning APIs** (provider/cloud/third-party) are fastest to start but restrict base models and hyperparameters. **Open-source single-node frameworks**: **LLaMA-Factory, unsloth, Hugging Face PEFT, Axolotl, LitGPT** (plus base model GitHub repos for full FT; *Llama Police* maintains an up-to-date catalog). **Multi-node distributed training**: **DeepSpeed, PyTorch Distributed, ColossalAI**.",
+          "**Four Essential Hyperparameters & Loss-Curve Diagnostics:** (1) **Learning Rate (`1e-7` to `1e-3`)**: rule of thumb = **end-of-pre-training LR × `0.1` to `1.0`**. Diagnostics: *fluctuating/spiking loss* → LR too high; *flat/sluggish loss* → LR too low. Push LR as high as the loss stays stable, and use **learning rate schedules** (larger early, smaller late). (2) **Batch Size & Gradient Accumulation**: batches `< 8` cause unstable updates; larger batches stabilize gradients and speed throughput but demand more VRAM. When VRAM forces micro-batches, use **gradient accumulation** (accumulate gradients over $k$ micro-batches before updating weights; traced to Watcharapichat et al., 2016 *Ako*). (3) **Number of Epochs**: large datasets (millions) need only **1–2 epochs**; small datasets (thousands) may improve for **4–10 epochs**. Diagnostics: *both train & val loss still dropping* → add epochs/data; *train loss dropping while val loss rises* → **overfitting**, cut epochs! (4) **Prompt Loss Weight (default `10%`)**: controls how much prompt tokens vs. response tokens contribute to loss (`100%` = equal weight; `0%` = learn from responses only; **`10%` default** = learn slightly from prompts but mostly from responses, since users supply prompts at inference)."
+        ],
+        "pt": [
+          "**Dois Caminhos Práticos de Desenvolvimento (Boas Práticas OpenAI):** (1) **Caminho de Progressão:** Passo 1: valide código e salvamento de checkpoints no **modelo mais barato e rápido** (evitando perder 8 horas de treino por pasta inexistente); Passo 2: valide os **dados** num **modelo intermediário** (se a perda não cair com mais dados, há problema no dataset); Passo 3: teste o teto no **melhor modelo**; Passo 4: treine todos os candidatos para mapear a **fronteira preço/desempenho**. (2) **Caminho de Destilação:** Passo 1: ajuste o **modelo mais forte** num dataset pequeno; Passo 2: gere mais dados sintéticos com ele; Passo 3: treine um **modelo menor e barato** nesses dados.",
+          "**Escolha de Método e Framework:** Comece com **LoRA** antes do full FT — especialmente com poucas centenas de exemplos (onde full FT pode nem superar LoRA) ou multi-tenant. **APIs de finetuning** são rápidas, mas limitam modelos base e hiperparâmetros. **Frameworks open-source**: **LLaMA-Factory, unsloth, Hugging Face PEFT, Axolotl, LitGPT** (catálogo atualizado em *Llama Police*). **Treinamento distribuído multi-máquina**: **DeepSpeed, PyTorch Distributed, ColossalAI**.",
+          "**Quatro Hiperparâmetros Essenciais e Diagnóstico pela Curva de Perda:** (1) **Learning Rate (`1e-7` a `1e-3`)**: regra prática = **LR final do pré-treino × `0,1` a `1,0`**. Diagnóstico: *loss oscilando muito* → LR alto demais; *loss caindo muito devagar* → LR baixo demais. Aumente até o limite de estabilidade e use **learning rate schedules**. (2) **Batch Size e Acumulação de Gradientes**: batch `< 8` gera atualizações instáveis; quando a VRAM limitar o micro-batch, use **gradient accumulation** (acumula gradientes por vários micro-batches antes de atualizar pesos). (3) **Número de Épocas**: datasets de milhões usam **1–2 épocas**; de milhares podem melhorar por **4–10 épocas**. Se *train loss cai mas val loss sobe* → **overfitting**, reduza épocas! (4) **Prompt Loss Weight (padrão `10%`)**: peso dos tokens do prompt na perda (`100%` = igual à resposta; `0%` = só resposta; **`10%`** = aprende majoritariamente das respostas, pois os prompts vêm do usuário na inferência)."
+        ]
+      },
+      "principle": {
+        "name": {
+          "en": "De-Risk Code on Cheap Models, Data on Mid Models, and Diagnose Every Run via Train vs. Validation Loss Curves",
+          "pt": "Valide Código em Modelos Baratos, Dados em Modelos Médios e Diagnostique Cada Treino pelas Curvas de Perda"
+        },
+        "rule": {
+          "en": "Run a 5-minute smoke test with checkpoint saving on the cheapest model first, enforce effective batch size >= 8 via gradient accumulation, default prompt loss weight to 10%, and stop epochs the moment validation loss diverges upward.",
+          "pt": "Faça um smoke test de 5 minutos salvando checkpoint no modelo mais barato primeiro, garanta batch efetivo >= 8 via gradient accumulation, use prompt loss weight padrão de 10% e pare épocas assim que a val loss subir."
+        },
+        "rationale": {
+          "en": "Smoke-testing code and data separately catches bugs and bad datasets before burning flagship GPU hours, while train/val loss dynamics diagnose LR instability and overfitting immediately.",
+          "pt": "Validar código e dados em etapas separadas evita queimar GPUs caras com bugs ou datasets quebrados, e as curvas de perda diagnosticam LR instável e overfitting na hora."
+        }
+      },
+      "provenance": {
+        "authorSays": {
+          "en": [
+            "Details OpenAI's Progression Path (4 steps, plus 8-hour nonexistent checkpoint folder anecdote) and Distillation Path (3 steps), API vs. open frameworks (LLaMA-Factory, unsloth, PEFT, Axolotl, LitGPT, Llama Police; DeepSpeed, PyTorch Distributed, ColossalAI) (pp. 357–359).",
+            "Specifies LR range 1e-7..1e-3 (0.1–1x end-of-pretrain LR), LR schedules, batch size <8 instability + gradient accumulation (Ako, Watcharapichat et al. 2016), epochs (1–2 for millions vs. 4–10 for thousands), and prompt loss weight default 10% (pp. 359–361)."
+          ],
+          "pt": [
+            "Detalha Caminho de Progressão (4 passos, + relato da pasta inexistente após 8h) e Destilação (3 passos), APIs vs. frameworks (LLaMA-Factory, unsloth, PEFT, Axolotl, LitGPT, DeepSpeed, PyTorch Distributed, ColossalAI) (pp. 357–359).",
+            "Especifica LR 1e-7..1e-3 (0,1–1x LR final do pré-treino), schedules, batch <8 + gradient accumulation, épocas (1–2 milhões vs. 4–10 milhares) e prompt loss weight padrão 10% (pp. 359–361)."
+          ]
+        },
+        "inferred": {
+          "en": [
+            "Always log effective batch size (`micro_batch × grad_accum × num_gpus`) alongside LR when comparing runs across different hardware setups."
+          ],
+          "pt": [
+            "Registre sempre o batch efetivo (`micro_batch × grad_accum × num_gpus`) junto do LR ao comparar experimentos em hardwares distintos."
+          ]
+        },
+        "createdExamplesNote": {
+          "en": "The training smoke-test & loss diagnostic checklist below implements OpenAI's Progression Path and Chip Huyen's four hyperparameter rules (pp. 357–361).",
+          "pt": "O checklist abaixo implementa o Caminho de Progressão da OpenAI e as quatro regras de hiperparâmetros das pp. 357–361."
+        }
+      },
+      "workedExample": {
+        "isOriginalCreation": true,
+        "title": {
+          "en": "De-Risked Progression Run & Loss-Curve Hyperparameter Diagnostics",
+          "pt": "Execução em Progressão Segura e Diagnóstico de Hiperparâmetros pelas Curvas de Perda"
+        },
+        "scenario": {
+          "en": "Finetuning a 7B model on 5,000 instruction pairs on a single 24 GB GPU where micro-batch=2 causes noisy loss spikes.",
+          "pt": "Ajustar um modelo 7B com 5.000 pares de instrução em uma GPU de 24 GB onde micro-batch=2 causa oscilações bruscas na perda."
+        },
+        "implementation": {
+          "en": "Run 10-step smoke test + checkpoint save on a 1B model -> set micro_batch=2 with gradient_accumulation_steps=8 (effective batch=16 >= 8) -> set LR = 0.2 * pretrain_end_LR (e.g. 2e-5) with cosine schedule, prompt_loss_weight=0.10, max 6 epochs with early stopping when validation loss rises.",
+          "pt": "Rode smoke test de 10 passos + salvamento de checkpoint num modelo 1B -> configure micro_batch=2 com gradient_accumulation_steps=8 (batch efetivo=16 >= 8) -> LR = 0,2 * LR_final_pretreino com cosine schedule, prompt_loss_weight=0,10, até 6 épocas parando se val loss subir."
+        },
+        "codeOrBlueprint": "effective_batch = micro_batch(2) * grad_accum(8) * gpus(1)  # = 16 (>= 8)\n# Loss diagnosis:\n#   fluctuating loss         -> lower LR\n#   flat/slow loss           -> raise LR\n#   train down & val UP      -> overfitting -> reduce epochs\n#   prompt_loss_weight = 0.10 (default: learn mostly from responses)",
+        "outcome": {
+          "en": "Prevents 8-hour checkpoint crashes, stabilizes small-GPU updates via gradient accumulation, and stops overfitting automatically.",
+          "pt": "Evita falhas de checkpoint após 8h, estabiliza atualizações em GPU pequena via acumulação de gradientes e impede overfitting."
+        }
+      },
+      "howToApply": {
+        "steps": {
+          "en": [
+            "Follow Progression Path (cheapest model for code -> mid model for data -> best model for ceiling -> price/perf sweep) or Distillation Path.",
+            "Choose API (fast) vs. open framework (LLaMA-Factory/unsloth/Axolotl/PEFT/LitGPT; DeepSpeed/PyTorch Distributed/ColossalAI for multi-node).",
+            "Tune LR (1e-7..1e-3, schedules), effective batch >= 8 (gradient accumulation), epochs (1–2 large / 4–10 small), and prompt loss weight (10%)."
+          ],
+          "pt": [
+            "Siga Caminho de Progressão (barato para código -> médio para dados -> melhor para teto -> fronteira preço/desempenho) ou Destilação.",
+            "Escolha API (rápido) vs. framework aberto (LLaMA-Factory/unsloth/Axolotl/PEFT/LitGPT; DeepSpeed/PyTorch Distributed/ColossalAI).",
+            "Ajuste LR (1e-7..1e-3), batch efetivo >= 8 (gradient accumulation), épocas (1–2 grandes / 4–10 pequenos) e prompt loss weight (10%)."
+          ]
+        },
+        "whereToUse": {
+          "en": "Every supervised or LoRA finetuning experiment before committing multi-hour GPU runs.",
+          "pt": "Todo experimento de finetuning supervisionado ou LoRA antes de rodar jobs longos em GPU."
+        },
+        "whenToAvoid": {
+          "en": "Do not launch an overnight flagship 70B run before verifying end-to-end data loading, evaluation, and checkpoint saving on a tiny model. Do not set prompt loss weight to 100% on repetitive system prompts unless you explicitly want the model to memorize prompt phrasing.",
+          "pt": "Não dispare um treino noturno de 70B antes de testar carga de dados, avaliação e salvamento de checkpoint num modelo pequeno. Não configure prompt loss weight em 100% com system prompts repetitivos, para evitar memorização desnecessária do prompt."
+        },
+        "verificationCheck": {
+          "en": "Verify checkpoint write permissions and resume-from-checkpoint on a 10-step smoke test before full training. Inspect both train and validation loss curves after every epoch to confirm smooth convergence without overfitting.",
+          "pt": "Teste escrita e retomada de checkpoint em um smoke test de 10 passos antes do treino completo. Inspecione curvas de train loss e validation loss a cada época para confirmar convergência sem overfitting."
+        }
+      },
+      "tradeOffs": [
+        {
+          "decision": {
+            "en": "Finetuning API vs. Self-Hosted Open-Source Framework?",
+            "pt": "API de Finetuning vs. Framework Open-Source Próprio?"
+          },
+          "analysis": {
+            "en": "Finetuning APIs minimize ops setup for quick prototypes but lock you into provider base models and limited knobs; open frameworks (Axolotl, unsloth, LLaMA-Factory, DeepSpeed) give full hyperparameter/adapter control at the cost of provisioning GPUs.",
+            "pt": "APIs reduzem setup para protótipos mas limitam modelos base e ajustes; frameworks abertos (Axolotl, unsloth, LLaMA-Factory, DeepSpeed) dão controle total ao custo de provisionar GPUs."
+          }
+        }
+      ],
+      "antiPatterns": {
+        "en": [
+          "Training with effective batch size 2 or 4 on a constrained GPU without enabling gradient accumulation, producing noisy oscillating loss.",
+          "Running 10 epochs on a large dataset blindly without tracking validation loss divergence."
+        ],
+        "pt": [
+          "Treinar com batch efetivo de 2 ou 4 por limite de VRAM sem ativar gradient accumulation, causando perda instável.",
+          "Rodar 10 épocas num dataset grande sem monitorar a divergência da perda de validação."
+        ]
+      },
+      "links": [
+        {
+          "targetId": "ai-engineering",
+          "targetSection": "dataset-engineering",
+          "relationType": "prerequisite",
+          "explanation": {
+            "en": "Bridges Chapter 7's takeaway ('finetuning is easy; getting data is hard') straight into Chapter 8's dataset curation, synthesis, and processing.",
+            "pt": "Conecta a conclusão do Cap. 7 ('finetuning é fácil; obter bons dados é difícil') diretamente à engenharia de datasets do Cap. 8."
+          }
+        }
+      ],
+      "searchTerms": "finetuning tactics progression path distillation path finetuning API LLaMA-Factory unsloth PEFT Axolotl LitGPT Llama Police DeepSpeed PyTorch Distributed ColossalAI learning rate 1e-7 1e-3 LR schedule batch size 8 gradient accumulation Ako epochs 1-2 4-10 overfitting prompt loss weight 10%"
+    }
+  ],
+  "diagramsAndVisuals": [
+    {
+      "id": "fig-7-1",
+      "figRef": "Figure 7-1",
+      "printedPage": 311,
+      "pdfPage": 335,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-1.svg",
+      "title": {
+        "en": "Code Llama Multi-Stage Finetuning Pipeline (Rozière et al., 2024)",
+        "pt": "Pipeline Multiestágio de Finetuning do Code Llama (Rozière et al., 2024)"
+      },
+      "whatItShows": {
+        "en": "Llama 2 (7B/13B/34B) branches through 500B code+infilling tokens, 100B Python tokens, 20B long-context extension (4K→16K), and 5B instruction SFT.",
+        "pt": "Llama 2 (7B/13B/34B) ramifica por 500B tokens de código+infilling, 100B Python, 20B de contexto longo (4K→16K) e 5B de SFT de instrução."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-1 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-1 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-1) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-1) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "Llama 2 (7B/13B/34B) -> Code+Infilling(500B) -> [Long-Ctx(20B)->Code Llama -> Instruct(5B)->CL-Instruct | Python(100B)->Long-Ctx(20B)->CL-Python]"
+    },
+    {
+      "id": "fig-7-2",
+      "figRef": "Figure 7-2",
+      "printedPage": 316,
+      "pdfPage": 340,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-2.svg",
+      "title": {
+        "en": "Few-Shot Prompting vs. Finetuning on Examples",
+        "pt": "Prompting Few-Shot vs. Finetuning em Exemplos"
+      },
+      "whatItShows": {
+        "en": "Finetuning bakes unlimited examples into weights for shorter prompts; prompt caching narrows cost difference but context length still caps prompt examples.",
+        "pt": "Finetuning incorpora exemplos ilimitados nos pesos permitindo prompts curtos; prompt caching reduz a diferença de custo, mas a janela de contexto ainda limita exemplos no prompt."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-2 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-2 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-2) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-2) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-2 — see SVG /media/figures/ai-engineering/fig-7-2.svg]"
+    },
+    {
+      "id": "fig-7-3",
+      "figRef": "Figure 7-3",
+      "printedPage": 318,
+      "pdfPage": 342,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-3.svg",
+      "title": {
+        "en": "Application Development Flows: Prompting, RAG & Finetuning",
+        "pt": "Fluxos de Desenvolvimento: Prompting, RAG e Finetuning"
+      },
+      "whatItShows": {
+        "en": "Start with prompting + examples, add simple BM25 retrieval, then branch to complex RAG (facts) or finetuning (form) and combine only if evals show gains.",
+        "pt": "Comece com prompting + exemplos, adicione busca simples BM25, depois ramifique para RAG complexo (fatos) ou finetuning (forma) e combine só com ganho validado."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-3 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-3 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-3) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-3) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "Prompt -> Add Examples (1-50) -> Simple RAG (BM25) -> [Complex RAG (Facts) | Finetune (Form)] -> RAG + Finetuned Model"
+    },
+    {
+      "id": "fig-7-4",
+      "figRef": "Figure 7-4",
+      "printedPage": 322,
+      "pdfPage": 346,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-4.svg",
+      "title": {
+        "en": "Forward & Backward Pass of a Simple Neural Network",
+        "pt": "Forward Pass e Backward Pass de uma Rede Neural Simples"
+      },
+      "whatItShows": {
+        "en": "Inference runs only forward activations; training runs backpropagation storing one gradient plus 0–2 optimizer states per trainable parameter.",
+        "pt": "Inferência executa apenas ativações forward; treinamento executa retropropagação armazenando 1 gradiente e 0–2 estados do otimizador por parâmetro treinável."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-4 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-4 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-4) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-4) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-4 — see SVG /media/figures/ai-engineering/fig-7-4.svg]"
+    },
+    {
+      "id": "fig-7-5",
+      "figRef": "Figure 7-5",
+      "printedPage": 325,
+      "pdfPage": 349,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-5.svg",
+      "title": {
+        "en": "Activation Memory Dwarfs Model Weight Memory (Korthikanti et al., 2022)",
+        "pt": "Memória de Ativações Ofusca Memória de Pesos (Korthikanti et al., 2022)"
+      },
+      "whatItShows": {
+        "en": "Baseline per-GPU memory for 22B–1T models reaches 105–163 GB (exceeding 80 GB A100); selective activation recomputation cuts it to 55–59 GB.",
+        "pt": "Memória baseline por GPU em modelos 22B–1T chega a 105–163 GB (acima da A100 de 80 GB); recomputação seletiva de ativações reduz para 55–59 GB."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-5 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-5 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-5) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-5) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-5 — see SVG /media/figures/ai-engineering/fig-7-5.svg]"
+    },
+    {
+      "id": "fig-7-6",
+      "figRef": "Figure 7-6",
+      "printedPage": 327,
+      "pdfPage": 351,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-6.svg",
+      "title": {
+        "en": "Floating-Point Numerical Formats: FP32, FP16, BF16 & TF32",
+        "pt": "Formatos Numéricos de Ponto Flutuante: FP32, FP16, BF16 e TF32"
+      },
+      "whatItShows": {
+        "en": "Comparison of sign, exponent (range), and significand (precision) bits—highlighting BF16's FP32-wide range and TF32's 19-bit layout.",
+        "pt": "Comparação dos bits de sinal, expoente (faixa) e mantissa (precisão) — destacando a faixa FP32 do BF16 e o layout de 19 bits do TF32."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-6 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-6 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-6) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-6) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "FP32: 1s+8e+23m | FP16: 1s+5e+10m (max 65504) | BF16: 1s+8e+7m (FP32 range) | TF32: 1s+8e+10m (19 bits)"
+    },
+    {
+      "id": "fig-7-7",
+      "figRef": "Figure 7-7",
+      "printedPage": 334,
+      "pdfPage": 358,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-7.svg",
+      "title": {
+        "en": "Adapters vs. Partial Finetuning on GLUE (Houlsby et al., 2019)",
+        "pt": "Adaptadores vs. Finetuning Parcial no GLUE (Houlsby et al., 2019)"
+      },
+      "whatItShows": {
+        "en": "Partial top-layer finetuning needs ~25% of parameters to match full FT, whereas adapters stay within 0.4% using only 3%.",
+        "pt": "Finetuning parcial das camadas superiores precisa de ~25% dos parâmetros, enquanto adaptadores ficam a 0,4% do full FT usando só 3%."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-7 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-7 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-7) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-7) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-7 — see SVG /media/figures/ai-engineering/fig-7-7.svg]"
+    },
+    {
+      "id": "fig-7-8",
+      "figRef": "Figure 7-8",
+      "printedPage": 335,
+      "pdfPage": 359,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-8.svg",
+      "title": {
+        "en": "Houlsby Bottleneck Adapters Inside a Transformer Block",
+        "pt": "Adaptadores Gargalo de Houlsby em um Bloco Transformer"
+      },
+      "whatItShows": {
+        "en": "Two trainable bottleneck modules (down-project → nonlinearity → up-project + residual skip) inserted per frozen BERT transformer layer.",
+        "pt": "Dois módulos gargalo treináveis (projeção redutora → não-linearidade → projeção expansora + skip residual) por camada Transformer congelada."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-8 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-8 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-8) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-8) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-8 — see SVG /media/figures/ai-engineering/fig-7-8.svg]"
+    },
+    {
+      "id": "fig-7-9",
+      "figRef": "Figure 7-9",
+      "printedPage": 337,
+      "pdfPage": 361,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-9.svg",
+      "title": {
+        "en": "Combining Hard Prompts and Trainable Soft Prompts",
+        "pt": "Combinando Hard Prompts e Soft Prompts Treináveis"
+      },
+      "whatItShows": {
+        "en": "Continuous backprop-optimized soft prompt vectors are prepended to embedded discrete hard prompts before frozen transformer layers.",
+        "pt": "Vetores contínuos de soft prompt otimizados por retropropagação são pré-anexados aos embeddings de hard prompts antes das camadas congeladas."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-9 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-9 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-9) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-9) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-9 — see SVG /media/figures/ai-engineering/fig-7-9.svg]"
+    },
+    {
+      "id": "fig-7-10",
+      "figRef": "Figure 7-10",
+      "printedPage": 338,
+      "pdfPage": 362,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-10.svg",
+      "title": {
+        "en": "PEFT Popularity Proxy: huggingface/peft Open GitHub Issues (Oct 2024)",
+        "pt": "Popularidade de Métodos PEFT: Issues Abertas em huggingface/peft (Out/2024)"
+      },
+      "whatItShows": {
+        "en": "Across 1,000+ issues, LoRA (~720) dominates QLoRA (~68), prompt tuning (~33), P-Tuning (~29), and prefix-tuning (~23) by over 10x.",
+        "pt": "Em 1.000+ issues, LoRA (~720) supera QLoRA (~68), prompt tuning (~33), P-Tuning (~29) e prefix-tuning (~23) em mais de 10x."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-10 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-10 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-10) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-10) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-10 — see SVG /media/figures/ai-engineering/fig-7-10.svg]"
+    },
+    {
+      "id": "fig-7-11",
+      "figRef": "Figure 7-11",
+      "printedPage": 339,
+      "pdfPage": 363,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-11.svg",
+      "title": {
+        "en": "LoRA Low-Rank Adaptation: W' = W + (α/r)AB",
+        "pt": "Adaptação de Baixo Posto LoRA: W' = W + (α/r)AB"
+      },
+      "whatItShows": {
+        "en": "Keep full-rank W frozen; update only low-rank A (n×r) and B (r×m), then merge into W' for zero inference latency penalty.",
+        "pt": "Mantém W congelada; atualiza apenas A (n×r) e B (r×m) de baixo posto e mescla em W' com latência extra zero na inferência."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-11 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-11 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-11) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-11) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "W_frozen (n x m) + (alpha/r) * [A (n x r) * B (r x m)] -> W' (n x m, 0 extra latency when merged)"
+    },
+    {
+      "id": "fig-7-12",
+      "figRef": "Figure 7-12",
+      "printedPage": 344,
+      "pdfPage": 368,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-12.svg",
+      "title": {
+        "en": "Multi-LoRA Serving With Shared Base Matrix W",
+        "pt": "Serving Multi-LoRA com Matriz Base W Compartilhada"
+      },
+      "whatItShows": {
+        "en": "Keeping adapters (A_i, B_i) separate cuts 100-customer storage from 1.68B to 23.3M parameters (-98.6%) with rapid task switching.",
+        "pt": "Manter adaptadores (A_i, B_i) separados reduz o armazenamento de 100 clientes de 1,68B para 23,3M parâmetros (-98,6%) com troca ágil."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-12 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-12 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-12) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-12) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "1 Shared Base W (16.8M) + 100 LoRA Adapters (65.5K each) = 23.3M params vs. 1.68B merged (-98.6%)"
+    },
+    {
+      "id": "fig-7-13",
+      "figRef": "Figure 7-13",
+      "printedPage": 349,
+      "pdfPage": 373,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-13.svg",
+      "title": {
+        "en": "Ensembling vs. Model Merging",
+        "pt": "Ensembling vs. Fusão de Modelos (Model Merging)"
+      },
+      "whatItShows": {
+        "en": "Ensembling runs all constituent models per request and combines outputs (3x cost); merging combines weights offline into one 1x-cost checkpoint.",
+        "pt": "Ensembling executa todos os modelos por consulta combinando saídas (3x custo); merging combina pesos offline num único checkpoint de custo 1x."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-13 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-13 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-13) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-13) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-13 — see SVG /media/figures/ai-engineering/fig-7-13.svg]"
+    },
+    {
+      "id": "fig-7-14",
+      "figRef": "Figure 7-14",
+      "printedPage": 350,
+      "pdfPage": 374,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-14.svg",
+      "title": {
+        "en": "Three Model Merging Approaches: Summing, Layer Stacking & Concatenation",
+        "pt": "Três Abordagens de Fusão: Soma, Empilhamento de Camadas e Concatenação"
+      },
+      "whatItShows": {
+        "en": "Summing preserves model size without GPUs; layer stacking grows depth (needs healing FT); concatenation grows width with no memory savings.",
+        "pt": "Soma preserva o tamanho sem GPUs; empilhamento aumenta profundidade (exige FT de cicatrização); concatenação alarga camadas sem economizar memória."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-14 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-14 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-14) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-14) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-14 — see SVG /media/figures/ai-engineering/fig-7-14.svg]"
+    },
+    {
+      "id": "fig-7-15",
+      "figRef": "Figure 7-15",
+      "printedPage": 351,
+      "pdfPage": 375,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-15.svg",
+      "title": {
+        "en": "Linear Combination: Element-Wise Parameter Averaging",
+        "pt": "Combinação Linear: Média Elemento a Elemento de Parâmetros"
+      },
+      "whatItShows": {
+        "en": "Exact numerical example averaging two layers with wA = wB = 1 (foundation of Model Soups, federated averaging, and task arithmetic).",
+        "pt": "Exemplo numérico exato da média de duas camadas com wA = wB = 1 (base de Model Soups, média federada e aritmética de tarefas)."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-15 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-15 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-15) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-15) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-15 — see SVG /media/figures/ai-engineering/fig-7-15.svg]"
+    },
+    {
+      "id": "fig-7-16",
+      "figRef": "Figure 7-16",
+      "printedPage": 353,
+      "pdfPage": 377,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-16.svg",
+      "title": {
+        "en": "Spherical Linear Interpolation (SLERP)",
+        "pt": "Interpolação Linear Esférica (SLERP)"
+      },
+      "whatItShows": {
+        "en": "Interpolates two parameter vectors t1 and t2 along their shortest spherical geodesic arc; interpolation factor 0.5 selects midpoint m.",
+        "pt": "Interpola dois vetores de parâmetros t1 e t2 ao longo do menor arco geodésico na esfera; fator 0,5 seleciona o ponto médio m."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-16 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-16 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-16) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-16) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-16 — see SVG /media/figures/ai-engineering/fig-7-16.svg]"
+    },
+    {
+      "id": "fig-7-17",
+      "figRef": "Figure 7-17",
+      "printedPage": 353,
+      "pdfPage": 377,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-17.svg",
+      "title": {
+        "en": "TIES-Merging: Keeping Top-K% Task Vector Parameters (Yadav et al., 2023)",
+        "pt": "TIES-Merging: Mantendo o Top-K% dos Parâmetros do Task Vector (Yadav et al., 2023)"
+      },
+      "whatItShows": {
+        "en": "Keeping only the top 20% of finetuning deltas matches 100% performance while eliminating cross-task interference during merging.",
+        "pt": "Manter apenas os 20% maiores deltas de finetuning iguala a performance de 100% eliminando interferência cruzada na fusão."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-17 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-17 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-17) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-17) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-17 — see SVG /media/figures/ai-engineering/fig-7-17.svg]"
+    },
+    {
+      "id": "fig-7-18",
+      "figRef": "Figure 7-18",
+      "printedPage": 355,
+      "pdfPage": 379,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-18.svg",
+      "title": {
+        "en": "Sparse Upcycling: Dense Checkpoint to Mixture-of-Experts (Komatsuzaki et al., 2022)",
+        "pt": "Sparse Upcycling: Checkpoint Denso para Mixture-of-Experts (Komatsuzaki et al., 2022)"
+      },
+      "whatItShows": {
+        "en": "Copy Attention and LayerNorm from a dense model, replicate MLP into E experts, attach a fresh router, and continue training.",
+        "pt": "Copia Attention e LayerNorm de um modelo denso, replica o MLP em E especialistas, adiciona roteador novo e continua treinando."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-18 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-18 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-18) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-18) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "Dense Block (LN->Attn->LN->MLP) -> Copy LN/Attn + Duplicate MLP x E + Fresh Router -> Upcycled MoE Block"
+    },
+    {
+      "id": "fig-7-19",
+      "figRef": "Figure 7-19",
+      "printedPage": 356,
+      "pdfPage": 380,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-19.svg",
+      "title": {
+        "en": "Depthwise Scaling: 32-Layer 7B to 48-Layer SOLAR 10.7B (Kim et al., 2023)",
+        "pt": "Escalonamento em Profundidade: 7B de 32 Camadas para SOLAR 10.7B de 48 Camadas"
+      },
+      "whatItShows": {
+        "en": "Duplicate a 32-layer checkpoint, drop/merge 16 seam layers (32×2 − 16 = 48), and heal with continued pre-training.",
+        "pt": "Duplica checkpoint de 32 camadas, remove/mescla 16 camadas na junção (32×2 − 16 = 48) e cicatriza com pré-treinamento contínuo."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-19 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-19 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-19) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-19) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "32L 7B -> Copy -> Drop/Merge 16 seam layers -> Stack 24 + 24 = 48L -> Continued Pre-Training -> SOLAR 10.7B"
+    },
+    {
+      "id": "fig-7-20",
+      "figRef": "Figure 7-20",
+      "printedPage": 356,
+      "pdfPage": 380,
+      "svgRedraw": "knowledge/books/ai-engineering/figures/fig-7-20.svg",
+      "title": {
+        "en": "LoRA Adapter Merging via Concatenation (Rank r1 + r2)",
+        "pt": "Fusão de Adaptadores LoRA por Concatenação (Rank r1 + r2)"
+      },
+      "whatItShows": {
+        "en": "Concatenating two LoRA adapters creates a rank r1 + r2 adapter whose total parameter count equals the sum of both adapters.",
+        "pt": "Concatenar dois adaptadores LoRA gera um adaptador de rank r1 + r2 cujo total de parâmetros equivale à soma dos dois."
+      },
+      "howToRead": {
+        "en": "Inspect Figure 7-20 left-to-right (or top-to-bottom for stacked charts/layers) following color-coded arrows and numeric annotations.",
+        "pt": "Leia a Figura 7-20 da esquerda para a direita (ou de cima para baixo em gráficos/camadas) acompanhando as setas e valores numéricos."
+      },
+      "keyInsight": {
+        "en": "Visual anchor from Chapter 7 (Figure 7-20) preserving every exact label, formula, and empirical number from Chip Huyen's original chart.",
+        "pt": "Âncora visual do Capítulo 7 (Figura 7-20) preservando todos os rótulos, fórmulas e números exatos do livro original."
+      },
+      "asciiDiagram": "[Figure 7-20 — see SVG /media/figures/ai-engineering/fig-7-20.svg]"
+    }
+  ],
+  "tables": [
+    {
+      "id": "tab-7-1",
+      "tblRef": "Table 7-1",
+      "printedPage": 315,
+      "pdfPage": 339,
+      "title": {
+        "en": "Table 7-1: General-Purpose GPT-4-0314 (Zero-Shot) vs. Domain-Specific BloombergGPT on Financial Benchmarks (Li et al., 2023)",
+        "pt": "Tabela 7-1: GPT-4-0314 Generalista (Zero-Shot) vs. BloombergGPT Especializado em Benchmarks Financeiros (Li et al., 2023)"
+      },
+      "columns": {
+        "en": [
+          "Model",
+          "FiQA Sentiment Analysis (Weighted F1)",
+          "ConvFinQA (Accuracy)"
+        ],
+        "pt": [
+          "Modelo",
+          "Análise de Sentimento FiQA (F1 Ponderado)",
+          "ConvFinQA (Acurácia)"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "GPT-4-0314 (zero-shot)",
+            "87.15",
+            "76.48"
+          ],
+          "pt": [
+            "GPT-4-0314 (zero-shot)",
+            "87,15",
+            "76,48"
+          ]
+        },
+        {
+          "en": [
+            "BloombergGPT (50B, 1.3M A100 GPU hrs, ~$1.3M–$2.6M compute)",
+            "75.07",
+            "43.41"
+          ],
+          "pt": [
+            "BloombergGPT (50B, 1,3M horas A100, ~US$ 1,3M–2,6M)",
+            "75,07",
+            "43,41"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tab-7-2",
+      "tblRef": "Table 7-2",
+      "printedPage": 317,
+      "pdfPage": 341,
+      "title": {
+        "en": "Table 7-2: RAG vs. Finetuning on Current-Events Question Answering (Ovadia et al., 2024)",
+        "pt": "Tabela 7-2: RAG vs. Finetuning em Perguntas e Respostas Sobre Eventos Atuais (Ovadia et al., 2024)"
+      },
+      "columns": {
+        "en": [
+          "Model",
+          "Base Model",
+          "Base Model + RAG",
+          "FT-reg",
+          "FT-par",
+          "FT-reg + RAG",
+          "FT-par + RAG"
+        ],
+        "pt": [
+          "Modelo",
+          "Modelo Base",
+          "Modelo Base + RAG",
+          "FT-reg",
+          "FT-par",
+          "FT-reg + RAG",
+          "FT-par + RAG"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "Mistral-7B",
+            "0.481",
+            "0.875",
+            "0.504",
+            "0.588",
+            "0.810",
+            "0.830"
+          ],
+          "pt": [
+            "Mistral-7B",
+            "0,481",
+            "0,875",
+            "0,504",
+            "0,588",
+            "0,810",
+            "0,830"
+          ]
+        },
+        {
+          "en": [
+            "Llama 2-7B",
+            "0.353",
+            "0.585",
+            "0.219",
+            "0.392",
+            "0.326",
+            "0.520"
+          ],
+          "pt": [
+            "Llama 2-7B",
+            "0,353",
+            "0,585",
+            "0,219",
+            "0,392",
+            "0,326",
+            "0,520"
+          ]
+        },
+        {
+          "en": [
+            "Orca 2-7B",
+            "0.456",
+            "0.876",
+            "0.511",
+            "0.566",
+            "0.820",
+            "0.826"
+          ],
+          "pt": [
+            "Orca 2-7B",
+            "0,456",
+            "0,876",
+            "0,511",
+            "0,566",
+            "0,820",
+            "0,826"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tab-7-3",
+      "tblRef": "Table 7-3",
+      "printedPage": 327,
+      "pdfPage": 351,
+      "title": {
+        "en": "Table 7-3: Converting FP32 Values to Lower-Precision Formats (FP16, BF16, TF32)",
+        "pt": "Tabela 7-3: Conversão de Valores FP32 para Formatos de Menor Precisão (FP16, BF16, TF32)"
+      },
+      "columns": {
+        "en": [
+          "FP32",
+          "FP16 (Overflows > 65,504 -> INF)",
+          "BF16 (FP32 Range, Less Precision)",
+          "TF32 (19-Bit)"
+        ],
+        "pt": [
+          "FP32",
+          "FP16 (Estoura > 65.504 -> INF)",
+          "BF16 (Faixa FP32, Menor Precisão)",
+          "TF32 (19 Bits)"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "0.0123456789",
+            "0.0123443603515625",
+            "0.0123291",
+            "0.0123443603515625"
+          ],
+          "pt": [
+            "0.0123456789",
+            "0.0123443603515625",
+            "0.0123291",
+            "0.0123443603515625"
+          ]
+        },
+        {
+          "en": [
+            "0.123456789",
+            "0.12347412109375",
+            "0.123535",
+            "0.1234130859375"
+          ],
+          "pt": [
+            "0.123456789",
+            "0.12347412109375",
+            "0.123535",
+            "0.1234130859375"
+          ]
+        },
+        {
+          "en": [
+            "1.23456789",
+            "1.234375",
+            "1.23438",
+            "1.234375"
+          ],
+          "pt": [
+            "1.23456789",
+            "1.234375",
+            "1.23438",
+            "1.234375"
+          ]
+        },
+        {
+          "en": [
+            "12.3456789",
+            "12.34375",
+            "12.375",
+            "12.34375"
+          ],
+          "pt": [
+            "12.3456789",
+            "12.34375",
+            "12.375",
+            "12.34375"
+          ]
+        },
+        {
+          "en": [
+            "123.456789",
+            "123.4375",
+            "123.5",
+            "123.4375"
+          ],
+          "pt": [
+            "123.456789",
+            "123.4375",
+            "123.5",
+            "123.4375"
+          ]
+        },
+        {
+          "en": [
+            "1234.56789",
+            "1235.0 (0.035% err)",
+            "1232.0 (0.208% err)",
+            "1234.0"
+          ],
+          "pt": [
+            "1234.56789",
+            "1235.0 (erro 0,035%)",
+            "1232.0 (erro 0,208%)",
+            "1234.0"
+          ]
+        },
+        {
+          "en": [
+            "12345.6789",
+            "12344.0",
+            "12352.0",
+            "12344.0"
+          ],
+          "pt": [
+            "12345.6789",
+            "12344.0",
+            "12352.0",
+            "12344.0"
+          ]
+        },
+        {
+          "en": [
+            "123456.789",
+            "INF (out of bound)",
+            "123392.0",
+            "123456.0"
+          ],
+          "pt": [
+            "123456.789",
+            "INF (fora da faixa)",
+            "123392.0",
+            "123456.0"
+          ]
+        },
+        {
+          "en": [
+            "1234567.89",
+            "INF (out of bound)",
+            "1236990.0",
+            "1233920.0"
+          ],
+          "pt": [
+            "1234567.89",
+            "INF (fora da faixa)",
+            "1236990.0",
+            "1233920.0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tab-7-4",
+      "tblRef": "Table 7-4",
+      "printedPage": 330,
+      "pdfPage": 354,
+      "title": {
+        "en": "Table 7-4: BitNet b1.58 (1.58 Bits/Param) vs. Llama 2 16-Bit Across Model Sizes (Ma et al., 2024)",
+        "pt": "Tabela 7-4: BitNet b1.58 (1,58 Bits/Parâmetro) vs. Llama 2 16-Bit por Tamanho de Modelo (Ma et al., 2024)"
+      },
+      "columns": {
+        "en": [
+          "Model",
+          "Size",
+          "ARCe",
+          "ARCc",
+          "HS",
+          "BQ",
+          "OQ",
+          "PQ",
+          "WGe",
+          "Avg."
+        ],
+        "pt": [
+          "Modelo",
+          "Tamanho",
+          "ARCe",
+          "ARCc",
+          "HS",
+          "BQ",
+          "OQ",
+          "PQ",
+          "WGe",
+          "Média"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "Llama LLM (16-bit)",
+            "700M",
+            "54.7",
+            "23.0",
+            "37.0",
+            "60.0",
+            "20.2",
+            "68.9",
+            "54.8",
+            "45.5"
+          ],
+          "pt": [
+            "Llama LLM (16-bit)",
+            "700M",
+            "54,7",
+            "23,0",
+            "37,0",
+            "60,0",
+            "20,2",
+            "68,9",
+            "54,8",
+            "45,5"
+          ]
+        },
+        {
+          "en": [
+            "BitNet b1.58",
+            "700M",
+            "51.8",
+            "21.4",
+            "35.1",
+            "58.2",
+            "20.0",
+            "68.1",
+            "55.2",
+            "44.3"
+          ],
+          "pt": [
+            "BitNet b1.58",
+            "700M",
+            "51,8",
+            "21,4",
+            "35,1",
+            "58,2",
+            "20,0",
+            "68,1",
+            "55,2",
+            "44,3"
+          ]
+        },
+        {
+          "en": [
+            "Llama LLM (16-bit)",
+            "1.3B",
+            "56.9",
+            "23.5",
+            "38.5",
+            "59.1",
+            "21.6",
+            "70.0",
+            "53.9",
+            "46.2"
+          ],
+          "pt": [
+            "Llama LLM (16-bit)",
+            "1.3B",
+            "56,9",
+            "23,5",
+            "38,5",
+            "59,1",
+            "21,6",
+            "70,0",
+            "53,9",
+            "46,2"
+          ]
+        },
+        {
+          "en": [
+            "BitNet b1.58",
+            "1.3B",
+            "54.9",
+            "24.2",
+            "37.7",
+            "56.7",
+            "19.6",
+            "68.8",
+            "55.8",
+            "45.4"
+          ],
+          "pt": [
+            "BitNet b1.58",
+            "1.3B",
+            "54,9",
+            "24,2",
+            "37,7",
+            "56,7",
+            "19,6",
+            "68,8",
+            "55,8",
+            "45,4"
+          ]
+        },
+        {
+          "en": [
+            "Llama LLM (16-bit)",
+            "3B",
+            "62.1",
+            "25.6",
+            "43.3",
+            "61.8",
+            "24.6",
+            "72.1",
+            "58.2",
+            "49.7"
+          ],
+          "pt": [
+            "Llama LLM (16-bit)",
+            "3B",
+            "62,1",
+            "25,6",
+            "43,3",
+            "61,8",
+            "24,6",
+            "72,1",
+            "58,2",
+            "49,7"
+          ]
+        },
+        {
+          "en": [
+            "BitNet b1.58",
+            "3B",
+            "61.4",
+            "28.3",
+            "42.9",
+            "61.5",
+            "26.6",
+            "71.5",
+            "59.3",
+            "50.2"
+          ],
+          "pt": [
+            "BitNet b1.58",
+            "3B",
+            "61,4",
+            "28,3",
+            "42,9",
+            "61,5",
+            "26,6",
+            "71,5",
+            "59,3",
+            "50,2"
+          ]
+        },
+        {
+          "en": [
+            "BitNet b1.58",
+            "3.9B",
+            "64.2",
+            "28.7",
+            "44.2",
+            "63.5",
+            "24.2",
+            "73.2",
+            "60.5",
+            "51.2"
+          ],
+          "pt": [
+            "BitNet b1.58",
+            "3.9B",
+            "64,2",
+            "28,7",
+            "44,2",
+            "63,5",
+            "24,2",
+            "73,2",
+            "60,5",
+            "51,2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tab-7-5",
+      "tblRef": "Table 7-5",
+      "printedPage": 343,
+      "pdfPage": 367,
+      "title": {
+        "en": "Table 7-5: LoRA Performance With Fixed 18M Trainable Parameter Budget on GPT-3 175B (Hu et al., 2021)",
+        "pt": "Tabela 7-5: Desempenho do LoRA com Orçamento Fixo de 18M Parâmetros Treináveis no GPT-3 175B (Hu et al., 2021)"
+      },
+      "columns": {
+        "en": [
+          "Metric (Budget = 18M params)",
+          "Wq (r=8)",
+          "Wk (r=8)",
+          "Wv (r=8)",
+          "Wo (r=8)",
+          "Wq, Wk (r=4)",
+          "Wq, Wv (r=4)",
+          "Wq, Wk, Wv, Wo (r=2)"
+        ],
+        "pt": [
+          "Métrica (Orçamento = 18M)",
+          "Wq (r=8)",
+          "Wk (r=8)",
+          "Wv (r=8)",
+          "Wo (r=8)",
+          "Wq, Wk (r=4)",
+          "Wq, Wv (r=4)",
+          "Wq, Wk, Wv, Wo (r=2)"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "Rank r",
+            "8",
+            "8",
+            "8",
+            "8",
+            "4",
+            "4",
+            "2"
+          ],
+          "pt": [
+            "Rank r",
+            "8",
+            "8",
+            "8",
+            "8",
+            "4",
+            "4",
+            "2"
+          ]
+        },
+        {
+          "en": [
+            "WikiSQL (± 0.5%)",
+            "70.4",
+            "70.0",
+            "73.0",
+            "73.2",
+            "71.4",
+            "73.7",
+            "73.7"
+          ],
+          "pt": [
+            "WikiSQL (± 0,5%)",
+            "70,4",
+            "70,0",
+            "73,0",
+            "73,2",
+            "71,4",
+            "73,7",
+            "73,7"
+          ]
+        },
+        {
+          "en": [
+            "MultiNLI (± 0.1%)",
+            "91.0",
+            "90.8",
+            "91.0",
+            "91.3",
+            "91.3",
+            "91.3",
+            "91.7"
+          ],
+          "pt": [
+            "MultiNLI (± 0,1%)",
+            "91,0",
+            "90,8",
+            "91,0",
+            "91,3",
+            "91,3",
+            "91,3",
+            "91,7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tab-7-6",
+      "tblRef": "Table 7-6",
+      "printedPage": 345,
+      "pdfPage": 369,
+      "title": {
+        "en": "Table 7-6: LoRA Adapter Memory vs. Base Model Weight Memory (16-Bit)",
+        "pt": "Tabela 7-6: Memória dos Adaptadores LoRA vs. Memória dos Pesos do Modelo Base (16 Bits)"
+      },
+      "columns": {
+        "en": [
+          "Model",
+          "Model Weights Memory (16-bit)",
+          "LoRA Trainable Params (r=2, Wq & Wk)",
+          "LoRA Adapter Memory (16-bit)"
+        ],
+        "pt": [
+          "Modelo",
+          "Memória dos Pesos (16 bits)",
+          "Parâmetros Treináveis LoRA (r=2, Wq e Wk)",
+          "Memória do Adaptador LoRA (16 bits)"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "Llama 2 (13B)",
+            "26 GB",
+            "3.28M",
+            "6.55 MB"
+          ],
+          "pt": [
+            "Llama 2 (13B)",
+            "26 GB",
+            "3,28M",
+            "6,55 MB"
+          ]
+        },
+        {
+          "en": [
+            "GPT-3 (175B)",
+            "350 GB",
+            "18.87M",
+            "37.7 MB"
+          ],
+          "pt": [
+            "GPT-3 (175B)",
+            "350 GB",
+            "18,87M",
+            "37,7 MB"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tab-7-7",
+      "tblRef": "Table 7-7",
+      "printedPage": 346,
+      "pdfPage": 370,
+      "title": {
+        "en": "Table 7-7: QLoRA Guanaco Elo Ratings vs. GPT-4, ChatGPT, Vicuna & Bard (GPT-4 Judge, May 2023; Dettmers et al., 2023)",
+        "pt": "Tabela 7-7: Classificações Elo do QLoRA Guanaco vs. GPT-4, ChatGPT, Vicuna e Bard (Juiz GPT-4, Mai/2023)"
+      },
+      "columns": {
+        "en": [
+          "Model",
+          "Memory Size",
+          "Elo Rating"
+        ],
+        "pt": [
+          "Modelo",
+          "Tamanho em Memória",
+          "Pontuação Elo"
+        ]
+      },
+      "rows": [
+        {
+          "en": [
+            "GPT-4",
+            "—",
+            "1348 ± 1"
+          ],
+          "pt": [
+            "GPT-4",
+            "—",
+            "1348 ± 1"
+          ]
+        },
+        {
+          "en": [
+            "Guanaco 65B (4-bit QLoRA)",
+            "41 GB",
+            "1022 ± 1"
+          ],
+          "pt": [
+            "Guanaco 65B (QLoRA 4 bits)",
+            "41 GB",
+            "1022 ± 1"
+          ]
+        },
+        {
+          "en": [
+            "Guanaco 33B (4-bit QLoRA)",
+            "21 GB",
+            "992 ± 1"
+          ],
+          "pt": [
+            "Guanaco 33B (QLoRA 4 bits)",
+            "21 GB",
+            "992 ± 1"
+          ]
+        },
+        {
+          "en": [
+            "Vicuna 13B",
+            "26 GB",
+            "974 ± 1"
+          ],
+          "pt": [
+            "Vicuna 13B",
+            "26 GB",
+            "974 ± 1"
+          ]
+        },
+        {
+          "en": [
+            "ChatGPT",
+            "—",
+            "966 ± 1"
+          ],
+          "pt": [
+            "ChatGPT",
+            "—",
+            "966 ± 1"
+          ]
+        },
+        {
+          "en": [
+            "Guanaco 13B (4-bit QLoRA)",
+            "10 GB",
+            "916 ± 1"
+          ],
+          "pt": [
+            "Guanaco 13B (QLoRA 4 bits)",
+            "10 GB",
+            "916 ± 1"
+          ]
+        },
+        {
+          "en": [
+            "Bard",
+            "—",
+            "902 ± 1"
+          ],
+          "pt": [
+            "Bard",
+            "—",
+            "902 ± 1"
+          ]
+        },
+        {
+          "en": [
+            "Guanaco 7B (4-bit QLoRA)",
+            "6 GB",
+            "879 ± 1"
+          ],
+          "pt": [
+            "Guanaco 7B (QLoRA 4 bits)",
+            "6 GB",
+            "879 ± 1"
+          ]
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "status": "verified",
+    "ledgerStats": {
+      "total": 44,
+      "extracted": 34,
+      "merged": 10,
+      "skipped": 0
+    },
+    "testScore": 9.5,
+    "testTotal": 10,
+    "testDate": "2027-01-01",
+    "protocol": "Independent 2-session blind Step 4 exam (Session 2 wrote 10 questions from PDF pp. 331–386; Session 3 answered using only stored JSON + SVGs; Session 2 graded 9.5/10 PASS)."
+  }
+}
