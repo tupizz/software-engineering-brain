@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Páginas:** pp. 299–322 (PDF 317–340)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch11-managing-distributed-workflows
-- **Cobertura do Ledger:** 28 extracted, 4 merged, 0 skipped (32/32 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 28/32 extracted
 
 > **Resumo direto:** Nunca use absolutos em arquitetura: Orquestração (mediador por workflow, nunca um ESB global) e Coreografia (pares ensaiados sem maestro) são trade-offs exatamente espelhados (Tabelas 11-1 e 11-5). Caminhos felizes favorecem a aparência da coreografia, mas erros multiplicam links entre pares e exigem escolha explícita de gestão de estado (Front Controller, Coreografia Sem Estado ou Stamp Coupling). Como escolhas de implementação nunca reduzem acoplamento semântico — só o pioram —, a utilidade da orquestração cresce linearmente com a complexidade do fluxo (Figura 11-14), fundamentando o ADR-12 da Sysops Squad.
 

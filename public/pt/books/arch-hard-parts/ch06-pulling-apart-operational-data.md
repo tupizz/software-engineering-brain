@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Páginas:** pp. 131–184 (PDF 149–202)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch06-pulling-apart-operational-data
-- **Cobertura do Ledger:** 52 extracted, 17 merged, 0 skipped (69/69 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 52/69 extracted
 
 > **Resumo direto:** Decompor um banco de dados monolítico é mais difícil e arriscado do que dividir código de aplicação. Justifique a decomposição de dados objetivamente equilibrando seis Desintegradores (Controle de Mudanças, Gestão de Conexões, Escalabilidade, Tolerância a Falhas, Quanta Arquiteturais e Otimização de Tipo de Banco) contra dois Integradores (Relacionamentos de Dados e Transações ACID), execute-a com segurança via Domínios de Dados (preservando FKs/views internas) e o Processo em Cinco Passos, e escolha motores poliglotas ideais entre oito famílias de bancos fundamentados em direcionadores de negócio (ADR-04).
 
@@ -674,3 +674,13 @@ Survey(19999) -> Question(50000: Boolean {Yes,No}) + Question(50001: Option {1,2
 ```text
 [<survey_id>: questions=[ref:50001, ref:50000]]  --->  [<question_id>: question, options]
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] Amazon Aurora DSQL GA (Mai 2025): SQL Distribuído Serverless Multi-Ativo Compatível com PostgreSQL Atualiza a Matriz RDBMS vs. NewSQL do Cap. 6 (2025-05-27)
+- **Fonte primária:** https://docs.aws.amazon.com/aurora-dsql/latest/userguide/what-is-aurora-dsql.html (Amazon Web Services (AWS Database Engineering) · AWS Official Documentation — Amazon Aurora DSQL User Guide)
+- **O que mudou:** O Amazon Aurora DSQL atingiu Disponibilidade Geral em 27 de maio de 2025 como motor SQL distribuído serverless compatível com PostgreSQL com consistência forte ativo-ativo multirregião, escala independente de leitura/escrita/computação/armazenamento e gestão zero de infraestrutura (99,99% em região única / 99,999% multirregião) — expandindo substancialmente a categoria NewSQL + Nativo em Nuvem além dos produtos de 2021 catalogados no Cap. 6.
+- **Relação com o Cap. 5:** Atualiza as seções NewSQL e Nativo em Nuvem do Capítulo 6 (pp. 173–176): confirma que motores SQL multi-ativos compatíveis com PostgreSQL reduzem os limites de escala do líder único tradicional, lembrando que SQL distribuído ainda impõe trade-offs de latência/concorrência otimista e não elimina as regras de propriedade de contexto delimitado (Cap. 9).
+- **Ação prática:** Reavalie as notas por estrelas de Nativo em Nuvem / NewSQL do Cap. 6 ao escolher bancos operacionais para serviços globalmente distribuídos, mantendo schemas/clusters separados por contexto delimitado.

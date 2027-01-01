@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Pages:** pp. 81–130 (PDF 99–148)
 - **URL:** https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch05-component-based-decomposition-patterns
-- **Ledger Coverage:** 57 extracted, 20 merged, 0 skipped (77/77 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 57/77 extracted
 
 > **Plain-language summary:** Breaking apart a decomposable monolith safely is a disciplined six-pattern refactoring pipeline—not ad-hoc service slicing: (1) Identify and Size Components (split oversized outliers like 33% Reporting via statement counts & std devs), (2) Gather Common Domain Components (consolidate duplicated domain logic like Notification only after verifying CA), (3) Flatten Components (eliminate orphaned classes in root namespaces so every component is a leaf node), (4) Determine Component Dependencies (plot the golf-ball/basketball/airliner radar filtering compile-time shared libraries), (5) Create Component Domains (align namespaces with product owners & lock via ArchUnit), and (6) Create Domain Services (incrementally extract aligned domains into a Service-Based Architecture).
 
@@ -720,3 +720,13 @@ Application   Domain     Subdomain   Component   Class
 ```text
 [UI (Remote Access)] ==> Customer (4) | Admin (2) | Shared (2) | Ticket (8) | Reporting (4)  [20 components total]
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [CONFIRMS] Spring Modulith 2.2.0 (Nov 2026): First-Class Application Module Verification, Transactional Event Outbox & Per-Module Schema Evolution (2026-11-19)
+- **Primary source:** https://github.com/spring-projects/spring-modulith/releases/tag/2.2.0 (Oliver Drotbohm & Spring Modulith Maintainers · Spring Modulith Official GitHub Release 2.2.0)
+- **What changed:** Spring Modulith 2.2.0 (Nov 2026) operationalizes Chapters 4–6's component-based decomposition directly inside the monolith before network extraction: it verifies domain package boundaries automatically on build/startup, prevents cross-module internal class leaks, ships a transactional Event Publication Registry (outbox pattern), and supports module-scoped schema migrations so teams can achieve Chapter 5's clean component boundaries and Chapter 6's Step 2 logical schemas without prematurely paying microservices overhead.
+- **Relation to Ch. 5:** Confirms Chapters 4–6: makes the Component-Based Decomposition staging ground (clean flattened components + isolated logical schemas) enforceable in code so teams can stay monolithic longer or extract cleanly when disintegrators justify it.
+- **Engineering takeaway:** After flattening namespaces via Chapter 5's six patterns, lock the new domain boundaries with framework-native modular verification (e.g., Spring Modulith on JVM) before deciding which components truly require network extraction.

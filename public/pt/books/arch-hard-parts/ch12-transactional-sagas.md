@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Páginas:** pp. 323–364 (PDF 341–382)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch12-transactional-sagas
-- **Cobertura do Ledger:** 42 extracted, 11 merged, 0 skipped (53/53 accounted; pending Step 4 blind exam)
+- **Verificação:** 9.5/10 (2027-01-01) · Ledger 42/53 extracted
 
 > **Resumo direto:** Todo fluxo distribuído ocupa um vértice do cubo 3D de acoplamento dinâmico (Comunicação × Consistência × Coordenação), formando oito padrões de Sagas Transacionais (Tabela 12-1) — da Epic Saga(sao) que imita o monólito à Anthology Saga(aec) de menor acoplamento, com Fairy Tale(seo) e Parallel(aeo) como escolhas equilibradas e Horror Story(aac) como antipadrão notório. Como compensações atômicas não têm isolamento, criam efeitos colaterais irreversíveis e podem falhar no meio ('Starbucks Não Usa Two-Phase Commit'), Máquinas de Estado explícitas (Tabela 12-10) e metadados @Saga no código (Exemplos 12-1..12-3) entregam resiliência muito superior.
 
@@ -16,14 +16,14 @@ Saga de Abertura (Quinta, 31 de março, 16:55, p. 323) e Matriz (Tabela 12-1, Fi
 
 Os Quatro Padrões Síncronos (pp. 325–339, Figuras 12-2 a 12-11, Tabelas 12-2 a 12-5):
 1. Epic Saga(sao) (Síncrona, Atômica, Orquestrada — Tabela 12-2: Acoplamento Muito alto, Complexidade Baixa, Resp Baixa, Escala Muito baixa): Saga tradicional imitando monólito (origem 0,0,0). Mediador dispara compensações síncronas em falhas (Figs. 12-4 e 12-5).
-2. Phone Tag Saga(sac) (Síncrona, Atômica, Coreografada — Tabela 12-3: Acoplamento Alto, Complexidade Alta, Resp Baixa, Escala Baixa): Batizada pelo Telefone sem Fio; sem mediador, pares desfazem em cadeia reversa. Só serve para fluxos simples e raros erros.
+2. Phone Tag Saga(sac) (Síncrona, Atômica, Coreografada — Tabela 12-3: Acoplamento Alto, Complexidade Alta, Resp Baixa, Escala Baixa): Batizada pelo Telefone sem Fio; remove o orquestrador ('singularidade de acoplamento' / coupling singularity) para que o primeiro serviço atue como front controller e os pares desfaçam em cadeia reversa. Só serve para fluxos simples e raros erros.
 3. Fairy Tale Saga(seo) (Síncrona, Eventual, Orquestrada — Tabela 12-4: Acoplamento Alto, Complexidade Muito baixa, Resp Média, Escala Alta): Favorita de 'final feliz'! Larga atomicidade global (cada serviço tem sua fronteira local, Fig. 12-9) mantendo orquestração síncrona simples.
 4. Time Travel Saga(sec) (Síncrona, Eventual, Coreografada — Tabela 12-5: Acoplamento Médio, Complexidade Baixa, Resp Média, Escala Alta): Chain of Responsibility / Pipes & Filters; ótima rampa síncrona antes da Anthology(aec) para ingestão/bulk.
 
 Os Quatro Padrões Assíncronos (pp. 340–351, Figuras 12-12 a 12-19, Tabelas 12-6 a 12-9):
 5. Fantasy Fiction Saga(aao) (Assíncrona, Atômica, Orquestrada — Tabela 12-6: Acoplamento Alto, Complexidade Alta, Resp Baixa, Escala Baixa): Tentativa equivocada de acelerar Epic(sao) mantendo atomicidade — transações simultâneas Alpha/Beta/Gamma geram deadlocks e race conditions. Prefira Parallel(aeo).
 6. Horror Story(aac) (Assíncrona, Atômica, Coreografada — Tabela 12-7: Acoplamento Médio, Complexidade Muito alta, Resp Baixa, Escala Média): Pior complexidade de todos os 8! Junta atomicidade estrita com assincronia sem mediador. Prova que não se pode otimizar dimensões isoladamente. Prefira Anthology(aec).
-7. Parallel Saga(aeo) (Assíncrona, Eventual, Orquestrada — Tabela 12-8: Acoplamento Baixo, Complexidade Baixa, Resp Alta, Escala Alta): Excelente equilíbrio para workflows complexos que exigem alta escala.
+7. Parallel Saga(aeo) (Assíncrona, Eventual, Orquestrada — Tabela 12-8: Acoplamento Baixo, Complexidade Baixa, Resp Alta, Escala Alta): Excelente equilíbrio para workflows complexos que exigem alta escala, trazendo como trade-off as dores de cabeça distribuídas assíncronas destacadas na p. 347: problemas de temporização e sincronização, race conditions, deadlocks e confiabilidade de filas.
 8. Anthology Saga(aec) (Assíncrona, Eventual, Coreografada — Tabela 12-9: Acoplamento Muito baixo, Complexidade Alta, Resp Alta, Escala Muito alta): Exato oposto da Epic(sao) — menor acoplamento e maior escala (Pipes & Filters), mas proibitiva para coordenação de erros complexos.
 
 ### Princípio: Nunca Combine Atomicidade Distribuída Com Assincronia (Especialmente Coreografia)
@@ -484,3 +484,13 @@ Survey(X) -> 7/8.Revert Ticket + 9.ERROR -> BUT Analytics(5!) already processed 
 ```text
 Survey(X) -> 7.Compensate -> 8.Ticket Error(!) -> 9.'?' to Expert (Ticket stuck 'complete')
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [UPDATES] Temporal Server v1.33.0 (Dez 2026): Execução Durável com Event Sourcing Elimina Tabelas Manuais de Estado de Saga e Código de Retentativa (2026-12-17)
+- **Fonte primária:** https://github.com/temporalio/temporal/releases/tag/v1.33.0 (Temporal Technologies & Temporal Open-Source Maintainers · Temporal Official GitHub Release v1.33.0)
+- **O que mudou:** Ao final de 2026 (Temporal Server v1.33.0), motores de execução durável tornaram-se o runtime padrão para sagas orquestradas. Em vez de codificar manualmente tabelas de estado de mediador, timers, DLQs e coordenadores de compensação (como nos padrões Epic/Fairy Tale/Parallel Saga e na FSM da Tabela 12-10 do Cap. 12), o Temporal persiste cada passo em um histórico de eventos, sobrevivendo a quedas de processo com replay determinístico, retentativas controladas e execução garantida de compensações.
+- **Relação com o Cap. 5:** Atualiza os Capítulos 11 e 12: confirma a tese central dos autores de que gestão explícita de estado supera compensações frágeis ad hoc, reduzindo drasticamente a complexidade de implementação de orquestradores Parallel Saga(aeo) e Fairy Tale Saga(seo) via execução durável.
+- **Ação prática:** Antes de construir manualmente um banco de estado de orquestrador, daemons de retentativa e máquina de estados para workflows distribuídos complexos, avalie uma plataforma de execução durável como Temporal — mantendo compensações idempotentes e explícitas.

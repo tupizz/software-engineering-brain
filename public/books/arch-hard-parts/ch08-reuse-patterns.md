@@ -459,3 +459,13 @@ Shared Svc: [A !] --> [Shared ✖]  |  Shared Lib: [A (C1..C3)] ✓
 ```text
 [Creation(DLL)] [Assignment(DLL)] [Completion(DLL)] ---> [(Ticket DB)] (CHOSEN · ADR-08)
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [CONTRADICTS] Istio Ambient Mode GA & Cilium v1.20.6 (2024–Dec 2026): Per-Node ztunnel/eBPF Dataplanes Eliminate Per-Service Sidecar Memory & Lifecycle Tax (2026-12-17)
+- **Primary source:** https://github.com/cilium/cilium/releases/tag/v1.20.6 (Cilium & Istio Maintainers (CNCF Graduated Projects) · Cilium Official GitHub Release v1.20.6 (paired with Istio Ambient GA))
+- **What changed:** Both CNCF-graduated Kubernetes service meshes—Cilium (v1.20.6 in Dec 2026, running L4 mTLS, observability, and policy in the Linux kernel via eBPF) and Istio Ambient Mode (GA since v1.24 and matured through v1.32.2 in Dec 2026 using per-node Rust ztunnel + opt-in L7 waypoint proxies)—eliminated the requirement to inject a dedicated Envoy sidecar container alongside every single microservice instance.
+- **Relation to Ch. 5:** Partially contradicts Chapter 8's assumption (Figs. 8-13..8-15) that orthogonal operational reuse in a Service Mesh requires a per-service sidecar container—while strongly confirming Chapter 8's deeper architectural principle of separating orthogonal operational concerns from domain code.
+- **Engineering takeaway:** Keep Chapter 8's orthogonal coupling boundary for mTLS, logging, tracing, and circuit breaking, but default to sidecar-less Cilium eBPF or Istio Ambient Mode on Kubernetes instead of paying O(N) per-pod sidecar memory and upgrade overhead.

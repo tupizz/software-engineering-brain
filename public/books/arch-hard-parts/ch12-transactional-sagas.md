@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Pages:** pp. 323–364 (PDF 341–382)
 - **URL:** https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch12-transactional-sagas
-- **Ledger Coverage:** 42 extracted, 11 merged, 0 skipped (53/53 accounted; pending Step 4 blind exam)
+- **Verification:** 9.5/10 (2027-01-01) · Ledger 42/53 extracted
 
 > **Plain-language summary:** Every distributed workflow occupies one vertex of a 3D dynamic-coupling cube (Communication × Consistency × Coordination), yielding eight Transactional Saga patterns (Table 12-1)—from monolith-mimicking Epic Saga(sao) to maximally decoupled Anthology Saga(aec), with Fairy Tale(seo) and Parallel(aeo) as balanced workhorses and Horror Story(aac) as the notorious anti-pattern. Because atomic compensating updates lack isolation, create irreversible side effects, and can fail mid-rollback ('Starbucks Does Not Use Two-Phase Commit'), explicit Saga State Machines (Table 12-10) plus @Saga code metadata (Examples 12-1..12-3) deliver far cleaner resilience.
 
@@ -16,14 +16,14 @@ Opening Saga (Thursday, March 31, 16:55, p. 323) & Matrix (Table 12-1, Figure 12
 
 The Four Synchronous Saga Patterns (pp. 325–339, Figures 12-2 to 12-11, Tables 12-2 to 12-5):
 1. Epic Saga(sao) (Sync, Atomic, Orchestrated — Table 12-2: Coupling Very high, Complexity Low, Resp Low, Scale Very low): Traditional orchestrated saga mimicking a monolith (origin 0,0,0). Mediator monitors calls and sends sync compensating updates on failure (Figures 12-4 & 12-5). Popular out of familiarity, but creates bottlenecks and fragile rollbacks.
-2. Phone Tag Saga(sac) (Sync, Atomic, Choreographed — Table 12-3: Coupling High, Complexity High, Resp Low, Scale Low): Named after Telephone game; drops mediator so first service acts as front controller and peers unwind compensations on failure. Slightly fewer bottlenecks on happy path, much slower on errors; fits only simple low-error flows.
+2. Phone Tag Saga(sac) (Sync, Atomic, Choreographed — Table 12-3: Coupling High, Complexity High, Resp Low, Scale Low): Named after Telephone game; removes the orchestrator ('coupling singularity') so the first service acts as front controller and peers unwind compensations on failure. Slightly fewer bottlenecks on happy path, much slower on errors; fits only simple low-error flows.
 3. Fairy Tale Saga(seo) (Sync, Eventual, Orchestrated — Table 12-4: Coupling High, Complexity Very low, Resp Medium, Scale High): 'Happy ending' favorite! Drops holistic atomicity (each service owns its own local transaction box, Figure 12-9) while keeping easy sync orchestration.
 4. Time Travel Saga(sec) (Sync, Eventual, Choreographed — Table 12-5: Coupling Medium, Complexity Low, Resp Medium, Scale High): Chain of Responsibility / Pipes & Filters with temporally gradual consistency; great on-ramp to Anthology(aec) for high-throughput ingestion/bulk one-way workflows.
 
 The Four Asynchronous Saga Patterns (pp. 340–351, Figures 12-12 to 12-19, Tables 12-6 to 12-9):
 5. Fantasy Fiction Saga(aao) (Async, Atomic, Orchestrated — Table 12-6: Coupling High, Complexity High, Resp Low, Scale Low): Usually a misguided attempt to speed up Epic(sao) while keeping atomicity—overlapping async transactions (Alpha, Beta, Gamma depending on pending Alpha!) cause deadlocks and race conditions. Use Parallel(aeo) instead.
 6. Horror Story(aac) (Async, Atomic, Choreographed — Table 12-7: Coupling Medium, Complexity Very high, Resp Low, Scale Medium): Worst complexity of all 8! Combines strictest atomicity with async + no mediator, forcing every service to track and unwind out-of-order concurrent Alpha/Beta rollbacks. Classic proof you cannot optimize async + choreography in isolation when entangled with atomicity. Use Anthology(aec) instead.
-7. Parallel Saga(aeo) (Async, Eventual, Orchestrated — Table 12-8: Coupling Low, Complexity Low, Resp High, Scale High): Drops both atomicity and synchronicity from Epic(sao) while keeping a mediator for complex workflows—top choice for complex, high-scale workflows.
+7. Parallel Saga(aeo) (Async, Eventual, Orchestrated — Table 12-8: Coupling Low, Complexity Low, Resp High, Scale High): Drops both atomicity and synchronicity from Epic(sao) while keeping a mediator for complex workflows—top choice for complex, high-scale workflows, while trading off asynchronous distributed headaches called out on p. 347: timing and synchronization issues, race conditions, deadlocks, and queue reliability.
 8. Anthology Saga(aec) (Async, Eventual, Choreographed — Table 12-9: Coupling Very low, Complexity High, Resp High, Scale Very high): Exact opposite of Epic(sao)—lowest coupling and highest scale/elasticity (no speed governors; ideal for Pipes & Filters), but coordination complexity prohibits complex error workflows (may use stamp coupling).
 
 ### Principle: Never Pair Distributed Atomicity With Asynchrony (Especially Choreography)
@@ -484,3 +484,13 @@ Survey(X) -> 7/8.Revert Ticket + 9.ERROR -> BUT Analytics(5!) already processed 
 ```text
 Survey(X) -> 7.Compensate -> 8.Ticket Error(!) -> 9.'?' to Expert (Ticket stuck 'complete')
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] Temporal Server v1.33.0 (Dec 2026): Event-Sourced Durable Execution Eliminates Hand-Rolled Saga State Stores & Retry Plumbing (2026-12-17)
+- **Primary source:** https://github.com/temporalio/temporal/releases/tag/v1.33.0 (Temporal Technologies & Temporal Open-Source Maintainers · Temporal Official GitHub Release v1.33.0)
+- **What changed:** By late 2026 (Temporal Server v1.33.0), durable execution engines became the mainstream runtime for orchestrated sagas. Rather than hand-coding custom mediator state tables, timers, dead-letter queues, and compensating rollback coordinators (as illustrated in Chapter 12's Epic/Fairy Tale/Parallel Saga patterns and Table 12-10 FSM), Temporal persists every workflow step in an event history so orchestrators survive process crashes, automatically replay state, execute bounded retries with backoff, and run registered compensating activities deterministically.
+- **Relation to Ch. 5:** Updates Chapters 11 and 12: confirms the authors' core insight that orchestrated state management beats fragile ad hoc compensating updates, while dramatically lowering the implementation complexity of Parallel Saga(aeo) and Fairy Tale Saga(seo) orchestrators through durable execution.
+- **Engineering takeaway:** Before hand-building a custom saga orchestrator database, retry daemon, and state-transition engine for complex distributed workflows, evaluate a durable execution platform like Temporal—while still keeping compensating actions idempotent and explicit.

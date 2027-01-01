@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Páginas:** pp. 81–130 (PDF 99–148)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch05-component-based-decomposition-patterns
-- **Cobertura do Ledger:** 57 extracted, 20 merged, 0 skipped (77/77 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 57/77 extracted
 
 > **Resumo direto:** Desmontar com segurança um monólito decomponível é um pipeline disciplinado de seis padrões de refatoração — não fatiamento improvisado de serviços: (1) Identify and Size Components (divida outliers gigantes como Reporting com 33% via contagem de instruções e desvios padrão), (2) Gather Common Domain Components (consolide lógica comum de domínio como Notification só após checar CA), (3) Flatten Components (elimine classes órfãs em namespaces raiz para que cada componente seja um nó-folha), (4) Determine Component Dependencies (plote o radar bola de golfe/basquete/avião filtrando bibliotecas compartilhadas de compilação), (5) Create Component Domains (alinhe namespaces com product owners e trave via ArchUnit) e (6) Create Domain Services (extraia incrementalmente os domínios alinhados para uma Arquitetura Baseada em Serviços).
 
@@ -720,3 +720,13 @@ Application   Domain     Subdomain   Component   Class
 ```text
 [UI (Remote Access)] ==> Customer (4) | Admin (2) | Shared (2) | Ticket (8) | Reporting (4)  [20 components total]
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [CONFIRMS] Spring Modulith 2.2.0 (Nov 2026): Verificação Nativa de Módulos de Aplicação, Outbox Transacional de Eventos e Evolução de Schema por Módulo (2026-11-19)
+- **Fonte primária:** https://github.com/spring-projects/spring-modulith/releases/tag/2.2.0 (Oliver Drotbohm & Spring Modulith Maintainers · Spring Modulith Official GitHub Release 2.2.0)
+- **O que mudou:** O Spring Modulith 2.2.0 (nov 2026) operacionaliza a decomposição por componentes dos Capítulos 4–6 diretamente dentro do monólito antes da extração em rede: verifica fronteiras de pacotes de domínio automaticamente no build/startup, bloqueia vazamentos internos entre módulos, fornece Registro Transacional de Publicação de Eventos (padrão outbox) e suporta migrações de schema por módulo.
+- **Relação com o Cap. 5:** Confirma os Capítulos 4–6: torna o estágio intermediário da Decomposição por Componentes (componentes achatados limpos + schemas lógicos isolados) verificável em código para adiar ou executar a extração com segurança.
+- **Ação prática:** Após achatar namespaces com os seis padrões do Capítulo 5, trave as novas fronteiras de domínio com verificação modular nativa do framework (ex.: Spring Modulith na JVM) antes de decidir quais componentes realmente exigem extração em rede.

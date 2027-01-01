@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Pages:** pp. 299–322 (PDF 317–340)
 - **URL:** https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch11-managing-distributed-workflows
-- **Ledger Coverage:** 28 extracted, 4 merged, 0 skipped (32/32 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 28/32 extracted
 
 > **Plain-language summary:** Never use absolutes in architecture: Orchestration (per-workflow mediator, never a global ESB) and Choreography (rehearsed peers without a conductor) are exact mirror-opposite trade-offs (Tables 11-1 & 11-5). Happy paths flatter choreography, but error scenarios multiply peer-to-peer links and force explicit workflow-state choices (Front Controller, Stateless Choreography, or Stamp Coupling). Because implementation choices can never reduce inherent semantic coupling—only worsen it—usefulness of orchestration rises linearly with workflow complexity (Figure 11-14), guiding Sysops Squad's ADR-12.
 

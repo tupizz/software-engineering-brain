@@ -459,3 +459,13 @@ Shared Svc: [A !] --> [Shared ✖]  |  Shared Lib: [A (C1..C3)] ✓
 ```text
 [Creation(DLL)] [Assignment(DLL)] [Completion(DLL)] ---> [(Ticket DB)] (CHOSEN · ADR-08)
 ```
+
+---
+
+## O Que Mudou em 2025–2026 (Separado do Texto do Livro · Fontes Primárias)
+
+### [CONTRADICTS] Istio Ambient Mode GA e Cilium v1.20.6 (2024–Dez 2026): Dataplanes por Nó com ztunnel/eBPF Eliminam o Custo de Memória e Ciclo de Vida de Sidecars por Serviço (2026-12-17)
+- **Fonte primária:** https://github.com/cilium/cilium/releases/tag/v1.20.6 (Cilium & Istio Maintainers (CNCF Graduated Projects) · Cilium Official GitHub Release v1.20.6 (paired with Istio Ambient GA))
+- **O que mudou:** Ambas as malhas de serviços graduadas pela CNCF — Cilium (v1.20.6 em dez 2026, executando mTLS L4, observabilidade e políticas no kernel Linux via eBPF) e Istio Ambient Mode (GA desde a v1.24 e consolidado até a v1.32.2 em dez 2026 com ztunnel em Rust por nó + proxies waypoint L7 opcionais) — eliminaram a obrigatoriedade de injetar um contêiner sidecar Envoy dedicado ao lado de cada instância de microsserviço.
+- **Relação com o Cap. 5:** Contradiz parcialmente a premissa do Capítulo 8 (Figs. 8-13..8-15) de que o reuso operacional ortogonal em Service Mesh exige um contêiner sidecar por serviço — ao mesmo tempo que confirma fortemente o princípio mais profundo de separar preocupações operacionais ortogonais do código de domínio.
+- **Ação prática:** Mantenha o limite de acoplamento ortogonal do Capítulo 8 para mTLS, logging, tracing e circuit breaking, mas adote Cilium eBPF ou Istio Ambient Mode sem sidecars no Kubernetes em vez de pagar o custo O(N) de memória e upgrades por pod.

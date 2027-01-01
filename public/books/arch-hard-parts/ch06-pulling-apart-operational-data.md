@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Pages:** pp. 131–184 (PDF 149–202)
 - **URL:** https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch06-pulling-apart-operational-data
-- **Ledger Coverage:** 52 extracted, 17 merged, 0 skipped (69/69 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 52/69 extracted
 
 > **Plain-language summary:** Decomposing a monolithic database is harder and riskier than splitting application code. Justify data decomposition objectively by balancing six Data Disintegrators (Change Control, Connection Management, Scalability, Fault Tolerance, Architectural Quanta, Database Type Optimization) against two Data Integrators (Data Relationships and ACID Transactions), execute it safely via Data Domains (preserving intra-domain FKs/views) and the evolutionary Five-Step Process, and choose best-fit polyglot engines across eight database families grounded in business drivers (ADR-04).
 
@@ -674,3 +674,13 @@ Survey(19999) -> Question(50000: Boolean {Yes,No}) + Question(50001: Option {1,2
 ```text
 [<survey_id>: questions=[ref:50001, ref:50000]]  --->  [<question_id>: question, options]
 ```
+
+---
+
+## What Changed in 2025–2026 (Stored Apart from Book Content · Primary Sources)
+
+### [UPDATES] Amazon Aurora DSQL GA (May 2025): PostgreSQL-Compatible Multi-Active Serverless Distributed SQL Shifts Chapter 6's RDBMS vs. NewSQL Matrix (2025-05-27)
+- **Primary source:** https://docs.aws.amazon.com/aurora-dsql/latest/userguide/what-is-aurora-dsql.html (Amazon Web Services (AWS Database Engineering) · AWS Official Documentation — Amazon Aurora DSQL User Guide)
+- **What changed:** Amazon Aurora DSQL reached General Availability on May 27, 2025 as a serverless, PostgreSQL-compatible distributed SQL engine delivering active-active multi-Region strong consistency, independent read/write/compute/storage scaling, and zero infrastructure management (99.99% single-Region / 99.999% multi-Region availability)—materially expanding the Cloud Native + NewSQL category beyond the 2021 offerings (VoltDB, MemSQL, single-AZ Redshift) cataloged in Chapter 6.
+- **Relation to Ch. 5:** Updates Chapter 6's NewSQL and Cloud Native sections (pp. 173–176): confirms the authors' observation that wire-compatible multi-active SQL engines erode traditional single-leader RDBMS scaling limits, while noting that distributed SQL still introduces optimistic concurrency/latency trade-offs and does not eliminate bounded-context ownership rules (Ch. 9).
+- **Engineering takeaway:** Re-evaluate Chapter 6's star ratings for Cloud Native / NewSQL when selecting operational stores for globally distributed services, while keeping separate schemas/clusters per domain bounded context.

@@ -4,7 +4,7 @@
 - **Edition:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Pages:** pp. 249–282 (PDF 267–300)
 - **URL:** https://software-engineering-brain.vercel.app/books/arch-hard-parts/ch09-data-ownership-and-distributed-transactions
-- **Ledger Coverage:** 35 extracted, 12 merged, 0 skipped (47/47 accounted; pending Step 4 blind exam)
+- **Verification:** 10/10 (2027-01-01) · Ledger 35/47 extracted
 
 > **Plain-language summary:** Write operations—never read volume—define table ownership. Resolve Single Ownership first, handle Common Ownership (like Audit) via a dedicated owning service plus persistent async queues, and resolve Joint Ownership by explicitly trading off Table Split, Data Domain, Delegate (favoring Primary Domain Priority), or Service Consolidation. Because distributed transactions break all four ACID properties, embrace BASE and choose deliberately among Background Synchronization (legacy heterogeneous systems only), Orchestrated Request-Based (dedicated orchestrator for in-request consistency), and Event-Based (async pub/sub durable subscribers or Kafka streams + DLQ).
 

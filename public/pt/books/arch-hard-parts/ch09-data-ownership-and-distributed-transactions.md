@@ -4,7 +4,7 @@
 - **Edição:** 1st Edition (O'Reilly Media, October 2021 · ISBN 978-1-492-08689-5)
 - **Páginas:** pp. 249–282 (PDF 267–300)
 - **URL:** https://software-engineering-brain.vercel.app/pt/books/arch-hard-parts/ch09-data-ownership-and-distributed-transactions
-- **Cobertura do Ledger:** 35 extracted, 12 merged, 0 skipped (47/47 accounted; pending Step 4 blind exam)
+- **Verificação:** 10/10 (2027-01-01) · Ledger 35/47 extracted
 
 > **Resumo direto:** Operações de escrita — nunca volume de leitura — definem a propriedade de tabelas. Resolva Propriedade Única primeiro, trate Propriedade Comum (como Audit) com um serviço proprietário dedicado + filas persistentes assíncronas, e resolva Propriedade Conjunta ponderando Table Split, Data Domain, Delegate (preferindo Prioridade de Domínio Primário) ou Consolidação de Serviços. Como transações distribuídas quebram todas as quatro propriedades ACID, abrace BASE e escolha deliberadamente entre Sincronização em Batch (apenas sistemas legados heterogêneos), Orquestrado por Requisição (orquestrador dedicado para consistência na requisição) e Baseado em Eventos (pub/sub com assinantes duráveis ou streams Kafka + DLQ).
 
