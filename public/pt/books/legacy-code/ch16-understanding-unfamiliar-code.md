@@ -74,7 +74,7 @@ Scan down: { ... { ... {  <-- skip openings until FIRST '}'
 
 > **Ideia simples:** Uma das formas mais rápidas de entender código legado denso e sem testes é refatorá-lo — faça um checkout limpo, esqueça testes, extraia métodos e renomeie variáveis livremente por 30 minutos para descobrir a essência e depois JOGUE TUDO FORA (nunca comite!). Vigie dois riscos: cometer um erro grosseiro criando um modelo mental falso, e apegar-se demais ao design do rascunho. Por fim, sempre que confirmar que um código não é usado, delete-o imediatamente — o controle de versão existe justamente para evitar lixo vivo nos arquivos.
 
-**Scratch Refactoring — Aprenda Rápido e Descarte (pp. 212–213):** Refatorar sem testes é arriscado para produção, mas você pode usar a refatoração puramente para aprender: faça checkout no controle de versão, esqueça testes, extraia métodos, mova variáveis e molde o código como quiser para entendê-lo — **só NÃO faça commit; jogue todo o código fora!** Feathers conta que colegas céticos acham desperdício até verem o quanto 30 minutos de scratch refactoring revelam sobre o sistema e tiram o medo de surpresas escondidas.
+**Scratch Refactoring — Aprenda Rápido e Descarte (pp. 212–213):** Refatorar sem testes é arriscado para produção, mas você pode usar a refatoração puramente para aprender: faça checkout no controle de versão, esqueça testes, extraia métodos, mova variáveis e molde o código como quiser para entendê-lo — **só NÃO faça commit; jogue todo o código fora!** Feathers conta que colegas céticos acham desperdício até verem o quanto 30 minutos de scratch refactoring revelam sobre o sistema e trazem um grande ganho psicológico: você ganha confiança de que nada assustador está escondido atrás de cada esquina — **ou, se houver algo assustador, recebe aviso prévio antes de esbarrar nisso durante o trabalho real (p. 213)**.
 
 **Dois Riscos Explícitos do Scratch Refactoring (pp. 212–213):**
 1. **Falso modelo mental:** Cometer um erro grosseiro durante o scratch refactoring sem testes pode fazê-lo acreditar que o sistema faz algo que ele não faz — gerando ansiedade ao refatorar de verdade sob testes.
@@ -91,6 +91,7 @@ Scan down: { ... { ... {  <-- skip openings until FIRST '}'
 - Define Scratch Refactoring (checkout, esquecer testes, refatorar livremente por ~30 min para aprender, jogar fora — nunca comitar) (p. 212).
 - Lista os dois riscos explícitos: erro grosseiro gerando visão falsa do sistema e apego excessivo impedindo enxergar insights melhores na refatoração real (pp. 212–213).
 - Recomenda deletar código não usado imediatamente e cita o histórico do controle de versão como resposta à hesitação de custo afundado (p. 213).
+- Destaca o ganho psicológico do Scratch Refactoring: confiança de que nada assustador se esconde na esquina — ou, se houver, receber aviso prévio antes do trabalho real (p. 213).
 
 **Inferência:**
 - Deletar código morto ANTES de escrever testes de caracterização evita gastar horas escrevendo testes para ramos que a produção nunca executa.

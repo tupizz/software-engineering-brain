@@ -74,7 +74,7 @@ Scan down: { ... { ... {  <-- skip openings until FIRST '}'
 
 > **Plain idea:** One of the fastest ways to understand dense untested legacy code is to refactor it—so check out a fresh copy, forget tests, extract methods and rename variables freely for 30 minutes to uncover the essentials, and then THROW IT ALL AWAY (never check it in!). Watch out for its two risks: introducing a gross mistake that gives you a false mental model, and getting over-attached to your scratch design. Finally, whenever you confirm code is unused, delete it immediately—version control exists so dead code never has to clutter live files.
 
-**Scratch Refactoring — Learn Fast, Then Discard (pp. 212–213):** Refactoring without tests is hazardous for production, yet you can harness refactoring purely for learning: check out from version control, ignore tests completely, extract methods, move variables, and reshape the code however you wish to understand it—**just DON'T check it in; throw the whole checkout away!** Feathers notes how skeptical partners think it sounds wasteful until 30 minutes of scratch refactoring reveals an incredible amount about the code and removes fear of hidden traps.
+**Scratch Refactoring — Learn Fast, Then Discard (pp. 212–213):** Refactoring without tests is hazardous for production, yet you can harness refactoring purely for learning: check out from version control, ignore tests completely, extract methods, move variables, and reshape the code however you wish to understand it—**just DON'T check it in; throw the whole checkout away!** Feathers notes how skeptical partners think it sounds wasteful until 30 minutes of scratch refactoring reveals an incredible amount about the code and delivers a major psychological payoff: you feel confident that nothing scary is hiding behind every corner—**or, if something scary IS hiding there, you get advance notice before running into it during the real work (p. 213)**.
 
 **Two Explicit Risks of Scratch Refactoring (pp. 212–213):**
 1. **False mental model:** Making a gross mistake during untested scratch refactoring can trick you into believing the system does something it actually doesn't—causing anxiety and surprise when you later refactor for real under tests.
@@ -91,6 +91,7 @@ Scan down: { ... { ... {  <-- skip openings until FIRST '}'
 - Defines Scratch Refactoring (check out, forget tests, refactor freely for ~30 min to learn, throw it away—never check in) (p. 212).
 - Lists both explicit risks: gross mistake creating a false view of the system, and over-attachment blinding you to better insights during real refactoring (pp. 212–213).
 - Advises deleting confirmed unused code immediately and cites version-control history as the answer to sunk-cost hesitation (p. 213).
+- Highlights Scratch Refactoring's psychological payoff: feeling confident nothing scary hides around the corner—or, if there is, getting advance notice before hitting it during real work (p. 213).
 
 **What we infer:**
 - Deleting unused code BEFORE writing characterization tests avoids wasting hours writing tests for dead branches that production never executes.
