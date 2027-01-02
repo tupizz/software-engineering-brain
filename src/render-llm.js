@@ -708,7 +708,7 @@ export function generateAllLLMFiles(publicDir, brain) {
   const llmsFull = [
     '# Software Engineering Brain — Complete Corpus',
     '',
-    `Generated from ${brain.stats.books} foundational books (${brain.stats.chapters} chapters, including complete blind-verified ledger extractions of FSA2 27/27 + 241 SVGs, SAHP 15/15 + 228 SVGs, and AIE 10/10 + 161 SVGs), ${(brain.modularBooks || []).length} standalone modular ledger-tracked book (DLWP3 all 19 chapters + 190 SVGs + 14 primary-source 2025–2026 updates + 5 tested Agent Skills), ${brain.stats.articles} verified 2026 engineering articles, and ${brain.stats.skills} Agent Skills.`,
+    `Generated from ${brain.stats.books} foundational books (${brain.stats.chapters} chapters, including complete blind-verified ledger extractions of FSA2 27/27 + 241 SVGs, SAHP 15/15 + 228 SVGs, AIE 10/10 + 161 SVGs, and WELC 25/25 + 78 SVGs), ${(brain.modularBooks || []).length} standalone modular ledger-tracked book (DLWP3 all 19 chapters + 190 SVGs + 14 primary-source 2025–2026 updates + 5 tested Agent Skills), ${brain.stats.articles} verified 2026 engineering articles, and ${brain.stats.skills} Agent Skills (25 controlled skill benchmarks across 5 deepened books: 96/96 chapters verified, 2,911 ledger items, 898 original SVGs, 43 primary 2025–2026 updates).`,
     '',
     ...brain.books.map(e => bookMdEn[e.book.id]),
     ...deepenedChapterMdEn,
